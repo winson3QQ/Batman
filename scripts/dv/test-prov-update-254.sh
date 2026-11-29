@@ -100,6 +100,8 @@ nchk "mode check: an unreadable S0 mode never passes" lib ud_mode "" ""
 
 # ---- UD20c's Y: a real V, the real generators and signrel (malicious 1 keeps V's SHA256SUMS -> INVALID)
 PY=${H4_PY:-}; [ -n "$PY" ] || { OH=$(getent passwd "$(stat -c %U "$H")" | cut -d: -f6); PY=$OH/.batman-dv/peer-venv/bin/python; [ -x "$PY" ] || PY=$HOME/.batman-dv/peer-venv/bin/python; }
+# CI passes H4_PY=python (a command name, the job's setup-python): resolve it, `-x` needs a path (2026-11-29 CI FAIL)
+case "$PY" in */*) ;; *) PY=$(command -v "$PY" 2>/dev/null || echo "$PY") ;; esac
 if [ -x "$PY" ] && command -v mksquashfs >/dev/null; then
 	mkdir -p "$T/r/etc" "$T/v/boot/overlays"; head -c 200000 /dev/urandom > "$T/r/etc/blob"; mksquashfs "$T/r" "$T/v/root.squashfs" -quiet -noappend >/dev/null
 	printf 'x\n' > "$T/v/boot/config.txt"; head -c 600 /dev/urandom > "$T/v/boot/overlays/a.dtbo"
