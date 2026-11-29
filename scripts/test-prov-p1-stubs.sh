@@ -66,6 +66,7 @@ if [ "$(id -u)" = 0 ] && command -v losetup >/dev/null 2>&1; then
 	# CFGSAVE_REQUIRE_DM=1: a host without dm / dm-flakey FAILs instead of skipping the I/O-error cases)
 	CFGSAVE_REQUIRE_DM=1 PROV_SRC=$REPO/$F stub 'PASS=[1-9][0-9]* FAIL=0$' cfgsave-stage-enospc "$F/usr/bin/batman-config-save"
 	stub 'fails=0$' prov-base-statecmp scripts/node/prov-base-254.sh
+	stub 'fails=0$' prov-base-mask scripts/node/prov-base-254.sh
 	stub 'fails=0$' prov-base-stateset scripts/node/prov-base-254.sh
 	stub 'fails=0$' batman-slot-stage-root "$F/usr/sbin/batman-slot" "$F/usr/lib/batman/prov-lock.sh"
 else echo "note: loop-device tests (config-save incl. stage-enospc, prov-base compare, stage-root, P3 cfgsave-ssid) skipped here — need root + losetup (CI prov-p1 / ab-card run them)"; fi
