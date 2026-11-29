@@ -43,7 +43,7 @@ this rule (`docs/design/254-p3-impl.md` §3.7.1; code `feed/batman-prov/src/rele
 
 ### One tree, every board (#209 S5, 2026-10-02)
 
-- Since 1.5.0, every board (`ekh-bcm2711` Pi 4, `ekh-bcm2710` Pi 3A+) is built from the **same firmware-fork commit** (`build-3aplus`). One version number = one pair of source commits, whatever the board.
+- Since 1.5.0, every board (`ekh-bcm2711` Pi 4, `ekh-bcm2710` Pi 3A+) is built from the **same firmware-fork commit** (`main`; named `build-3aplus` until 2026-11-29). One version number = one pair of source commits, whatever the board.
 - 2026-11-17: the Pi 3A+ variant is excluded from the product; only the `ekh-bcm2711` image is released. The tree still builds `ekh-bcm2710` until that is removed separately.
 - The board is a separate field: `BATMAN_BOARD` in the stamp, and the board name in every artifact file name.
 - `/etc/batman-build` is **generated at build time** by the firmware fork's `scripts/stamp-batman-build.sh`, never hand-edited.
