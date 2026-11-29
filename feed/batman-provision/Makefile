@@ -24,7 +24,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=batman-provision
 PKG_VERSION:=1.0.0
 PKG_RELEASE:=21
-PKG_MAINTAINER:=Batman <yellow.winson@gmail.com>
+PKG_MAINTAINER:=Batman project
 PKG_LICENSE:=GPL-2.0-or-later
 
 include $(INCLUDE_DIR)/package.mk

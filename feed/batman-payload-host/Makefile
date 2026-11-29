@@ -50,7 +50,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=batman-payload-host
 PKG_VERSION:=1.0.0
 PKG_RELEASE:=8
-PKG_MAINTAINER:=Batman <yellow.winson@gmail.com>
+PKG_MAINTAINER:=Batman project
 PKG_LICENSE:=GPL-2.0-or-later
 
 include $(INCLUDE_DIR)/package.mk
