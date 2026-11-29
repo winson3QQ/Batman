@@ -44,7 +44,11 @@ PROT='echo "protA=[$(cat /opt/batdata/state/slot-A.protected 2>/dev/null)] protB
 # p5 read-only view, with the SAME predicate the gate uses (prov_meta_status) and the identity check (review B-6)
 P5RO='mkdir -p -m 0700 /tmp/run/batman-dv && m=$(mktemp -d /tmp/run/batman-dv/ch1.XXXXXX) && mount -o ro,noload /dev/mmcblk0p5 $m && { echo "seeded=$([ -f $m/.seeded ] && echo y || echo n) shadowroot=$([ -s $m/identity/shadow-root ] && echo y || echo n) prov_files=$(ls $m/identity/prov 2>/dev/null | wc -l) metastat=[$(. /usr/lib/batman/prov-lock.sh; prov_meta_status $m/prov.meta $m/prov.cbor)] ident=$(. /usr/lib/batman/prov-lock.sh; prov_ident_ok $m/identity/prov && echo ok || echo bad) idsame=$(cmp -s $m/identity/prov/node.cert /etc/batman-prov/identity/node.cert 2>/dev/null && echo y || echo n)"; umount $m; }; rmdir $m'
 # A's boot FAT (p1) content hash: 7.2 / 8.6 rewrite A's boot files; prov-base covers p5 / upper / p6 only (round 2 m1)
-P1LIST='cd /boot && find . -type f | sort | while IFS= read -r f; do sha256sum "$f"; done'   # per file, so a FAIL names the file (round 3 m3)
+# per file, so a FAIL names the file (round 3 m3). BATMAN-VERIFIED is "<sha256(SHA256SUMS)> <boot_id>", rewritten by
+# every slot write (batman-slot write_slot, #254 S5 #324): chain1 writes A with V again (steps 7.2 / 8), so its boot_id
+# always differs after the run — compare the SUMS field only (a different payload on A still differs). 2026-11-29 wsl.37:
+# the file-sha compare made the restore NEEDS-PERSON with S0 diffs=0 and A / B both verified=25313e65… (same payload).
+P1LIST='cd /boot && find . -type f | sort | while IFS= read -r f; do if [ "$f" = ./BATMAN-VERIFIED ]; then echo "sums=$(cut -d" " -f1 "$f")  $f"; else sha256sum "$f"; fi; done'
 NOFORCE='echo "allow_unseeded=$([ -e /tmp/batman-slot.allow-unseeded ] && echo y || echo n) allow_stale=$([ -e /tmp/batman-slot.allow-stale-p5 ] && echo y || echo n) allow_txn=$([ -e /tmp/batman-slot.allow-unfinished-txn ] && echo y || echo n)"'
 # is_on <ip> <pattern>: 04 (by MAC) answers there and its state matches the pattern
 #   <pattern> starts at a field boundary (" $2", literal), so "slot=B ..." never matches inside

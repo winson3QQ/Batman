@@ -66,7 +66,10 @@ if [ "$AB_MODE" = --destructive ]; then
 		       precheck; r=$?; rm -rf "$FI_TMP"; exit $r ) 2>&1 ); r=$?
 		[ $r = 0 ] && ok "P5 FI payload ${FI_PAYLOAD:-/opt/batdata/ota.tar.gz} == the build $n runs" || f "P5 FI payload on $n: $(grep -E 'ERR|FAIL' <<< "$o" | head -1)"
 	done
-	if [ -z "${DV_T263_KO:-}" ]; then f "P5 DV_T263_KO unset — halow-fi-263 would SKIP"
+	# a DV_ONLY run that does not select halow-fi-263 needs no module (the suite is SKIP "not selected" anyway, and
+	# such a run cannot exit 0 without ALLOW_SKIP=1); every other run still FAILs here without one
+	if [ -n "${DV_ONLY:-}" ] && ! printf '%s\n' halow-fi-263 | grep -Eqx "$DV_ONLY"; then ok "P5 DV_T263_KO not needed: halow-fi-263 not selected (DV_ONLY)"
+	elif [ -z "${DV_T263_KO:-}" ]; then f "P5 DV_T263_KO unset — halow-fi-263 would SKIP"
 	elif [ ! -f "$DV_T263_KO" ]; then f "P5 DV_T263_KO $DV_T263_KO missing"
 	else
 		tn=${DV_T263_NODE:-${BENCH_NODE:-}}
@@ -105,6 +108,14 @@ for n in $ALL; do
 	if grep -q '^FAIL' <<< "$o"; then while read -r l; do f "P9 $n ${l#FAIL }"; done < <(grep '^FAIL' <<< "$o")
 	elif grep -q '^P9 clean$' <<< "$o"; then ok "P9 $n prov / wbox state clean"
 	else f "P9 $n judge gave no verdict ($(tail -1 <<< "$o"))"; fi
+	# #254 v1.6 g4 PR B (254-v16-ud §7.1, review v7 A m2): a prov-update-254 run left mid-arm — P9 prints the manual
+	# recovery between UD-RECOVER-BEGIN / -END; shown here as it is, with @NODE@ = this node (a name / address only)
+	if grep -q '^UD-RECOVER-BEGIN ' <<< "$o"; then
+		case "$n" in *[!A-Za-z0-9.-]*|'') echo "preflight: UD-RECOVER block of $n not shown (node name [$n] not a plain name / address): run scripts/node/prov-p9-254.sh on it" ;;
+		*) echo "preflight: P9 $n NEEDS-PERSON — the manual recovery (run each step from the repo root on the host, read its output first):"
+			sed -n '/^UD-RECOVER-BEGIN /,/^UD-RECOVER-END /p' <<< "$o" | sed "s/@NODE@/$n/g" ;;
+		esac
+	fi
 	grep '^WARN ' <<< "$o" | sed "s/^WARN /preflight warn: P9 $n /"
 	grep -E '^INFO (pre-|p6 autocommit|running a -wbox|trial in progress)' <<< "$o" | sed "s/^INFO /preflight ok: P9 $n note: /"
 done

@@ -23,10 +23,12 @@ set -u
 # no address -> refused (no guess: the pre-conversion fleet's 10.41.1.3 / .1 are gone)
 # shellcheck source=scripts/dv/bench-254.sh
 . "$(dirname "$0")/bench-254.sh"
-[ -n "${NODE:-}" ] || NODE=$(bench_ip 04); [ -n "${PEER:-}" ] || PEER=$(bench_ip 02)
+# DUT=47: the board in 04's place (bench-254.sh dut); an unknown DUT is refused
+MAC=$(dut mac) && MDNS=$(dut mdns) || { echo "chain1: DUT=[${DUT:-}] is not a bench node under test (04 or 47)"; echo "CHAIN1 RESULT: FAIL (bad DUT)"; exit 1; }
+[ -n "${NODE:-}" ] || NODE=$(bench_ip "${DUT:-04}"); [ -n "${PEER:-}" ] || PEER=$(bench_ip 02)
 [ -n "$NODE" ] && [ -n "$PEER" ] || { echo "chain1: no address for 04 [$NODE] / 02 [$PEER] (bench store nodes.txt, or NODE= / PEER=)"; echo "CHAIN1 RESULT: FAIL (no addresses)"; exit 1; }
 PEERMAC=${PEERMAC:-a8:dd:9f:4d:c7:60}   # 02's mesh interface (wlh0), as prov-254.sh: the neighbour must be 02
-HOSTIP=${HOSTIP:-10.41.240.10}; MACW=88-a2-9e-b5-6c-89; MAC=88:a2:9e:b5:6c:89; MDNS=BCM2711-6c89.local
+HOSTIP=${HOSTIP:-10.41.240.10}; MACW=$(echo "$MAC" | tr : -)
 V=${V:?version}; PAY=${PAY:-/opt/batdata/ota-1.5.13-wsl.1.tar.gz}; PSHA=${PSHA:?payload sha256}
 OUTS=${OUTS:-//wsl.localhost/Ubuntu-24.04/home/yello/out}
 REPO=${REPO:-$(cd "$(dirname "$0")/../.." && pwd)}; PB=$REPO/scripts/node/prov-base-254.sh

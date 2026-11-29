@@ -27,3 +27,5 @@ aeabc981160786f545aa391fe93262c049fa79bc:tests/prov-p3/setkey-settings.sh:generi
 aeabc981160786f545aa391fe93262c049fa79bc:tests/prov-p3/setkey-settings.sh:generic-api-key:254
 f52a67e8a0df2e9dc2e1a5aa8cdb6e65bde64cb7:tests/prov-p3/setkey-settings.sh:generic-api-key:207
 f213f09e62fb8c9d319fa9612cd196eb77d4ca91:tests/prov-p3/cfgsave-ssid.sh:generic-api-key:36
+# #254 v1.6 g4 PR B test-ud-recover assert 11: the stub owner scan line "keys=0123456789abcdef" is a fixed hex fixture (a fake fingerprint), not a key.
+138d831217667c6f5fd6dc49b6db8ed99ebe93b3:scripts/dv/test-ud-recover-254.sh:generic-api-key:200

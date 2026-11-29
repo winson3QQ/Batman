@@ -26,8 +26,10 @@ set -u
 # shellcheck source=scripts/dv/bench-254.sh
 . "$(dirname "${BASH_SOURCE[0]}")/bench-254.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/slot-guard-254.sh"   # rb_guarded: every rollback checks boot / slot / trial on the node
-[ -n "${NODE:-}" ] || NODE=$(bench_ip 04); [ -n "${PEER:-}" ] || PEER=$(bench_ip 02)
-NODE=${NODE:-10.41.1.3}; PEER=${PEER:-10.41.1.1}; MAC=${MAC:-88:a2:9e:b5:6c:89}
+# DUT (bench-254.sh dut): which cabled board is "04" here — 04 (default) or 47; anything else is refused
+DUT=${DUT:-04}; DUTMAC=$(dut mac) || { echo "FAIL DUT=[$DUT] is not a bench node under test (04 or 47)"; exit 2; }
+[ -n "${NODE:-}" ] || NODE=$(bench_ip "$DUT"); [ -n "${PEER:-}" ] || PEER=$(bench_ip 02)
+NODE=${NODE:-$(dut addr)}; PEER=${PEER:-10.41.1.1}; MAC=${MAC:-$DUTMAC}
 PEERMAC=${PEERMAC:-a8:dd:9f:4d:c7:60}   # 02's mesh interface (wlh0): the neighbour must be 02, not any node (review A-m6 / B-m5); pr_begin checks it on 02
 REPO=${REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
 PR_OUT=${PR_OUT:-//wsl.localhost/Ubuntu-24.04/home/yello/out}; PR_OUT_WSL=${PR_OUT_WSL:-/home/yello/out}
@@ -61,6 +63,10 @@ PH=$(printf '%s%s\n' "$KSALT" 'CHANGE-ME-NOW' | sha256sum | cut -c1-16)
 # q: one ssh (state changes are never retried); qr: read-only, retried on connection errors (255 / timeout)
 q(){ timeout "${QT:-120}" ssh $SSHO root@$NODE "$@" 2>/dev/null | tr -d '\r'; }
 qr(){ local o rc i; for i in 1 2 3 4 5 6; do o=$(timeout 90 ssh $SSHO root@$NODE "$@" 2>/dev/null); rc=$?; case $rc in 255|124) sleep 10 ;; *) printf '%s' "$o" | tr -d '\r'; [ -n "$o" ] && echo; return $rc ;; esac; done; return 255; }
+# qs / qrs <script>: q / qr with the script on stdin to `sh -s` (argv stays tiny: dropbear resets a command over ~8 KB);
+# qrs re-sends the whole script on each retry
+qs(){ printf '%s' "$1" | timeout "${QT:-120}" ssh $SSHO root@$NODE 'sh -s' 2>/dev/null | tr -d '\r'; }
+qrs(){ local o rc i; for i in 1 2 3 4 5 6; do o=$(printf '%s' "$1" | timeout 90 ssh $SSHO root@$NODE 'sh -s' 2>/dev/null); rc=$?; case $rc in 255|124) sleep 10 ;; *) printf '%s' "$o" | tr -d '\r'; [ -n "$o" ] && echo; return $rc ;; esac; done; return 255; }
 qp(){ timeout 60 ssh $SSHO root@$PEER "$@" 2>/dev/null | tr -d '\r'; }
 nbmac(){ qr "batctl n -n 2>/dev/null | tail -n +3 | grep -qiw -- $1"; }   # <mac> is in $NODE's batman neighbour table; -n: once /etc/bat-hosts is filled after boot, plain `batctl n` prints names (BCM2711-45d7_wlh0), not MACs
 nb02(){ nbmac "$PEERMAC"; }   # on 04: 02 (by its wlh0 MAC) is a neighbour — NOT for a run "as 02" (02 never lists itself): use nbmac <04's MAC> there
@@ -100,8 +106,8 @@ lg_age_say(){
 # ---- #254 S5 slot flock (254-p3-impl §3.7.3; the node half is scripts/node/slotlock-lib-254.sh) ----------------------
 # shellcheck source=scripts/lib/slotlock-254.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/slotlock-254.sh" || { echo "FAIL $PR_UNIT: no slot-lock helper"; exit 2; }
-pr_slot_ticks(){ qr "$SLK_LIB
-slk_ticks"; }
+pr_slot_ticks(){ qrs "$(slk_stdin "$SLK_LIB
+slk_ticks")"; }
 # pr_slot_free <what ran> <ticks before it>: after a step whose helper ran a lock-holding batman-slot verb reported done,
 # the flock is free within 1 s and no process started during the step still has the lock file open (a child that kept
 # fd 9: the missing `9>&-`). Held only by a legitimate process from outside the step (a batman-slot or a child of one,
@@ -114,8 +120,8 @@ slk_ticks"; }
 pr_slot_free(){
 	local o
 	case "$2" in "" | *[!0-9]*) inv "lock check after $1: no start time [$2]"; return 1 ;; esac
-	o=$(qr "$SLK_LIB
-slk_free 1 - $2:\$(slk_ticks)"); say "slot lock after $1: $o"
+	o=$(qrs "$(slk_stdin "$SLK_LIB
+slk_free 1 - $2:\$(slk_ticks)")"); say "slot lock after $1: $o"
 	case "$o" in
 		"SLKFREE ok"*) ok "the slot flock is free <= 1 s after $1 (${o#SLKFREE })" ;;
 		"SLKFREE leak"*) no "the slot flock is still held after $1 by what the step started: ${o#SLKFREE leak }" ;;
@@ -193,9 +199,9 @@ pr_stage(){
 	local f o h
 	o=$( { cat "$REPO/scripts/node/ble-lib-254.sh"; echo "scratch; d=\$BT/$RUN; [ -e \"\$d\" ] && { echo \"FAIL \$d exists\"; exit 1; }; mkdir -m 700 \"\$d\" && echo STAGED-DIR"; } | timeout 30 ssh $SSHO root@$NODE sh -s 2>&1 | tr -d '\r')
 	grep -q STAGED-DIR <<< "$o" || { echo "FAIL could not create $PRD: $o"; return 1; }
-	scp -q $SSHO "$REPO/scripts/node/ble-lib-254.sh" "$REPO/scripts/node/prov-lease-254.sh" "$REPO/scripts/node/prov-wbox-254.sh" "$REPO/scripts/node/prov-undo-lib-254.sh" "$REPO/scripts/node/prov-ethsim-254.sh" root@$NODE:$PRD/ || { echo "FAIL scp of the node scripts"; return 1; }
+	scp -q $SSHO "$REPO/scripts/node/ble-lib-254.sh" "$REPO/scripts/node/prov-lease-254.sh" "$REPO/scripts/node/prov-wbox-254.sh" "$REPO/scripts/node/prov-undo-lib-254.sh" "$REPO/scripts/node/prov-ethsim-254.sh" "$REPO/scripts/node/ud9-watch-254.sh" root@$NODE:$PRD/ || { echo "FAIL scp of the node scripts"; return 1; }
 	q "chmod 700 $PRD/*"; o=$(pl stage-check) || { echo "$o"; return 1; }
-	for f in ble-lib-254.sh prov-lease-254.sh prov-wbox-254.sh prov-undo-lib-254.sh prov-ethsim-254.sh; do
+	for f in ble-lib-254.sh prov-lease-254.sh prov-wbox-254.sh prov-undo-lib-254.sh prov-ethsim-254.sh ud9-watch-254.sh; do
 		h=$(sha256sum < "$REPO/scripts/node/$f" | cut -c1-64)
 		grep -q "^$h  $f\$" <<< "$o" || { echo "FAIL $f on the node differs from the host copy"; return 1; }
 	done
@@ -207,14 +213,21 @@ pr_acquire(){
 	o=$(pl acquire "$1"); grep -q '^LEASE ' <<< "$o" || { echo "FAIL lease: $o"; return 1; }
 	say "$o"
 	# what an earlier run left in its undo journal (a reboot mid-arm, the host gone): replayed in host mode under THIS
-	# lease (254-h4 §5.7); anything still left after that is a FAIL of the preconditions
-	o=$(pl undo-pending)
+	# lease (254-h4 §5.7); anything still left after that is a FAIL of the preconditions. THIS run's own lines are not
+	# an earlier run's: `undo-replay` skips RUN_ID (scripts/node/prov-lease-254.sh:107) and this run finishes them itself
+	# (undo-done inline, or its pr_end / undo). A re-acquire after one of this run's own reboots (pr_find after an
+	# apply, with the journalled rm-hold of prov-update-254's ud_hold still todo until ud_land) must not count them
+	# (device run 2026-11-23 ud36c trial: "undo still left after the replay: UNDO-PENDING <this run> 1 todo - rm-hold").
+	o=$(pr_undo_others)
 	if [ -n "$o" ]; then
 		say "undo left by an earlier run: $(echo $o)"; o=$(QT=1260 pl undo-replay); say "$(echo $o)"
-		o=$(pl undo-pending); [ -z "$o" ] || { echo "FAIL undo still left after the replay: $(echo $o)"; return 1; }
+		o=$(pr_undo_others); [ -z "$o" ] || { echo "FAIL undo still left after the replay: $(echo $o)"; return 1; }
 	fi
+	o=$(pl undo-pending | grep "^UNDO-PENDING $RUN "); [ -z "$o" ] || say "this run's own undo lines (finished by this run): $(echo $o)"
 	return 0
 }
+# pr_undo_others: the pending undo lines of every run but this one ("UNDO-PENDING <run> <id> todo <bind> <action…>")
+pr_undo_others(){ pl undo-pending | grep -v "^UNDO-PENDING $RUN "; }
 pr_lease_renew(){	# <+secs>: lease and deadman now + secs; the run deadline moves too
 	local s=${1#+} o; o=$(pl renew "$s"); grep -q '^ARMED' <<< "$o" || { no "lease renew +$s: $o"; return 1; }
 	PR_DEADLINE=$(( $(mono) + s )); return 0
@@ -414,6 +427,9 @@ pr_wait_held(){ local max=${1:-480} u t0; t0=$(mono)
 	done; }
 # pr_wait_reverted: (REVERT units) TRIAL-REVERTED; budget = the trial's deadline + DEFER_MAX 600 + 120 s (F42); HELD
 # instead = the mutant had no effect; a hard reboot without TRIAL-REVERTED (trial panic) = INVALID, not "no effect"
+# PR_HELD_OK=1 (prov-update-254's UD2 only: a HELD trial left to its deadline, 254-v16-ud §1.4): HELD is the expected
+# state, not "no effect" — the wait is for the boot to change, then TRIAL-REVERTED of that boot on A (device run
+# 2026-11-23 ud36d: the HELD line pr_wait_held had seen FAILed the first poll, 4 s after the wait began).
 pr_wait_reverted(){
 	local dl b0 t0 o s dfl=""
 	dl=$(qr '. /usr/lib/batman/rundir.sh; cat $RUNDIR/autocommit.deadline 2>/dev/null'); b0=$(field "$(qr "$ST")" boot)
@@ -423,11 +439,13 @@ pr_wait_reverted(){
 		# logread is this boot's ring; the boot id comes with it and a line of another boot is not this trial's (§23.9)
 		o=$(timeout 30 ssh $SSHO root@$NODE 'echo "BOOT=$(cut -c1-8 /proc/sys/kernel/random/boot_id)"; logread | grep -E "is healthy and HELD|revert deferred:" | tail -2' 2>/dev/null | tr -d '\r')
 		case "$o" in "BOOT=$b0"*) o=$(tail -n +2 <<< "$o") ;; *) o="" ;; esac
-		grep -q "is healthy and HELD" <<< "$o" && { no "the trial is HELD — the mutant had no effect"; back_to_a; return 1; }
+		[ "${PR_HELD_OK:-0}" = 1 ] || { grep -q "is healthy and HELD" <<< "$o" && { no "the trial is HELD — the mutant had no effect"; back_to_a; return 1; }; }
 		if grep -q "revert deferred:" <<< "$o" && [ "$o" != "${dfl:-}" ]; then dfl=$o; pr_lease_renew +600 || return 1; fi   # once per new deferred line (review A-m3)
 		pr_trial_guard_tick "$b0"
 		s=$(timeout 30 ssh $SSHO root@$NODE "$ST" 2>/dev/null | tr -d '\r')
 		[ -n "$s" ] && [ "$(field "$s" boot)" != "$b0" ] && break
+		# PR_WAIT_HOOK (prov-update-254's UD2: rolling leak steps): runs only while the trial boot is unchanged
+		[ -n "${PR_WAIT_HOOK:-}" ] && [ -n "$s" ] && "$PR_WAIT_HOOK"
 		[ $(( $(mono) - t0 )) -gt $(( dl + 600 + 120 + 300 )) ] && { no "no revert within the budget"; return 1; }
 		sleep 10
 	done
@@ -461,7 +479,8 @@ pr_compare(){
 # PR_RCYCLE_OUT = the restore output. rc 1 = a step failed (not the compare: the caller judges that)
 pr_restore_cycle(){
 	local o s b0 skip=${1:-}
-	s=$(qr "$ST"); if [ "$(field "$s" trial_rc)" = 0 ]; then back_to_a || { pr_needs_person "restore: cannot leave the trial"; return 1; }; s=$PR_STATE; fi
+	# a trial, or B committed (#254 v1.6 g4 PR B §4.2: prov-update-254's UD1 commits B; back_to_a handles B committed)
+	s=$(qr "$ST"); if [ "$(field "$s" trial_rc)" = 0 ] || [ "$(field "$s" slot)" = B ]; then back_to_a || { pr_needs_person "restore: cannot leave the trial / slot B"; return 1; }; s=$PR_STATE; fi
 	[ "$(field "$s" slot)" = A ] && [ "$(field "$s" trial_rc)" = 1 ] || { pr_needs_person "restore: not on A committed ($s)"; return 1; }
 	pr_lease_renew +1800 || return 1
 	pl restoring set >/dev/null
@@ -564,6 +583,11 @@ pr_release(){
 		grep -q '^RADIO clean' <<< "$o" || no "radio state after the restore: $(echo $o)"
 		o=$(pl provd-reset); case "$o" in *"PROVD ok"*|*"PROVD absent"*) say "$(echo "$o" | tail -1)" ;; *) no "provd after the run: $(echo $o)" ;; esac
 	fi
+	# #254 v1.6 g4 PR B (254-v16-ud §1.5-7): the UD9 watcher's p6 log is printed (UD9-* lines only: positions, sizes,
+	# uptimes, device names) with its sha256 before it is removed, and no ud9-watch may be alive after the run
+	o=$(qr "f=/opt/batdata/log/dv-ud9-$RUN.log; if [ -f \$f ]; then echo \"UD9LOG sha256=\$(sha256sum < \$f | cut -c1-64)\"; tr -s ' ' < \$f | grep -v '^ *\$' | sed 's/^/UD9LOG /'; rm -f \$f; fi; echo \"UD9W \$(ps w | grep -c '[u]d9-watch')\"")
+	grep '^UD9LOG ' <<< "$o" | while IFS= read -r l; do say "p6 watcher log (removed): ${l#UD9LOG }"; done
+	case "$(sed -n 's/^UD9W //p' <<< "$o")" in 0) ;; *) no "a ud9-watch is still alive after the run: $(sed -n 's/^UD9W //p' <<< "$o") process(es) — the UD-RECOVER block, step 0b2" ;; esac
 	# a lease that is no longer ours expired mid-run, and the deadman restored the node behind the unit (review A-M2)
 	o=$(pl release); grep -q RELEASED <<< "$o" && say "lease released" || no "lease release failed — it expired during the run? ($(echo $o))"
 	# PR_DM_BASE: deadman lines an arm caused on purpose (the L83 arms set it after their own); only lines beyond it count,
@@ -572,12 +596,43 @@ pr_release(){
 	[ "${o:-0}" -le "${PR_DM_BASE:-0}" ] || no "the prov deadman acted during the run ($o line(s) for run $RUN in ble-dm-254.log, ${PR_DM_BASE:-0} expected)"
 	PR_BEGUN=0; pr_unlock
 }
+# pr_undo_first: the run's undo journal, host mode, BEFORE pr_restore (#254 v1.6 g4 PR B, 254-v16-ud §4.3): a journal
+# action that fails is a FAIL before any "S0 restored" line; pr_release's own `pl undo` must then find nothing
+pr_undo_first(){ local o
+	if o=$(pl renew "${PR_UNDO_BUDGET:-1200}") && grep -q '^ARMED' <<< "$o"; then
+		o=$(QT=$(( ${PR_UNDO_BUDGET:-1200} + 60 )) pl undo); grep -qx 'UNDO undo_run host end rc=0' <<< "$o" && return 0
+		# a unit that placed an upper helper (pr_upper_helper: overlay /usr/bin/batman-provhelper, removed only by
+		# pr_restore) runs that mutant until the restore, so the journal's seg1 "back to the release helper" cannot hold
+		# before it (2026-11-29 wsl.37, powerloss-txn2-neg-b: every product verdict PASS, then this line). Accepted ONLY
+		# when that is the sole failure AND the running helper is byte-for-byte the placed mutant; anything else FAILs.
+		local f h
+		f=$(grep -E '^UNDO (FAIL|CRIT|NEEDS|left)' <<< "$o")
+		if [ -n "${PR_UPPER_SHA:-}" ] && [ "$(grep -c . <<< "$f")" = 1 ] && grep -qE '^UNDO FAIL seg1 helper \(pid [0-9]+\) is not the release helper$' <<< "$f"; then
+			h=$(qr 'p=$(pidof batman-provhelper | awk "{print \$1}"); [ -n "$p" ] && sha256sum < /proc/$p/exe | cut -c1-64')
+			[ "$h" = "$PR_UPPER_SHA" ] && { say "undo before the restore: the running helper is the placed upper mutant (${h:0:16}), removed by the restore — the only journal failure"; return 0; }
+		fi
+		no "undo before the restore: $(tr '\n' '|' <<< "$f")"; return 1
+	fi
+	no "lease gone before the undo — the deadman takes over: $(echo $o)"; return 1
+}
+# pr_ust_end: the unit's update.status at the start (PR_UST0, set by a unit after pr_pc_place) must be the end's: phase,
+# reason and sha (254-v16-ud §4.1). Runs after the restore and the B rewrite; no PR_UST0 = nothing to compare.
+pr_ust_end(){ local u
+	[ -n "${PR_UST0:-}" ] || return 0
+	pr_pc_place || { no "update.status at the end: provclient not placed"; return 1; }
+	u=$(pr_pc h0.pem -- update-status "$H0" | grep '^RESULT update.status')
+	if [ "$(pr_ust_key "$u")" = "$(pr_ust_key "$PR_UST0")" ]; then ok "update.status at the end = at the start ($(pr_ust_key "$u"))"
+	else no "base state not restored: update.status [$u], at the start [$PR_UST0]"; return 1; fi
+}
+pr_ust_key(){ local c p r s; c=$(field "$1" code); p=$(field "$1" phase); r=$(field "$1" fail_reason); s=$(field "$1" sha); echo "code=${c:-?} phase=${p:-?} reason=${r:--} sha=${s:--}"; }
 pr_abort(){
 	no "ABORT: $*"
 	if [ "$PR_SNAPPED" = 1 ]; then
+		[ "${PR_PERSON:-0}" = 1 ] || pr_undo_first
 		if PR_FINAL=1 pr_restore; then
 			# a failed B rewrite keeps the snapshot and the dirty flag for the person (finish only when B is V again)
 			if [ "$PR_WROTE_B" = 1 ] && ! pr_brewrite; then pr_needs_person "abort ($*): B rewrite failed"; pr_release; return 1; fi
+			pr_ust_end
 			pr_finish_snap
 		else pr_needs_person "abort ($*): restore failed"; PR_BEGUN=0; pr_unlock; return 1; fi
 	fi
@@ -591,10 +646,12 @@ pr_end(){	# [revert] [wrote-b]
 		if [ "$b" = "slot=B version=$PR_WBOX_VER" ]; then q 'rm -f /opt/batdata/state/bad-slot; sync'; ok "bad-slot = the reverted wbox trial (removed)"
 		else pr_needs_person "bad-slot [$b] is not slot=B version=$PR_WBOX_VER"; return 1; fi
 	fi
+	pr_undo_first
 	PR_FINAL=1 pr_restore || { pr_needs_person "pr_end: restore failed"; return 1; }
 	s=$(qr "$ST")
 	if [ "$PR_WROTE_B" = 1 ] || [ "$(field "$s" protB)" != "[$PR_V]" ]; then pr_brewrite || { pr_needs_person "pr_end: B rewrite failed"; return 1; }
 	else [ "$(qr "$PROTB_LS")" = "$PR_PROTB_LS" ] && ok "slot-B.protected = V, untouched" || no "slot-B.protected changed"; fi
+	pr_ust_end
 	pr_finish_snap || :   # it reports every failure itself (NEEDS-PERSON)
 	if [ -n "${OWNER:-}" ]; then pr_keys_drop; [ "$(wsl_ bash -c "[ -e $WSLK ] && echo left" | tr -d '\r')" = left ] && no "run keys still in $WSLK" || ok "run keys removed"; fi
 	pr_release
@@ -655,6 +712,14 @@ pr_p9(){	# the P9 subset of pr_begin: S0 slot condition, nothing left of an earl
 	o=$( { cat "$REPO/scripts/node/ble-lib-254.sh"; echo 'radio_clean && echo RADIO-CLEAN'; } | timeout 60 ssh $SSHO root@$NODE sh -s 2>&1 | tr -d '\r')
 	grep -qx RADIO-CLEAN <<< "$o" || { echo "FAIL radio / helper left changed by an earlier run (radio-restore needs a lease: RUN_ID=x sh <staged>/prov-lease-254.sh acquire 300, then radio-restore, then release): $(grep '^FAIL' <<< "$o" | tr '\n' '|')"; r=1; }
 	nb02 || { echo "FAIL 02 ($PEERMAC) is not a mesh neighbour of 04 (neighbours: $(field "$o" peers))"; r=1; }
+	# #254 v1.6 g4 PR B (254-v16-ud §1.5-7, §7.1): no UD9 watcher may be alive; a prov-update-254 run left mid-arm gets
+	# the node P9's manual recovery block printed here, with @NODE@ = this unit's node
+	o=$(qr 'ps w | grep -c "[u]d9-watch"'); [ "${o:-0}" = 0 ] || { echo "FAIL a ud9-watch is alive on 04 ($o): the UD-RECOVER block, step 0b2"; r=1; }
+	case "$(qr 'cut -d" " -f1 /opt/batdata/state/dv-prov-dirty 2>/dev/null')" in pupdate254*)
+		o=$( { echo ': P9;'; cat "$REPO/scripts/node/prov-p9-254.sh"; } | timeout 90 ssh $SSHO root@$NODE sh -s 2>&1 | tr -d '\r')
+		case "$NODE" in *[!A-Za-z0-9.-]*) echo "NOTE UD-RECOVER block not printed: NODE [$NODE] is not a plain address" ;;
+			*) sed -n '/^UD-RECOVER-BEGIN /,/^UD-RECOVER-END /p' <<< "$o" | sed "s/@NODE@/$NODE/g" ;; esac ;;
+	esac
 	return $r
 }
 # The 02 slot contract (254-v16-group4 §3.1 / §13.3 / §15). A unit that changes or needs 02's slot sets PR_USES_02=1
@@ -755,6 +820,7 @@ pr_helper_push(){
 pr_upper_helper(){	# <variant>
 	local o; pr_helper_push "$1" || return 1
 	o=$(pw upper-helper "$1" "$HF_SHA"); say "$o"; grep -q '^UPPER-HELPER' <<< "$o" || { no "upper-helper $1: $o"; return 1; }
+	PR_UPPER_SHA=$HF_SHA	# pr_undo_first: this mutant is the running helper until pr_restore removes the upper file
 	ok "upper helper $1 placed"; return 0
 }
 pr_push_helper(){	# <variant>[:killpoint=<p>]
@@ -800,14 +866,36 @@ pr_pc_place(){
 	scp -q $SSHO "$TOOLS/provclient-arm64" root@$NODE:/tmp/run/batman-dv/pc.$RUN.upload || { no "provclient upload"; return 1; }
 	[ "$(q "set -e; mkdir -m 0711 $PCD; mv /tmp/run/batman-dv/pc.$RUN.upload $PCD/provclient; chown root:root $PCD $PCD/provclient; chmod 0755 $PCD/provclient; [ \"\$(sha256sum < $PCD/provclient | cut -c1-64)\" = $s ] && echo PCOK")" = PCOK ] \
 		|| { no "provclient placement in $PCD (pre-existing dir / sha)"; return 1; }
+	# the pre-UD provclient (254-v16-ud §1.1 tool pins): $PCD/provclient.old when the tools carry it (its SHA256SUMS line
+	# was checked above); `pr_pc PCBIN=old` selects it
+	if [ -f "$TOOLS/provclient-arm64.pre-ud" ]; then
+		s=$(sha256sum < "$TOOLS/provclient-arm64.pre-ud" | cut -c1-64)
+		scp -q $SSHO "$TOOLS/provclient-arm64.pre-ud" root@$NODE:/tmp/run/batman-dv/pco.$RUN.upload || { no "pre-UD provclient upload"; return 1; }
+		[ "$(q "set -e; mv /tmp/run/batman-dv/pco.$RUN.upload $PCD/provclient.old; chown root:root $PCD/provclient.old; chmod 0755 $PCD/provclient.old; [ \"\$(sha256sum < $PCD/provclient.old | cut -c1-64)\" = $s ] && echo PCOK")" = PCOK ] \
+			|| { no "pre-UD provclient placement in $PCD (sha)"; return 1; }
+	fi
 }
-# pr_pc <key> [FD3=<node-side sh producing the fd-3 lines>] [PRE=<sh>] [POST=<sh>] [ENV=v ...] -- <op> [args]:
+# pr_pc <key> [FD3=<node-side sh producing the fd-3 lines>] [PRE=<sh>] [POST=<sh>] [GUARD=<prepare|apply>:<boot8>]
+#       [PCBIN=old] [ENV=v ...] -- <op> [args]:
+# GUARD (#254 v1.6 g4 PR B, 254-v16-ud §2): an update-prepare / update-apply runs only inside prepare_guarded /
+# apply_guarded (slot-guard-254.sh) — whatever way the op name was built, pr_pc refuses one without a matching GUARD=,
+# prints `no "unguarded <op>"` and sends nothing. PCBIN=old runs $PCD/provclient.old (the pre-UD binary, step 0).
 # provclient on the node; its SIGN lines go to the WSL signer; the fd-3 producer runs ON the node (a mesh key never
 # crosses to the host). PRE / POST run in the SAME ssh session around it (a bind that must not outlive the op even if
 # the op locks new logins out: prov-claim-kp-254's empty authorized_keys).
 pr_pc(){
-	local key=$1 fd3="" pre="" post="" envs="" f W SIGNP line sig out=""; shift
-	while [ "$1" != -- ]; do case "$1" in FD3=*) fd3=${1#FD3=} ;; PRE=*) pre=${1#PRE=} ;; POST=*) post=${1#POST=} ;; *) envs="$envs $1" ;; esac; shift; done; shift
+	local key=$1 fd3="" pre="" post="" envs="" guard="" pcbin=provclient gb f W SIGNP line sig out=""; shift
+	while [ "$1" != -- ]; do case "$1" in FD3=*) fd3=${1#FD3=} ;; PRE=*) pre=${1#PRE=} ;; POST=*) post=${1#POST=} ;; GUARD=*) guard=${1#GUARD=} ;;
+		PCBIN=old) pcbin=provclient.old ;; PCBIN=*) no "pr_pc: $1 (only PCBIN=old)"; return 1 ;; *) envs="$envs $1" ;; esac; shift; done; shift
+	case "${1:-}" in
+		update-prepare|update-apply)
+			[ -n "$guard" ] || { no "unguarded $1: refused, nothing sent"; return 1; }
+			gb=${guard#*:}
+			[ "${guard%%:*}" = "${1#update-}" ] || { no "pr_pc: GUARD=$guard does not match $1: refused, nothing sent"; return 1; }
+			case "$gb" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) no "pr_pc: GUARD boot [$gb] is not a boot8: refused, nothing sent"; return 1 ;; esac
+			[ -z "$fd3$pre$post" ] || { no "pr_pc: FD3 / PRE / POST with a guarded $1: refused"; return 1; } ;;
+		*) [ -z "$guard" ] || { no "pr_pc: GUARD= on $1 (only update-prepare / update-apply)"; return 1; } ;;
+	esac
 	# #254 wireless-txn §19.4: a verb may run a Finish (setkey <= 180 s + a save) and then its own setkey (<= 180 s);
 	# provclient's 30 s default would time out on a slow node while the helper completes the change -> 240 s unless
 	# the unit says otherwise (a timeout means "outcome unknown", never a verdict on the node)
@@ -815,7 +903,8 @@ pr_pc(){
 	f=$(mktemp -d)/p; mkfifo "$f"
 	coproc SIGNP { wsl_ "$TOOLS_WSL/provclient-amd64" sign "$WSLK/$key"; }
 	exec {W}<>"$f"
-	local cmd="$envs $PCD/provclient node $*"
+	local cmd="$envs $PCD/$pcbin node $*"
+	case "${guard%%:*}" in prepare) cmd=$(prepare_guarded "$gb" "$cmd") ;; apply) cmd=$(apply_guarded "$gb" "$cmd") ;; esac
 	[ -n "$fd3" ] && cmd="exec 4<&0; { $fd3; } | $envs $PCD/provclient node $* 3<&0 0<&4"
 	[ -n "$pre$post" ] && cmd="${pre:+$pre >&2; }$cmd; ${post:+$post >&2}"
 	while IFS= read -r line; do
@@ -863,6 +952,20 @@ pr_claim(){
 # pr_info: "state=<s> gen=<g> owners=<n> rm=<r>"
 pr_info(){ pr_pc owner.pem -- info | sed -n 's/^RESULT info.state code=0 state=\([a-z]*\) gen=\([0-9]*\) owners=\([0-9]*\) rm=\([a-z0-9]*\).*/state=\1 gen=\2 owners=\3 rm=\4/p'; }
 pr_keys_drop(){ wsl_ rm -rf "$WSLK"; q "rm -rf $PCD"; }
+# ud_owner_scan (#254 v1.6 g4 PR B, 254-v16-ud §4.4 item 1, §7.1 step 3): read-only, who owns the node's record.
+# One line: "UDSCAN v=<v> state=<s> gen=<g> rm=<r> sha=<sha256 of prov.cbor> keys=<fp,…> H0-IN-RECORD=yes|no", where each
+# fp is sha256[:16 hex] of the hex of a 65-byte public point in the record (owner, enc, admin keys: public values only)
+# and H0 = the bench owner key (pr_h0; "no" when H0 is unset or not a 65-byte point). Nothing secret is read or printed.
+ud_owner_scan(){ local o h=${H0:-} m
+	[[ $h =~ ^04[0-9a-f]{128}$ ]] || h=none
+	o=$(qr "x=\$(hexdump -v -e '1/1 \"%02x\"' /etc/batman-prov/prov.cbor 2>/dev/null); echo \"META \$(head -1 /etc/batman-prov/prov.meta 2>/dev/null)\"
+		echo \"SHA \$(sha256sum < /etc/batman-prov/prov.cbor 2>/dev/null | cut -c1-64)\"
+		echo \"KEYS \$(printf '%s' \"\$x\" | grep -o '584104[0-9a-f]\{128\}' | cut -c5- | while read -r k; do printf '%s' \"\$k\" | sha256sum | cut -c1-16; done | tr '\n' ',')\"
+		case \"\$x\" in *$h*) echo H0IN=yes ;; *) echo H0IN=no ;; esac")
+	m=$(sed -n 's/^META //p' <<< "$o")
+	k=$(sed -n 's/^KEYS //p' <<< "$o"); k=${k%,}
+	echo "UDSCAN v=$(field "$m" v) state=$(field "$m" state) gen=$(field "$m" gen) rm=$(field "$m" rm) sha=$(sed -n 's/^SHA //p' <<< "$o") keys=${k:-none} H0-IN-RECORD=$(sed -n 's/^H0IN=//p' <<< "$o")"
+}
 
 # ---- member on a random test mesh (254-p1-impl §4.4 single node: 04 alone, channel unchanged, never JOINED) ----------
 # pr_member: claim + net-apply --first (key made on the node) -> member; then, as every member -> OTA (§4.3 F33),

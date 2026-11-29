@@ -56,9 +56,23 @@ if [ "$pv" = yes ]; then
 	}
 	if [ -z "$t0" ]; then inv "L71: the slow setkey never started (no $W/slow.t0 in 60 s) — the join did not reach its wireless step"
 	else
-		o=$(qr "a=\$(cut -d' ' -f1 /proc/uptime); $PCD/provclient node info 2>&1 | grep '^RESULT'; b=\$(cut -d' ' -f1 /proc/uptime); awk -v a=\$a -v b=\$b 'BEGIN { printf \"T=%dms\n\", (b - a) * 1000 }'")
-		say "L71 info during the join: $(echo $o)"; t=$(sed -n 's/^T=\([0-9]*\)ms$/\1/p' <<< "$o")
-		if inwin info; then grep -q '^RESULT info.state code=0 state=claimed ' <<< "$o" && [ "${t:-99999}" -le 2000 ] && ok "L71: info.state on its own connection in ${t} ms while the join holds the helper (<= 2 s)" || no "L71: info.state during the join: $(echo $o)"; fi
+		# the helper serves sock.MaxConns = 4 connections and closes the next at once ("connection refused: 4
+		# connections open", sock.go:28 / :209). Since #324 (2026-11-13) provd keeps THREE (ctl, ops, ro: provd/server.go
+		# 130-132), so with the join's provclient this call is the 5th and is refused in < 10 ms with no RESULT line
+		# (2026-11-29 wsl.37: "T=9ms", before that "code=999 T=1009ms"; /proc/net/unix: listener + 3 provd). A refusal
+		# measures the connection budget, not the join's mutex: INVALID with that reason. provd's own ctl path during
+		# the join is judged below (02 reads STATUS over BLE).
+		r0=$(qr "logread | grep -c 'batman-provhelper.*connection refused: [0-9]* connections open'")
+		o=$(qr "a=\$(cut -d' ' -f1 /proc/uptime); $PCD/provclient node info 2>&1 | grep -E '^RESULT|rror|refused|closed|EOF' | head -4; b=\$(cut -d' ' -f1 /proc/uptime); awk -v a=\$a -v b=\$b 'BEGIN { printf \"T=%dms\n\", (b - a) * 1000 }'")
+		r1=$(qr "logread | grep -c 'batman-provhelper.*connection refused: [0-9]* connections open'")
+		say "L71 info during the join: $(echo $o) (helper refusals $r0 -> $r1)"; t=$(sed -n 's/^T=\([0-9]*\)ms$/\1/p' <<< "$o")
+		if inwin info; then
+			if grep -q '^RESULT info.state code=0 state=claimed ' <<< "$o" && [ "${t:-99999}" -le 2000 ]; then ok "L71: info.state on its own connection in ${t} ms while the join holds the helper (<= 2 s)"
+			# refused: provclient prints no RESULT (fast close) or its own transport failure code=999 after its retry
+			# (2026-11-29 wsl.37 rerun 2: "code=999 T=1009ms (helper refusals 0 -> 2)")
+			elif ! grep -q '^RESULT info.state code=0 ' <<< "$o" && [ "${r1:-0}" -gt "${r0:-0}" ] 2>/dev/null; then inv "L71: info.state not measurable: the helper's connection budget is full (provd ctl + ops + ro + the join = sock.MaxConns 4), this 5th connection was refused at once"
+			else no "L71: info.state during the join: $(echo $o)"; fi
+		fi
 		c0=$(qr "logread | grep -c 'batman-provd\[[0-9]*\]: provd: adv withdrawn reason=connect'")
 		lg_mark; o=$(timeout 300 ssh $SSHO root@$PEER sh -s -- read - < "$REPO/scripts/node/prov-p2-central-254.sh" 2>&1 | tr -d '\r'); sv=$(sed -n 's/^STATUS //p' <<< "$o"); lg_guard "L71 STATUS read"
 		c1=$(qr "logread | grep -c 'batman-provd\[[0-9]*\]: provd: adv withdrawn reason=connect'")

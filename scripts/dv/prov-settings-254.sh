@@ -54,8 +54,15 @@ q "uci set wireless.default_radio0.ssid='staged-$RUN'" >/dev/null
 st=$(qr '[ -s /tmp/.uci/wireless ] && echo 1 || echo 0'); [ "$st" = 1 ] && say "ST13: wireless change staged (not committed)" || no "ST13: could not stage a uci change [$st]"
 r=$(pr_pc h0.pem FD3="umask 077; s=\$(head -c 12 /dev/urandom | hexdump -v -e '1/1 \"%02x\"'); printf 'ssid=%s\npsk=%s\n' 'dv-$RUN' \"\$s\"" -- settings-set "$H0" 20 | grep '^RESULT settings.set'); say "ST13: $r"
 [ "$(code "$r")" = 7 ] && ok "ST13: key 20 with a staged wireless change -> E_BUSY" || no "ST13: code $(code "$r") (want 7 E_BUSY)"
-r2=$(pr_pc h0.pem -- status-get "$H0" | grep '^RESULT status.get'); say "ST13: $(cut -c1-200 <<< "$r2")"
-grep -q "f15=.*wireless" <<< "$r2" && ok "ST13: status key 15 names the staged package" || no "ST13: status key 15 does not name wireless: [$r2]"
+# the first status.get after a quiet spell answers {stale: true} while halow-status refreshes (node/status.go:6, 189;
+# 2026-11-28 on the 04-role bench board: f15=stale): ask again up to 5 times. provclient prints uci_staged's names (p3.go, 2026-11-28).
+for i in 1 2 3 4 5; do
+	r2=$(pr_pc h0.pem -- status-get "$H0" | grep '^RESULT status.get'); say "ST13 ($i): $(cut -c1-240 <<< "$r2")"
+	case "$r2" in *" f15=stale "*) sleep 3 ;; *) break ;; esac
+done
+case "$r2" in *" f15=stale "*) inv "ST13: status stayed stale over 5 reads: [$r2]" ;;
+	*" uci_staged="*wireless*) ok "ST13: status key 15 names the staged package (uci_staged includes wireless)" ;;
+	*) no "ST13: status key 15 does not name wireless: [$r2]" ;; esac
 # OpenWrt keeps an EMPTY /tmp/.uci/<pkg> after a revert / commit (04, 2026-11-08: 0 B file, `uci changes` empty): count
 # only a non-empty delta, as p5_ap_back does
 x=$(qr 'nz(){ [ -s /tmp/.uci/wireless ] && echo 1 || echo 0; }; echo "staged=$(nz) ssid=$(uci -q get wireless.default_radio0.ssid)"; uci revert wireless; echo "after_revert=$(nz)"'); say "ST13: $(echo $x)"

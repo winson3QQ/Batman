@@ -112,13 +112,16 @@ else
 	say "MANUAL HT5: an HTTP session established during the fallback is kept after recovery — needs a client on the phone AP (p3-manual-rows)"
 fi
 # ---- HT13 firewall reload, twice
-tb(){ qr 'nft list tables 2>/dev/null | grep -c "^table bridge batman_http$"; nft list tables 2>/dev/null | grep -c "^table inet batman_http_in$"; nft list table bridge batman_http 2>/dev/null | grep -c "0x01000000"; nft list table inet batman_http_in 2>/dev/null | grep -c "dport 8095"' | tr '\n' ' '; }
-t=$(tb); say "HT13 before: tables bridge/inet, rules bridge/inet = $t"
+# each rule of batman-http.nft by its comment (the helper finds them the same way): bridge "clear" + "mark", inet "iif" +
+# "mark-drop" (254-p3-impl §3.8.1: two inet rules; until 2026-11-28 this counted `dport 8095` and wanted 1 = the
+# early one-rule draft, so it FAILed [1 1 1 2] on a correct image with the same count before and after the reloads)
+tb(){ qr 'nft list tables 2>/dev/null | grep -c "^table bridge batman_http$"; nft list tables 2>/dev/null | grep -c "^table inet batman_http_in$"; b=$(nft list table bridge batman_http 2>/dev/null); i=$(nft list table inet batman_http_in 2>/dev/null); for c in clear mark; do echo "$b" | grep -c "comment \"batman-http: $c\""; done; for c in iif mark-drop; do echo "$i" | grep -c "comment \"batman-http: $c\""; done' | tr '\n' ' '; }
+t=$(tb); say "HT13 before: tables bridge/inet, rules clear/mark/iif/mark-drop = $t"
 for _ in 1 2; do q '/etc/init.d/firewall reload >/dev/null 2>&1' >/dev/null; sleep 3; done
 t2=$(tb); say "HT13 after 2 reloads: $t2"
-if [ "$(echo $t2 | wc -w)" != 4 ]; then inv "HT13: the tables could not be read [$(echo $t2)]"
-elif [ "$(echo $t2)" = "1 1 1 1" ]; then ok "HT13: after two reloads both tables present once, one rule each"
-else no "HT13: after two reloads tables bridge/inet, rules bridge/inet = [$(echo $t2)] (want 1 1 1 1)"; fi
+if [ "$(echo $t2 | wc -w)" != 6 ]; then inv "HT13: the tables could not be read [$(echo $t2)]"
+elif [ "$(echo $t2)" = "1 1 1 1 1 1" ]; then ok "HT13: after two reloads both tables present once, each of the 4 rules once"
+else no "HT13: after two reloads tables bridge/inet, rules clear/mark/iif/mark-drop = [$(echo $t2)] (want 1 1 1 1 1 1)"; fi
 f=$(qr 'nft list tables 2>/dev/null | grep -c "inet fw4"')
 if ! num "$f"; then inv "HT13: inet fw4 could not be read [$f]"; elif [ "$f" = 1 ]; then ok "HT13: inet fw4 present after the reloads"; else no "HT13: inet fw4 [$f] after the reloads"; fi
 # ---- HT22 dbus restart
