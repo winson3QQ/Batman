@@ -100,13 +100,15 @@ jobs:
         run: PY=python MIN_CHECKS=195 bash tests/vectors/219-protocol/ci-check.sh
       - name: squashfs-tools for signrel's image check (a real squashfs with and without T, #254 S5)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
-      - name: "#254 H4 host tools selftests (254-h4 §1.2) — peer (vectors + fake bridge), netobj, nodecert, blebridge, httprelay, benchstore, signrel (the test release signer)"
+      - name: "#254 H4 host tools selftests (254-h4 §1.2) — peer (vectors + fake bridge), netobj, nodecert, blebridge, gatt (prov-gatt-254 cases vs lax Reassemblers), gattjudge, httprelay, benchstore, signrel (the test release signer)"
         run: |
           cd tests/tools/peer
           python peer.py --selftest
           python netobj.py --selftest
           python nodecert.py --selftest
           python blebridge.py --selftest
+          python gatt.py --selftest
+          python gattjudge.py --selftest
           python httprelay.py --selftest
           python benchstore.py --selftest
           python signrel.py --selftest
@@ -154,6 +156,16 @@ jobs:
           sudo bash tests/prov-p1/prov-base-mask.sh scripts/node/prov-base-254.sh
           sudo bash tests/prov-p1/prov-base-stateset.sh scripts/node/prov-base-254.sh
           bash tests/prov-p1/prov-base-names.sh scripts/node/prov-base-254.sh
+      # docs/design/cfgsave-stage-enospc.md: a failed write, fsync or an aborted journal is never "saved". Its own step
+      # (!cancelled()) so a runner without dm-flakey fails HERE without skipping the loop-device tests above (review B-r2
+      # MINOR-1). CFGSAVE_REQUIRE_DM=1: no dm / dm-flakey = FAIL, not a skip.
+      - name: "cfgsave stage ENOSPC / EROFS / EIO (root, loop + device-mapper incl. dm-flakey)"
+        if: ${{ !cancelled() }}
+        run: |
+          F=feed/batman-provision/files
+          sudo modprobe dm_flakey || { sudo apt-get update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" && sudo modprobe dm_flakey; } || echo "::warning::dm_flakey not loadable on $(uname -r): the test FAILs below (CFGSAVE_REQUIRE_DM=1)"
+          sudo dmsetup targets
+          sudo CFGSAVE_REQUIRE_DM=1 PROV_SRC=$PWD/$F bash tests/prov-p1/cfgsave-stage-enospc.sh $F/usr/bin/batman-config-save
       - name: "#254 P1 Go unit tests (batman-prov helper)"
         uses: actions/setup-go@v5
         with:
