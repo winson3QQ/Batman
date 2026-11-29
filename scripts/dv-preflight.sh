@@ -66,7 +66,10 @@ if [ "$AB_MODE" = --destructive ]; then
 		       precheck; r=$?; rm -rf "$FI_TMP"; exit $r ) 2>&1 ); r=$?
 		[ $r = 0 ] && ok "P5 FI payload ${FI_PAYLOAD:-/opt/batdata/ota.tar.gz} == the build $n runs" || f "P5 FI payload on $n: $(grep -E 'ERR|FAIL' <<< "$o" | head -1)"
 	done
-	if [ -z "${DV_T263_KO:-}" ]; then f "P5 DV_T263_KO unset — halow-fi-263 would SKIP"
+	# a DV_ONLY run that does not select halow-fi-263 needs no module (the suite is SKIP "not selected" anyway, and
+	# such a run cannot exit 0 without ALLOW_SKIP=1); every other run still FAILs here without one
+	if [ -n "${DV_ONLY:-}" ] && ! printf '%s\n' halow-fi-263 | grep -Eqx "$DV_ONLY"; then ok "P5 DV_T263_KO not needed: halow-fi-263 not selected (DV_ONLY)"
+	elif [ -z "${DV_T263_KO:-}" ]; then f "P5 DV_T263_KO unset — halow-fi-263 would SKIP"
 	elif [ ! -f "$DV_T263_KO" ]; then f "P5 DV_T263_KO $DV_T263_KO missing"
 	else
 		tn=${DV_T263_NODE:-${BENCH_NODE:-}}

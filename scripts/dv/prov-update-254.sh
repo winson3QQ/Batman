@@ -490,11 +490,15 @@ arm_refuse(){
 	ud_ul "$VHEX"; if [ "$(code "$UDR")" = 0 ] && [ "$(f "$UDR" ok)" = true ]; then ok "step 0 / UD7 P: this provclient's update.check of V -> ok=true"; else no "update.check of V: [$UDR]"; fi
 	ud_lk "update.check of V"
 	# ---- UD7: eight refusals, each with the helper's why
-	local i k OLD
+	local i k OLD MINF
 	OLD=$(ls -d "$OUTS"/1.5.14-wsl.35+*/ekh-bcm2711 2>/dev/null | grep -v -e wbox -e dirty | head -1)
+	# min-from: one wsl number above the node's own (2026-11-28 on wsl.37: a fixed "wsl.37" was written for a wsl.36
+	# node and is satisfied by wsl.37 itself -> the row FAILed with ok=true); not derivable -> INVALID row below
+	MINF=$(sed -n 's/^\(1\.[0-9]*\.[0-9]*-wsl\.\)\([0-9]*\)[+].*/\1\2/p' <<< "$V_NOW" | awk -F. '{ n = $NF + 1; $NF = n; print }' OFS=.)
+	[ -n "$MINF" ] && say "UD7 min-from: --min-from $MINF (node $V_NOW)" || MINF=UNDERIVABLE
 	for k in "bad-sig|--bad-sig|11|S: does not verify against the endorsed key" "key-other|--key other|11|S: does not verify against the endorsed key" \
 		"serial-0|--unsafe-serial 0|11|E: payload is not {1: K 65 B, 2: serial >= 1}" "wrong-board|--wrong-board|3|payload for " \
-		"older|OLD|6|a downgrade from " "min-from|--min-from 1.5.14-wsl.37|4|needs " \
+		"older|OLD|6|a downgrade from " "min-from|--min-from $MINF|4|needs " \
 		"bootcfg|--bootcfg-sha $(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')|5|is not one this release allows" "unparsable|--unparsable-version|11|S: version unparsable"; do
 		IFS='|' read -r n o rs w <<< "$k"
 		if [ "$o" = OLD ]; then
@@ -633,10 +637,16 @@ ud_watch(){ local o
 	[ "$o" = "PG $UDW 1" ] || { inv "UD9 watcher ($1): pid $UDW is not a live group-leading watcher right after the start [$o]"; return 1; }
 	say "UD9 watcher $1: pid $UDW, journal line $UDWID"; return 0; }
 ud_watch_log(){ qr "tr -s ' ' < /opt/batdata/log/dv-ud9-$RUN.log 2>/dev/null | grep '^UD9-' | sed 's/ *\$//'"; }
-ud_watch_gone(){ local i; for i in $(seq 1 "${1:-30}"); do [ -z "$(qr "[ -d /proc/$UDW ] && tr '\\0' ' ' < /proc/$UDW/cmdline | grep -c ud9-watch")" ] && return 0; sleep 2; done; return 1; }
+# gone only on an explicit answer: an ssh that failed printed nothing, which read as "gone" before (2026-11-28)
+ud_watch_gone(){ local i o; for i in $(seq 1 "${1:-30}"); do o=$(qr "if [ -d /proc/$UDW ] && tr '\\0' ' ' < /proc/$UDW/cmdline | grep -q ud9-watch; then echo ALIVE; else echo GONE; fi"); [ "$o" = GONE ] && return 0; sleep 2; done; return 1; }
 ud_watch_done(){ local o; q "touch /tmp/run/batman-dv/$RUN/ud9.stop"
 	ud_watch_gone 30 || { no "the UD9 watcher $UDW did not exit"; return 1; }
-	o=$(pl undo-done "$UDWID"); grep -q "^UNDO-DONE $UDWID$" <<< "$o" || no "undo-done of the watcher line: $o"; }
+	o=$(pl undo-done "$UDWID"); grep -q "^UNDO-DONE $UDWID$" <<< "$o" || no "undo-done of the watcher line: $o"
+	# the next watcher of this run (kill -> cut) refuses an existing log ("log exists") and stops on a left ud9.stop:
+	# device run 2026-11-28 (the 04-role bench board) INVALID "pid … not a live group-leading watcher [GONE]". Print it (as pr_end) and clear.
+	o=$(qr "f=/opt/batdata/log/dv-ud9-$RUN.log; if [ -f \$f ]; then echo \"UD9LOG sha256=\$(sha256sum < \$f | cut -c1-64)\"; tr -s ' ' < \$f | grep -v '^ *\$' | sed 's/^/UD9LOG /'; rm -f \$f; fi; rm -f /tmp/run/batman-dv/$RUN/ud9.stop /tmp/run/batman-dv/$RUN/ud9.go; [ -e \$f ] || [ -e /tmp/run/batman-dv/$RUN/ud9.stop ] && echo UD9CLEAR no || echo UD9CLEAR ok")
+	grep '^UD9LOG ' <<< "$o" | while IFS= read -r l; do say "watcher log (removed before the next watcher): ${l#UD9LOG }"; done
+	grep -qx 'UD9CLEAR ok' <<< "$o" || no "the UD9 watcher's log / stop flag not cleared: $(echo $o)"; }
 ud_watch_obs_end(){ local l mac g=gone d
 	ud_watch_gone 30 || g=alive; l=$(ud_watch_log); say "UD9 observe: $l"
 	# no result line: say what is known (device run 2026-11-23 ud36c: an empty line, and a log removed as 4096 spaces)
@@ -677,9 +687,40 @@ ud_cut_wait(){ local t0 o rc
 		else UDCUTV=$(ud_cut_flow "$UDCUTL"); fi
 		[ "$UDCUTV" = wait ] && sleep 2
 	done
+	# the reset follows UD9-PRE-B within milliseconds, so a 2 s poll almost never reads PRE-B before the loss (device run
+	# 2026-11-28 on the 04-role bench board: "lost before UD9-PRE-B" although the node WAS reset, and the arm went on as if it was not).
+	# The p6 log keeps both lines across the reset: on a loss, wait for the node and decide from its boot and that log.
+	case "$UDCUTV" in "invalid the connection was lost before UD9-PRE-B"*)
+		ud_cut_after_lost "$1"
+		case $? in
+			0) UDCUTV=cut; UDCUTF=0; say "UD9 cut: FIRE + PRE-B read from the p6 log after the reset (boot $1 -> $(field "$PR_STATE" boot))" ;;
+			1) UDCUTV="invalid the connection was lost before UD9-PRE-B and the node answered in the same boot (not reset)" ;;
+			2) UDCUTV=cut; UDCUTF=1 ;;   # a new boot was seen but the node never became steady: pr_needs_person in the arm
+			3) UDCUTV="invalid the node was reset but the p6 log has no UD9-FIRE mode=cut + UD9-PRE-B [$(tr '\n' '|' <<< "$UDCUTL")]"; UDCUTF=0 ;;
+			*) UDCUTV=cut; UDCUTF=1 ;;   # no answer within 300 s: no node after the reset
+		esac ;;
+	esac
 	say "UD9 cut: $UDCUTV ($(tr '\n' '|' <<< "$UDCUTL"))"
-	[ "$UDCUTV" = cut ] && { pr_find 900 "$1"; UDCUTF=$?; }
+	[ "$UDCUTV" = cut ] && [ "$UDCUTF" = - ] && { pr_find 900 "$1"; UDCUTF=$?; }
 	return 0; }
+# ud_cut_after_lost <boot before the cut>: 0 reset + FIRE/PRE-B in the p6 log (pr_find done, lease re-acquired);
+#   1 the same boot answered (a real connection loss); 2 a new boot but pr_find failed; 3 reset, the log lacks the lines
+#   (pr_find done); 4 no answer within 300 s
+ud_cut_after_lost(){ local t0 o b
+	t0=$(mono)
+	while [ $(( $(mono) - t0 )) -lt 300 ]; do
+		o=$(timeout 15 ssh $SSHO root@$NODE "$ST" 2>/dev/null | tr -d '\r'); b=$(field "$o" boot)
+		if [ -n "$b" ] && [ "$(field "$o" mac)" = "$MAC" ]; then
+			[ "$b" = "$1" ] && return 1
+			pr_find 900 "$1" || return 2
+			o=$(qr "tr -s ' ' < /opt/batdata/log/dv-ud9-$RUN.log | grep '^UD9-'" | sed 's/ *$//')
+			[ -n "$o" ] && UDCUTL=$o
+			grep -q '^UD9-FIRE mode=cut' <<< "$o" && grep -q '^UD9-PRE-B' <<< "$o" && return 0
+			return 3
+		fi
+		sleep 5
+	done
+	return 4; }
 arm_kill(){
 	ud_begin 7200; PR_WROTE_B=1
 	local mac g l t0 b st bi s tr o
@@ -721,7 +762,7 @@ arm_kill(){
 
 arm_trial(){
 	ud_begin 14400; PR_WROTE_B=1
-	local b r o ul hv bs off1 off2 c0 c1 rec v; UD2OK=0
+	local b r o ul hv bs off1 off2 c0 c1 rec v m c; UD2OK=0
 	hv=$V_NOW
 	# 02 at the arm's start (read-only), and a mark in its log
 	UD02A=$(ud_02_state); UD02M="ud-$RUN-02"; qp "logger -t batman-dv-ud mark $UD02M" >/dev/null; say "02 at the start: $(tr '\n' '|' <<< "$UD02A")"
@@ -771,7 +812,14 @@ arm_trial(){
 	# (device run 2026-11-23 ud36d: UD2 FAILed, the node went back to A by back_to_a, and UD4 / UD1 ran anyway)
 	[ "${UD2OK:-0}" = 1 ] || { nj "UD4 / UD5 (i), UD5 (ii), UD1, UD10: NOT-RUN — prerequisite UD2 not met (not A committed at phase 6 after its revert)"; ud_trial_end; return; }
 	bs=$(qr 'cat /opt/batdata/state/bad-slot 2>/dev/null'); say "bad-slot after UD2: [$bs]"
-	off1=$(qr "grep -b 'TRIAL-REVERTED' /opt/batdata/log/autocommit.log | tail -1 | cut -d: -f1")
+	# UD2's own TRIAL-REVERTED line, bound to its trial boot, as a byte offset. busybox grep has no -b (device runs
+	# 2026-11-28 on the 04-role bench board: "grep: unrecognized option: b" -> always empty): awk sums the line lengths (ASCII log)
+	local u2b=$PR_LAND_BOOT i
+	for i in $(seq 1 24); do
+		off1=$(qr "awk -v p='TRIAL-REVERTED boot=$u2b ' 'index(\$0, p) { o = n; f = 1 } { n += length(\$0) + 1 } END { if (f) print o }' /opt/batdata/log/autocommit.log")
+		[ -n "$off1" ] && break; sleep 5
+	done
+	say "UD5 (i) P: UD2's TRIAL-REVERTED (boot $u2b) at byte [${off1}]"
 	# ---- UD4 (= UD5 i): a B that does not boot -> 6 + 18; B's boot evidenced by the PANIC record
 	if ud_gen badpayload bad.tar.gz && ud_manifest "$GENF" bad --allow-no-key; then
 		c0=$(qr 'ls /opt/batdata/crash 2>/dev/null')
@@ -807,7 +855,14 @@ arm_trial(){
 				ud_late_ring "UD1: the B trial boot, before the release"
 				o=$(QT=900 q "$(release_guarded "$PR_LAND_BOOT" B)" | tail -1); say "UD1 release: $o"
 				grep -q 'release: committed' <<< "$o" && ok "UD1: release: committed" || no "UD1: release [$o]"
-				pr_pc_place; r=$(ud_status); ud_phase "$r" 5 && ok "UD1 / UD5 (ii): phase 5" || no "UD1: after the commit [$r]"
+				# the commit itself rewrites /boot/autoboot.txt (batman-slot commit, B the default): the trial guard's
+				# baseline moves to the committed file (device run 2026-11-28 on the 04-role bench board: mtime = the COMMITTED second)
+				if grep -q 'release: committed' <<< "$o"; then
+					m=$(qr 'date -r /boot/autoboot.txt +%s'); c=$(qr "grep 'COMMITTED boot=$PR_LAND_BOOT ' /opt/batdata/log/autocommit.log | tail -1")
+					case "$m" in ''|*[!0-9]*) no "UD1: autoboot.txt mtime unreadable after the commit [$m]" ;; *) say "UD1: autoboot.txt rewritten by the commit ($c); trial guard baseline $PR_AB_MT -> $m"; PR_AB_MT=$m ;; esac
+				fi
+				# 4 -> 5 follows the commit asynchronously: a single read right after it saw 4 (device run 2026-11-28)
+				pr_pc_place; r=$(ud_poll 60 5); ud_phase "$r" 5 && ok "UD1 / UD5 (ii): phase 5" || no "UD1: after the commit, no phase 5 within 60 s [$r]"
 				[ -z "$(qr 'cat /opt/batdata/state/bad-slot 2>/dev/null')" ] && ok "UD5 (ii): bad-slot removed by the commit" || no "UD5 (ii): bad-slot still there"
 				ud_late_ring "UD1: the B boot, before back_to_a"
 				back_to_a && pr_pc_place && ud_g && { r=$(ud_status); ud_phase "$r" 0 - && ok "UD1: back on A, phase 0" || no "UD1: after back_to_a [$r]"; }

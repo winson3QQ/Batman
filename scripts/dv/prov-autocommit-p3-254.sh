@@ -25,13 +25,19 @@ PR_BASE=member
 pr_begin 2400 || { pr_result; exit 1; }
 SLOT=$(field "$(qr "$ST")" slot)
 dry(){	# <label>: one dry run (<= 180 s), prints the decision line; DRY = that line, DRYT = node s to the decision
-	local o
+	local o mk w
+	# a WARN of health_ok (warn_once) is logged from inside $(health_ok): in a dry run its echo lands in that capture,
+	# not on the run's stdout; logger still has it (batman-autocommit:67, 485-490; 2026-11-28 on the 04-role bench board AC6 "no WARN
+	# line"). So the syslog lines after a mark count too.
+	mk="acp3-$RUN-$1-$(date +%s%N)"; q "logger -t batman-dv mark $mk" >/dev/null
 	# each line stamped with node seconds since the start — the timed run of prov-ac-flap-254's old dry-run arm, moved
 	# here unchanged (#254 g4 §1): E-H5 #2 (254-h23 §22.6) = the time to the decision, canary included; AC1 reports it
 	o=$(QT=260 q "u=\$(cut -d. -f1 /proc/uptime); { AUTOCOMMIT_DRYRUN=1 AUTOCOMMIT_FORCE_TRIAL=1 AUTOCOMMIT_TIMEOUT=\$((u + 120)) batman-autocommit run 2>&1 & p=\$!; ( sleep 180; kill \$p 2>/dev/null ) & w=\$!; wait \$p; kill \$w 2>/dev/null; } | while IFS= read -r l; do echo \"+\$(( \$(cut -d. -f1 /proc/uptime) - u ))s \$l\"; done")
 	DRYT=$(sed -n 's/^+\([0-9]*\)s DRYRUN decision.*/\1/p' <<< "$o" | head -1)
 	o=$(sed 's/^+[0-9]*s //' <<< "$o")
 	DRY=$(grep -m1 'DRYRUN decision' <<< "$o"); DRYWARN=$(grep -c 'WARN' <<< "$o")
+	w=$(qr "logread | sed -n '/batman-dv: mark $mk\$/,\$p' | grep 'batman-autocommit' | grep -F 'WARN' | cut -c1-200")
+	[ -n "$w" ] && { echo "$w" | sed "s/^/    $1 (syslog): /"; DRYWARN=$((DRYWARN + $(grep -c . <<< "$w"))); }
 	echo "$o" | grep -E 'DRYRUN decision|WARN|revert|REVERT' | head -6 | cut -c1-180 | sed "s/^/    $1: /"
 	[ -n "$DRY" ] || inv "$1: no DRYRUN decision line within 180 s"
 }

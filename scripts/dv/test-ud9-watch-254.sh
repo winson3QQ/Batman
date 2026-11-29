@@ -119,4 +119,12 @@ mkproc 2000 dd of=/dev/null; printf '%s\0' sh "$T/scratch/batman-slot" write > "
 ( i=0; while [ $i -lt 400 ]; do i=$((i + 1)); printf 'pos:\t%s\n' $((i * 1048576)) > "$TR/proc/5001/fdinfo/1.t" && mv "$TR/proc/5001/fdinfo/1.t" "$TR/proc/5001/fdinfo/1"; sleep 0.02; done ) & wp=$!
 runw observe; kill $wp 2>/dev/null; wait $wp 2>/dev/null
 grep -qE "^UD9-OBS fd1=/dev/null pos=[0-9]+,[0-9]+,[0-9]+ sq=$SQ result=bad$" <<< "$LOGL" && ok "isdd matches the device probe's shape (sh <scratch>/batman-slot write | dd of=/dev/null): detected, result=bad" || no "probe shape: [$LOGL]"
+# busybox dd rewrites its argv ('=' -> NUL): the device's stream dd reads "dd of /dev/mmcblk0p4 bs 1M conv fsync"
+# (the 04-role bench board, wsl.37, 2026-11-28: the watcher never matched it, UD9 INVALID 3 of 3). Detected; busybox's clear_root still ignored.
+mkproc 2000 dd of /dev/mmcblk0p4 bs 1M conv fsync; go
+( i=0; while [ $i -lt 400 ]; do i=$((i + 1)); printf 'pos:\t%s\n' $((i * 1048576)) > "$TR/proc/5001/fdinfo/1.t" && mv "$TR/proc/5001/fdinfo/1.t" "$TR/proc/5001/fdinfo/1"; sleep 0.02; done ) & wp=$!
+runw observe; kill $wp 2>/dev/null; wait $wp 2>/dev/null
+grep -qE "^UD9-OBS fd1=/dev/mmcblk0p4 pos=[0-9]+,[0-9]+,[0-9]+ sq=$SQ result=ok$" <<< "$LOGL" && ! acted && ok "busybox argv (dd of /dev/x): the stream dd is detected, result=ok" || no "busybox argv stream: [$LOGL]"
+mkproc 2000 dd if /dev/zero of /dev/mmcblk0p4 bs 1M count 8; go; bump 2; runw kill
+grep -qx 'UD9-MISS timeout' <<< "$LOGL" && ! acted && ok "busybox argv: clear_root's dd (if /dev/zero) is ignored" || no "busybox clear_root dd: [$LOGL]"
 echo "test-ud9-watch: $P passed, $F failed"; [ $F = 0 ] && [ $P -gt 0 ]

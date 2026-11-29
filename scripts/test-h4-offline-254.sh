@@ -30,6 +30,8 @@ t "rollback guard + field-anchored slot match + lint" '^================ test-sl
 # #254 v1.6 group 4 §13.1 / §15: the role deadmen through the real cmd_dm_fire / cmd_recover, in a mount namespace
 t "role deadmen: a tryboot that will not clear -> no reboot, lease kept (namespace)" '^[1-9][0-9]* PASS / 0 FAIL$' bash "$REPO/scripts/dv/test-deadman-254.sh"
 t "restore / finish path (nodes.txt line, A found by MAC, finish NEEDS-PERSON)" '^================ test-restore: [1-9][0-9]* passed, 0 failed' bash "$REPO/scripts/dv/test-restore-254.sh"
+# the cabled node under test is 04 or 47 (DUT): each resolves to its own MAC / address, another board is still refused
+t "node under test 04 / 47 (DUT): own identity, wrong MAC refused" '^================ test-dut: [1-9][0-9]* passed, 0 failed' bash "$REPO/scripts/dv/test-dut-254.sh"
 # #254 g4 §1 / §2 / §16: the ac-flap P3 judge, the host-derived misc-* mutants (each FAILs its named case; CRLF /
 # work-tree / non-fitting patch / zero rows FAIL), wslx's retry of a WSL launcher failure only
 t "acflap_judge (P3 rule, synthetic inputs)" '^TEST-ACFLAP: [1-9][0-9]* passed, 0 failed$' bash "$REPO/scripts/dv/test-acflap-254.sh"

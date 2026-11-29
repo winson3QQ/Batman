@@ -66,7 +66,9 @@ isdd() {	# <pid>: rc 0 = the stream dd of a uid-0 batman-slot write, started aft
 	_p=$1; read -r _c < "$PROC/$_p/comm" 2>/dev/null || return 1; [ "$_c" = dd ] || return 1
 	set -- $(statf "$_p") || return 1; PP=$2; [ "${20:-0}" -gt "$MYST" ] 2>/dev/null || return 1
 	_cl=$(tr '\0' ' ' < "$PROC/$_p/cmdline" 2>/dev/null)
-	case "$_cl" in *if=/dev/zero*) return 1 ;; *of=/dev/*) ;; *) return 1 ;; esac
+	# busybox dd rewrites its argv while parsing ('=' -> NUL): cmdline reads "dd of /dev/x" (device run 2026-11-28 on
+	# the 04-role bench board, wsl.37: the stream dd was "dd of /dev/mmcblk0p4 bs 1M conv fsync", never matched by "of=/dev/") — both shapes
+	case " $_cl" in *" if=/dev/zero"*|*" if /dev/zero"*) return 1 ;; *" of=/dev/"*|*" of /dev/"*) ;; *) return 1 ;; esac
 	case "$(readlink "$PROC/$_p/fd/0" 2>/dev/null)" in pipe:*) ;; *) return 1 ;; esac
 	_pu=$(sed -n 's/^Uid:[[:space:]]*\([0-9]*\).*/\1/p' "$PROC/$PP/status" 2>/dev/null); [ "$_pu" = 0 ] || return 1
 	_pc=$(tr '\0' ' ' < "$PROC/$PP/cmdline" 2>/dev/null)

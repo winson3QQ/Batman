@@ -345,6 +345,23 @@ func fmtStatus(r cmap) string {
 				s += " trust=" + v
 			}
 		}
+		// key 15 "uci_staged" (node/status.go: the packages with a staged uci change): their names, so a reader can tell
+		// which package (prov-settings-254 ST13 "status key 15 names wireless"; until 2026-11-28 only the key was printed)
+		for _, e := range m {
+			if k, _ := e.k.(string); k == "uci_staged" {
+				var pk []string
+				if a, ok := e.v.([]any); ok {
+					for _, x := range a {
+						if p, ok := x.(string); ok && rePkg.MatchString(p) {
+							pk = append(pk, p)
+						} else {
+							pk = append(pk, "?")
+						}
+					}
+				}
+				s += " uci_staged=" + strings.Join(pk, ",")
+			}
+		}
 	}
 	// whole-team status (254-app-team-status §4.1): key 8 = this node's mesh address, key 9 = the peers it sees; bytes =
 	// the answer's CBOR size (§4.2: one provd reply is 8192 B). Absent keys print "-". Last on the line: older readers keep
@@ -354,6 +371,7 @@ func fmtStatus(r cmap) string {
 }
 
 var reTrust = regexp.MustCompile(`^(none|bad|[0-9a-f]{16})$`)
+var rePkg = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 
 // fmtDiagSummary renders diag-summary-resp {1: [* diag-item]} as "n=<count> items=id:level,…"
 func fmtDiagSummary(r cmap) string {

@@ -2,13 +2,14 @@
 # scripts/dv/prov-dv-254.sh — sourced by scripts/daily-validation.sh: the #254 H2 prov units as suites
 # (docs/design/254-h23-harness.md §4.4 order, §6.2). Each unit is its own script (scripts/dv/prov-<x>-254.sh) that ends
 # with "UNIT <name> PASS|FAIL|INVALID"; the suite passes only on PASS with no FAIL line (cl_judge).
-# 04-specific (MAC / peer 02 hard-coded in scripts/dv/prov-254.sh), like chain1-254.
+# Specific to the cabled node under test (DUT=04 default, or DUT=47: its MAC from bench-254.sh dut) with peer 02, like chain1-254.
 # 04's address: the bench store's membership log (bench-254.sh bench_ip: the last line of 04, a keep line), else the
 # pre-conversion fleet address (the units' MAC check refuses a wrong node). Read once per run.
 # shellcheck source=scripts/dv/bench-254.sh
 . "$(dirname "${BASH_SOURCE[0]}")/bench-254.sh"   # not $REPO: tests/dnode-block.sh sources this without it
-node04_ip(){ [ -n "${NODE04_IP:-}" ] || { NODE04_IP=$(bench_ip 04); NODE04_IP=${NODE04_IP:-10.41.1.3}; }; echo "$NODE04_IP"; }
-is_node04(){ [ "$1" = "$(node04_ip)" ]; }
+# "04" = the cabled node under test: DUT=47 is the board in its place (bench-254.sh dut); an unknown DUT gives no address
+node04_ip(){ local d; [ -n "${NODE04_IP:-}" ] || { d=$(dut addr) || return 1; NODE04_IP=$(bench_ip "${DUT:-04}"); NODE04_IP=${NODE04_IP:-$d}; }; echo "$NODE04_IP"; }
+is_node04(){ local a; a=$(node04_ip) && [ -n "$a" ] && [ "$1" = "$a" ]; }
 # A unit that hands 04 to a person (NEEDS-PERSON, $DIR/needs-person.txt) blocks every later prov unit of the run:
 # "FAIL blocked: DNODE …" (never a known failure, NEVER_KNOWN).
 PV_TOOLS=${DV_PROV_TEST:-$HOME/batman-dv-tools/prov-test}

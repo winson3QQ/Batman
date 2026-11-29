@@ -121,9 +121,9 @@ scripts/dv/prov-overlay-corrupt-254.sh	1	text	pr_find 900 "$b0" || { pr_abort "r
 scripts/dv/prov-overlay-wipe-254.sh	1	text	"PRE-FAILED SENT") pr_find 900 "$b0"; pr_abort "firstboot -y failed (the reboot was sent anyway)"; pr_result; exit 1 ;;
 scripts/dv/prov-overlay-wipe-254.sh	1	text	*) pr_abort "wipe + reboot refused [${o:-no answer}] — nothing wiped"; pr_result; exit 1 ;;
 scripts/dv/prov-overlay-wipe-254.sh	1	text	pr_find 900 "$b0" || { pr_abort "reboot after the wipe"; pr_result; exit 1; }
-scripts/dv/prov-sshkeys-cut-254.sh	1	text	[ "$(field "$w" p5new)" = 0 ] || inv "p5's authorized_keys was rewritten after the reboot, before the judgement"
+scripts/dv/prov-sshkeys-cut-254.sh	2	text	[ "$(field "$w" p5new)" = 0 ] || inv "p5's authorized_keys was rewritten after the reboot, before the judgement"
 scripts/dv/prov-sshkeys-cut-254.sh	1	allowlisted:deliberate power-loss proxy from the save wrapper (row 33)	cut) logger -t batman-dv \"dv-cut $RUN: sysrq instead of --save\"; echo b > /proc/sysrq-trigger; sleep 30 ;;
-scripts/dv/prov-sshkeys-cut-254.sh	1	text	pr_pc_place || fail_out "provclient after the reboot"
+scripts/dv/prov-sshkeys-cut-254.sh	2	text	pr_pc_place || fail_out "provclient after the reboot"
 scripts/dv/prov-update-254.sh	1	text	*UNCLEAN*) echo "INVALID UD4: UNCLEAN — A's own update.apply reboot left no shutdown marker: $1" ;;
 scripts/dv/prov-update-254.sh	1	text	else no "UD10b: reboot [$o] / node not found"; fi
 scripts/dv/prov-update-254.sh	1	text	r=$(ud_poll 120 0 23); ud_phase "$r" 0 23 && ok "UD10b: after the reboot 0 + 23" || no "UD10b: after the reboot [$r]"

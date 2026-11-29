@@ -137,7 +137,7 @@ if [ "${DV_PREFLIGHT:-on}" = off ]; then
   PF_BYPASS=1; echo "PREFLIGHT BYPASSED (DV_PREFLIGHT=off) — harness self-test only; this run will exit 1" | tee "$DIR/preflight.txt"
 else
   REPO="$REPO" BENCH_NODE="$BENCH_NODE" MESH_NODE="$MESH_NODE" OTS_NODE="${OTS_NODE:-$MESH_NODE}" DESTRUCTIVE_NODE="$DNODE0" \
-    IPERF_PEER="$IPERF_PEER" DV_T263_NODE="${DV_T263_NODE:-}" DV_T263_KO="${DV_T263_KO:-}" FI_PAYLOAD="${FI_PAYLOAD:-}" \
+    IPERF_PEER="$IPERF_PEER" DV_T263_NODE="${DV_T263_NODE:-}" DV_T263_KO="${DV_T263_KO:-}" FI_PAYLOAD="${FI_PAYLOAD:-}" DV_ONLY="$DV_ONLY" \
     AB_MODE="$AB_MODE" FEATURE_MODE="$FEATURE_MODE" BLE_PERIPH="$BLE_PERIPH" BLE_CENTRAL="$BLE_CENTRAL" \
     bash "$REPO/scripts/dv-preflight.sh" 2>&1 | tee "$DIR/preflight.txt"
   if [ "${PIPESTATUS[0]}" != 0 ]; then
@@ -195,19 +195,24 @@ suite tmp-trust-static   "no decision state / root-executed file in world-writab
 
 # 2d. No hardware needed: the #254 PR-H1 harness self-tests (stub ssh / simulated node). Under Git Bash a
 #     //wsl.localhost repo is tested inside its distro (as tmp-trust above); a hang is a FAIL (timeout).
-self_test() { local d p
+#     self_test --root <script>: the script is written to run as root (test-h4-offline-254: namespaces, the
+#     provclient black-box drops to uid 471, `asowner` for the go tests); without root it FAILs that row, never
+#     skips it (2026-11-28 wsl.37: the WSL user ran it -> "provclient black-box needs root", 27 / 1). Under Git
+#     Bash: `wsl.exe -u root` (no password); elsewhere: root already, or `sudo -n`, or the script's own FAIL.
+self_test() { local d p u=() s=()
+  [ "$1" = --root ] && { shift; u=(-u root); [ "$(id -u)" = 0 ] || ! sudo -n true 2>/dev/null || s=(sudo -n); }
   case "$(uname -o 2>/dev/null)" in
     Msys) if command -v wsl.exe >/dev/null 2>&1; then case "$REPO" in //wsl.localhost/*)
             d=${REPO#//wsl.localhost/}; p=/${d#*/}; d=${d%%/*}
-            echo "MSYS: delegated to WSL distro $d, repo $p"
-            timeout 900 wsl.exe -d "$d" -- bash -c "cd '$p' && bash scripts/$1"; return ;;
+            echo "MSYS: delegated to WSL distro $d${u:+ as root}, repo $p"
+            timeout 900 wsl.exe -d "$d" "${u[@]}" -- bash -c "cd '$p' && bash scripts/$1"; return ;;
           esac; fi ;;
   esac
-  timeout 900 bash "$REPO/scripts/$1"; }
+  timeout 900 "${s[@]}" bash "$REPO/scripts/$1"; }
 suite harness-preflight "dv-preflight negative controls: every misconfiguration FAILs for its own reason (stub ssh, #254 PR-H1 N9)" "self_test test-dv-preflight.sh"
 suite harness-ble-254 "BLE judges offline: settings tokens, btmon judge, pairing verdicts, RPA judge good + bad runs (#254 PR-H1 N10)" "self_test test-dv-ble-254.sh"
 suite harness-bt-uart-305 "#305 judges offline: gate, serial counters, sysfs sequences, kmsg window, settings, flip verdicts — good AND bad cases" "self_test test-dv-bt-uart-305.sh"
-suite harness-h4-254 "#254 H4 offline: undo executor (namespace), judges with bad-log cases, host tools selftests (peer / netobj / nodecert / blebridge / httprelay / benchstore)" "self_test test-h4-offline-254.sh"
+suite harness-h4-254 "#254 H4 offline: undo executor (namespace), judges with bad-log cases, host tools selftests (peer / netobj / nodecert / blebridge / httprelay / benchstore)" "self_test --root test-h4-offline-254.sh"
 chk_addr_defer_254() {     # tier A, read-only: scripts/node/addr-defer-254.sh on every committed node given
   local n r=0 o
   for n in "$@"; do

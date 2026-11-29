@@ -26,8 +26,10 @@ set -u
 # shellcheck source=scripts/dv/bench-254.sh
 . "$(dirname "${BASH_SOURCE[0]}")/bench-254.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/slot-guard-254.sh"   # rb_guarded: every rollback checks boot / slot / trial on the node
-[ -n "${NODE:-}" ] || NODE=$(bench_ip 04); [ -n "${PEER:-}" ] || PEER=$(bench_ip 02)
-NODE=${NODE:-10.41.1.3}; PEER=${PEER:-10.41.1.1}; MAC=${MAC:-88:a2:9e:b5:6c:89}
+# DUT (bench-254.sh dut): which cabled board is "04" here — 04 (default) or 47; anything else is refused
+DUT=${DUT:-04}; DUTMAC=$(dut mac) || { echo "FAIL DUT=[$DUT] is not a bench node under test (04 or 47)"; exit 2; }
+[ -n "${NODE:-}" ] || NODE=$(bench_ip "$DUT"); [ -n "${PEER:-}" ] || PEER=$(bench_ip 02)
+NODE=${NODE:-$(dut addr)}; PEER=${PEER:-10.41.1.1}; MAC=${MAC:-$DUTMAC}
 PEERMAC=${PEERMAC:-a8:dd:9f:4d:c7:60}   # 02's mesh interface (wlh0): the neighbour must be 02, not any node (review A-m6 / B-m5); pr_begin checks it on 02
 REPO=${REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
 PR_OUT=${PR_OUT:-//wsl.localhost/Ubuntu-24.04/home/yello/out}; PR_OUT_WSL=${PR_OUT_WSL:-/home/yello/out}
@@ -599,7 +601,17 @@ pr_release(){
 pr_undo_first(){ local o
 	if o=$(pl renew "${PR_UNDO_BUDGET:-1200}") && grep -q '^ARMED' <<< "$o"; then
 		o=$(QT=$(( ${PR_UNDO_BUDGET:-1200} + 60 )) pl undo); grep -qx 'UNDO undo_run host end rc=0' <<< "$o" && return 0
-		no "undo before the restore: $(grep -E '^UNDO (FAIL|CRIT|NEEDS|left)' <<< "$o" | tr '\n' '|')"; return 1
+		# a unit that placed an upper helper (pr_upper_helper: overlay /usr/bin/batman-provhelper, removed only by
+		# pr_restore) runs that mutant until the restore, so the journal's seg1 "back to the release helper" cannot hold
+		# before it (2026-11-29 wsl.37, powerloss-txn2-neg-b: every product verdict PASS, then this line). Accepted ONLY
+		# when that is the sole failure AND the running helper is byte-for-byte the placed mutant; anything else FAILs.
+		local f h
+		f=$(grep -E '^UNDO (FAIL|CRIT|NEEDS|left)' <<< "$o")
+		if [ -n "${PR_UPPER_SHA:-}" ] && [ "$(grep -c . <<< "$f")" = 1 ] && grep -qE '^UNDO FAIL seg1 helper \(pid [0-9]+\) is not the release helper$' <<< "$f"; then
+			h=$(qr 'p=$(pidof batman-provhelper | awk "{print \$1}"); [ -n "$p" ] && sha256sum < /proc/$p/exe | cut -c1-64')
+			[ "$h" = "$PR_UPPER_SHA" ] && { say "undo before the restore: the running helper is the placed upper mutant (${h:0:16}), removed by the restore — the only journal failure"; return 0; }
+		fi
+		no "undo before the restore: $(tr '\n' '|' <<< "$f")"; return 1
 	fi
 	no "lease gone before the undo — the deadman takes over: $(echo $o)"; return 1
 }
@@ -808,6 +820,7 @@ pr_helper_push(){
 pr_upper_helper(){	# <variant>
 	local o; pr_helper_push "$1" || return 1
 	o=$(pw upper-helper "$1" "$HF_SHA"); say "$o"; grep -q '^UPPER-HELPER' <<< "$o" || { no "upper-helper $1: $o"; return 1; }
+	PR_UPPER_SHA=$HF_SHA	# pr_undo_first: this mutant is the running helper until pr_restore removes the upper file
 	ok "upper helper $1 placed"; return 0
 }
 pr_push_helper(){	# <variant>[:killpoint=<p>]
