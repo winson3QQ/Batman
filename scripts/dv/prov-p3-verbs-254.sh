@@ -23,6 +23,7 @@ update.prepare:UD8
 update.apply:UD1
 bulk.open:UP1
 bulk.close:UP9"
+V16_MOVED="diag.summary diag.read"
 pr_begin 900 || { pr_result; exit 1; }
 pr_keys && pr_pc_place || { pr_abort "provclient"; pr_result; exit 1; }
 V_NOW=$(field "$(qr "$ST")" ver)
@@ -39,6 +40,9 @@ for vr in $VERBS; do	# not `while read` over a here-string: the ssh calls inside
 	r=$(pr_pc owner.pem -- verb "$verb" | grep "^RESULT $verb code=")
 	c=$(sed -n 's/.* code=\([0-9]*\).*/\1/p' <<< "$r")
 	l=$(qr "logread | grep -F 'batman-provhelper' | grep -F 'verb $verb refused' | tail -1")
+	# diag.summary / diag.read (S4 diagnosis over BLE) left v1.6 for #255 (v1.6 split 2026-11-21, #254 L31 / L48): their
+	# absence is not judged here (it is #255's row), their presence still is a PASS
+	case " $V16_MOVED " in *" $verb "*) case "$l" in *"unknown verb"*) nj "$rows: $verb not in the helper — moved to #255 (v1.6 split 2026-11-21), not a v1.6 row"; continue ;; esac ;; esac
 	case "$c:$l" in
 		*":"*"unknown verb"*) no "$rows: $verb E_UNSUPPORTED (the helper has no such verb: code $c, '$(sed 's/.*refused: //' <<< "$l" | cut -c1-60)')"; old=$((old + 1)) ;;
 		0:*) ok "$rows: $verb exists (code 0 for a bare call)"; new=$((new + 1)) ;;

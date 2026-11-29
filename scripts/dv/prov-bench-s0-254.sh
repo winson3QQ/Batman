@@ -8,6 +8,8 @@
 #                                                                overlay goes), try it, come back to B
 #   bash scripts/dv/prov-bench-s0-254.sh toa <04|02>             a kept node on B, after slota: make A the committed
 #                                                                slot (the prov units' base state is "A committed")
+#   <04|02> also 47 (the cabled board in 04's place). slota / toa 02 need DUT=<04|47>: the cabled node whose pass of
+#   the same mode with V lets 02 go (no default: an old pass of a board that left the bench must not open it)
 # toa: the prov units (prov-254.sh pr_p9, chain1, brewrite, ~130 places) start from A committed and go to B and back,
 # so the base state moves to A. It is slota with another last step: the healthy, HELD trial on A is committed with
 # `batman-autocommit release --wait` (as fresh's step 2 and prov-254.sh pr_normalise do) instead of being left. A trial
@@ -77,7 +79,9 @@ MODE=${1:-}
 case "$MODE:${2:-}" in
 	fresh:04|unclaimed:04|restore:04|slota:04|toa:04) NODE=10.41.1.3; MAC=88:a2:9e:b5:6c:89; MDNS=BCM2711-6c89.local ;;
 	fresh:02|unclaimed:02|restore:02|slota:02|toa:02) NODE=10.41.1.1; MAC=d8:3a:dd:f8:45:d7; MDNS=BCM2711-45d7.local ;;   # eth0 address read on 02, 2026-11-06
-	*) echo "usage: $0 fresh <04|02> | unclaimed <04|02> | restore <04|02> <run> | slota <04|02> | toa <04|02>"; exit 2 ;;
+	# 47: the cabled board that took 04's place (2026-11-27); NODE = its legacy A's address, where restore looks first
+	fresh:47|unclaimed:47|restore:47|slota:47|toa:47) NODE=10.41.167.12; MAC=d8:3a:dd:f8:47:ee; MDNS=BCM2711-47ee.local ;;
+	*) echo "usage: $0 fresh <04|02|47> | unclaimed <04|02|47> | restore <04|02|47> <run> | slota <04|02|47> | toa <04|02|47>"; exit 2 ;;
 esac
 # IP=<address>: the node's present address when it is not the default one (2026-11-08: 04 left as a hybrid legacy at its
 # openmanetd address, not 10.41.1.3); a wrong address stops at step 0's MAC check, nothing written. fresh / slota / toa:
@@ -164,6 +168,11 @@ if [ "$MODE" = restore ]; then
 	SNAPST=$(fq "if [ -e $D/snap/state/prov-state ]; then awk 'NR==1 {print \$3}' $D/snap/state/prov-state; elif [ -e $D/snap/state/prov-state.absent ]; then echo absent; fi")
 	restore_nodes_line "$SNAPST" "$NN" "$RUN" x >/dev/null || { say "the snapshot's prov state is [$SNAPST] (not member / legacy / unclaimed / claimed / absent) — nothing written"; exit 1; }
 	say "snapshot prov state: $SNAPST"
+	# a keep line with from=member (fresh FROM_MEMBER=1): the snapshot's membership is another network's, so the node
+	# leaves N0 here: "restored=" as for a legacy snapshot
+	if [ "$SNAPST" = member ] && wsl_ grep -q "^node=$NN run=$RUN .* from=member\$" $BENCH/nodes.txt 2>/dev/null; then
+		SNAPST_LOG=member-of-another-network; say "keep line $RUN has from=member: the restore leaves N0"
+	fi
 	# the legacy A answers at $NODE with its old host key; known_hosts may hold the kept slot's key for that address
 	ssh-keygen -R "$NODE" >/dev/null 2>&1; SSHO="$SSHO -o StrictHostKeyChecking=accept-new"
 	P1_0=$(fq "cat $D/p1.list"); [ "$(echo "$P1_0" | wc -l)" -ge 5 ] || { say "the snapshot's p1 list is unreadable"; exit 1; }
@@ -173,6 +182,7 @@ if [ "$MODE" = restore ]; then
 	if restore_all "restore $RUN"; then [ "$fails" = 0 ] && RESULT="PASS — $NN restored to the $SNAPST state of $RUN" || RESULT="RESTORED WITH $fails FAIL"
 		# the membership log follows the snapshot (also when only the B rewrite failed): a member snapshot stays on N0
 		NLINE=$(restore_nodes_line "$SNAPST" "$NN" "$RUN" "$(date +%F)")
+		[ "${SNAPST_LOG:-}" = member-of-another-network ] && NLINE=$(restore_nodes_line legacy "$NN" "$RUN" "$(date +%F)")
 		if [ -z "$NLINE" ]; then
 			# a member A that came back at another address (a_back moved NODE): its keep line follows (round 6 B-MINOR-6)
 			last=$(wsl_ cat $BENCH/nodes.txt 2>/dev/null | tr -d '\r' | awk -v me="node=$NN" '$1 == me { l = $0 } END { print l }')
@@ -189,7 +199,11 @@ fi
 if [ "$MODE" = slota ] || [ "$MODE" = toa ]; then
 	PH=slota-pre; MJ='. /usr/lib/batman/meshjoin.sh; meshjoin_sample; echo "plink=$MJ_PLINK bat=$MJ_BAT"; meshjoin_joined && echo joined=y'
 	payver
-	if [ "$NN" = 02 ]; then [ "$(wsl_ grep -c "^node=04 $MODE=PASS v=$V " $BENCH/$MODE.txt 2>/dev/null | tr -d '\r')" -ge 1 ] 2>/dev/null || { say "$MODE 02 runs only after $MODE 04 passed with $V (no such line in $BENCH/$MODE.txt)"; exit 1; }; fi
+	# the cabled node first: the one on the bench NOW (DUT: 04, or 47 in its place) — a pass of a board that is gone
+	# proves nothing about this bench (review 2026-11-27 M1). DUT is required here, no default (round 2 N1): slota / toa
+	# 02 need DUT=04 or DUT=47 named on the command line
+	if [ "$NN" = 02 ]; then CAB=${DUT:-}; case "$CAB" in 04|47) ;; *) say "$MODE 02: give DUT=<04|47> (the cabled node that passed $MODE first), got [$CAB]"; exit 2;; esac
+		[ "$(wsl_ grep -c "^node=$CAB $MODE=PASS v=$V " $BENCH/$MODE.txt 2>/dev/null | tr -d '\r')" -ge 1 ] 2>/dev/null || { say "$MODE 02 runs only after $MODE $CAB (DUT) passed with $V (no such line in $BENCH/$MODE.txt)"; exit 1; }; fi
 	SEEN="${IP:-} $(wsl_ grep "^node=$NN " $BENCH/nodes.txt 2>/dev/null | tr -d '\r' | sed -n 's/.* ip=\([0-9.]*\) .*/\1/p' | tail -1)"
 	wait_find 300 "slot=B ver=$V trial_rc=1 " || { say "$NN not found on B committed $V (tried:$SEEN; give IP=<address>)"; wait_find 120 "ver=$V " && say "it is here: $FOUND_STATE"; exit 1; }
 	s=$FOUND_STATE; say "$NN at $FIP ($FOUND_HOW): $s"; B0=$(bootof "$s")
@@ -360,6 +374,15 @@ case "$s" in "mac=$MAC slot=A ver=$V trial_rc=1 dt_try="*" hold=[] held=0 badslo
 a=$(q "awk -v b=\$(cat /proc/sys/kernel/random/boot_id) '\$1==b {print \"ps=\" \$2 \"/\" \$4}' /opt/batdata/state/prov-state; batman-config-save --check >/dev/null 2>&1; echo check_rc=\$?; echo dirty=[\$(cat $DIRTY 2>/dev/null)] undo=\$(ls /opt/batdata/state/dv-undo 2>/dev/null | wc -l)")
 # unclaimed (the app's claim test, 2026-11-09): A may be a member too — chain1 makes the same fresh B from a member A
 a1=$(echo $a); [ "$MODE" = unclaimed ] && a1=${a1/ps=helper\/member/ps=helper\/legacy}
+# FROM_MEMBER=1 (fresh only, 2026-11-28): A is a member of ANOTHER network (the app's), not N0. The snapshot then holds
+# that membership; the keep line says from=member so that `restore` writes "restored=" (the node left N0) although
+# the snapshot's prov state is member. A member of N0 itself is refused (its restore would return it to N0).
+FROMM=""
+if [ "$MODE" = fresh ] && [ "${FROM_MEMBER:-0}" = 1 ]; then
+	n0m=$(q "[ \"\$(uci -q get wireless.default_radio1.mesh_id)\" = bench-n0 ] && echo n0=y || echo n0=n")
+	case "$(echo $a1) $n0m" in *"ps=helper/member"*" n0=n") a1=${a1/ps=helper\/member/ps=helper\/legacy}; FROMM=" from=member"; say "A is a member of another network (not N0): FROM_MEMBER=1" ;;
+		*"ps=helper/member"*) say "FROM_MEMBER=1 but A is on N0 already ($n0m): refused"; exit 1 ;; esac
+fi
 say "A: $(echo $a)"; case "$a1" in *"ps=helper/legacy"*"check_rc=0"*"dirty=[] undo=0"*) ;; *) say "A is not a healthy legacy node, or a dirty flag / undo journal is present (a dirty flag left by a restore whose B rewrite failed: check the node, then sh $BASE/prov-base-254.sh finish <the flag's first word> on it)"; exit 1;; esac
 [ "$VB" = "$V" ] || [ "$(q "$PROT")" = "protA=[$V] protB=[$V]" ] || { say "a VB run wants both slots on V now (restore allows exactly protB $V -> $VB): $(q "$PROT")"; exit 1; }
 [ "$(q "sha256sum < $PAYB | cut -c1-64")" = "$PSHAB" ] || { say "payload sha ($PAYB)"; exit 1; }
@@ -538,7 +561,7 @@ SN=$(echo "$o" | sed -n 's/.* sn=\([^ ]*\) .*/\1/p')
 if [ "$HAVEN0" = n ]; then wsl_ mv $N0.pending $N0 && wsl_ mv $N0.cfg.pending $N0.cfg && [ "$(wsl_ stat -c %a $N0 | tr -d '\r')" = 600 ] && ok "N0 kept in the bench store (0600)" || no "N0 not promoted in the bench store: $N0.pending / $N0.cfg.pending hold it"; fi
 ssh-keygen -R "$FIP" >/dev/null 2>&1; hk=$(timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=6 -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i "$LABKEY" root@"$FIP" 'cat /sys/class/net/eth0/address' 2>/dev/null | tr -d '\r')
 [ "$hk" = "$MAC" ] && ok "known_hosts: $FIP re-pinned (the node there has eth MAC $MAC)" || no "known_hosts: could not re-pin $FIP [$hk]"
-printf 'node=%s run=keep-%s date=%s ip=%s mac=%s sn=%s version=%s\n' "$NN" "$RUN" "$(date +%F)" "$FIP" "$MAC" "$SN" "$V" | wsl_ bash -c "umask 077; cat >> $BENCH/nodes.txt"
+printf 'node=%s run=keep-%s date=%s ip=%s mac=%s sn=%s version=%s%s\n' "$NN" "$RUN" "$(date +%F)" "$FIP" "$MAC" "$SN" "$V" "$FROMM" | wsl_ bash -c "umask 077; cat >> $BENCH/nodes.txt"
 [ "$(wsl_ grep -c "run=keep-$RUN " $BENCH/nodes.txt | tr -d '\r')" = 1 ] && ok "nodes.txt has this run" || no "nodes.txt was not written"
 say "$NN is a claimed member of N0 at $FIP (was $NODE); $(fq "$ST")"
 [ "$fails" = 0 ] && RESULT="PASS — $NN at $FIP sn $SN, way back: restore $NN keep-$RUN" || RESULT="KEPT WITH $fails FAIL (way back: restore $NN keep-$RUN)"

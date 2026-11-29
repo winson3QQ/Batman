@@ -101,11 +101,22 @@ else no "SD6: the other node ($PEERMAC) is not a mesh neighbour of $NODE: the te
 # ---- SD4 the bundle
 r=$(pr_pc h0.pem -- diag-bundle "$H0" | grep '^RESULT diag.bundle'); say "SD4: $r"
 H=$(f "$r" handle)
-if [ "$(code "$r")" = 0 ] && [ -n "$H" ]; then
+# the P3 diag.bundle (background tar + a handle, read by diag.read: 254-p3-impl §278) left v1.6 for #255 with diag.read
+# (v1.6 split 2026-11-21, #254 L48): a v1.6 helper still answers the v1.5 inline text (F14, node.go "diag.bundle":
+# cbor.M(1, DiagBundle()) = "=== halow-status ..."; 2026-11-28 on the 04-role bench board). Key 1 holding that text is not a handle.
+if [ "$(code "$r")" = 0 ] && [ "${H#3d3d3d20}" != "$H" ]; then
+	nj "SD4: diag.bundle answers the v1.5 inline text (F14, $(( ${#H} / 2 )) B), not a handle — the P3 bundle and diag.read moved to #255 (v1.6 split 2026-11-21)"
+elif [ "$(code "$r")" = 0 ] && [ -n "$H" ]; then
 	ok "SD4: diag.bundle code 0, handle $H"
 	# the bytes stay on the node: provclient (uid 471 after its drop) writes them into $PCD/out (471:471 0700, tmpfs)
 	q "mkdir -m 0700 $PCD/out && chown 471:471 $PCD/out" >/dev/null
 	r2=$(pr_pc h0.pem PROVCLIENT_TIMEOUT_S=300 -- diag-read "$H0" "$H" "$PCD/out/diag.bin" | grep '^RESULT diag.read'); say "SD4: $r2"
+	# diag.read (the S4 bundle over BLE) left v1.6 for #255 (v1.6 split 2026-11-21, #254 L48): a helper without the
+	# verb is not judged here; the handle above (diag.bundle) still is
+	l=$(qr "logread | grep -F 'batman-provhelper' | grep -F 'verb diag.read refused' | tail -1")
+	if [ "$(code "$r2")" = 20 ] && grep -q 'unknown verb' <<< "$l"; then
+		nj "SD4: diag.read not in the helper — moved to #255 (v1.6 split 2026-11-21), the read and the content checks are #255's"
+	else
 	tot=$(f "$r2" total); got=$(f "$r2" bytes)
 	[ "$(code "$r2")" = 0 ] && [ "${got:-0}" -gt 65536 ] && [ "$got" = "$tot" ] && ok "SD4: read to the end, $got bytes (> 64 KiB)" || no "SD4: diag.read code $(code "$r2") total [$tot] bytes [$got] (want code 0, bytes = total > 65536)"
 	x=$(qr "f=$PCD/out/diag.bin; [ -s \"\$f\" ] || { echo nofile; exit 0; }; echo \"tar=\$(tar -tf \"\$f\" 2>/dev/null | grep -c '^etc/config/')\"; k=\$(uci -q get wireless.default_radio0.key); m=\$(uci -q get wireless.default_radio1.key); echo \"ap_in=\$([ -n \"\$k\" ] && grep -cF -- \"\$k\" \"\$f\") mesh_in=\$([ -n \"\$m\" ] && grep -cF -- \"\$m\" \"\$f\")\"; rm -f \"\$f\"")
@@ -113,6 +124,7 @@ if [ "$(code "$r")" = 0 ] && [ -n "$H" ]; then
 	case "$(echo $x)" in nofile) inv "SD4: no bundle file to inspect ($PCD/out/diag.bin empty or missing)";;
 		*) [ "$(f "$x" tar)" -ge 1 ] 2>/dev/null && ok "SD4: the bytes are a tar with /etc/config entries ($(f "$x" tar))" || no "SD4: not a tar with /etc/config entries: $(echo $x)"
 		   [ "$(f "$x" ap_in)" = 0 ] && [ "$(f "$x" mesh_in)" = 0 ] && ok "SD4: neither the AP passphrase nor the mesh key is in the bundle" || no "SD4: a secret is in the bundle: $(echo $x)";; esac
+		fi
 else no "SD4: diag.bundle code $(code "$r") handle [$H] (want 0 + a handle): [$r]"; fi
 pr_end
 pr_result

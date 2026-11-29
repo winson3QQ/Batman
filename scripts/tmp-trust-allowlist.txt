@@ -15,6 +15,7 @@ scripts/depersonalise.sh	dbFile: /tmp/run/openmanetd\.db	openmanetd (root) SQLit
 # --- #254 P3 S5 §3.8.2: provd's upload tmpfs (uid 471 writes the upload; root only takes it over after checks) ---
 feed/batman-prov/src/provstore/exec.go	^const BulkDir = "/tmp/run/batman-provd-bulk"$	the one literal: a tmpfs root mounts (init) under root-only /tmp/run before the jail; the helper opens it O_NOFOLLOW, requires fstatfs tmpfs + its own mount point, then unlinks / chowns / leases the file before reading it
 feed/batman-prov/files/batman-provd*.init	^BDIR=/tmp/run/batman-provd-bulk$	the init (root) mounts the tmpfs there: never stacked, never through a symlink, mode 0700 provd; only then put rw into provd's jail (not mounted = not in the jail, the helper refuses bulk.open)
+scripts/dv/prov-update-254.sh	^BULK=/tmp/run/batman-provd-bulk/payload$	prov-update-254 (#254 v1.6 g4 PR B) plays provd: the upload is written and read ONLY as uid 471 through provclient exec; root only lists it with ls -ln (an lstat, never an open), so a FIFO or symlink planted there can never hang or redirect a root process
 # --- uci's save dir /tmp/.uci: made root 0700 by base-files /etc/init.d/boot (START=10, `mkdir -p /tmp/.uci; chmod 0700`,
 # firmware-2710 package/base-files/files/etc/init.d/boot:31-32) before any non-root daemon starts; 04 read-only probe
 # 2026-11-11: root 0700, mtime = boot time. Both readers check root 0700 + not a symlink first and count anything else
@@ -162,3 +163,8 @@ scripts/dv/prov-settings-254.sh	^x=\$\(qr .nz\(\)\{ \[ -s /tmp/\.uci/wireless \]
 scripts/dv/prov-settings-254.sh	grep -h '\^ssid=' /tmp/run/hostapd-\*\.conf	ST4: reads the ssid hostapd runs from its config under root-only /tmp/run (0644 by hostapd, F34); an observation, never a write
 scripts/dv/test-deadman-254.sh	(/tmp|/opt)	offline test: runs only inside its own mount namespace with fresh tmpfs over /tmp and /opt (asserted at :25-31 before anything is written); nothing runs on a node
 scripts/dv/test-pr02-254.sh	/tmp/run/batman/cfgsave-mnt\.y	offline test: the product cfgsave mount path as fixture text (expected p5-restore output); nothing runs on a node
+# --- #254 prov-gatt-254 (PR #435): read-only probes and the deadman's scratch removal ---
+scripts/dv/prov-gatt-254.sh	/var/lib/bluetooth	read-only listing of bluetoothd's root-0700 store (bond / device-dir counts); nothing is written there
+scripts/dv/prov-gatt-254.sh	in /tmp/run/batman-dvpc\.\*\)	case pattern on readlink /proc/<pid>/exe (btmon run from a harness provclient dir); a match is only printed, /tmp/run is root-only
+scripts/dv/prov-gatt-254.sh	/tmp/run/batman-provd-test	existence test / INFO text only (the prov_test frame-socket dir, root-made under root-only /tmp/run); never read or written
+scripts/node/prov-lease-254.sh	"/tmp/run/batman-dvpc\.\$1"	deadman scratch removal: one exact path of a validated run id under root-only /tmp/run; a symlink is removed as a link, never followed
