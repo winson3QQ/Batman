@@ -54,7 +54,7 @@ A/B 的救援是分層的:Pi 提供 tryboot 一次性旗標,也就是「再重�
 
 ## 2. 一棵樹、一個版本號
 
-- 兩塊板都從 firmware fork(`winson3QQ/firmware`)的 **`build-3aplus`** 分支 build。舊的 `build-108-batman` 已刪除(2026-10-05);它的 commit 全部都在 `build-3aplus` 歷史裡,最後的 head 留了 tag `fw-build-108-final`(`98e598be`)。
+- 兩塊板都從 firmware fork(`winson3QQ/firmware`)的 **`main`** 分支 build(2026-11-29 前叫 `build-3aplus`,該分支暫留、不再推;Pi 3A+ 同日停止開發,只保留能 build,不再驗證)。舊的 `build-108-batman` 已刪除(2026-10-05);它的 commit 全部都在 `main` 歷史裡,最後的 head 留了 tag `fw-build-108-final`(`98e598be`)。
 - **同一個 commit 出兩個 image,版本號相同**;板子是另一個欄位。版本字串規則見 `docs/VERSIONS.md`:`<M>.<m>.<p>-<channel>.<n>+<feed7>.fw<fw7>`。
 - `/etc/batman-build` 由 firmware fork 的 `scripts/stamp-batman-build.sh` **在 build 時產生**,不再手動維護;它寫入 `BATMAN_BOARD` 和 `BATMAN_DIRTY`。build 完之後,`build-board.sh` 會從 rootfs 抽出戳記,斷言 board 與兩個 commit 都對。
   - **image 裡沒有戳記就永遠無法 commit**:`batman-autocommit` 把缺 `/etc/batman-build` 視為不健康,每次 OTA 都會被 revert。所以 CI 和本機 build 都必須產生戳記。
@@ -176,7 +176,7 @@ S5-D 觀察中(manet02,2026-10-02):1.5.0 的兩次開機各出現一次 HaLow SP
 - 開機檔要複製到 FAT(boot 分割、p7)時不要用 `cp -a`:FAT 沒有擁有者,非 root 擁有的檔案會出現 "failed to preserve ownership",在 `set -e` 下整個建卡就中止。`build-ab-image.sh` 已改用 `cp -r --preserve=mode,timestamps`。
 - WSL 沒有 udev:`losetup -P` 之後,loop 的分割節點(`/dev/loopNpX`)是非同步出現的。`build-ab-image.sh` 現在最多等 10 秒;曾經有一次 Pi 3 建卡因為這樣失敗,重跑就過。
 
-- WSL:`wsl bash -c '...'` 會吃掉 `$變數`,一律寫成腳本檔再執行;WSL 裡 `git push` 會卡在認證,改用 Windows git:`git -c safe.directory='*' -C //wsl.localhost/Ubuntu-24.04/home/yello/firmware-2710 push github build-3aplus`。
+- WSL:`wsl bash -c '...'` 會吃掉 `$變數`,一律寫成腳本檔再執行;WSL 裡 `git push` 會卡在認證,改用 Windows git:`git -c safe.directory='*' -C //wsl.localhost/Ubuntu-24.04/home/yello/firmware-2710 push github <branch>`(PR 進 `main`)。
 - 不要從 Windows 用 `Set-Content` / `>` 改開機分割的檔案(會變成 CRLF,#208)。
 - busybox 沒有 `pkill`、`timeout`、`install`、`sleep 0.3`、`cat -n`。
 - Pi 3:p7 的 `autoboot.txt` 一壞就永久卡死、要重燒;只能由 `batman-slot` 的單一磁區寫入去改。

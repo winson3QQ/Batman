@@ -8,7 +8,7 @@
 - v1.1 開發期間,每塊板的燒卡 image 都要在 bench 角色的機台上實燒驗證。
 
 ## build
-- 只用 firmware fork(`winson3QQ/firmware`,分支 `build-3aplus`)的 `scripts/build-board.sh <board>`。不要自己拼配方,不要裸跑 `make defconfig`(會掉 brcmfmac → OTA 後節點 stranded)。
+- 只用 firmware fork(`winson3QQ/firmware`,分支 `main`;2026-11-29 前叫 `build-3aplus`)的 `scripts/build-board.sh <board>`。不要自己拼配方,不要裸跑 `make defconfig`(會掉 brcmfmac → OTA 後節點 stranded)。
 - 兩塊板從同一個 commit build,版本號相同;`/etc/batman-build` 由 build 產生,不要手改。版本規則見 `docs/VERSIONS.md`。
 - release 只發實機驗過的那一批(以 sha256 為準)。
 
