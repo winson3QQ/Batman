@@ -120,10 +120,14 @@ func TestCommitCleansAndKeeps(t *testing.T) {
 // A HEAD the writer cannot read is never written over (fail closed: F5 needs a person, not a silent overwrite).
 func TestCommitRefusesUnreadableR(t *testing.T) {
 	for name, setup := range map[string]func(v2 string){
-		"no HEAD":       func(v2 string) { os.Remove(filepath.Join(v2, "HEAD")) },
-		"broken sum":    func(v2 string) { os.WriteFile(filepath.Join(v2, "HEAD"), []byte("batman-r 1\nfactory 0\nsum 0000000000000000\n"), 0o600) },
-		"newer format":  func(v2 string) { os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 2", "factory 0"), 0o600) },
-		"gen missing":   func(v2 string) { os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", "gen 4 "+sumHex([]byte("x"))), 0o600) },
+		"no HEAD": func(v2 string) { os.Remove(filepath.Join(v2, "HEAD")) },
+		"broken sum": func(v2 string) {
+			os.WriteFile(filepath.Join(v2, "HEAD"), []byte("batman-r 1\nfactory 0\nsum 0000000000000000\n"), 0o600)
+		},
+		"newer format": func(v2 string) { os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 2", "factory 0"), 0o600) },
+		"gen missing": func(v2 string) {
+			os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", "gen 4 "+sumHex([]byte("x"))), 0o600)
+		},
 	} {
 		r, v2 := factoryRoot(t, 0)
 		setup(v2)
