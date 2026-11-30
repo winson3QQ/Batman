@@ -1,0 +1,328 @@
+package rstore
+
+// Trace: design §3 "auth / cfg 分界" (what each generation carries) and §6.3 carried keys (every value converge writes
+// into shadow / authorized_keys / uci comes from here, so the decoder is the input validation of a root writer).
+// Written before the code (TDD, owner 2026-11-30).
+
+import (
+	"errors"
+
+	"batman-prov/cbor"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+func goodAuth() *Auth {
+	return &Auth{
+		Record:   []byte{0xa0},
+		Root:     "$6$saltsaltsaltsalt$" + strings.Repeat("aB3./", 17) + "x",
+		SSHKeys:  []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner owner@phone"},
+		EMCON:    false,
+		Mesh:     &Mesh{Key: "0123456789abcdef0123", ID: "batmesh-7f3a"},
+		HostKeys: []HostKey{{Name: "dropbear_ed25519_host_key", Data: []byte{1, 2, 3}}},
+		Cont:     &Cont{Hostname: "manet-7f3a", IPAddr: "10.41.12.1", Proto: "static", DHCPConfigured: "1", ROIPConfigured: "0"},
+	}
+}
+
+func goodCfg() *Cfg {
+	return &Cfg{AP: &AP{SSID: "batman-7f3a", Key: "apkey-0123456789", Encryption: "psk2"}, Country: "US", TxPower: "", Channel: "42"}
+}
+
+func TestAuthCfgRoundTrip(t *testing.T) {
+	a, c := goodAuth(), goodCfg()
+	ab, err := a.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cb, err := c.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2, err := DecodeAuth(ab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := DecodeCfg(cb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ab2, _ := a2.Encode()
+	cb2, _ := c2.Encode()
+	if string(ab2) != string(ab) || string(cb2) != string(cb) {
+		t.Fatal("round trip changed the encoding")
+	}
+	// optional parts absent
+	a.Mesh, a.Cont, a.HostKeys, a.SSHKeys = nil, nil, nil, nil
+	c.AP = nil
+	ab, _ = a.Encode()
+	cb, _ = c.Encode()
+	if a3, err := DecodeAuth(ab); err != nil || a3.Mesh != nil || a3.Cont != nil {
+		t.Fatalf("%+v %v", a3, err)
+	}
+	if c3, err := DecodeCfg(cb); err != nil || c3.AP != nil {
+		t.Fatalf("%+v %v", c3, err)
+	}
+}
+
+// Every value ends up in /etc/shadow, authorized_keys or uci as root: anything that could add a line, a field or a
+// path must be rejected by the decoder (a damaged or hostile R must not become a second shadow line).
+func TestAuthRejectsInjection(t *testing.T) {
+	cases := map[string]func(a *Auth){
+		"root with colon":        func(a *Auth) { a.Root = "$6$x$y:0:0" },
+		"root with newline":      func(a *Auth) { a.Root = "$6$x$y\nevil::0:0" },
+		"root empty":             func(a *Auth) { a.Root = "" },
+		"root hash short":        func(a *Auth) { a.Root = "$6$salt$" + strings.Repeat("a", 85) },
+		"root unknown scheme":    func(a *Auth) { a.Root = "$2b$10$" + strings.Repeat("a", 53) },
+		"root rounds too low":    func(a *Auth) { a.Root = "$6$rounds=999$salt$" + strings.Repeat("a", 86) },
+		"root star":              func(a *Auth) { a.Root = "*" },
+		"ssh line with newline":  func(a *Auth) { a.SSHKeys = []string{"ssh-ed25519 AAAA a\nssh-rsa BBBB evil"} },
+		"ssh line with NUL":      func(a *Auth) { a.SSHKeys = []string{"ssh-ed25519 AAAA\x00"} },
+		"ssh line not a key":     func(a *Auth) { a.SSHKeys = []string{"command=\"sh\" ssh-ed25519 AAAA"} },
+		"hostkey path":           func(a *Auth) { a.HostKeys = []HostKey{{Name: "../shadow", Data: []byte{1}}} },
+		"hostkey other name":     func(a *Auth) { a.HostKeys = []HostKey{{Name: "authorized_keys", Data: []byte{1}}} },
+		"hostkey empty":          func(a *Auth) { a.HostKeys = []HostKey{{Name: "dropbear_rsa_host_key"}} },
+		"hostkey twice":          func(a *Auth) { a.HostKeys = append(a.HostKeys, a.HostKeys[0]) },
+		"mesh key short":         func(a *Auth) { a.Mesh.Key = "short" },
+		"mesh key newline":       func(a *Auth) { a.Mesh.Key = "0123456789\nabcdef" },
+		"mesh key quote":         func(a *Auth) { a.Mesh.Key = "0123456789'abcdef" },
+		"mesh key placeholder":   func(a *Auth) { a.Mesh.Key = "CHANGE-ME-NOW" },
+		"mesh id empty":          func(a *Auth) { a.Mesh.ID = "" },
+		"hostname space":         func(a *Auth) { a.Cont.Hostname = "a b" },
+		"ipaddr not an address":  func(a *Auth) { a.Cont.IPAddr = "10.41.1.1; reboot" },
+		"proto unknown":          func(a *Auth) { a.Cont.Proto = "pppoe" },
+		"dhcpconfigured not 0/1": func(a *Auth) { a.Cont.DHCPConfigured = "yes" },
+	}
+	for name, mut := range cases {
+		a := goodAuth()
+		mut(a)
+		b, err := a.Encode()
+		if err != nil {
+			continue // refused already at encode: also fine
+		}
+		if _, err := DecodeAuth(b); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// The decoder itself validates (a damaged or hostile R is not produced by our Encode): the same bad values written
+// as raw CBOR, bypassing Encode, must be rejected.
+func TestDecodeValidatesRawCBOR(t *testing.T) {
+	ok := goodAuth()
+	raw := func(root string, ssh []any, mesh any, hk []any, cont any) []byte {
+		b, err := cbor.Encode(cbor.M(1, uint64(1), 2, ok.Record, 3, root, 4, ssh, 5, false, 6, mesh, 7, hk, 8, cont))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	good := func() (string, []any, any, []any, any) {
+		return ok.Root, []any{ok.SSHKeys[0]}, cbor.M(1, ok.Mesh.Key, 2, ok.Mesh.ID),
+			[]any{cbor.M(1, "dropbear_ed25519_host_key", 2, []byte{1})},
+			cbor.M(1, "h", 2, "10.41.1.1", 3, "static", 4, "1", 5, "0")
+	}
+	r, s, m, h, c := good()
+	if _, err := DecodeAuth(raw(r, s, m, h, c)); err != nil {
+		t.Fatalf("control: the good raw auth is rejected: %v", err)
+	}
+	bad := map[string][]byte{}
+	r, s, m, h, c = good()
+	bad["root newline"] = raw("$6$x$y\nevil::0:0", s, m, h, c)
+	bad["ssh newline"] = raw(r, []any{"ssh-ed25519 AAAA a\nssh-rsa BBBB evil"}, m, h, c)
+	bad["mesh placeholder"] = raw(r, s, cbor.M(1, Placeholder, 2, "id"), h, c)
+	bad["hostkey path"] = raw(r, s, m, []any{cbor.M(1, "../../etc/shadow", 2, []byte{1})}, c)
+	bad["ipaddr"] = raw(r, s, m, h, cbor.M(1, "h", 2, "1.2.3.4;x", 3, "static", 4, "1", 5, "0"))
+	for name, b := range bad {
+		if _, err := DecodeAuth(b); err == nil {
+			t.Errorf("raw %s accepted", name)
+		}
+	}
+	cb, err := cbor.Encode(cbor.M(1, uint64(1), 2, cbor.M(1, "ssid", 2, "short", 3, "psk2"), 3, "US", 4, "", 5, "42"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeCfg(cb); err == nil {
+		t.Error("raw cfg with a 5-char AP key accepted")
+	}
+	// an extra key is a schema error, not ignored
+	eb, _ := cbor.Encode(cbor.M(1, uint64(1), 2, nil, 3, "US", 4, "", 5, "42", 6, "x"))
+	if _, err := DecodeCfg(eb); err == nil {
+		t.Error("cfg with an extra key accepted")
+	}
+}
+
+func TestCfgRejectsBadValues(t *testing.T) {
+	cases := map[string]func(c *Cfg){
+		"ap key short":    func(c *Cfg) { c.AP.Key = "1234567" },
+		"ap key newline":  func(c *Cfg) { c.AP.Key = "12345678\nx" },
+		"ap ssid empty":   func(c *Cfg) { c.AP.SSID = "" },
+		"ap ssid long":    func(c *Cfg) { c.AP.SSID = strings.Repeat("s", 33) },
+		"ap enc unknown":  func(c *Cfg) { c.AP.Encryption = "none" },
+		"country lower":   func(c *Cfg) { c.Country = "us" },
+		"country long":    func(c *Cfg) { c.Country = "USA" },
+		"txpower letters": func(c *Cfg) { c.TxPower = "max" },
+		"channel letters": func(c *Cfg) { c.Channel = "auto;x" },
+		"ap placeholder":  func(c *Cfg) { c.AP.Key = "CHANGE-ME-NOW" },
+	}
+	for name, mut := range cases {
+		c := goodCfg()
+		mut(c)
+		b, err := c.Encode()
+		if err != nil {
+			continue
+		}
+		if _, err := DecodeCfg(b); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// The forms prov_root_hash_ok accepts stay accepted (v1.6 conversion carries existing hashes into R).
+func TestAuthRootFormsOfProvLock(t *testing.T) {
+	for _, r := range []string{
+		"!",
+		"$1$abcdefgh$" + strings.Repeat("a", 22),
+		"$5$rounds=5000$salt$" + strings.Repeat("a", 43),
+		"$6$rounds=1000$saltsaltsaltsalt$" + strings.Repeat("Z", 86),
+		"$6$$" + strings.Repeat("a", 86),
+	} {
+		a := goodAuth()
+		a.Root = r
+		b, err := a.Encode()
+		if err != nil {
+			t.Errorf("%q refused: %v", r, err)
+			continue
+		}
+		if _, err := DecodeAuth(b); err != nil {
+			t.Errorf("%q: %v", r, err)
+		}
+	}
+}
+
+func TestAuthVersionAndShape(t *testing.T) {
+	b, _ := goodAuth().Encode()
+	// bump the version byte: key 1 is the first entry, value 1 → 2 (map header a8, key 01, value 01)
+	if b[1] != 0x01 || b[2] != 0x01 {
+		t.Fatalf("unexpected encoding head % x", b[:3])
+	}
+	nb := append([]byte(nil), b...)
+	nb[2] = 0x02
+	if _, err := DecodeAuth(nb); !errors.Is(err, ErrSchemaTooNew) {
+		t.Fatalf("version 2: %v", err)
+	}
+	if _, err := DecodeAuth(b[:len(b)-1]); err == nil {
+		t.Fatal("truncated accepted")
+	}
+	if _, err := DecodeAuth(append(append([]byte(nil), b...), 0x00)); err == nil {
+		t.Fatal("trailing byte accepted")
+	}
+	cb, _ := goodCfg().Encode()
+	if _, err := DecodeAuth(cb); err == nil {
+		t.Fatal("cfg decoded as auth")
+	}
+}
+
+// CopyGen writes the working copy (design §6.1 step "RUNDIR 工作副本") from a generation stage 1 accepted, checking
+// each file against the MANIFEST again (a file changed between the verdict and the copy is not copied).
+func TestCopyGen(t *testing.T) {
+	r, v2 := root(t)
+	d := filepath.Join(v2, "gen-4")
+	must(t, os.MkdirAll(d, 0o700))
+	ab, _ := goodAuth().Encode()
+	cb, _ := goodCfg().Encode()
+	must(t, os.WriteFile(filepath.Join(d, "auth.cbor"), ab, 0o600))
+	must(t, os.WriteFile(filepath.Join(d, "cfg.cbor"), cb, 0o600))
+	man := []byte("parent factory\n" + sumHex(ab) + " auth.cbor\n" + sumHex(cb) + " cfg.cbor\n")
+	must(t, os.WriteFile(filepath.Join(d, "MANIFEST"), man, 0o600))
+	must(t, os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", "gen 4 "+sumHex(man)), 0o600))
+
+	dst := filepath.Join(t.TempDir(), "r")
+	must(t, os.Mkdir(dst, 0o700))
+	if err := CopyGen(r, 4, dst); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"auth.cbor", "cfg.cbor"} {
+		st, err := os.Stat(filepath.Join(dst, f))
+		if err != nil || st.Mode().Perm() != 0o600 {
+			t.Fatalf("%s: %v %v", f, st, err)
+		}
+	}
+	a, c, err := LoadWork(dst)
+	if err != nil || a.Mesh == nil || c.AP == nil {
+		t.Fatalf("%+v %+v %v", a, c, err)
+	}
+	if g, err := os.ReadFile(filepath.Join(dst, "gen")); err != nil || string(g) != "4\n" {
+		t.Fatalf("gen file %q %v", g, err)
+	}
+
+	// tampered after the verdict
+	dst2 := filepath.Join(t.TempDir(), "r")
+	must(t, os.Mkdir(dst2, 0o700))
+	// a VALID cfg that is not the one the MANIFEST lists (only the sha comparison catches it)
+	other := goodCfg()
+	other.Country = "TW"
+	ob, _ := other.Encode()
+	must(t, os.WriteFile(filepath.Join(d, "cfg.cbor"), ob, 0o600))
+	if err := CopyGen(r, 4, dst2); err == nil {
+		t.Fatal("changed file copied")
+	}
+	if m, _ := os.ReadDir(dst2); len(m) != 0 {
+		t.Fatalf("partial copy left: %v", m)
+	}
+
+	// failure after the first files were written (gen exists): all or nothing
+	must(t, os.WriteFile(filepath.Join(d, "cfg.cbor"), cb, 0o600))
+	dst3 := filepath.Join(t.TempDir(), "r")
+	must(t, os.Mkdir(dst3, 0o700))
+	must(t, os.WriteFile(filepath.Join(dst3, "gen"), []byte("1\n"), 0o600))
+	if err := CopyGen(r, 4, dst3); err == nil {
+		t.Fatal("copy over an existing gen file accepted")
+	}
+	if m, _ := os.ReadDir(dst3); len(m) != 1 {
+		t.Fatalf("partial copy left (or the existing file removed): %v", m)
+	}
+	if g, _ := os.ReadFile(filepath.Join(dst3, "gen")); string(g) != "1\n" {
+		t.Fatalf("a file CopyGen did not create was changed: %q", g)
+	}
+	// the first file already exists: CopyGen fails and leaves it as it was
+	dst4 := filepath.Join(t.TempDir(), "r")
+	must(t, os.Mkdir(dst4, 0o700))
+	must(t, os.WriteFile(filepath.Join(dst4, "auth.cbor"), []byte("theirs"), 0o600))
+	if err := CopyGen(r, 4, dst4); err == nil {
+		t.Fatal("copy over an existing auth.cbor accepted")
+	}
+	if g, err := os.ReadFile(filepath.Join(dst4, "auth.cbor")); err != nil || string(g) != "theirs" {
+		t.Fatalf("a file CopyGen did not create was removed or changed: %q %v", g, err)
+	}
+
+	// read error
+	old := readFile
+	defer func() { readFile = old }()
+	readFile = func(p string) ([]byte, error) {
+		if filepath.Base(p) == "auth.cbor" {
+			return nil, &os.PathError{Op: "read", Path: p, Err: syscall.EIO}
+		}
+		return old(p)
+	}
+	if err := CopyGen(r, 4, dst2); err == nil {
+		t.Fatal("EIO copied")
+	}
+}
+
+// A working copy with a missing or undecodable file is an error, never "no keys".
+func TestLoadWorkRejectsBroken(t *testing.T) {
+	dst := t.TempDir()
+	if _, _, err := LoadWork(dst); err == nil {
+		t.Fatal("empty working copy accepted")
+	}
+	ab, _ := goodAuth().Encode()
+	must(t, os.WriteFile(filepath.Join(dst, "auth.cbor"), ab, 0o600))
+	must(t, os.WriteFile(filepath.Join(dst, "cfg.cbor"), []byte{0xff}, 0o600))
+	must(t, os.WriteFile(filepath.Join(dst, "gen"), []byte("4\n"), 0o600))
+	if _, _, err := LoadWork(dst); err == nil {
+		t.Fatal("broken cfg accepted")
+	}
+}
