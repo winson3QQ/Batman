@@ -56,7 +56,9 @@ func root(t *testing.T) (string, string) {
 	return r, v2
 }
 
-func live(id string, err error) func() (string, error) { return func() (string, error) { return id, err } }
+func live(id string, err error) func() (string, error) {
+	return func() (string, error) { return id, err }
+}
 
 func TestValidGen(t *testing.T) {
 	r, v2 := root(t)
