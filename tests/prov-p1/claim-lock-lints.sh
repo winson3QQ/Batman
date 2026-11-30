@@ -17,7 +17,7 @@ c(){ cases=$((cases+1)); if eval "$2"; then ok "$1"; else no "$1"; fi; }
 # shellcheck disable=SC2034  # used inside the eval'd conditions
 MK=$R/feed/batman-provision/Makefile; F=$R/feed/batman-provision/files
 if [ -f "$F/etc/init.d/batconverge" ]; then
-	c "L1-255 Makefile installs etc/init.d/batconverge" 'grep -q "INSTALL_BIN) ./files/etc/init.d/batconverge \$(1)/etc/init.d/batconverge" "$MK"'
+	c "L1-255 Makefile installs etc/init.d/batconverge" 'grep -Eq "INSTALL_BIN\) \./files/etc/init\.d/batconverge[[:space:]]+\\$\(1\)/etc/init\.d/batconverge" "$MK"'
 	c "L1-255 postinst enables batconverge" 'grep -E "^for s in (.*[[:space:]])?batconverge[[:space:];]" "$MK" | grep -q "; do"'
 	c "L1-255 batconverge is START=11" 'grep -qx "START=11" "$F/etc/init.d/batconverge"'
 	c "L1-255 batconverge runs batman-provhelper --converge at boot" 'sed -n "/^boot()/,/^}/p" "$F/etc/init.d/batconverge" | grep -q "/usr/bin/batman-provhelper --converge"'
