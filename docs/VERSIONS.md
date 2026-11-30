@@ -80,7 +80,7 @@ Existing GitHub release tags were named ad-hoc (by content/date) and do **not** 
 | Aligned version | Content | Legacy GitHub tag | Base |
 | --- | --- | --- | --- |
 | 1.0.0 | HaLow mesh node (flash-and-go) | `v1.0.0` | OpenMANET 1.7.0 |
-| 1.1.0 | Self-provisioning golden (single-slot) | `v2.0.0` *(mis-numbered; is DEV-golden, not the Build gate)* | OpenMANET 1.8.0 |
+| 1.1.0 | Self-provisioning golden (single-slot) | `v1.1.0` *(originally tagged `v2.0.0`; renamed 2026-11-30 so it does not collide with the v2.0 product release)* | OpenMANET 1.8.0 |
 | 1.2.0 | A/B dual-image OTA payload | `v1.1.0-ab-ota` (pre-release) | OpenMANET 1.8.0 |
 | 1.3.0 | **docker-in-image A/B card (#159)** | *(WSL dev; stored in Batman-P release `batman-1.3.0-wsl`, Batman-P#1)* | OpenMANET 1.8.0 |
 | 1.4.14 | flash-and-go rework (#216), Pi 4 only | *(WSL dev, Batman-P)* — stamp names wrong commits, real = feed `8685c5a` fw `397e313` | OpenMANET 1.8.0 |
