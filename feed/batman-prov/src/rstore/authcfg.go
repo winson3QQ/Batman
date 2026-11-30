@@ -84,6 +84,9 @@ var (
 
 func keyOK(k string) bool { return reKey.MatchString(k) && k != Placeholder }
 
+// ValidSSHLine: a plain public key line (type, base64, optional comment; no options such as command=).
+func ValidSSHLine(l string) bool { return len(l) <= 8192 && reSSH.MatchString(l) }
+
 func (a *Auth) valid() bool {
 	if !reRoot.MatchString(a.Root) || len(a.Record) == 0 {
 		return false

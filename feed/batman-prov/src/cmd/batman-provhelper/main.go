@@ -4,6 +4,9 @@
 //
 //	batman-provhelper                  daemon (procd S89): --boot, then health + socket
 //	batman-provhelper --boot           reconcile overlay / p5 once and exit
+//	batman-provhelper --converge       S11 (init batconverge): stage-1 verdict from R, carried keys, RUNDIR verdict /
+//	                                   converged (#255, docs/design/255-state-layout.md §6)
+//	batman-provhelper --stage1 <root> <work>   the converge child: verdict line of the p5 mounted at root
 //	batman-provhelper --apply-state [--firstboot]   finish pending transitions (99zz passes --firstboot)
 //	batman-provhelper --persist-now    re-write the overlay record to p5 (P5_STALE_HINT)
 //	batman-provhelper qr               print the claim QR payload (legacy: dev-open or a real console only)
@@ -568,6 +571,10 @@ func main() {
 		mode = args[0]
 	}
 	switch mode {
+	case "--converge":
+		os.Exit(runConverge(p.RunDir))
+	case "--stage1":
+		os.Exit(runStage1(args[1:]))
 	case "--boot":
 		if seam.Marker != "" {
 			logf("%s", seam.Marker)
@@ -589,7 +596,7 @@ func main() {
 		os.Exit(qr(p))
 	case "":
 	default:
-		fmt.Fprintln(os.Stderr, "usage: batman-provhelper [--boot | --apply-state [--firstboot] | --persist-now | qr | --version]")
+		fmt.Fprintln(os.Stderr, "usage: batman-provhelper [--converge | --stage1 <root> <work> | --boot | --apply-state [--firstboot] | --persist-now | qr | --version]")
 		os.Exit(2)
 	}
 	daemon(p)

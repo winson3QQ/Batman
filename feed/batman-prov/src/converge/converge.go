@@ -51,8 +51,8 @@ type Env struct {
 	BootID  func() string
 	Mount   func(dir string) error // p5 read-only (journal replay, errors=remount-ro) at dir
 	Unmount func(dir string) error
-	Stage1  func(ctx context.Context, root string) (rstore.Verdict, error) // in a child process
-	Keys    func(v rstore.Verdict) error                                   // carried keys for v (§6.3)
+	Stage1  func(ctx context.Context, root, work string) (rstore.Verdict, error) // in a child; fills work on valid
+	Keys    func(v rstore.Verdict) error                                         // carried keys for v (§6.3)
 	Log     func(format string, a ...any)
 	Timeout time.Duration
 }
@@ -112,8 +112,39 @@ func lockDown(e Env) rstore.Verdict {
 	return v
 }
 
-// readR mounts p5 in a private directory, runs stage 1 in the child with the time limit, and unmounts.
+// WorkDir is the RUNDIR working copy of the generation HEAD points at (design §6.1): present only while the verdict
+// is valid; the carried keys read it (rstore.LoadWork).
+const WorkDir = "r"
+
+// readR runs stage 1 and leaves RUNDIR/r exactly when the verdict is valid.
 func readR(e Env) rstore.Verdict {
+	work, err := os.MkdirTemp(e.RunDir, "r.new.")
+	if err != nil {
+		e.Log("work dir: %v", err)
+		os.RemoveAll(filepath.Join(e.RunDir, WorkDir))
+		return internal()
+	}
+	v := readInto(e, work)
+	old := filepath.Join(e.RunDir, WorkDir)
+	if err := os.RemoveAll(old); err != nil {
+		e.Log("old working copy: %v", err)
+		os.RemoveAll(work)
+		return internal()
+	}
+	if v.Code != rstore.Valid {
+		os.RemoveAll(work)
+		return v
+	}
+	if err := os.Rename(work, old); err != nil {
+		e.Log("working copy: %v", err)
+		os.RemoveAll(work)
+		return internal()
+	}
+	return v
+}
+
+// readInto mounts p5 in a private directory, runs stage 1 in the child with the time limit, and unmounts.
+func readInto(e Env, work string) rstore.Verdict {
 	mp, err := os.MkdirTemp(e.RunDir, "p5.")
 	if err != nil {
 		e.Log("mount point: %v", err)
@@ -129,7 +160,7 @@ func readR(e Env) rstore.Verdict {
 		t = DefaultTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), t)
-	v, err := e.Stage1(ctx, mp)
+	v, err := e.Stage1(ctx, mp, work)
 	if err == nil && ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -336,11 +367,11 @@ func runChild(ctx context.Context, mk func(ctx context.Context, root string) *ex
 	return ParseChildLine(string(out))
 }
 
-// ChildStage1 returns the Env.Stage1 that re-runs bin as `<bin> --stage1 <root>` with an empty environment.
-func ChildStage1(bin string) func(ctx context.Context, root string) (rstore.Verdict, error) {
-	return func(ctx context.Context, root string) (rstore.Verdict, error) {
+// ChildStage1 returns the Env.Stage1 that re-runs bin as `<bin> --stage1 <root> <work>` with an empty environment.
+func ChildStage1(bin string) func(ctx context.Context, root, work string) (rstore.Verdict, error) {
+	return func(ctx context.Context, root, work string) (rstore.Verdict, error) {
 		return runChild(ctx, func(ctx context.Context, root string) *exec.Cmd {
-			c := exec.CommandContext(ctx, bin, "--stage1", root)
+			c := exec.CommandContext(ctx, bin, "--stage1", root, work)
 			c.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 			return c
 		}, root)

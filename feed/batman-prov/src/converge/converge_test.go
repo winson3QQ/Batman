@@ -35,7 +35,7 @@ func rundir(t *testing.T) string {
 	return d
 }
 
-func env(t *testing.T, rd string, r *rec, s1 func(ctx context.Context, root string) (rstore.Verdict, error)) Env {
+func env(t *testing.T, rd string, r *rec, s1 func(ctx context.Context, root, work string) (rstore.Verdict, error)) Env {
 	return Env{
 		RunDir:  rd,
 		BootID:  func() string { return bid },
@@ -51,8 +51,8 @@ func env(t *testing.T, rd string, r *rec, s1 func(ctx context.Context, root stri
 	}
 }
 
-func fixed(v rstore.Verdict) func(context.Context, string) (rstore.Verdict, error) {
-	return func(context.Context, string) (rstore.Verdict, error) { return v, nil }
+func fixed(v rstore.Verdict) func(context.Context, string, string) (rstore.Verdict, error) {
+	return func(context.Context, string, string) (rstore.Verdict, error) { return v, nil }
 }
 
 func readf(t *testing.T, p string) string {
@@ -97,8 +97,69 @@ func TestBootValidWritesVerdictThenConverged(t *testing.T) {
 			t.Fatalf("%s mode %v", f, st.Mode())
 		}
 	}
-	if m, _ := os.ReadDir(rd); len(m) != 2 {
-		t.Fatalf("files left in RUNDIR: %v (want only verdict, converged)", m)
+	if names := ls(rd); names != "converged r verdict" {
+		t.Fatalf("RUNDIR holds [%s], want converged r verdict (no mount point, no temp)", names)
+	}
+}
+
+func ls(d string) string {
+	m, _ := os.ReadDir(d)
+	var n []string
+	for _, e := range m {
+		n = append(n, e.Name())
+	}
+	return strings.Join(n, " ")
+}
+
+// Design §6.1 "RUNDIR 工作副本": the child fills the work dir on a valid verdict; converge puts it in place as
+// RUNDIR/r (0700) before the keys read it, replacing an older one.
+func TestBootValidInstallsWorkCopy(t *testing.T) {
+	rd, r := rundir(t), &rec{}
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.Mkdir(filepath.Join(rd, "r"), 0o700))
+	must(os.WriteFile(filepath.Join(rd, "r", "auth.cbor"), []byte("old"), 0o600))
+	e := env(t, rd, r, func(_ context.Context, root, work string) (rstore.Verdict, error) {
+		return rstore.Verdict{Code: rstore.Valid, Gen: 7}, os.WriteFile(filepath.Join(work, "auth.cbor"), []byte("gen7"), 0o600)
+	})
+	e.Keys = func(v rstore.Verdict) error {
+		b, err := os.ReadFile(filepath.Join(rd, "r", "auth.cbor"))
+		if err != nil || string(b) != "gen7" {
+			t.Errorf("keys saw working copy %q %v", b, err)
+		}
+		return nil
+	}
+	if _, err := Boot(e); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Lstat(filepath.Join(rd, "r"))
+	if err != nil || !st.IsDir() || st.Mode().Perm() != 0o700 {
+		t.Fatalf("r: %v %v", st, err)
+	}
+	if names := ls(rd); names != "converged r verdict" {
+		t.Fatalf("RUNDIR [%s]", names)
+	}
+}
+
+// Any other verdict leaves NO working copy (an old one would hand R's secrets to the next re-converge).
+func TestBootNonValidRemovesWorkCopy(t *testing.T) {
+	for _, s1 := range []func(context.Context, string, string) (rstore.Verdict, error){
+		fixed(rstore.Verdict{Code: rstore.FactoryPending}),
+		fixed(rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonBroken}),
+		func(context.Context, string, string) (rstore.Verdict, error) { return rstore.Verdict{}, os.ErrInvalid },
+	} {
+		rd, r := rundir(t), &rec{}
+		if err := os.MkdirAll(filepath.Join(rd, "r"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(rd, "r", "auth.cbor"), []byte("stale"), 0o600)
+		Boot(env(t, rd, r, s1))
+		if names := ls(rd); names != "converged verdict" {
+			t.Fatalf("RUNDIR [%s]", names)
+		}
 	}
 }
 
@@ -128,7 +189,7 @@ func TestBootFactoryPending(t *testing.T) {
 // N9: the stage-1 reader crashes → the parent still writes a verdict (f5 internal) and converged.
 func TestBootChildCrashIsF5Internal(t *testing.T) {
 	rd, r := rundir(t), &rec{}
-	e := env(t, rd, r, func(context.Context, string) (rstore.Verdict, error) {
+	e := env(t, rd, r, func(context.Context, string, string) (rstore.Verdict, error) {
 		return rstore.Verdict{}, errors.New("signal: segmentation fault")
 	})
 	v, _ := Boot(e)
@@ -150,7 +211,7 @@ func TestBootChildCrashIsF5Internal(t *testing.T) {
 func TestBootChildTimeoutIsF5Internal(t *testing.T) {
 	rd, r := rundir(t), &rec{}
 	// a reader that would answer "valid" only after 2 s: the limit must cut it off first
-	e := env(t, rd, r, func(ctx context.Context, _ string) (rstore.Verdict, error) {
+	e := env(t, rd, r, func(ctx context.Context, _, _ string) (rstore.Verdict, error) {
 		select {
 		case <-ctx.Done():
 			return rstore.Verdict{}, ctx.Err()
@@ -169,7 +230,7 @@ func TestBootChildTimeoutIsF5Internal(t *testing.T) {
 // p5 cannot be mounted = R cannot be read → f5 unreadable (the read-error class that may try the other slot).
 func TestBootMountFailIsUnreadable(t *testing.T) {
 	rd, r := rundir(t), &rec{}
-	e := env(t, rd, r, func(context.Context, string) (rstore.Verdict, error) {
+	e := env(t, rd, r, func(context.Context, string, string) (rstore.Verdict, error) {
 		t.Errorf("stage 1 must not run without p5")
 		return rstore.Verdict{}, nil
 	})
