@@ -224,6 +224,9 @@ jobs:
           else
             echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
           fi
+          # security re-review #455 A M1: depersonalise.sh never bakes the public placeholder key on a node with no
+          # guard (not applicable while the script installs halow-keyguard itself)
+          bash tests/prov-p2/depersonalise-guard-255.sh
       # #254 wireless transactions (254-wireless-txn §6/§7/§11, v8 §15; review A m9). The harness lands first (#290): on a
       # product without them these two steps are RED on purpose (KNOWN #254); `!cancelled()` so they run (and the steps
       # above are never skipped by them) whatever happened before.
