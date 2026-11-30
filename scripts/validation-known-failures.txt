@@ -50,3 +50,7 @@ prov-fw-boot-254	^FAIL [^ ]+: prov-fw-boot-254: pre-S5 image [^ ]+: batman-slot 
 # a version on scripts/dv/pre-team-status-versions.txt without the feature marker and without keys 8 / 9; every other
 # SD6 FAIL (no key 9, a stale or missing peer, a bad key 9, a large answer, a lost marker) is NEW. Expires 2026-12-15.
 prov-status-diag-254	^FAIL prov-status-diag-254: SD6: image without whole-team status \(1\.5\.14-wsl\.[0-9]+\+[0-9a-f]+\.fw[0-9a-f]+(\.bench)?\)$	254	expires=2027-01-15
+# 2026-11-30 (#255): the state-layout suites fail on every pre-#255 image with one line until #255 ships
+sl-verdict-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
+sl-boot-nowrite-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
+sl-drift-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31

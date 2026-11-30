@@ -27,6 +27,8 @@ chk_prov_lock_rest_254() {
 	local n r=0 o
 	for n in "$@"; do
 		o=$(cl_ssh "$n" 30 'v=$(sed -n "s/^BATMAN_VERSION=//p" /etc/batman-build)
+			# #255 replaces batman-prov-lock with converge + the service gate (sl-verdict-255 checks it instead)
+			[ -x /etc/init.d/batconverge ] && { echo "PASS #255 image $v: batman-prov-lock replaced by batconverge (checked by sl-verdict-255)"; exit 0; }
 			[ -x /etc/init.d/batman-prov-lock ] || { echo "FAIL pre-claim-lock image: $v (no batman-prov-lock)"; exit 1; }
 			[ -e /etc/rc.d/S13batman-prov-lock ] && echo "PASS S13batman-prov-lock enabled" || echo "FAIL batman-prov-lock not enabled (no /etc/rc.d/S13batman-prov-lock)"
 			grep -q "^rollback_lock_gate()" /usr/sbin/batman-slot && echo "PASS rollback lock gate present" || echo "FAIL batman-slot has no rollback_lock_gate"

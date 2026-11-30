@@ -154,6 +154,8 @@ fi
 . "$REPO/scripts/dv/bt-uart-305.sh"
 # shellcheck source=dv/claim-lock-254.sh
 . "$REPO/scripts/dv/claim-lock-254.sh"
+# shellcheck source=dv/state-layout-255.sh
+. "$REPO/scripts/dv/state-layout-255.sh"
 # shellcheck source=dv/prov-dv-254.sh
 . "$REPO/scripts/dv/prov-dv-254.sh"
 # shellcheck source=dv/s5-254.sh
@@ -361,6 +363,18 @@ else
   suite adr-reconcile-254 "joinwatch reconciles a committed boot whose openmanetd kept the deferral env (r1) and reports a hung start once (r2), both with flip controls, on $DNODE0 (#254 B-M4)" "bchk_adr_reconcile_254 $DNODE0" D
   suite chain1-254 "P1 chain 1 on 04: unseeded / unclaimed / claimed OTAs, stage-1 gate + wsl.9 negative control, claimed trial locked from p5, autocommit dry-run negative, full restore (§5.4 chain 1)" "bchk_chain1_254 $DNODE0" D
   suite pty-commit-254 "\`ssh -tt node batman-slot commit\` on a held trial releases the address deferral within 20 s (joinwatch stopped) on $DNODE0 — smoke; moves the node to the other slot (#254 B12-m4)" "bchk_pty_commit_254 $DNODE0" D
+fi
+
+# 2h. #255 state layout (docs/design/255-state-layout.md §13; scripts/dv/state-layout-255.sh). Tier A on every fleet node
+#     (read-only); tier B (--destructive) on DNODE, one reboot each. A pre-#255 image fails each suite with ONE line
+#     "FAIL pre-state-layout image: ..." (KNOWN, #255, until it ships).
+suite sl-verdict-255 "RUNDIR verdict + converged written this boot with a known code; a claimed / member node is valid on:$FLEET (#255 §5)" "chk_sl_verdict_255 $FLEET"
+SL_B="sl-boot-nowrite-255 sl-drift-255"
+if [ "$FEATURE_MODE" != --destructive ]; then
+  for s in $SL_B; do suite "$s" "#255 state layout tier B — needs FEATURE_MODE=--destructive" ""; done
+else
+  suite sl-boot-nowrite-255 "clean reboot of $DNODE0: p5 sectors written during the next boot = 0 (#255 N14, #41)" "bchk_sl_boot_nowrite_255 $DNODE0" D
+  suite sl-drift-255 "drift planted in $DNODE0's overlay (an authorized_keys line, the AP key) is gone after a reboot and logged by key name (#255 N5)" "bchk_sl_drift_255 $DNODE0" D
 fi
 
 # 3. Hardware: the A/B bench card. Refuses on its own if the target is not an A/B card.

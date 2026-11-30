@@ -108,3 +108,7 @@ prov-txn
 # #254 wireless-txn §6: one radio writer at a time (writers: halow-setkey, 99-batman-chanfix; flock only)
 halow-setkey.lock
 autocommit.ble-warned
+# #255 state layout (docs/design/255-state-layout.md §2, §6, §9): helper writes; the gate, batman-slot, autocommit read
+verdict
+converged
+converge.log
