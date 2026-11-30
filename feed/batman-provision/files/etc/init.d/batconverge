@@ -1,0 +1,19 @@
+#!/bin/sh /etc/rc.common
+# batconverge — #255 every boot at S11 (docs/design/255-state-layout.md §6.1): the stage-1 verdict from R (p5 /v2/),
+# the carried keys for it (shadow root, authorized_keys, dropbear password auth, openmanetd access, wireless secrets
+# and radios, continuity, root 0600 on the secret files), then RUNDIR verdict and converged (written last).
+# S11 and the name sort it before batdata-mount (S11) and before rpcd (S12), dropbear (S19), network (S20).
+# Replaces batman-prov-lock (S13) and halow-keyguard (S18): converge is the one final writer of those keys.
+# Boot only: it starts no service; later changes are the helper's re-converge (not a second boot run, which would
+# change keys while `converged` says this boot is settled). Never blocks the boot: every outcome is a verdict.
+# shellcheck disable=SC2034  # read by /etc/rc.common
+START=11
+
+boot() {
+	/usr/bin/batman-provhelper --converge
+	return 0
+}
+
+start() {
+	return 0
+}

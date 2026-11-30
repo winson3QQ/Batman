@@ -72,13 +72,12 @@ define Package/batman-provision/install
 	$(INSTALL_BIN) ./files/etc/uci-defaults/99-batman-chanfix        $(1)/etc/uci-defaults/99-batman-chanfix
 	$(INSTALL_BIN) ./files/etc/uci-defaults/99zz-batman-prov-state   $(1)/etc/uci-defaults/99zz-batman-prov-state
 	# services
-	$(INSTALL_BIN) ./files/etc/init.d/halow-keyguard $(1)/etc/init.d/halow-keyguard
+	$(INSTALL_BIN) ./files/etc/init.d/batconverge    $(1)/etc/init.d/batconverge
 	$(INSTALL_BIN) ./files/etc/init.d/batpower       $(1)/etc/init.d/batpower
 	$(INSTALL_BIN) ./files/etc/init.d/flightrec      $(1)/etc/init.d/flightrec
 	$(INSTALL_BIN) ./files/etc/init.d/joinwatch      $(1)/etc/init.d/joinwatch
 	$(INSTALL_BIN) ./files/etc/init.d/meshled        $(1)/etc/init.d/meshled
 	$(INSTALL_BIN) ./files/etc/init.d/batman-faketime $(1)/etc/init.d/batman-faketime
-	$(INSTALL_BIN) ./files/etc/init.d/batman-prov-lock $(1)/etc/init.d/batman-prov-lock
 	$(INSTALL_BIN) ./files/etc/init.d/batman-autocommit $(1)/etc/init.d/batman-autocommit
 	$(INSTALL_BIN) ./files/etc/init.d/batman-reboot   $(1)/etc/init.d/batman-reboot
 	$(INSTALL_BIN) ./files/etc/init.d/batman-prestop-payload $(1)/etc/init.d/batman-prestop-payload
@@ -143,17 +142,17 @@ endef
 
 # Enable the runtime services in the built image. On a squashfs image build this runs with
 # $${IPKG_INSTROOT} set (offline root); enable respects it and creates the rc.d symlinks at each
-# init script's own START= number (halow-keyguard S18, batpower S95, joinwatch S98,
+# init script's own START= number (batconverge S11, batpower S95, joinwatch S98,
 # flightrec/meshled S99). VERIFY in CI that the symlinks land in the image.
 define Package/batman-provision/postinst
 #!/bin/sh
-for s in halow-keyguard batpower flightrec joinwatch meshled batman-faketime batman-prov-lock batman-autocommit batman-reboot batman-prestop-payload; do
+for s in batconverge batpower flightrec joinwatch meshled batman-faketime batman-autocommit batman-reboot batman-prestop-payload; do
 	if [ -x "$${IPKG_INSTROOT}/etc/init.d/$$s" ]; then
 		"$${IPKG_INSTROOT}/etc/init.d/$$s" enable 2>/dev/null
 	fi
 done
 [ -n "$${IPKG_INSTROOT}" ] || {
-	for s in halow-keyguard batpower flightrec joinwatch meshled batman-faketime; do
+	for s in batpower flightrec joinwatch meshled batman-faketime; do   # batconverge: boot only (#255)
 		/etc/init.d/$$s start 2>/dev/null
 	done
 }

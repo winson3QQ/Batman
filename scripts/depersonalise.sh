@@ -13,7 +13,8 @@
 #
 # Keys are a management-plane asset (#13): give the deployment's batch key with --mesh-key/--ap-key
 # so the cards come up on the air; without them the public placeholder CHANGE-ME-NOW is baked and
-# halow-keyguard (#103) keeps the radios DOWN until `halow-setkey` is run over Ethernet.
+# The image's own guard keeps placeholder-key radios DOWN until `halow-setkey` is run over Ethernet: halow-keyguard
+# (#103) in a v1.x rom, batconverge (#255, carried keys) in a v2.0 rom. This script no longer installs a copy.
 #
 # Addressing is OpenMANET's two-stage scheme (#11 decision): the image carries only a bootstrap
 # 10.41.254.x; each card's openmanetd reserves a mesh-unique IP on first boot and reboots once.
@@ -41,7 +42,7 @@ done
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 PROV="$HERE/../deploy/provisioning"
-for f in meshpoint-1.8.0.sh halow-keyguard.init halow-setkey batpower batpower.init flightrec flightrec.init joinwatch joinwatch.init meshjoin.sh rundir.sh wireless-settle.sh halow-status www/status www/bundle www/mesh www/index.html uci-defaults/95-batman-storage uci-defaults/96-batman-config-migrate batman-config-save; do
+for f in meshpoint-1.8.0.sh halow-setkey batpower batpower.init flightrec flightrec.init joinwatch joinwatch.init meshjoin.sh rundir.sh wireless-settle.sh halow-status www/status www/bundle www/mesh www/index.html uci-defaults/95-batman-storage uci-defaults/96-batman-config-migrate batman-config-save; do
 	[ -f "$PROV/$f" ] || { echo "missing $PROV/$f — stage the repo on the node (scripts/ + deploy/)"; exit 1; }
 done
 [ -f "$HERE/meshled.1.8.0" ] && [ -f "$HERE/meshled.init" ] || { echo "missing scripts/meshled.1.8.0 or meshled.init"; exit 1; }
@@ -149,7 +150,6 @@ chmod +x /etc/uci-defaults/99-halow-identity
 echo "    /etc/uci-defaults/99-halow-identity (hostname, AP ssid, bootstrap IP, host keys)"
 
 echo "==> 9. installing runtime services"
-cp "$PROV/halow-keyguard.init" /etc/init.d/halow-keyguard && chmod 0755 /etc/init.d/halow-keyguard && /etc/init.d/halow-keyguard enable
 cp "$PROV/halow-setkey" /usr/bin/halow-setkey && chmod 0755 /usr/bin/halow-setkey
 cp "$HERE/meshled.1.8.0" /usr/bin/meshled && chmod 0755 /usr/bin/meshled
 cp "$HERE/meshled.init" /etc/init.d/meshled && chmod 0755 /etc/init.d/meshled && /etc/init.d/meshled enable
@@ -170,7 +170,7 @@ cp "$PROV/www/status" /www/cgi-bin/status && chmod 0755 /www/cgi-bin/status
 cp "$PROV/www/bundle" /www/cgi-bin/bundle && chmod 0755 /www/cgi-bin/bundle
 cp "$PROV/www/mesh" /www/cgi-bin/mesh && chmod 0755 /www/cgi-bin/mesh          # #14 L1 all-nodes console
 cp "$PROV/www/index.html" /www/index.html                                     # root landing: status / mesh / LuCI
-echo "    halow-keyguard (S18, #103) · halow-setkey · meshled (1.8.0) · batpower (S95, #122) · flightrec (S99, #105)"
+echo "    halow-setkey · meshled (1.8.0) · batpower (S95, #122) · flightrec (S99, #105)"
 echo "    joinwatch (S98, #127) · halow-status (health roll-up) · verdict-first /cgi-bin/status · #14 /cgi-bin/mesh · root landing (phone on the AP -> http://<node-ip>/)"
 
 echo "==> 10. no steady-state SD writes (#104): openmanetd DB -> tmpfs; ramoops console capture on"
