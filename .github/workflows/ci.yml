@@ -213,13 +213,14 @@ jobs:
       # #255 state layout (docs/design/255-state-layout.md §6.2; trace §5 RUNDIR verdict / converged, §7 fail-closed). The
       # harness lands first (#290): a product without the gate (no gate.sh) is not applicable yet; once PR 2 brings it,
       # both tests must pass. They FAIL on their own when the gate is missing or allows everything (negative controls).
-      - name: "#255 state-layout shell tests (no root): service gate table + fail-closed, firstload gate"
+      - name: "#255 state-layout shell tests (no root): service gate table + fail-closed, firstload gate, joinwatch on a locked verdict"
         if: ${{ !cancelled() }}
         run: |
           F=feed/batman-provision/files
           if [ -f $F/usr/lib/batman/gate.sh ]; then
             bash tests/prov-p2/gate-255.sh
             bash tests/prov-p2/firstload-gate-255.sh
+            bash tests/prov-p2/joinwatch-verdict-255.sh   # N37: no automatic reboot while the verdict keeps the node locked
           else
             echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
           fi
