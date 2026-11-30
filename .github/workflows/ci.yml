@@ -202,10 +202,11 @@ jobs:
           F=feed/batman-provision/files
           # harness lands first (#290): on a checkout whose product is 1.5.13 (no boot-time lock) this step is RED on purpose (KNOWN #254)
           # — the LAST step of the job, so the expected red never skips the P1 steps above
-          [ -f $F/etc/init.d/batman-prov-lock ] || { echo "::error::product in this checkout predates the #254 claim-lock fix (no $F/etc/init.d/batman-prov-lock): expected red until fix/254-claim-lock lands"; exit 1; }
+          # #255: batconverge replaces batman-prov-lock (claim-lock-lints L1-255 checks the swap)
+          [ -f $F/etc/init.d/batman-prov-lock ] || [ -f $F/etc/init.d/batconverge ] || { echo "::error::product in this checkout predates the #254 claim-lock fix (no $F/etc/init.d/batman-prov-lock): expected red until fix/254-claim-lock lands"; exit 1; }
           bash tests/prov-p1/prov-apply-lock.sh $F/usr/lib/batman/prov-lock.sh
           bash tests/prov-p1/prov-root-hash.sh $F/usr/lib/batman/prov-lock.sh
-          bash tests/prov-p1/prov-lock-init.sh $F/etc/init.d/batman-prov-lock $F/usr/lib/batman/prov-lock.sh
+          if [ -f $F/etc/init.d/batman-prov-lock ]; then bash tests/prov-p1/prov-lock-init.sh $F/etc/init.d/batman-prov-lock $F/usr/lib/batman/prov-lock.sh; else echo "batman-prov-lock replaced by batconverge (#255): its init test does not apply"; fi
           bash tests/prov-p1/batman-slot-rollback-gate.sh $F/usr/sbin/batman-slot $F/usr/lib/batman/prov-lock.sh
           bash tests/prov-p1/tryboot-ack.sh $F/usr/sbin/batman-slot $F/usr/lib/batman/bootfacts.sh   # #254 L175
           bash tests/prov-p1/claim-lock-lints.sh .

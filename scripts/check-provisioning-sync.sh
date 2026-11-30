@@ -38,9 +38,15 @@ meshpoint-1.8.0.sh:usr/bin/meshpoint-1.8.0
 www/index.html:www/index-batman.html
 "
 
+# #255: files converge replaced; a pair is skipped only when BOTH copies are gone and the image has batconverge
+RETIRED_255="halow-keyguard.init"
 rc=0; n=0
 for pair in $PAIRS; do
 	dp="$D/${pair%%:*}"; fp="$F/${pair##*:}"
+	case " $RETIRED_255 " in *" ${pair%%:*} "*)
+		if [ ! -e "$dp" ] && [ ! -e "$fp" ] && [ -f "$F/etc/init.d/batconverge" ]; then
+			echo "skip ${pair%%:*}: replaced by batconverge (#255)"; continue; fi ;;
+	esac
 	if [ ! -f "$dp" ]; then echo "FAIL: missing deploy copy $dp"; rc=1; continue; fi
 	if [ ! -f "$fp" ]; then echo "FAIL: missing feed copy   $fp"; rc=1; continue; fi
 	if ! diff -u "$dp" "$fp"; then
