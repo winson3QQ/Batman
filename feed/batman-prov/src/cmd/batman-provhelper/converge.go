@@ -3,9 +3,11 @@ package main
 // `batman-provhelper --converge` (init batconverge, S11) and its child `--stage1 <root> <work>` (design §6.1).
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"batman-prov/ckeys"
 	"batman-prov/converge"
@@ -19,7 +21,7 @@ type keyAppliers struct {
 	load  func() (*rstore.Auth, *rstore.Cfg, error) // the RUNDIR working copy
 	rom   ckeys.Rom
 	uci   func(ckeys.Desired) (ckeys.UCIResult, error)
-	files func(ckeys.Desired) (int, error)
+	files func(ckeys.Desired) ([]string, error)
 	log   func(string, ...any)
 }
 
@@ -42,13 +44,22 @@ func (k keyAppliers) apply(v rstore.Verdict) error {
 	if err != nil {
 		return err
 	}
-	n, err := k.files(d)
+	fc, err := k.files(d)
 	if err != nil {
 		return err
 	}
-	k.log("carried keys for %s: uci changed [%s], files changed %d, wireless %s, continuity kept for commit [%s]",
-		v.Code, strings.Join(ur.Changed, " "), n, d.Wireless, strings.Join(ur.ContDrift, " "))
+	if len(ur.Changed) > 0 || len(fc) > 0 {
+		// design §6.3 漂移紀錄 / N5: names only — never a value
+		k.log("drift: carried keys for %s rewritten: uci [%s] files [%s]", v.Code, strings.Join(ur.Changed, " "), strings.Join(fc, " "))
+	}
+	k.log("carried keys for %s applied: wireless %s; continuity kept for commit [%s]", v.Code, d.Wireless, strings.Join(ur.ContDrift, " "))
 	return nil
+}
+
+func keysWithLog(rundir string, log func(string, ...any)) func(rstore.Verdict) error {
+	k := nodeKeys(rundir)
+	k.log = log
+	return k.apply
 }
 
 func nodeKeys(rundir string) keyAppliers {
@@ -67,26 +78,49 @@ func nodeKeys(rundir string) keyAppliers {
 	}
 }
 
+// fileLogger appends each line to path (0600, never through a symlink) and, when kmsg is not nil, to the kernel
+// log: converge runs at S11, before logd, so syslog is not there yet (design §6.3: the S11 record is in RUNDIR).
+func fileLogger(path string, kmsg func(string)) func(string, ...any) {
+	return func(format string, a ...any) {
+		line := fmt.Sprintf(format, a...)
+		if f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NOFOLLOW, 0o600); err == nil {
+			f.WriteString(line + "\n")
+			f.Close()
+		}
+		if kmsg != nil {
+			kmsg(line)
+		}
+	}
+}
+
+func kmsgWrite(line string) {
+	if f, err := os.OpenFile("/dev/kmsg", os.O_WRONLY, 0); err == nil {
+		f.WriteString("batconverge: " + line + "\n")
+		f.Close()
+	}
+}
+
 // runConverge never fails the boot: every outcome is a verdict (or, with an unusable RUNDIR, no `converged`, which
 // keeps the gate closed).
 func runConverge(rundir string) int {
+	log := fileLogger(filepath.Join(rundir, "converge.log"), kmsgWrite)
 	e := converge.Env{
 		RunDir:  rundir,
 		BootID:  bootID,
 		Mount:   converge.MountP5(converge.P5Dev),
 		Unmount: converge.UnmountP5,
 		Stage1:  converge.ChildStage1(helperBin),
-		Keys:    nodeKeys(rundir).apply,
+		Keys:    keysWithLog(rundir, log),
 		Bypass:  cmdlineBypass,
-		Log:     logf,
+		Log:     log,
 		Timeout: converge.DefaultTimeout,
 	}
 	v, err := converge.Boot(e)
 	if err != nil {
-		logf("converge: %v (gate stays closed)", err)
+		log("converge: %v (gate stays closed)", err)
 		return 0
 	}
-	logf("converge: verdict %s%s", v.Code, map[bool]string{true: " " + v.Reason, false: ""}[v.Reason != ""])
+	log("converge: verdict %s%s", v.Code, map[bool]string{true: " " + v.Reason, false: ""}[v.Reason != ""])
 	return 0
 }
 

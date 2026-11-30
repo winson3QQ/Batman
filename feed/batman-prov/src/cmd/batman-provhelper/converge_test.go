@@ -7,6 +7,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -35,8 +37,11 @@ func testKeys(c *kcall, loadErr, uciErr error) keyAppliers {
 			c.order = append(c.order, "uci")
 			return ckeys.UCIResult{Changed: []string{"wireless.@wifi-iface[1].key"}}, uciErr
 		},
-		files: func(d ckeys.Desired) (int, error) { c.order = append(c.order, "files"); return 1, nil },
-		log:   func(f string, a ...any) { c.logs = append(c.logs, fmt.Sprintf(f, a...)) },
+		files: func(d ckeys.Desired) ([]string, error) {
+			c.order = append(c.order, "files")
+			return []string{"etc/dropbear/authorized_keys"}, nil
+		},
+		log: func(f string, a ...any) { c.logs = append(c.logs, fmt.Sprintf(f, a...)) },
 	}
 }
 
@@ -52,6 +57,55 @@ func TestKeysValidOrder(t *testing.T) {
 		if strings.Contains(l, "SECRET") {
 			t.Fatalf("secret in log: %q", l)
 		}
+	}
+}
+
+// N5 (trace §6 "converge 是承載鍵最終寫入者", harness sl-drift-255): a changed key is logged as a `drift` line
+// naming the keys / files, never a value; nothing changed = no drift line.
+func TestKeysDriftLine(t *testing.T) {
+	c := &kcall{}
+	if err := testKeys(c, nil, nil).apply(rstore.Verdict{Code: rstore.Valid, Gen: 1}); err != nil {
+		t.Fatal(err)
+	}
+	j := strings.Join(c.logs, "\n")
+	if !strings.Contains(j, "drift") || !strings.Contains(j, "wireless.@wifi-iface[1].key") || !strings.Contains(j, "etc/dropbear/authorized_keys") {
+		t.Fatalf("no drift line naming the keys: %q", j)
+	}
+	c = &kcall{}
+	k := testKeys(c, nil, nil)
+	k.uci = func(ckeys.Desired) (ckeys.UCIResult, error) { return ckeys.UCIResult{}, nil }
+	k.files = func(ckeys.Desired) ([]string, error) { return nil, nil }
+	if err := k.apply(rstore.Verdict{Code: "f1"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(c.logs, "\n"), "drift") {
+		t.Fatalf("drift logged without a change: %q", c.logs)
+	}
+}
+
+// converge runs at S11, before logd: its log goes to RUNDIR/converge.log (root 0600, appended, never through a
+// symlink) — the file sl-drift-255 reads.
+func TestConvergeLogFile(t *testing.T) {
+	d := t.TempDir()
+	p := filepath.Join(d, "converge.log")
+	lg := fileLogger(p, nil)
+	lg("verdict %s", "f7")
+	lg("drift: uci [%s]", "x")
+	b, err := os.ReadFile(p)
+	if err != nil || string(b) != "verdict f7\ndrift: uci [x]\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+	st, _ := os.Stat(p)
+	if st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", st.Mode())
+	}
+	q := filepath.Join(d, "c2.log")
+	target := filepath.Join(d, "elsewhere")
+	os.WriteFile(target, []byte("keep\n"), 0o644)
+	os.Symlink(target, q)
+	fileLogger(q, nil)("x")
+	if b, _ := os.ReadFile(target); string(b) != "keep\n" {
+		t.Fatalf("wrote through a symlink: %q", b)
 	}
 }
 

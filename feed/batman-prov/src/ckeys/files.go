@@ -173,13 +173,14 @@ func omWith(cur []byte) []byte {
 	return []byte(strings.Join(out, "") + omManaged)
 }
 
-// Apply writes the non-uci carried keys of d. Returns how many files it changed. Order: doors before the password
+// Apply writes the non-uci carried keys of d. Returns the files it changed (relative paths: logged as drift). Order: doors before the password
 // (authorized_keys, openmanetd, host keys, permissions, then root's field last; prov_apply_lock's rule).
-func (f Files) Apply(d Desired) (int, error) {
-	n := 0
+func (f Files) Apply(d Desired) ([]string, error) {
+	var n []string
+	cur := ""
 	count := func(changed bool, err error) error {
 		if changed {
-			n++
+			n = append(n, cur)
 		}
 		return err
 	}
@@ -187,6 +188,7 @@ func (f Files) Apply(d Desired) (int, error) {
 	if len(d.SSHKeys) > 0 {
 		keys = strings.Join(d.SSHKeys, "\n") + "\n"
 	}
+	cur = pAuthKeys
 	if err := count(f.put(pAuthKeys, []byte(keys))); err != nil {
 		return n, err
 	}
@@ -194,10 +196,12 @@ func (f Files) Apply(d Desired) (int, error) {
 	if err != nil {
 		return n, err
 	}
+	cur = pOMConfig
 	if err := count(f.put(pOMConfig, omWith(om))); err != nil {
 		return n, err
 	}
 	for _, h := range d.HostKeys { // valid only (Compute leaves them nil otherwise): R wins
+		cur = filepath.Join(pDropbear, h.Name)
 		if err := count(f.put(filepath.Join(pDropbear, h.Name), h.Data)); err != nil {
 			return n, err
 		}
@@ -209,6 +213,7 @@ func (f Files) Apply(d Desired) (int, error) {
 		secret = append(secret, rel)
 	}
 	for _, rel := range secret {
+		cur = rel + " (mode)"
 		if err := count(f.secure(rel)); err != nil {
 			return n, err
 		}
@@ -224,8 +229,10 @@ func (f Files) Apply(d Desired) (int, error) {
 	if err != nil {
 		return n, err
 	}
+	cur = pShadow
 	if err := count(f.put(pShadow, want)); err != nil {
 		return n, err
 	}
+	cur = pShadow + " (mode)"
 	return n, count(f.secure(pShadow))
 }

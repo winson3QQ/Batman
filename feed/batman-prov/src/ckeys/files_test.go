@@ -69,8 +69,19 @@ func validD() Desired {
 func TestApplyFilesValid(t *testing.T) {
 	f := tree(t)
 	d := validD()
-	if _, err := f.Apply(d); err != nil {
+	ch, err := f.Apply(d)
+	if err != nil {
 		t.Fatal(err)
+	}
+	// the change list names the files (relative paths), it is what converge logs as drift
+	for _, want := range []string{"etc/shadow", "etc/dropbear/authorized_keys", "etc/openmanetd/config.yml", "etc/dropbear/dropbear_ed25519_host_key"} {
+		found := false
+		for _, c := range ch {
+			found = found || c == want
+		}
+		if !found {
+			t.Errorf("change list %v lacks %s", ch, want)
+		}
 	}
 	sh := rd(t, f, "etc/shadow")
 	if !strings.HasPrefix(sh, "root:"+d.Root+":19000:0:99999:7:::\n") {
@@ -114,12 +125,12 @@ func TestApplyFilesIdempotent(t *testing.T) {
 	for _, p := range paths {
 		must(t, os.Chtimes(filepath.Join(f.Root, p), old, old))
 	}
-	n, err := f.Apply(d)
+	ch, err := f.Apply(d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("second apply changed %d files", n)
+	if len(ch) != 0 {
+		t.Fatalf("second apply changed %v", ch)
 	}
 	for _, p := range paths {
 		st, _ := os.Stat(filepath.Join(f.Root, p))
