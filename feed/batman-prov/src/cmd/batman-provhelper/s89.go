@@ -32,7 +32,10 @@ type s89Deps struct {
 func s89Step(d s89Deps) bool {
 	code, reason := d.verdict()
 	switch {
-	case code == rstore.F5 && reason == converge.ReasonInternal:
+	// design §6.1: a failed converge is retried every 60 s — f5 internal, and a converge that wrote no usable verdict
+	// this boot (code review #455 F2)
+	case code == rstore.F5 && (reason == converge.ReasonInternal || reason == converge.ReasonMissing ||
+		reason == converge.ReasonStale || reason == converge.ReasonMalformed):
 		v, err := d.retry()
 		d.log("converge retry: %s %s %v", v.Code, v.Reason, err)
 		return false
@@ -70,7 +73,7 @@ func s89Step(d s89Deps) bool {
 func nodeS89(rundir string) s89Deps {
 	env := converge.Env{
 		RunDir: rundir, BootID: bootID, Mount: converge.MountP5(converge.P5Dev), Unmount: converge.UnmountP5,
-		Stage1: converge.ChildStage1(helperBin), Keys: nodeKeys(rundir).apply, Bypass: cmdlineBypass, Log: logf,
+		Stage1: converge.ChildStage1(helperBin), Keys: nodeKeys(rundir).apply, Bypass: cmdlineBypass, Services: nodeServices, Log: logf,
 		Timeout: converge.DefaultTimeout,
 	}
 	exists := func(p string) func() bool { return func() bool { _, err := os.Lstat(p); return err == nil } }
@@ -93,6 +96,47 @@ func nodeS89(rundir string) s89Deps {
 		start: func(n string) error { return exec.Command("/etc/init.d/"+n, "start").Run() },
 		log:   logf,
 	}
+}
+
+// applyServices makes each gated service follow the gate's answer for the current verdict (design §6.1; security
+// review #455 S4 / S6): refused -> stop; allowed and enabled -> start (procd: a no-op when running); allowed but not
+// enabled -> left alone. The gate (gate.sh) is the one table.
+func applyServices(names []string, allowed, enabled func(string) bool, run func(name, action string)) {
+	for _, n := range names {
+		switch {
+		case !allowed(n):
+			run(n, "stop")
+		case enabled(n):
+			run(n, "start")
+		}
+	}
+}
+
+// gatedServices lists the gated services installed on the node (the core ones and every payload guardian).
+func gatedServices() []string {
+	var out []string
+	for _, n := range []string{"dropbear", "uhttpd", "rpcd", "openmanetd", "dockerd"} {
+		if _, err := os.Stat("/etc/init.d/" + n); err == nil {
+			out = append(out, n)
+		}
+	}
+	g, _ := filepath.Glob("/etc/init.d/batman-payload-*")
+	for _, p := range g {
+		out = append(out, filepath.Base(p))
+	}
+	return out
+}
+
+func nodeServices(v rstore.Verdict) {
+	applyServices(gatedServices(),
+		func(n string) bool {
+			return exec.Command("/bin/sh", "-c", ". /usr/lib/batman/gate.sh && batman_gate \"$1\"", "gate", n).Run() == nil
+		},
+		func(n string) bool { m, _ := filepath.Glob("/etc/rc.d/S[0-9][0-9]" + n); return len(m) > 0 },
+		func(n, a string) {
+			err := exec.Command("/etc/init.d/"+n, a).Run()
+			logf("verdict %s: %s %s (%v)", v.Code, a, n, err)
+		})
 }
 
 // runS89 runs until the step is done; a round every 60 s (design §5.2 / §6.1).

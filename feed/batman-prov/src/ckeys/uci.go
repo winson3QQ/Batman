@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"batman-prov/rstore"
 )
 
 // UCI is the part of uci converge uses.
@@ -112,6 +114,8 @@ func ApplyUCI(u UCI, d Desired) (UCIResult, error) {
 	}
 	if d.Wireless != Keep {
 		wireless(p, d)
+	} else {
+		keepGuard(p) // F7: the v1.6 wireless stays, but never with the public placeholder key (security review #455 S1)
 	}
 	var drift []string
 	if d.Cont != nil {
@@ -154,10 +158,20 @@ func wireless(p *uciPlan, d Desired) {
 			continue // client / monitor interfaces: not carried keys
 		}
 		if typ, _ := p.get("wireless." + dev); !reDev.MatchString(dev) || typ != "wifi-device" {
-			if p.err == nil {
-				p.err = fmt.Errorf("ckeys: %s names radio %q that is not a wifi-device", s, dev)
+			if p.err != nil {
+				return
 			}
-			return
+			if fromR {
+				p.err = fmt.Errorf("ckeys: %s names radio %q that is not a wifi-device", s, dev)
+				return
+			}
+			// locking down is best effort (security review #455 S3): this section's secret goes, its radio cannot
+			// be named; the other sections are still locked
+			p.del(s + ".key")
+			if mode == "ap" {
+				p.set(s+".disabled", "1")
+			}
+			continue
 		}
 		if !seen[dev] {
 			seen[dev] = true
@@ -207,6 +221,29 @@ func wireless(p *uciPlan, d Desired) {
 			} else {
 				p.set(base+".txpower", d.TxPower)
 			}
+		}
+	}
+}
+
+// keepGuard is the halow-keyguard rule (merged into converge, design §6.3) for a wireless converge otherwise leaves
+// as it is (F7): a mesh interface whose key is the public placeholder puts its radio down, an AP interface with the
+// placeholder is disabled. Keys are only compared, never changed or logged. A radio name that does not resolve is
+// skipped (best effort: the rule must not stop on one bad section).
+func keepGuard(p *uciPlan) {
+	for _, s := range p.sections("wireless", "wifi-iface") {
+		mode, _ := p.get(s + ".mode")
+		key, _ := p.get(s + ".key")
+		if p.err != nil || key != rstore.Placeholder {
+			continue
+		}
+		switch mode {
+		case "mesh":
+			dev, _ := p.get(s + ".device")
+			if typ, _ := p.get("wireless." + dev); reDev.MatchString(dev) && typ == "wifi-device" {
+				p.set("wireless."+dev+".disabled", "1")
+			}
+		case "ap":
+			p.set(s+".disabled", "1")
 		}
 	}
 }

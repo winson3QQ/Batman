@@ -255,6 +255,100 @@ func TestBootBypass(t *testing.T) {
 	}
 }
 
+// Code review #455 F1: /tmp is empty on every boot and nothing before S11 creates RUNDIR on an ordinary boot. Boot
+// creates it (0700) like rundir.sh batman_rundir — only under a parent that is ours, not a symlink and not group /
+// other writable — and then writes as usual. A bad parent still refuses (nothing created, nothing written).
+func TestBootCreatesMissingRunDir(t *testing.T) {
+	parent := t.TempDir()
+	os.Chmod(parent, 0o755)
+	rd := filepath.Join(parent, "batman")
+	r := &rec{}
+	v, err := Boot(env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending})))
+	if err != nil || v.Code != rstore.FactoryPending {
+		t.Fatalf("%+v %v", v, err)
+	}
+	st, err := os.Lstat(rd)
+	if err != nil || !st.IsDir() || st.Mode().Perm() != 0o700 {
+		t.Fatalf("RUNDIR %v %v", st, err)
+	}
+	if got := readf(t, filepath.Join(rd, "converged")); got != bid+"\n" {
+		t.Fatalf("converged %q", got)
+	}
+	// a group/other-writable parent: refused, nothing created
+	bad := t.TempDir()
+	os.Chmod(bad, 0o777)
+	rd2 := filepath.Join(bad, "batman")
+	if _, err := Boot(env(t, rd2, &rec{}, fixed(rstore.Verdict{Code: rstore.Valid}))); err == nil {
+		t.Fatal("RUNDIR created under a world-writable parent")
+	}
+	if _, err := os.Lstat(rd2); err == nil {
+		t.Fatal("something was created under a world-writable parent")
+	}
+	// Reconverge too
+	parent3 := t.TempDir()
+	rd3 := filepath.Join(parent3, "batman")
+	if err := Reconverge(env(t, rd3, &rec{}, fixed(rstore.Verdict{Code: rstore.Valid})), rstore.Verdict{Code: "f1"}); err != nil {
+		t.Fatalf("reconverge with a missing RUNDIR: %v", err)
+	}
+}
+
+// Security review #455 S4 / S6, design §6.1 "re-converge ... reload / start / stop 受影響的服務": after a re-converge
+// or a successful retry the services follow the new verdict (Services runs once converged is back, with the final
+// verdict — f5 internal after a lock-down). The S11 boot leaves that to rcS (no Services call).
+func TestServicesFollowReconverge(t *testing.T) {
+	rd, r := rundir(t), &rec{}
+	var seen []string
+	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
+	e.Services = func(v rstore.Verdict) {
+		if _, err := os.Stat(filepath.Join(rd, "converged")); err != nil {
+			t.Errorf("services ran before converged was written")
+		}
+		seen = append(seen, v.Code+":"+v.Reason)
+	}
+	if _, err := Boot(e); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 0 {
+		t.Fatalf("Boot (S11) touched services: %v", seen)
+	}
+	Reconverge(e, rstore.Verdict{Code: rstore.F5, Reason: "factory-untrusted"})
+	e.Keys = func(v rstore.Verdict) error {
+		if v.Code == rstore.Valid {
+			return errors.New("uci")
+		}
+		return nil
+	}
+	Reconverge(e, rstore.Verdict{Code: rstore.Valid})
+	e.Keys = func(rstore.Verdict) error { return nil }
+	e.Stage1 = fixed(rstore.Verdict{Code: "f7"})
+	Retry(e)
+	if strings.Join(seen, ",") != "f5:factory-untrusted,f5:internal,f7:" {
+		t.Fatalf("services saw %v", seen)
+	}
+}
+
+// Security review #455 S5: Boot writes the verdict before the keys; a reader that acts on it (node state changes,
+// later the OTA gate) must also see this boot's converged, else it reads f5 not-converged.
+func TestReadSettled(t *testing.T) {
+	rd := rundir(t)
+	os.WriteFile(filepath.Join(rd, "verdict"), []byte("v1 "+bid+" valid\n"), 0o600)
+	if c, r := ReadSettled(rd, bid); c != rstore.F5 || r != ReasonNotConverged {
+		t.Fatalf("no converged: %s %s", c, r)
+	}
+	os.WriteFile(filepath.Join(rd, "converged"), []byte("other\n"), 0o600)
+	if c, _ := ReadSettled(rd, bid); c != rstore.F5 {
+		t.Fatalf("another boot's converged: %s", c)
+	}
+	os.WriteFile(filepath.Join(rd, "converged"), []byte(bid+"\n"), 0o600)
+	if c, _ := ReadSettled(rd, bid); c != rstore.Valid {
+		t.Fatalf("settled: %s", c)
+	}
+	os.Remove(filepath.Join(rd, "verdict"))
+	if c, r := ReadSettled(rd, bid); c != rstore.F5 || r != ReasonMissing {
+		t.Fatalf("no verdict: %s %s", c, r)
+	}
+}
+
 func TestBootF5ReasonInFile(t *testing.T) {
 	rd, r := rundir(t), &rec{}
 	if _, err := Boot(env(t, rd, r, fixed(rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonBroken}))); err != nil {

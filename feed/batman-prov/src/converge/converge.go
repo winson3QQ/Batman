@@ -36,11 +36,12 @@ const F1 = "f1"
 
 // Reasons added by converge (rstore has the stage-1 ones).
 const (
-	ReasonInternal  = "internal"   // the reader crashed or timed out, or the keys could not be applied
-	ReasonBypass    = "bypass"     // batman_bypass=1: R is neither read nor written this boot
-	ReasonMissing   = "no-verdict" // reader side: no verdict file
-	ReasonStale     = "stale"      // reader side: the verdict is from another boot
-	ReasonMalformed = "malformed"  // reader side: not the v1 format
+	ReasonInternal     = "internal"      // the reader crashed or timed out, or the keys could not be applied
+	ReasonBypass       = "bypass"        // batman_bypass=1: R is neither read nor written this boot
+	ReasonMissing      = "no-verdict"    // reader side: no verdict file
+	ReasonStale        = "stale"         // reader side: the verdict is from another boot
+	ReasonMalformed    = "malformed"     // reader side: not the v1 format
+	ReasonNotConverged = "not-converged" // reader side: converged is not this boot's (keys may be changing)
 )
 
 // DefaultTimeout bounds stage 1 (design §4: rcS has no timeout of its own).
@@ -56,7 +57,10 @@ type Env struct {
 	Keys    func(v rstore.Verdict) error                                         // carried keys for v (§6.3)
 	Bypass  func() bool                                                          // batman_bypass=1 on the cmdline; nil = no
 	Log     func(format string, a ...any)
-	Timeout time.Duration
+	// Services makes the running services follow v after a re-converge or a retry (design §6.1); nil = none. Not
+	// called by Boot: at S11 rcS starts the services afterwards, each through the gate.
+	Services func(v rstore.Verdict)
+	Timeout  time.Duration
 }
 
 func internal() rstore.Verdict { return rstore.Verdict{Code: rstore.F5, Reason: ReasonInternal} }
@@ -64,7 +68,7 @@ func internal() rstore.Verdict { return rstore.Verdict{Code: rstore.F5, Reason: 
 // Boot is the S11 step. It returns the verdict it wrote; err only when RUNDIR is unusable or a RUNDIR write failed
 // (then `converged` is not written and the gate stays closed).
 func Boot(e Env) (rstore.Verdict, error) {
-	if err := checkRunDir(e.RunDir); err != nil {
+	if err := ensureRunDir(e.RunDir); err != nil {
 		e.Log("RUNDIR unusable, nothing written (gate stays closed): %v", err)
 		return internal(), err
 	}
@@ -85,7 +89,7 @@ func Boot(e Env) (rstore.Verdict, error) {
 // Reconverge applies v after a commit or a retry (design §6.1): remove `converged` → keys → verdict → `converged`.
 // A failed apply locks down and ends `f5 internal` (converged written again, the gate closes on the verdict).
 func Reconverge(e Env, v rstore.Verdict) error {
-	if err := checkRunDir(e.RunDir); err != nil {
+	if err := ensureRunDir(e.RunDir); err != nil {
 		return err
 	}
 	if err := os.Remove(filepath.Join(e.RunDir, "converged")); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -101,6 +105,9 @@ func Reconverge(e Env, v rstore.Verdict) error {
 	}
 	if err := writeAtomic(e.RunDir, "converged", e.BootID()+"\n"); err != nil {
 		return err
+	}
+	if e.Services != nil {
+		e.Services(v)
 	}
 	return kerr
 }
@@ -238,35 +245,59 @@ func writeAtomic(dir, name, body string) error {
 	return nil
 }
 
+// ensureRunDir is rundir.sh batman_rundir: /tmp is empty on every boot and nothing before S11 creates RUNDIR, so
+// create it (0700) — only under a parent that passes the same checks — then verify it (code review #455 F1).
+func ensureRunDir(rd string) error {
+	if _, err := os.Lstat(rd); errors.Is(err, fs.ErrNotExist) {
+		if err := checkParent(rd); err != nil {
+			return err
+		}
+		if err := os.Mkdir(rd, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	return checkRunDir(rd)
+}
+
 // checkRunDir is rundir.sh batman_rundir in Go: RUNDIR and its parent are ours and not symlinks; the parent is not
 // group / other writable; RUNDIR is exactly 0700.
 func checkRunDir(rd string) error {
-	ours := func(p string) (fs.FileInfo, error) {
-		st, err := os.Lstat(p)
-		if err != nil {
-			return nil, err
-		}
-		if st.Mode()&fs.ModeSymlink != 0 || !st.IsDir() {
-			return nil, fmt.Errorf("%s is not a directory (or is a symlink)", p)
-		}
-		if s, ok := st.Sys().(*syscall.Stat_t); !ok || int(s.Uid) != os.Geteuid() {
-			return nil, fmt.Errorf("%s is not owned by us", p)
-		}
-		return st, nil
-	}
-	pst, err := ours(filepath.Dir(rd))
-	if err != nil {
+	if err := checkParent(rd); err != nil {
 		return err
 	}
-	if pst.Mode().Perm()&0o022 != 0 {
-		return fmt.Errorf("parent of %s is group/other-writable", rd)
-	}
-	st, err := ours(rd)
+	st, err := ownedDir(rd)
 	if err != nil {
 		return err
 	}
 	if st.Mode().Perm() != 0o700 {
 		return fmt.Errorf("%s mode %v, want 0700", rd, st.Mode().Perm())
+	}
+	return nil
+}
+
+// ownedDir: p is a directory (not a symlink) owned by our euid.
+func ownedDir(p string) (fs.FileInfo, error) {
+	st, err := os.Lstat(p)
+	if err != nil {
+		return nil, err
+	}
+	if st.Mode()&fs.ModeSymlink != 0 || !st.IsDir() {
+		return nil, fmt.Errorf("%s is not a directory (or is a symlink)", p)
+	}
+	if s, ok := st.Sys().(*syscall.Stat_t); !ok || int(s.Uid) != os.Geteuid() {
+		return nil, fmt.Errorf("%s is not owned by us", p)
+	}
+	return st, nil
+}
+
+// checkParent: RUNDIR's parent is ours, not a symlink, not group / other writable.
+func checkParent(rd string) error {
+	pst, err := ownedDir(filepath.Dir(rd))
+	if err != nil {
+		return err
+	}
+	if pst.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("parent of %s is group/other-writable", rd)
 	}
 	return nil
 }
@@ -319,6 +350,21 @@ func ReadVerdict(rundir, bootID string) (code, reason string) {
 		return f[2], f[3]
 	}
 	return f[2], ""
+}
+
+// ReadSettled is ReadVerdict for readers that act on the verdict (node state changes, the OTA gate): it also
+// requires this boot's `converged`, so the window in which Boot / Reconverge change keys reads as f5 (security
+// review #455 S5).
+func ReadSettled(rundir, bootID string) (code, reason string) {
+	c, err := os.ReadFile(filepath.Join(rundir, "converged"))
+	code, reason = ReadVerdict(rundir, bootID)
+	if code == rstore.F5 {
+		return code, reason
+	}
+	if err != nil || string(c) != bootID+"\n" {
+		return rstore.F5, ReasonNotConverged
+	}
+	return code, reason
 }
 
 // FormatChildLine is what the stage-1 child prints:
@@ -417,5 +463,9 @@ func Retry(e Env) (rstore.Verdict, error) {
 	if err := os.Remove(filepath.Join(e.RunDir, "converged")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return internal(), err
 	}
-	return Boot(e)
+	v, err := Boot(e)
+	if err == nil && e.Services != nil {
+		e.Services(v)
+	}
+	return v, err
 }

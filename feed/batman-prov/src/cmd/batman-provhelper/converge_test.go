@@ -109,6 +109,21 @@ func TestConvergeLogFile(t *testing.T) {
 	}
 }
 
+// Security review #455 S3: on a locked verdict the files (root's field, authorized_keys) are written even when the
+// uci step failed; the error is still returned (converge records f5 internal).
+func TestKeysLockedFilesEvenIfUCIFails(t *testing.T) {
+	c := &kcall{}
+	err := testKeys(c, nil, errors.New("uci batch failed")).apply(rstore.Verdict{Code: rstore.F5, Reason: "internal"})
+	if err == nil || strings.Join(c.order, ",") != "uci,files" {
+		t.Fatalf("err=%v order=%v", err, c.order)
+	}
+	// valid keeps the strict order: a uci failure stops before the files (the lock-down then runs)
+	c = &kcall{}
+	if err := testKeys(c, nil, errors.New("uci")).apply(rstore.Verdict{Code: rstore.Valid}); err == nil || strings.Join(c.order, ",") != "load,uci" {
+		t.Fatalf("valid: err=%v order=%v", err, c.order)
+	}
+}
+
 func TestKeysNonValidNeverLoads(t *testing.T) {
 	for _, code := range []string{rstore.FactoryPending, "f1", rstore.F5, rstore.F7} {
 		c := &kcall{}
@@ -127,7 +142,8 @@ func TestKeysFailuresReturned(t *testing.T) {
 		t.Fatalf("load failure: %v %v", err, c.order)
 	}
 	c = &kcall{}
-	if err := testKeys(c, nil, errors.New("uci")).apply(rstore.Verdict{Code: "f1"}); err == nil || strings.Join(c.order, ",") != "uci" {
+	// a locked verdict writes the files even after a uci failure (security review #455 S3), and still reports it
+	if err := testKeys(c, nil, errors.New("uci")).apply(rstore.Verdict{Code: "f1"}); err == nil || strings.Join(c.order, ",") != "uci,files" {
 		t.Fatalf("uci failure: %v %v", err, c.order)
 	}
 }

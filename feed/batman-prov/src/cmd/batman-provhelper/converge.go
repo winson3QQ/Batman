@@ -40,13 +40,19 @@ func (k keyAppliers) apply(v rstore.Verdict) error {
 	if err != nil {
 		return err
 	}
-	ur, err := k.uci(d)
-	if err != nil {
-		return err
+	ur, uerr := k.uci(d)
+	if uerr != nil && v.Code == rstore.Valid {
+		return uerr // valid stops here; converge then locks down
 	}
+	// on a locked verdict the files (root's field, authorized_keys) are written even when uci failed (security
+	// review #455 S3): a failed lock-down must not leave the old doors open
 	fc, err := k.files(d)
 	if err != nil {
 		return err
+	}
+	if uerr != nil {
+		k.log("carried keys for %s: uci failed (%v); files applied", v.Code, uerr)
+		return uerr
 	}
 	if len(ur.Changed) > 0 || len(fc) > 0 {
 		// design §6.3 漂移紀錄 / N5: names only — never a value

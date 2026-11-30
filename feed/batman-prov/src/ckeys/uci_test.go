@@ -185,8 +185,28 @@ func TestUCILockedIgnoresCarriedSecrets(t *testing.T) {
 }
 
 // F7 trial: the wireless stays exactly as the v1.6 record left it; only the doors change.
+// Security review #455 S1: F7 keeps the v1.6 wireless, but the keyguard rule (merged into converge, design §6.3)
+// still holds — a key that is the public placeholder never goes on the air: a placeholder mesh key puts its radio
+// down, a placeholder AP key its interface (the helper sets unclaimed AP keys to the placeholder on purpose).
+func TestUCIF7PlaceholderKeyguard(t *testing.T) {
+	u := node() // both keys are the placeholder
+	d, _ := Compute("f7", nil, nil, Rom{})
+	apply(t, u, d)
+	if u.m["wireless.radio1.disabled"] != "1" {
+		t.Error("placeholder mesh radio up in the F7 trial")
+	}
+	if u.m["wireless.@wifi-iface[0].disabled"] != "1" {
+		t.Error("placeholder AP up in the F7 trial")
+	}
+	if u.m["wireless.@wifi-iface[1].key"] != rstore.Placeholder || u.m["wireless.@wifi-iface[0].key"] != rstore.Placeholder {
+		t.Error("F7 rewrote a key (Keep only guards, it does not change secrets)")
+	}
+}
+
 func TestUCIF7KeepsWireless(t *testing.T) {
 	u := node()
+	u.m["wireless.@wifi-iface[0].key"] = "v16-ap-key-123" // real keys from the v1.6 record
+	u.m["wireless.@wifi-iface[1].key"] = "v16-mesh-key-123"
 	before := map[string]string{}
 	for k, v := range u.m {
 		if strings.HasPrefix(k, "wireless.") {
@@ -325,6 +345,41 @@ esac
 	if b, _ := os.ReadFile(log); strings.Contains(string(b), "meshkey") {
 		t.Fatal("a secret in argv")
 	}
+}
+
+// Security review #455 S3: locking down is best effort — an interface whose radio does not resolve (a stale
+// section after a hardware or card change) does not stop the rest: every other secret is removed and the good mesh
+// radio goes down, with no error. (On valid such a section is still an error: converge then locks down.)
+func TestUCILockedSkipsBadSection(t *testing.T) {
+	u := node()
+	u.m["wireless.@wifi-iface[1].key"] = "a-real-mesh-key"
+	u.m["wireless.@wifi-iface[2]"] = "wifi-iface"
+	u.m["wireless.@wifi-iface[2].mode"] = "mesh"
+	u.m["wireless.@wifi-iface[2].device"] = "radio9" // no such wifi-device
+	u.m["wireless.@wifi-iface[2].key"] = "another-real-key"
+	d, _ := Compute("f5", nil, nil, Rom{})
+	if _, err := ApplyUCI(u, d); err != nil {
+		t.Fatalf("lock-down stopped on a bad section: %v", err)
+	}
+	for _, k := range []string{"wireless.@wifi-iface[1].key", "wireless.@wifi-iface[2].key", "wireless.@wifi-iface[0].key"} {
+		if _, ok := u.m[k]; ok {
+			t.Errorf("%s kept on f5", k)
+		}
+	}
+	if u.m["wireless.radio1.disabled"] != "1" {
+		t.Error("the good mesh radio stayed up")
+	}
+	if _, err := ApplyUCI(node2(u), member()); err == nil {
+		t.Error("valid with a bad section must be an error (converge locks down)")
+	}
+}
+
+func node2(u *fakeUCI) *fakeUCI {
+	c := &fakeUCI{m: map[string]string{}}
+	for k, v := range u.m {
+		c.m[k] = v
+	}
+	return c
 }
 
 // A member whose node has no mesh interface cannot be applied: error (converge locks down), not a silent no-mesh.

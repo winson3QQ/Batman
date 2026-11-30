@@ -99,6 +99,32 @@ func TestS89ValidStartsGuardians(t *testing.T) {
 	}
 }
 
+// Code review #455 F2 / design §6.1: a converge that wrote no verdict this boot (missing, another boot's, malformed)
+// is a failed converge: retried every 60 s like f5 internal.
+func TestS89RetriesWhenNoVerdict(t *testing.T) {
+	for _, reason := range []string{"no-verdict", "stale", "malformed"} {
+		r := &s89rec{}
+		if done := s89Step(deps("f5", reason, r)); done || r.retries != 1 {
+			t.Fatalf("%s: done=%v %+v", reason, done, r)
+		}
+	}
+}
+
+// Security review #455 S4 / S6: the gate decides (one table, gate.sh); refused -> stop, allowed and enabled ->
+// start, allowed but not enabled -> nothing. Guardians follow the same rule.
+func TestApplyServices(t *testing.T) {
+	var acts []string
+	allowed := map[string]bool{"dropbear": true, "openmanetd": true}
+	enabled := map[string]bool{"dropbear": true, "uhttpd": true, "rpcd": true, "dockerd": true, "batman-payload-ots": true}
+	applyServices([]string{"dropbear", "uhttpd", "rpcd", "openmanetd", "dockerd", "batman-payload-ots"},
+		func(n string) bool { return allowed[n] }, func(n string) bool { return enabled[n] },
+		func(n, a string) { acts = append(acts, n+":"+a) })
+	want := "dropbear:start,uhttpd:stop,rpcd:stop,dockerd:stop,batman-payload-ots:stop"
+	if strings.Join(acts, ",") != want {
+		t.Fatalf("got %v want %s", acts, want)
+	}
+}
+
 func TestS89NothingElse(t *testing.T) {
 	for _, c := range []string{"f1", "f5", "malformed"} {
 		r := &s89rec{}

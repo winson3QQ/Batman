@@ -204,8 +204,7 @@ say "mkfs.ext4 config + data (data ${P6_MB}M, first-boot grows to fill — #201)
 mkfs.ext4 -q -F -b 4096 -O metadata_csum -e remount-ro -L batconfig "${OLO}p5"
 MP5=$(mktemp -d); mount "${OLO}p5" "$MP5"
 sh "$(dirname "$0")/r-factory-head.sh" "$MP5" || { umount "$MP5"; rmdir "$MP5"; echo "refusing: R factory HEAD not written"; exit 1; }
-echo "p5: R factory HEAD written ($(head -2 "$MP5/v2/HEAD" | tr '
-' ' '))"
+echo "p5: R factory HEAD written ($(head -2 "$MP5/v2/HEAD" | tr '\n' ' '))"
 umount "$MP5"; rmdir "$MP5"
 mkfs.ext4 -q -F -b 4096 -L batdata   "${OLO}p6"
 if [ -n "${P6_PAYLOAD:-}" ]; then
