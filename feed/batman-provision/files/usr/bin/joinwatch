@@ -94,8 +94,20 @@ verdict_code(){
 	elif [ "$BAT" -eq 0 ]; then echo 9
 	else echo 0; fi
 }
+# #255 N37: a node its verdict keeps locked (factory-pending / f1 / f5 — no mesh secret, radio down on purpose) is
+# not broken. On a #255 image (batconverge) anything but this boot's valid / f7 counts as locked, a missing or
+# malformed verdict too; a pre-#255 node (neither batconverge nor a verdict) keeps the old rule.
+verdict_locked(){
+	[ -e /etc/init.d/batconverge ] || [ -e "$RUNDIR/verdict" ] || return 1
+	# shellcheck disable=SC2046
+	set -- $(head -n 1 "$RUNDIR/verdict" 2>/dev/null)
+	[ "${1:-}" = v1 ] && [ "${2:-}" = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" ] || return 0
+	case "${3:-}" in valid | f7) return 1 ;; esac
+	return 0
+}
 reboot_helps(){ # a reboot can only fix a stuck driver/stack, never a missing key, a config
 	# choice or an empty site (a lone node — the first one switched on — is NOT a fault)
+	verdict_locked && return 1
 	[ "$GUARD" = none ] && [ "$KEY" = SET ] && [ "$RDIS" = 0 ] && [ "$M11" = 1 ] && { [ "$PLINK" -ge 1 ] || [ "$STA" -ge 1 ] || [ "$RUP" = down ] || [ "$RTYPE" != "mesh point" ]; }
 }
 diagline(){ # $1 = SHORT|FULL|JOINED; caller has run radio
