@@ -23,7 +23,7 @@
 | 原因 | 測項 | 狀態 |
 |---|---|---|
 | 讀不到、不存在、壞掉、太新 | N3（離線映像）、N17 | 新 |
-| 身分不符 | N3；真機 **N34**（兩台交換卡片） | 新、缺 |
+| 身分不符 | N3；真機 **N34**（兩台交換卡片；只對晶片節點有意義：檔案節點的身分就是卡上的 node_id，換卡永遠相等） | 新、缺 |
 | 身分讀不到 | N3 補案例 | 缺 |
 | 內部錯誤 | N9 | 新 |
 | 晶片沒回應、永久壞掉 | **N35**（I2C 故障注入） | 缺 |
@@ -92,8 +92,9 @@
 |---|---|---|
 | 只有 helper 掛 p5、寫 R | **N39** | 缺 |
 | converge 是承載鍵最終寫入者 | N5、N22 | H、新 |
-| 上鎖節點的無線秘密只有 converge 寫：v1 無線交易回放（BootFinish）只在已定案判定 valid / f7 時跑 | `TestBootFinishOnlyWhenWirelessCarried` | 新 |
-| helper 是 `prov-state` 唯一寫入者 | N18、N21 | 新 |
+| 上鎖節點的無線秘密只有 converge 寫 | 同上兩列；`TestUCILockedRemovesEverySecret` | 新 |
+| `prov-state` 第 3 欄只有 helper 在 f7 / 提交後寫；99zz 與非 f7 的對帳照抄、沒有行不建立 | `TestProvStateWitnessKeptByV1Writers`、`TestWriteProvStateFieldThreeOwner`、`tests/prov-p2/99zz-witness-255.sh`（#456）；真機 N21 | 新 |
+| v1 無線交易回放在每次回放前重讀已定案判定，上鎖時不回放（動詞、開機、開機重試） | `TestFinishRefusedOnLockedVerdict`、`TestBootRetryRereadsVerdict` | 新 |
 
 ## 7. 安全宣稱
 | 宣稱 | 測項 | 狀態 |
@@ -109,6 +110,11 @@
 | 上鎖逐項盡力：root 欄位先寫；一個 uci 設定檔或一個檔失敗不擋其他項，錯誤仍回報（→ f5 internal） | `TestUCILockBestEffortPerConfig`、`TestUCILockedSkipsBadSection`、`TestApplyFilesLockBestEffort` | 新 |
 | rpcd login 一律跟 root 的 shadow 欄位（`$p$root`） | `TestUCIRpcdLoginFollowsRoot` | 新 |
 | 閘門在 rc.common 的 `rc_procd`：init 自己寫 `boot()` 也繞不過；出貨 rootfs 的受閘 init 不自己開 procd service | firmware `test-rc-gate-255.sh`（含 witness-root lint）；真機：F5 開機 dockerd 不在跑 | 新 |
-| re-converge / 重試後無線先 reload，服務再依閘門 start / stop | `TestServicesFollowReconverge`、`TestApplyServices` | 新 |
+| re-converge / 重試後無線先 reload（上鎖失敗時 down），服務再依閘門 start / stop | `TestServicesFollowReconverge`、`TestApplyServices`、`TestServicesToldWhenLockDownFails`、`TestWifiActionAfterLockDown`、`TestGateAllowsAsksTheGate` | 新 |
+| 上鎖移除 mesh / AP 所有秘密選項；radio 解析不出來的介面本身關掉；uci 解析錯誤不當成不存在 | `TestUCILockedRemovesEverySecret`、`TestRealUCIParseErrorIsNotMissing` | 新 |
+| ttyd、tailscale、dpp-handler 只在 valid 起；tailscale 狀態檔 0600 | `tests/prov-p2/gate-255.sh`（類別表）、`TestTailscaleStateIsSecret`；firmware witness-root lint | 新 |
+| 閘門在 procd 拿到服務後再問一次，拒絕就 kill | firmware `test-rc-gate-255.sh`（先允許後拒絕案例）；真機 `chk_sl_verdict_255` 檢查映像的 rc.common（#456） | 新 |
+| 同一原因持續失敗的重試退避到 1 小時；前一次 p5 卸載不掉不再掛 | `TestS89BacksOffAPersistentFailure`、`TestNoSecondMountWhileOneIsLeft` | 新 |
+| CopyGen 依 HEAD 的 MANIFEST sha 複製；檔案節點身分走 p5 安全讀取 | `TestCopyGenChecksManifestAgainstHead`、`TestFileNodeIDSafeRead` | 新 |
 
 既有 v1.6 測項（認領、入網、離網、改設定、網路更新、claim.replay）在 v2.0 映像上全部重跑：寫入路徑換成了新的提交方式。

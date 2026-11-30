@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -260,11 +261,10 @@ func TestApplyFilesRefuses(t *testing.T) {
 // A write that fails after its temp file exists (here: the owner cannot be set) leaves no temp file and keeps the
 // old content.
 func TestApplyFilesFailedWriteLeavesNoTemp(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("needs a non-root user: chown to another group must fail")
-	}
 	f := tree(t)
-	f.GID = 0 // root's group: a non-root user cannot chown to it
+	old := chownFile
+	defer func() { chownFile = old }()
+	chownFile = func(*os.File, int, int) error { return syscall.EPERM } // root or not, the chown fails
 	if _, err := f.Apply(validD()); err == nil {
 		t.Fatal("write with an impossible owner accepted")
 	}

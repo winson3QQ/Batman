@@ -46,24 +46,24 @@
 
 ## 6. converge（S11）與服務閘門
 - 新 init `batconverge`（S11，早於 rpcd、dropbear、network）。移除 `batman-prov-lock`、`halow-keyguard`（規則併入）。converge 開機時不 start 服務。
-- **閘門**（rom 的 `batman_gate`，放在 rc.common 的 `rc_procd` 與 `reload`：init 自己寫 `boot()` 的也要經過，例如 dockerd）讀 RUNDIR 的 `converged` 與 `verdict`：
+- **閘門**（rom 的 `batman_gate`，放在 rc.common 的 `rc_procd` 與 `reload`：init 自己寫 `boot()` 的也要經過，例如 dockerd；procd 拿到服務之後 `rc_procd` 再問一次，這時拒絕就 kill 剛設的 instance，擋住判定在兩次之間改變的競態）讀 RUNDIR 的 `converged` 與 `verdict`：
 
 | 服務 | F1 / pending | F5 | F7 試用 | valid |
 |---|---|---|---|---|
 | dropbear | 不起（bench rom 只收 lab 公鑰） | 同左 | 同左 | 起 |
-| uhttpd、rpcd | 不起 | 不起 | 不起 | 起 |
+| uhttpd、rpcd、ttyd、tailscale、dpp-handler | 不起 | 不起 | 不起 | 起 |
 | openmanetd | 起（位址保留；精靈關） | 不起 | 起 | 起 |
 | dockerd、firstload、guardian | 不起 | 不起 | 起 | 起 |
 | network、wpad、mesh11sd、provd | 不閘；無線秘密由承載鍵決定 | 同左 | 同左 | 同左 |
 
 - 無線一律由承載鍵控制（非 valid / 非 member → `disabled=1`、移除秘密），因為 autocommit 需要這些服務在跑、wpad 是 AP 與 mesh 共用。
 - 新 overlay 那次開機 guardian 只在 S10 被啟動一次（閘門一定拒絕），S89 helper 補啟動沒有 latch 的 guardian。
-- re-converge 失敗：先移除受影響的承載鍵、stop 服務，再寫 `f5 internal`；常駐 helper 每 60 秒重試，不重開。
-- 上鎖（非 valid）逐項盡力：root 欄位先寫；某個 uci 設定檔或某個檔寫不了，不影響其他項，錯誤仍回報（→ `f5 internal`）。valid 的套用是全有全無（失敗就上鎖）。
-- re-converge 或重試之後：無線先 `wifi reload`，再讓每個受閘服務照閘門 start / stop。
+- re-converge 失敗：先移除受影響的承載鍵、stop 服務，再寫 `f5 internal`；常駐 helper 每 60 秒重試，不重開。同一個原因一直失敗時間隔加倍，最長 1 小時（穩態不寫 SD，#104）；前一次 stage 1 的 p5 卸載不掉時不再掛第二次。
+- 上鎖（非 valid）逐項盡力：root 欄位先寫；某個 uci 設定檔或某個檔寫不了（uci 讀到解析錯誤也算，只有 `Entry not found` 是不存在），不影響其他項，錯誤仍回報（→ `f5 internal`）。上鎖移除 mesh / AP 介面所有可放秘密的選項（`key`、`sae_password`、`key1`–`key4`）；介面的 radio 解析不出來時介面本身 `disabled=1`。sta（上行 Wi-Fi）不是承載鍵：它是現場網路的設定，不是節點的門；恢復原廠（PR 6）清 overlay 時一併清掉。valid 的套用是全有全無（失敗就上鎖）。
+- re-converge 或重試之後：無線先 `wifi reload`（上鎖本身也失敗時改 `wifi down`：uci 可能還留著失敗的 valid 套用寫進去的值），再讓每個受閘服務照閘門 start / stop。
 - 依判定行動的讀者（node 的狀態變更、S89、OTA 閘門）讀「已定案」：verdict → 這次開機的 `converged` → 再讀 verdict 一致；否則當 `f5 not-converged`（S89 視同沒收斂，重試）。
 - **承載鍵**：存取類（shadow root 行、authorized_keys、dropbear 密碼登入、openmanetd 的 auth / terminal / setup 鍵、rpcd login）；無線類；延續類（IP、hostname、主機金鑰）；rom 常數（`ttylogin=1`、`login.sh`、shadow `root:!`）。走 uci API 加鎖；非 uci 檔相同不寫、不同 tmp → fsync → rename。
-- **秘密檔權限**：converge 每次開機強制 wireless、shadow、authorized_keys、主機金鑰、openmanetd 設定為 root 0600；執行期 `/var/run` 的 hostapd / wpa_supplicant 設定檔改 `root:network 0640`。
+- **秘密檔權限**：converge 每次開機強制 wireless、shadow、authorized_keys、主機金鑰、openmanetd 設定、tailscale 狀態檔（tailnet 身分）為 root 0600；執行期 `/var/run` 的 hostapd / wpa_supplicant 設定檔改 `root:network 0640`。
 - **延續類**：主機金鑰 R 為準；IP 類 overlay 是開機預設值才用 R 蓋，openmanetd 保留過的值保留並提交；認領提交時一併帶上（主機金鑰在認領時由 helper 產生）。
 
 ## 7. 提交（只有 helper 寫 R）
@@ -82,8 +82,9 @@
 | R（`/v2/*`） | helper | helper |
 | RUNDIR `verdict`、`converged`、工作副本 | helper | 閘門、batman-slot、autocommit、halow-status |
 | RUNDIR `batman-storage.crit` | batdata-mount | helper |
-| 承載鍵 | converge（次要寫入者：morse 驅動的頻道、chanfix、99-halow-identity、openmanetd 的位址與精靈；v1 無線交易回放只在已定案判定 valid / f7 時寫，上鎖節點的無線秘密只有 converge 寫） | 系統服務 |
-| p6 `state/prov-state` | helper（99zz 移除） | 第二段判定、autocommit、v1.6（退回時） |
+| 承載鍵 | converge（次要寫入者：morse 驅動的頻道、chanfix、99-halow-identity、openmanetd 的位址與精靈；v1 無線交易回放只在已定案判定 valid / f7 時寫，判定在每次回放前重讀（動詞、開機、開機重試），上鎖時不回放、`.txn` 留給 PR 3；dpp-handler、halow-setkey 只有 root 能觸發，dpp-handler 只在 valid 起） | 系統服務 |
+| p6 `state/prov-state` 第 3 欄（last_known_state，第二段判定的旁證） | helper：已定案判定 f7 時的對帳（v1.6 仍擁有狀態）、認領 / 回放提交、PR 3 起 R 提交之後 | 第二段判定、96、v1.6（退回時） |
+| p6 `state/prov-state` 其他欄 | 99zz（S10）與 helper 的對帳：第 3 欄照抄，沒有格式正確的行就不寫 | autocommit |
 | p6 清除 | helper | — |
 | p1 BAD、autoboot | batman-slot | 韌體 |
 
@@ -112,6 +113,9 @@ N3 讀取單元、N4 上鎖、N5 漂移蓋回、N6 斷電迴圈（真 p5）、N7
 - `morse.sh` 也會產生含密碼的 AP 設定檔（不只 `hostapd.sh`）；改 umask 027。
 - OTA 閘門表補列不變的項目；harness 的 L44 流程先改。
 - `batman-config-save` 仍會寫 p5（`--seed --reformat` 甚至 mkfs）：PR 3 改成只經 helper；在那之前重試的唯讀掛載可能撞上 EBUSY（→ f5 unreadable，不重試），R 被 mkfs 掉會落到 F7（security 複審 #455 A m4）。
+- PR 2 單獨時，F1 認領走 v1 流程、寫第 3 欄 `claimed`，下次開機第二段判 F5 出廠不可信；PR 3 讓 F1 認領提交到 R（HEAD 變成 gen，不再跑第二段）。PR 2 到 PR 5 一起 merge。
+- 上鎖節點上留著的 v1 `.txn`：不回放、不刪，OTA 閘門因它擋住（`--check` rc 5）；PR 3 把 wtxn 搬進 R 時一併處理。
+- 開機（S11）時上鎖本身也失敗，network 之後照 uci 起無線；只發生在 valid 套用已提交 uci、檔案又失敗的情況，上線的是 R 自己的秘密。
 - 其他見 PR 清單。
 
 ## 15. PR 順序

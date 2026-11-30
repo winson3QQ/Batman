@@ -157,7 +157,7 @@ func TestDecodeValidatesRawCBOR(t *testing.T) {
 func TestCfgRejectsBadValues(t *testing.T) {
 	cases := map[string]func(c *Cfg){
 		"ap key short":    func(c *Cfg) { c.AP.Key = "1234567" },
-		"ap key newline":  func(c *Cfg) { c.AP.Key = "12345678\nx" },
+		"ap key newline":  func(c *Cfg) { c.AP.Key = "abcdefgh\nx" },
 		"ap ssid empty":   func(c *Cfg) { c.AP.SSID = "" },
 		"ap ssid long":    func(c *Cfg) { c.AP.SSID = strings.Repeat("s", 33) },
 		"ap enc unknown":  func(c *Cfg) { c.AP.Encryption = "none" },
@@ -187,7 +187,7 @@ func TestAuthRootFormsOfProvLock(t *testing.T) {
 		"$1$abcdefgh$" + strings.Repeat("a", 22),
 		"$5$rounds=5000$salt$" + strings.Repeat("a", 43),
 		"$6$rounds=1000$saltsaltsaltsalt$" + strings.Repeat("Z", 86),
-		"$6$$" + strings.Repeat("a", 86),
+		"$6$" + "$" + strings.Repeat("a", 86), // sha-512 crypt with an empty salt (not a $$ name: check-tmp-trust)
 	} {
 		a := goodAuth()
 		a.Root = r

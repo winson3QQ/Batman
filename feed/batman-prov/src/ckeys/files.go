@@ -62,6 +62,9 @@ func (f Files) read(rel string) ([]byte, bool, error) {
 }
 
 // put writes want to rel when it differs (or rel is missing); returns whether it wrote.
+// chownFile is (*os.File).Chown; the tests make it fail (a failed write must leave no temp file, as root too).
+var chownFile = func(t *os.File, uid, gid int) error { return t.Chown(uid, gid) }
+
 func (f Files) put(rel string, want []byte) (bool, error) {
 	cur, ok, err := f.read(rel)
 	if err != nil {
@@ -78,7 +81,7 @@ func (f Files) put(rel string, want []byte) (bool, error) {
 	tmp := t.Name()
 	_, err = t.Write(want) // CreateTemp makes it 0600
 	if err == nil {
-		err = t.Chown(f.UID, f.GID)
+		err = chownFile(t, f.UID, f.GID)
 	}
 	if err == nil {
 		err = t.Sync()

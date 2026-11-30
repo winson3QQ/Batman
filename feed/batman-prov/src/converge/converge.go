@@ -263,7 +263,7 @@ func writeAtomic(dir, name, body string) error {
 	return nil
 }
 
-// ensureRunDir is rundir.sh batman_rundir: /tmp is empty on every boot and nothing before S11 creates RUNDIR, so
+// ensureRunDir is rundir.sh batman_rundir: the tmpfs is empty on every boot and nothing before S11 creates RUNDIR, so
 // create it (0700) — only under a parent that passes the same checks — then verify it (code review #455 F1).
 func ensureRunDir(rd string) error {
 	if _, err := os.Lstat(rd); errors.Is(err, fs.ErrNotExist) {
