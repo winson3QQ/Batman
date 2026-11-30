@@ -1,0 +1,255 @@
+package ckeys
+
+// Trace: design §6.3 carried keys — access (shadow root line, authorized_keys, openmanetd auth / terminal / setup),
+// continuity (dropbear host key: R wins), secret-file permissions (root 0600 every boot), write rule ("相同不寫；不同
+// tmp → fsync → rename"; N22: a second boot writes nothing). openmanetd key names from the binary on 47ee
+// (strings: auth.enable, setup.enabled, setup.complete, terminal.enable, terminal.shell; 2026-11-30, read-only).
+// Written before the code (TDD, owner 2026-11-30).
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"batman-prov/rstore"
+)
+
+const shadow0 = "root:$1$old$abcdefghijklmnopqrstuv:19000:0:99999:7:::\n" +
+	"daemon:*:0:0:99999:7:::\n" +
+	"provd:!:0:0:99999:7:::\n"
+
+// rom config.yml shape on 47ee: top-level keys without auth / terminal / setup
+const omRom = "logLevel: info\n" +
+	"gnss:\n  enable: true\n  sendAsExternalGNSSSource: false\n" +
+	"blos:\n  enable: false\n" +
+	"debug: false\n"
+
+func tree(t *testing.T) Files {
+	t.Helper()
+	r := t.TempDir()
+	for _, d := range []string{"etc/dropbear", "etc/openmanetd", "etc/config"} {
+		must(t, os.MkdirAll(filepath.Join(r, d), 0o755))
+	}
+	must(t, os.WriteFile(filepath.Join(r, "etc/shadow"), []byte(shadow0), 0o644))
+	must(t, os.WriteFile(filepath.Join(r, "etc/dropbear/authorized_keys"), []byte("ssh-ed25519 AAAAold old\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(r, "etc/openmanetd/config.yml"), []byte(omRom), 0o644))
+	must(t, os.WriteFile(filepath.Join(r, "etc/config/wireless"), []byte("config wifi-device 'radio0'\n"), 0o644))
+	return Files{Root: r, UID: os.Getuid(), GID: os.Getgid()}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func rd(t *testing.T, f Files, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.Root, p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func validD() Desired {
+	return Desired{
+		Root:     "$6$saltsaltsaltsalt$" + strings.Repeat("a", 86),
+		SSHKeys:  []string{"ssh-ed25519 AAAAowner owner", "ssh-ed25519 AAAAsecond s"},
+		OMAuth:   true,
+		TTYLogin: true,
+		Wireless: FromR,
+		HostKeys: []rstore.HostKey{{Name: "dropbear_ed25519_host_key", Data: []byte("HOSTKEY")}},
+	}
+}
+
+func TestApplyFilesValid(t *testing.T) {
+	f := tree(t)
+	d := validD()
+	if _, err := f.Apply(d); err != nil {
+		t.Fatal(err)
+	}
+	sh := rd(t, f, "etc/shadow")
+	if !strings.HasPrefix(sh, "root:"+d.Root+":19000:0:99999:7:::\n") {
+		t.Fatalf("root line %q", strings.SplitN(sh, "\n", 2)[0])
+	}
+	if !strings.HasSuffix(sh, "daemon:*:0:0:99999:7:::\nprovd:!:0:0:99999:7:::\n") {
+		t.Fatalf("other shadow lines changed: %q", sh)
+	}
+	if got := rd(t, f, "etc/dropbear/authorized_keys"); got != strings.Join(d.SSHKeys, "\n")+"\n" {
+		t.Fatalf("authorized_keys %q", got)
+	}
+	om := rd(t, f, "etc/openmanetd/config.yml")
+	for _, want := range []string{"auth:\n  enable: true\n", "setup:\n  enabled: false\n  complete: true\n", "terminal:\n  enable: false\n", "gnss:\n  enable: true\n  sendAsExternalGNSSSource: false\n", "logLevel: info\n"} {
+		if !strings.Contains(om, want) {
+			t.Fatalf("config.yml lacks %q:\n%s", want, om)
+		}
+	}
+	if got := rd(t, f, "etc/dropbear/dropbear_ed25519_host_key"); got != "HOSTKEY" {
+		t.Fatalf("host key %q", got)
+	}
+	for _, p := range []string{"etc/shadow", "etc/dropbear/authorized_keys", "etc/openmanetd/config.yml", "etc/config/wireless", "etc/dropbear/dropbear_ed25519_host_key"} {
+		st, err := os.Stat(filepath.Join(f.Root, p))
+		if err != nil || st.Mode().Perm() != 0o600 {
+			t.Fatalf("%s mode %v %v", p, st.Mode(), err)
+		}
+	}
+	if m, _ := filepath.Glob(filepath.Join(f.Root, "etc", "*", ".ck*")); len(m) != 0 {
+		t.Fatalf("temp files left %v", m)
+	}
+}
+
+// N22: the second apply of the same keys writes nothing (no file is replaced, no mtime moves).
+func TestApplyFilesIdempotent(t *testing.T) {
+	f := tree(t)
+	d := validD()
+	if _, err := f.Apply(d); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	paths := []string{"etc/shadow", "etc/dropbear/authorized_keys", "etc/openmanetd/config.yml", "etc/dropbear/dropbear_ed25519_host_key", "etc/config/wireless"}
+	for _, p := range paths {
+		must(t, os.Chtimes(filepath.Join(f.Root, p), old, old))
+	}
+	n, err := f.Apply(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("second apply changed %d files", n)
+	}
+	for _, p := range paths {
+		st, _ := os.Stat(filepath.Join(f.Root, p))
+		if !st.ModTime().Equal(old) {
+			t.Fatalf("%s rewritten on the second apply", p)
+		}
+	}
+}
+
+// The locked face: root "!", authorized_keys empty (or the bench lab keys), host keys not touched.
+func TestApplyFilesLocked(t *testing.T) {
+	f := tree(t)
+	must(t, os.WriteFile(filepath.Join(f.Root, "etc/dropbear/dropbear_ed25519_host_key"), []byte("BOOTSTRAP"), 0o600))
+	d, _ := Compute("f1", nil, nil, Rom{})
+	if _, err := f.Apply(d); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(rd(t, f, "etc/shadow"), "root:!:19000:") {
+		t.Fatalf("root not locked: %q", rd(t, f, "etc/shadow"))
+	}
+	if got := rd(t, f, "etc/dropbear/authorized_keys"); got != "" {
+		t.Fatalf("authorized_keys %q", got)
+	}
+	if got := rd(t, f, "etc/dropbear/dropbear_ed25519_host_key"); got != "BOOTSTRAP" {
+		t.Fatalf("host key changed on a non-valid verdict: %q", got)
+	}
+	d, _ = Compute("f1", nil, nil, Rom{Bench: true, LabKeys: []string{"ssh-ed25519 AAAAlab lab"}})
+	if _, err := f.Apply(d); err != nil {
+		t.Fatal(err)
+	}
+	if got := rd(t, f, "etc/dropbear/authorized_keys"); got != "ssh-ed25519 AAAAlab lab\n" {
+		t.Fatalf("bench authorized_keys %q", got)
+	}
+}
+
+// openmanetd's own writers (setup-reset, the wizard) leave auth off / setup open: converge puts them back, whatever
+// the YAML style, without duplicating keys (viper rejects a duplicate top-level key).
+func TestApplyOMConfigOverridesDrift(t *testing.T) {
+	for name, cur := range map[string]string{
+		"block":     omRom + "auth:\n  enable: false\nsetup:\n  complete: false\n  enabled: true\nterminal:\n  enable: true\n  shell: /bin/ash\n",
+		"flow":      "auth: {enable: false}\n" + omRom + "setup: {complete: false}\n",
+		"commented": "# managed\n" + omRom + "auth:\n  # wizard\n  enable: false\n",
+		// a column-0 comment inside a block does not end it in YAML: the indented line after it is still auth's
+		"col0 comment": omRom + "auth:\n# set by the wizard\n  enable: false\n",
+	} {
+		f := tree(t)
+		must(t, os.WriteFile(filepath.Join(f.Root, "etc/openmanetd/config.yml"), []byte(cur), 0o600))
+		if _, err := f.Apply(validD()); err != nil {
+			t.Fatal(err)
+		}
+		om := rd(t, f, "etc/openmanetd/config.yml")
+		for _, k := range []string{"auth:", "setup:", "terminal:"} {
+			if c := strings.Count("\n"+om, "\n"+k); c != 1 {
+				t.Errorf("%s: %d top-level %s in\n%s", name, c, k, om)
+			}
+		}
+		if strings.Count(om, "enable: false") != 2 || // blos (unmanaged) and terminal only
+			strings.Contains(om, "enable: false\nsetup") || strings.Contains(om, "complete: false") || strings.Contains(om, "{enable: false}") {
+			t.Errorf("%s: drift survived:\n%s", name, om)
+		}
+		if !strings.Contains(om, "gnss:\n  enable: true\n") {
+			t.Errorf("%s: unmanaged keys lost:\n%s", name, om)
+		}
+	}
+}
+
+// A shadow without exactly one root line, or a symlinked secret file, is an error: converge then locks down rather
+// than writing through a link or guessing.
+func TestApplyFilesRefuses(t *testing.T) {
+	f := tree(t)
+	must(t, os.WriteFile(filepath.Join(f.Root, "etc/shadow"), []byte("daemon:*:0:0:99999:7:::\n"), 0o600))
+	if _, err := f.Apply(validD()); err == nil {
+		t.Error("shadow without root accepted")
+	}
+	f = tree(t)
+	must(t, os.WriteFile(filepath.Join(f.Root, "etc/shadow"), []byte(shadow0+"root:x:0:0:99999:7:::\n"), 0o600))
+	if _, err := f.Apply(validD()); err == nil {
+		t.Error("shadow with two root lines accepted")
+	}
+	f = tree(t)
+	target := filepath.Join(t.TempDir(), "elsewhere")
+	must(t, os.WriteFile(target, []byte("keep\n"), 0o644))
+	ak := filepath.Join(f.Root, "etc/dropbear/authorized_keys")
+	must(t, os.Remove(ak))
+	must(t, os.Symlink(target, ak))
+	if _, err := f.Apply(validD()); err == nil {
+		t.Error("symlinked authorized_keys accepted")
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep\n" {
+		t.Errorf("wrote through a symlink: %q", b)
+	}
+}
+
+// A write that fails after its temp file exists (here: the owner cannot be set) leaves no temp file and keeps the
+// old content.
+func TestApplyFilesFailedWriteLeavesNoTemp(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("needs a non-root user: chown to another group must fail")
+	}
+	f := tree(t)
+	f.GID = 0 // root's group: a non-root user cannot chown to it
+	if _, err := f.Apply(validD()); err == nil {
+		t.Fatal("write with an impossible owner accepted")
+	}
+	for _, d := range []string{"etc/dropbear", "etc/openmanetd", "etc"} {
+		if m, _ := filepath.Glob(filepath.Join(f.Root, d, ".ck-*")); len(m) != 0 {
+			t.Fatalf("temp files left: %v", m)
+		}
+	}
+	if got := rd(t, f, "etc/dropbear/authorized_keys"); got != "ssh-ed25519 AAAAold old\n" {
+		t.Fatalf("old content changed: %q", got)
+	}
+}
+
+// A missing authorized_keys or config.yml is created (0600); a missing wireless is not created (not ours to make).
+func TestApplyFilesCreatesMissing(t *testing.T) {
+	f := tree(t)
+	must(t, os.Remove(filepath.Join(f.Root, "etc/dropbear/authorized_keys")))
+	must(t, os.Remove(filepath.Join(f.Root, "etc/openmanetd/config.yml")))
+	must(t, os.Remove(filepath.Join(f.Root, "etc/config/wireless")))
+	if _, err := f.Apply(validD()); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"etc/dropbear/authorized_keys", "etc/openmanetd/config.yml"} {
+		st, err := os.Stat(filepath.Join(f.Root, p))
+		if err != nil || st.Mode().Perm() != 0o600 {
+			t.Fatalf("%s: %v %v", p, st, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(f.Root, "etc/config/wireless")); err == nil {
+		t.Fatal("wireless created")
+	}
+}
