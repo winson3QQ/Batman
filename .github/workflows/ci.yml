@@ -227,6 +227,8 @@ jobs:
           # security re-review #455 A M1: depersonalise.sh never bakes the public placeholder key on a node with no
           # guard (not applicable while the script installs halow-keyguard itself)
           bash tests/prov-p2/depersonalise-guard-255.sh
+          # #255 design §9 (security re-review r3 A MAJOR): 99zz keeps prov-state field 3, never writes its own
+          bash tests/prov-p2/99zz-witness-255.sh
       # #254 wireless transactions (254-wireless-txn §6/§7/§11, v8 §15; review A m9). The harness lands first (#290): on a
       # product without them these two steps are RED on purpose (KNOWN #254); `!cancelled()` so they run (and the steps
       # above are never skipped by them) whatever happened before.

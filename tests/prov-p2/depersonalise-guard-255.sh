@@ -5,10 +5,12 @@
 #
 # Safe on any host: the script is copied alone into a temp dir with no deploy/provisioning, so past its argument and
 # guard checks it stops at its own "missing <file>" check (rc 1) before touching anything. The guard looks for
-# ${DEPERSONALISE_ROOT}/etc/init.d/{batconverge,halow-keyguard}.
+# ${DEPERSONALISE_ROOT}/etc/init.d/{batconverge,halow-keyguard}. (DEPERSONALISE_ROOT only lets the caller — root on
+# the node it is depersonalising — point the check elsewhere: it guards against a mistake, not an attacker.)
 #
-# Applicability (#290: the harness lands first): a depersonalise.sh that still installs halow-keyguard itself has
-# its own guard — not applicable. Otherwise:
+# Applicability (#290: the harness lands first): a product without /etc/init.d/batconverge predates #255 PR 2 (its
+# depersonalise.sh installs halow-keyguard itself) — not applicable. With batconverge it always applies: a
+# depersonalise.sh that still installs halow-keyguard there is a FAIL (security re-review r3 A m8). Then:
 #   no keys, no guard on the node        -> refused (rc 2, "refusing")
 #   no keys, batconverge on the node     -> not refused (reaches the file check, rc 1)
 #   no keys, halow-keyguard on the node  -> not refused
@@ -18,9 +20,8 @@ set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 D=$REPO/scripts/depersonalise.sh
 [ -f "$D" ] || { echo "FAIL: no $D"; exit 1; }
-# shellcheck disable=SC2016  # the literal line of the script, not an expansion
-if grep -q 'cp "$PROV/halow-keyguard.init"' "$D"; then
-	echo "depersonalise.sh installs halow-keyguard itself: guard test not applicable"
+if [ ! -f "$REPO/feed/batman-provision/files/etc/init.d/batconverge" ]; then
+	echo "product predates #255 PR 2 (no etc/init.d/batconverge): depersonalise guard test not applicable"
 	exit 0
 fi
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
