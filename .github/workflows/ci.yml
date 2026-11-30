@@ -210,6 +210,20 @@ jobs:
           bash tests/prov-p1/batman-slot-rollback-gate.sh $F/usr/sbin/batman-slot $F/usr/lib/batman/prov-lock.sh
           bash tests/prov-p1/tryboot-ack.sh $F/usr/sbin/batman-slot $F/usr/lib/batman/bootfacts.sh   # #254 L175
           bash tests/prov-p1/claim-lock-lints.sh .
+      # #255 state layout (docs/design/255-state-layout.md §6.2; trace §5 RUNDIR verdict / converged, §7 fail-closed). The
+      # harness lands first (#290): a product without the gate (no gate.sh) is not applicable yet; once PR 2 brings it,
+      # both tests must pass. They FAIL on their own when the gate is missing or allows everything (negative controls).
+      - name: "#255 state-layout shell tests (no root): service gate table + fail-closed, firstload gate, joinwatch on a locked verdict"
+        if: ${{ !cancelled() }}
+        run: |
+          F=feed/batman-provision/files
+          if [ -f $F/usr/lib/batman/gate.sh ]; then
+            bash tests/prov-p2/gate-255.sh
+            bash tests/prov-p2/firstload-gate-255.sh
+            bash tests/prov-p2/joinwatch-verdict-255.sh   # N37: no automatic reboot while the verdict keeps the node locked
+          else
+            echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
+          fi
       # #254 wireless transactions (254-wireless-txn §6/§7/§11, v8 §15; review A m9). The harness lands first (#290): on a
       # product without them these two steps are RED on purpose (KNOWN #254); `!cancelled()` so they run (and the steps
       # above are never skipped by them) whatever happened before.
