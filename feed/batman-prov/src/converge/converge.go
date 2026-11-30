@@ -177,7 +177,18 @@ func readInto(e Env, work string) rstore.Verdict {
 	return v
 }
 
+// ResetPendingFile is the RUNDIR fact for the S89 stage 2 (design §5.2): present = T8 / TF is finishing, wait.
+const ResetPendingFile = "reset-pending"
+
 func writeVerdict(e Env, v rstore.Verdict) error {
+	mk := filepath.Join(e.RunDir, ResetPendingFile)
+	if v.Code == rstore.FactoryPending && v.ResetPending {
+		if err := writeAtomic(e.RunDir, ResetPendingFile, ""); err != nil {
+			return err
+		}
+	} else if err := os.Remove(mk); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	line := "v1 " + e.BootID() + " " + v.Code
 	if v.Code == rstore.F5 {
 		line += " " + v.Reason
@@ -303,7 +314,8 @@ func ReadVerdict(rundir, bootID string) (code, reason string) {
 	return f[2], ""
 }
 
-// FormatChildLine is what the stage-1 child prints: "<code> <reason|-> <gen> <last_gen> <resume 0|1>\n".
+// FormatChildLine is what the stage-1 child prints:
+// "<code> <reason|-> <gen> <last_gen> <resume 0|1> <reset-pending 0|1>\n".
 func FormatChildLine(v rstore.Verdict) string {
 	r := v.Reason
 	if r == "" {
@@ -313,7 +325,11 @@ func FormatChildLine(v rstore.Verdict) string {
 	if v.ResumeT16 {
 		res = 1
 	}
-	return fmt.Sprintf("%s %s %d %d %d\n", v.Code, r, v.Gen, v.LastGen, res)
+	rp := 0
+	if v.ResetPending {
+		rp = 1
+	}
+	return fmt.Sprintf("%s %s %d %d %d %d\n", v.Code, r, v.Gen, v.LastGen, res, rp)
 }
 
 // ParseChildLine is the parent side; anything but exactly one well-formed line is an error.
@@ -323,7 +339,7 @@ func ParseChildLine(s string) (rstore.Verdict, error) {
 		return rstore.Verdict{}, bad
 	}
 	f := strings.Split(strings.TrimSuffix(s, "\n"), " ")
-	if len(f) != 5 || !codes[f[0]] || f[0] == F1 {
+	if len(f) != 6 || !codes[f[0]] || f[0] == F1 {
 		return rstore.Verdict{}, bad
 	}
 	v := rstore.Verdict{Code: f[0]}
@@ -346,6 +362,13 @@ func ParseChildLine(s string) (rstore.Verdict, error) {
 	case "0":
 	case "1":
 		v.ResumeT16 = true
+	default:
+		return rstore.Verdict{}, bad
+	}
+	switch f[5] {
+	case "0":
+	case "1":
+		v.ResetPending = true
 	default:
 		return rstore.Verdict{}, bad
 	}
@@ -376,4 +399,16 @@ func ChildStage1(bin string) func(ctx context.Context, root, work string) (rstor
 			return c
 		}, root)
 	}
+}
+
+// Retry is the helper's 60-second retry after a failed converge (design §6.1): `converged` is removed first (so the
+// gate stays closed while the new verdict's keys are applied), then R is read and applied exactly as at boot.
+func Retry(e Env) (rstore.Verdict, error) {
+	if err := checkRunDir(e.RunDir); err != nil {
+		return internal(), err
+	}
+	if err := os.Remove(filepath.Join(e.RunDir, "converged")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return internal(), err
+	}
+	return Boot(e)
 }

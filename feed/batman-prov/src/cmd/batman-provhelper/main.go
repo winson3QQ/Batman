@@ -30,6 +30,7 @@ import (
 
 	"batman-prov/boot"
 	"batman-prov/cbor"
+	"batman-prov/converge"
 	"batman-prov/health"
 	"batman-prov/keystore"
 	"batman-prov/node"
@@ -635,6 +636,7 @@ func daemon(p provstore.Paths) {
 	}
 	seam.Arm(logf)                                 // the killpoint file is read once per daemon start (prov_test builds only)
 	os.Remove(filepath.Join(p.RunDir, "prov-txn")) // a marker of a helper that died cannot be live
+	go runS89(p.RunDir)                            // #255: stage 2, converge retry, guardian start — independent of the identity below
 	res := boot.Run(bootEnv(p))
 	ks, err := keystore.Load(p.Identity())
 	if err != nil {
@@ -647,6 +649,8 @@ func daemon(p provstore.Paths) {
 	stop := make(chan struct{})
 	trial := newTrialCache(5*time.Second, execIsTrial) // info.state key 5 + Committed() share it (254-p2-impl §1.3)
 	n := node.New(p, ks, realSys{p}, logf)
+	// #255 §5.2 / §11: state changes follow this boot's RUNDIR verdict (claim only on F1, none while pending / F5)
+	n.R2Verdict = func() string { c, _ := converge.ReadVerdict(p.RunDir, bootID()); return c }
 	// §3.7 / §3.8: the update verbs (not on a card without A/B slots: E_UNSUPPORTED)
 	rb := &realBulk{netDir: sysClassNet}
 	if ru := newRealUpdate(p, trial.Trial); ru != nil {

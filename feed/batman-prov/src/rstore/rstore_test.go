@@ -181,6 +181,40 @@ func TestT16ProgressResumes(t *testing.T) {
 	}
 }
 
+// Design §5.2: while T8 / TF finishes (reset-progress in R) stage 2 must not run. Stage 1 reports it with
+// factory-pending; an unreadable reset-progress counts as present (stage 2 then waits: locked, never F1 early).
+// With HEAD on a generation a leftover reset-progress is not reported (the commit clears it, design §7).
+func TestResetPending(t *testing.T) {
+	r, v2 := root(t)
+	must(t, os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", "factory 4"), 0o600))
+	if v := Stage1(r, live(testID, nil)); v.Code != FactoryPending || v.ResetPending {
+		t.Fatalf("no reset-progress: %+v", v)
+	}
+	must(t, os.WriteFile(filepath.Join(v2, "reset-progress"), []byte("reset 3\n"), 0o600))
+	if v := Stage1(r, live(testID, nil)); v.Code != FactoryPending || !v.ResetPending || v.LastGen != 4 {
+		t.Fatalf("reset-progress: %+v", v)
+	}
+	old := readFile
+	defer func() { readFile = old }()
+	readFile = func(p string) ([]byte, error) {
+		if filepath.Base(p) == "reset-progress" {
+			return nil, &os.PathError{Op: "read", Path: p, Err: syscall.EIO}
+		}
+		return old(p)
+	}
+	if v := Stage1(r, live(testID, nil)); v.Code != FactoryPending || !v.ResetPending {
+		t.Fatalf("EIO on reset-progress must count as present: %+v", v)
+	}
+	readFile = old
+	r2, v22 := root(t)
+	s := mkGen(t, v22, 2, "factory")
+	must(t, os.WriteFile(filepath.Join(v22, "HEAD"), head("batman-r 1", fmt.Sprintf("gen 2 %s", s)), 0o600))
+	must(t, os.WriteFile(filepath.Join(v22, "reset-progress"), []byte("reset 1\n"), 0o600))
+	if v := Stage1(r2, live(testID, nil)); v.Code != Valid || v.ResetPending {
+		t.Fatalf("valid with a leftover reset-progress: %+v", v)
+	}
+}
+
 func TestOrphanGenerationDoesNotChangeVerdict(t *testing.T) {
 	r, v2 := root(t)
 	must(t, os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", "factory 0"), 0o600))

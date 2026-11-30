@@ -47,6 +47,9 @@ type Verdict struct {
 	Gen       uint64 // Valid: the generation HEAD points at
 	LastGen   uint64 // FactoryPending: last_gen from the factory line
 	ResumeT16 bool   // /v2/.t16-progress exists: the v1.6 conversion must be resumed
+	// ResetPending: FactoryPending with /v2/reset-progress present (or unreadable): T8 / TF is finishing, stage 2
+	// must not run (design §5.2).
+	ResetPending bool
 }
 
 // readFile is swapped by tests to inject read errors.
@@ -126,7 +129,7 @@ func parseHead(v2 string, h []byte, liveID func() (string, error)) Verdict {
 		if err != nil {
 			return f5(ReasonBroken)
 		}
-		return Verdict{Code: FactoryPending, LastGen: lg}
+		return Verdict{Code: FactoryPending, LastGen: lg, ResetPending: resetPending(v2)}
 	case len(f) == 3 && f[0] == "gen":
 		g, err := strconv.ParseUint(f[1], 10, 64)
 		if err != nil {
@@ -196,6 +199,12 @@ func checkIdentity(v2 string, liveID func() (string, error)) Verdict {
 		return f5(ReasonIdentity)
 	}
 	return Verdict{Code: Valid}
+}
+
+// resetPending: reset-progress exists; a read error other than absence counts as present (stage 2 waits).
+func resetPending(v2 string) bool {
+	_, err := readFile(filepath.Join(v2, "reset-progress"))
+	return err == nil || !absent(err)
 }
 
 func sha256Hex(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }

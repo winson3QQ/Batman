@@ -163,6 +163,65 @@ func TestBootNonValidRemovesWorkCopy(t *testing.T) {
 	}
 }
 
+// Design §5.2 / §6.1 "RUNDIR 事實": RUNDIR/reset-pending exists exactly when the verdict is factory-pending with
+// reset-progress in R (the S89 stage 2 then waits); written before converged; removed on any other verdict.
+func TestBootResetPendingMarker(t *testing.T) {
+	rd, r := rundir(t), &rec{}
+	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending, ResetPending: true}))
+	e.Keys = func(v rstore.Verdict) error {
+		if _, err := os.Stat(filepath.Join(rd, "reset-pending")); err != nil {
+			t.Errorf("reset-pending not written before the keys / converged")
+		}
+		return nil
+	}
+	if _, err := Boot(e); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Lstat(filepath.Join(rd, "reset-pending"))
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 {
+		t.Fatalf("marker %v %v", st, err)
+	}
+	for _, v := range []rstore.Verdict{{Code: rstore.FactoryPending}, {Code: rstore.Valid}, {Code: rstore.F5, Reason: "broken"}} {
+		e := env(t, rd, r, fixed(v))
+		if _, err := Boot(e); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(filepath.Join(rd, "reset-pending")); err == nil {
+			t.Fatalf("%+v: stale reset-pending left", v)
+		}
+	}
+}
+
+// Design §6.1: the helper retries a failed converge (f5 internal) every 60 s. The retry reads R again like a boot,
+// but `converged` from the failed attempt must be gone first: Boot writes the verdict before the keys, and a gate
+// seeing the old `converged` with the new verdict would open before the keys are applied.
+func TestRetryRemovesConvergedFirst(t *testing.T) {
+	rd, r := rundir(t), &rec{}
+	e := env(t, rd, r, func(context.Context, string, string) (rstore.Verdict, error) {
+		return rstore.Verdict{}, errors.New("crash")
+	})
+	if _, err := Boot(e); err != nil {
+		t.Fatal(err)
+	}
+	if got := readf(t, filepath.Join(rd, "verdict")); got != "v1 "+bid+" f5 internal\n" {
+		t.Fatalf("setup: %q", got)
+	}
+	e.Stage1 = fixed(rstore.Verdict{Code: rstore.Valid, Gen: 2})
+	e.Keys = func(v rstore.Verdict) error {
+		if _, err := os.Lstat(filepath.Join(rd, "converged")); err == nil {
+			t.Errorf("converged present while the retry applies keys for %s", v.Code)
+		}
+		return nil
+	}
+	v, err := Retry(e)
+	if err != nil || v.Code != rstore.Valid {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if got := readf(t, filepath.Join(rd, "converged")); got != bid+"\n" {
+		t.Fatalf("converged %q", got)
+	}
+}
+
 func TestBootF5ReasonInFile(t *testing.T) {
 	rd, r := rundir(t), &rec{}
 	if _, err := Boot(env(t, rd, r, fixed(rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonBroken}))); err != nil {
@@ -403,6 +462,7 @@ func TestChildLineRoundTrip(t *testing.T) {
 	for _, v := range []rstore.Verdict{
 		{Code: rstore.Valid, Gen: 9, ResumeT16: true},
 		{Code: rstore.FactoryPending, LastGen: 3},
+		{Code: rstore.FactoryPending, LastGen: 3, ResetPending: true},
 		{Code: rstore.F7, ResumeT16: true},
 		{Code: rstore.F5, Reason: rstore.ReasonIdentityLost},
 	} {
