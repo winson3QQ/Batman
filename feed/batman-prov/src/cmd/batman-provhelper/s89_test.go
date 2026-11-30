@@ -152,16 +152,6 @@ func TestNodeWiringReadsSettled(t *testing.T) {
 	}
 }
 
-// Security re-review #455 (A M2): the v1 wireless transaction replay at helper start (BootFinish) writes the mesh
-// secret back — only on a node whose settled #255 verdict carries the wireless (valid, f7), never while it is locked.
-func TestBootFinishOnlyWhenWirelessCarried(t *testing.T) {
-	for code, want := range map[string]bool{"valid": true, "f7": true, "f1": false, "factory-pending": false, "f5": false, "": false} {
-		if got := bootFinishAllowed(code); got != want {
-			t.Errorf("%q: %v, want %v", code, got, want)
-		}
-	}
-}
-
 // Security review #455 S4 / S6: the gate decides (one table, gate.sh); refused -> stop, allowed and enabled ->
 // start, allowed but not enabled -> nothing. Guardians follow the same rule.
 func TestApplyServices(t *testing.T) {

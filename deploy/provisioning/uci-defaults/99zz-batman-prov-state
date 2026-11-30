@@ -37,14 +37,17 @@ if [ "$unclaimed" = 1 ]; then
 	log "unclaimed (verdict=$verdict state=$state): AP keys set to the placeholder (keyguard keeps the AP off)"
 fi
 
-# prov-state: last_known_state only from a definite record; mesh_expect 0 = no mesh needed, today = autocommit's
-# own rules, radio = member (radio up required; neighbours per ota-armed.mesh)
+# prov-state: mesh_expect 0 = no mesh needed, today = autocommit's own rules, radio = member (radio up required;
+# neighbours per ota-armed.mesh). #255 design §9: field 3 (last_known_state) is #255 stage 2's witness of the state
+# BEFORE this boot, and 99zz runs at S10 from 96's restore of p5, before #255 stage 1 has a verdict — so it never owns
+# field 3: kept as it is; with no well-formed line nothing is written (the helper writes it on f7).
 if grep -q ' /opt/batdata ' /proc/mounts 2>/dev/null; then
-	prev=$(awk 'NR==1 {print $3}' "$ST" 2>/dev/null); [ -n "$prev" ] || prev=-
+	lks=$(awk 'NR==1 && NF==6 {k=$3} END {if (NR==1) print k}' "$ST" 2>/dev/null)
+	if [ -z "$lks" ]; then log "prov-state: no well-formed line to keep field 3 of — not written (#255 §9)"; exit 0; fi
 	case "$state" in
-		legacy|unclaimed|claimed|member) lks=$state; v=$state ;;
-		bad) lks=$prev; v="unknown(record-bad)" ;;
-		*) lks=$prev; v="unknown(no-record)" ;;   # e.g. a legacy upgrade: the helper creates the record at S89
+		legacy|unclaimed|claimed|member) v=$state ;;
+		bad) v="unknown(record-bad)" ;;
+		*) v="unknown(no-record)" ;;   # e.g. a legacy upgrade: the helper creates the record at S89
 	esac
 	[ "$unclaimed" = 1 ] && v=unclaimed
 	case "$v" in

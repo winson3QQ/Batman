@@ -84,11 +84,6 @@ func settledCode(rundir string) func() string {
 	return func() string { c, _ := converge.ReadSettled(rundir, bootID()); return c }
 }
 
-// bootFinishAllowed: the v1 wireless transaction replay (docs/design/254-wireless-txn.md §3) writes wireless secrets;
-// it runs only where the settled #255 verdict carries the wireless (valid: from R; f7: the v1.6 wireless kept), never
-// on a locked node — converge owns the wireless secrets there (security re-review #455 A M2).
-func bootFinishAllowed(code string) bool { return code == rstore.Valid || code == rstore.F7 }
-
 func nodeS89(rundir string) s89Deps {
 	env := nodeS89Env(rundir)
 	exists := func(p string) func() bool { return func() bool { _, err := os.Lstat(p); return err == nil } }

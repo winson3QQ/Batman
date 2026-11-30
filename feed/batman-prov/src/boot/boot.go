@@ -30,8 +30,12 @@ type Env struct {
 	MeshKey  func() string // live mesh key (for "claimed + placeholder"); "" if unknown
 	Log      func(format string, a ...any)
 	KeyLines func() int // key lines in authorized_keys; nil = not checked (329-sshkeys-cut §3.3)
-	Generate func(dir string) error
-	Sleep    func(time.Duration)
+	// OwnsLastKnown (#255 design §9): prov-state field 3 (last_known_state) is #255 stage 2's witness of the state
+	// before this boot; the reconcile writes it only when this returns true (the settled verdict is f7: v1.6 still
+	// owns the state). Otherwise the line is rewritten with field 3 kept, and not created. nil = always (v1.6).
+	OwnsLastKnown func() bool
+	Generate      func(dir string) error
+	Sleep         func(time.Duration)
 }
 
 // Result is the outcome of one --boot run.
@@ -283,15 +287,24 @@ func writeProvState(e Env, res Result) {
 		return
 	}
 	path := filepath.Join(e.P.State, "prov-state")
-	prev := "-"
-	if b, err := os.ReadFile(path); err == nil {
-		if f := strings.Fields(string(b)); len(f) >= 3 {
-			prev = f[2]
+	var lks string
+	if e.OwnsLastKnown == nil || e.OwnsLastKnown() {
+		lks = "-"
+		if b, err := os.ReadFile(path); err == nil {
+			if f := strings.Fields(string(b)); len(f) >= 3 {
+				lks = f[2]
+			}
 		}
-	}
-	lks := prev
-	if provstore.ValidState(res.Verdict) {
-		lks = res.Verdict
+		if provstore.ValidState(res.Verdict) {
+			lks = res.Verdict
+		}
+	} else {
+		k, ok := KeptLastKnown(path)
+		if !ok {
+			e.Log("prov-state: not written (no usable line to keep field 3 of; #255 §9)")
+			return
+		}
+		lks = k
 	}
 	me := MeshExpect(res.Verdict, e.MeshKey)
 	members := "-"
@@ -427,4 +440,19 @@ func copyDir(src, dst string) error {
 		return fmt.Errorf("boot: copied identity does not load: %w", err)
 	}
 	return os.Rename(tmp, dst)
+}
+
+// KeptLastKnown (#255 design §9): field 3 of a well-formed prov-state line, for a writer that does not own it (it
+// rewrites the line with field 3 as it is). ok=false when there is no such line: then that writer writes nothing — a
+// line it created would be a witness made from this boot's p5 / overlay.
+func KeptLastKnown(path string) (string, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.HasSuffix(string(b), "\n") || strings.Count(string(b), "\n") != 1 {
+		return "", false
+	}
+	f := strings.Fields(string(b))
+	if len(f) != 6 {
+		return "", false
+	}
+	return f[2], true
 }

@@ -34,6 +34,7 @@ import (
 	"batman-prov/keystore"
 	"batman-prov/node"
 	"batman-prov/provstore"
+	"batman-prov/rstore"
 	"batman-prov/seam"
 	"batman-prov/shacrypt"
 	"batman-prov/sock"
@@ -486,6 +487,8 @@ func bootEnv(p provstore.Paths) boot.Env {
 		KeyLines: keyLines,
 		Generate: keystore.Generate,
 		Sleep:    time.Sleep,
+		// #255 §9: the reconcile owns prov-state field 3 only on f7 (stage 1 ran at S11; stage 2 never yields f7)
+		OwnsLastKnown: func() bool { return settledCode(p.RunDir)() == rstore.F7 },
 	}
 }
 
@@ -517,10 +520,7 @@ func applyState(p provstore.Paths, firstboot bool) error {
 			run(nil, "uci", "commit", "wireless")
 			logf("unclaimed: AP keys set to the placeholder")
 		}
-		me := boot.MeshExpect(rec.State, bootEnv(p).MeshKey)
-		if fi, err := os.Stat(p.State); err == nil && fi.IsDir() {
-			os.WriteFile(filepath.Join(p.State, "prov-state"), []byte(fmt.Sprintf("%s 99zz %s %s - %s\n", bootID(), rec.State, rec.State, me)), 0o600)
-		}
+		firstbootProvState(p.State, bootID(), string(rec.State), boot.MeshExpect(rec.State, bootEnv(p).MeshKey))
 		return nil
 	}
 	if rec.State == provstore.Claimed || rec.State == provstore.Member {
@@ -709,8 +709,8 @@ func daemon(p provstore.Paths) {
 	// docs/design/254-wireless-txn.md §3: an unfinished wireless change is finished BEFORE serving — the previous state
 	// of the record p5 confirmed. Not on an unknown verdict or an unread p5 (then the first saving verb, or the next
 	// boot, finishes it). A network to rejoin waits for the radio (up to 120 s); a forget / blocked radio does not.
-	// #255: only where the settled verdict carries the wireless (bootFinishAllowed), never on a locked node.
-	if res.Unfinished && res.P5Read && !strings.HasPrefix(res.Verdict, "unknown") && bootFinishAllowed(n.R2Verdict()) {
+	// #255: on a locked node finish itself refuses (node.wirelessCarried, read on every try).
+	if res.Unfinished && res.P5Read && !strings.HasPrefix(res.Verdict, "unknown") {
 		n.BootFinish(func() { waitRadioUp(120 * time.Second) }) // holds the mutex from here until it ends (§15.2)
 	}
 	sw := &stableWriter{path: filepath.Join(p.RunDir, "provd-stable")}
@@ -771,4 +771,21 @@ func version(w io.Writer, stamp string) int {
 		fmt.Fprintln(w, seam.Marker)
 	}
 	return 0
+}
+
+// firstbootProvState: 99zz's line (S10, before #255 stage 1 has a verdict), so never field 3's owner (#255 design
+// §9): field 3 is kept, and with no usable line nothing is written. Fields 4 and 6 are for autocommit.
+func firstbootProvState(state, bootid, v, me string) {
+	if fi, err := os.Stat(state); err != nil || !fi.IsDir() {
+		return
+	}
+	path := filepath.Join(state, "prov-state")
+	lks, ok := boot.KeptLastKnown(path)
+	if !ok {
+		return
+	}
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, []byte(fmt.Sprintf("%s 99zz %s %s - %s\n", bootid, lks, v, me)), 0o600) == nil {
+		os.Rename(tmp, path)
+	}
 }

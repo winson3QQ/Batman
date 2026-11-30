@@ -301,6 +301,11 @@ func (n *Node) finish(why string) *Error {
 	if !provstore.TxnPresent(n.P) {
 		return nil
 	}
+	if code, ok := n.wirelessCarried(); !ok {
+		n.lastFinishCause = causeLocked
+		n.Log("finish (%s): #255 verdict %q locks the wireless (converge owns it) — the unfinished change is not replayed, .txn kept", why, code)
+		return fail(EState, "#255 verdict %q: the wireless is locked", code)
+	}
 	rec, e := n.resolve()
 	if e != nil {
 		n.lastFinishCause = causeResolve
@@ -441,7 +446,7 @@ func (n *Node) refreshMeshExpect(rec *provstore.Record) {
 func (n *Node) BootFinish(waitRadio func()) {
 	n.mu.Lock()
 	go func() {
-		if n.finishWantsRadio() {
+		if _, ok := n.wirelessCarried(); ok && n.finishWantsRadio() {
 			waitRadio()
 		}
 		e := n.finish("boot")
@@ -476,7 +481,20 @@ const (
 	causeDeadline         finishCause = "deadline"                // rc 124: the 300 s exec deadline
 	causeSetkeyOther      finishCause = "setkey-other"            // any other rc (1, 137, 143, an exec failure)
 	causeSave             finishCause = "save"                    // --save --txn rc not in {0, 6, 124}
+	causeLocked           finishCause = "locked"                  // #255: the settled verdict locks the wireless
 )
+
+// wirelessCarried (#255 design §9, security re-review r3 B MAJOR-1): the v1 wireless transaction replay writes the
+// wireless secrets, so it runs only where this boot's SETTLED verdict carries the wireless — valid (from R) or f7 (the
+// v1.6 wireless kept). Read on every finish (verbs, boot Finish, boot retries): a re-converge can lock the node
+// between two tries. No R2Verdict = not a #255 helper (tests of the v1 machinery).
+func (n *Node) wirelessCarried() (string, bool) {
+	if n.R2Verdict == nil {
+		return "", true
+	}
+	code := n.R2Verdict()
+	return code, code == "valid" || code == "f7"
+}
 
 // retryable: only failures a retry can cure and whose try is short (never the 300 s deadline). Unknown causes are not
 // retried.
