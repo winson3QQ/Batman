@@ -166,6 +166,39 @@ func TestApplyFilesLocked(t *testing.T) {
 	}
 }
 
+// Security re-review #455 (A M3 / B MINOR-3): locking down is best effort per file and root's field goes first — one
+// file that cannot be written (here config.yml replaced by a symlink) must not leave the old root password usable on
+// the serial console, nor the other files unlocked. The error is still returned.
+func TestApplyFilesLockBestEffort(t *testing.T) {
+	f := tree(t)
+	om := filepath.Join(f.Root, "etc/openmanetd/config.yml")
+	must(t, os.Remove(om))
+	must(t, os.Symlink(filepath.Join(f.Root, "elsewhere"), om))
+	d, _ := Compute("f5", nil, nil, Rom{})
+	ch, err := f.Apply(d)
+	if err == nil {
+		t.Fatal("no error for the symlinked config.yml")
+	}
+	// the change list is in the order the steps ran: a lock-down cut short (power) has removed the password first
+	if len(ch) == 0 || ch[0] != "etc/shadow" {
+		t.Fatalf("lock-down order %v: root's field must go first", ch)
+	}
+	if !strings.HasPrefix(rd(t, f, "etc/shadow"), "root:!:19000:") {
+		t.Fatalf("old root password kept: %q", strings.SplitN(rd(t, f, "etc/shadow"), "\n", 2)[0])
+	}
+	if got := rd(t, f, "etc/dropbear/authorized_keys"); got != "" {
+		t.Fatalf("authorized_keys %q", got)
+	}
+	for _, p := range []string{"etc/shadow", "etc/dropbear/authorized_keys", "etc/config/wireless"} {
+		if st, err := os.Stat(filepath.Join(f.Root, p)); err != nil || st.Mode().Perm() != 0o600 {
+			t.Fatalf("%s mode %v %v", p, st.Mode(), err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(f.Root, "elsewhere")); err == nil {
+		t.Fatal("wrote through the symlink")
+	}
+}
+
 // openmanetd's own writers (setup-reset, the wizard) leave auth off / setup open: converge puts them back, whatever
 // the YAML style, without duplicating keys (viper rejects a duplicate top-level key).
 func TestApplyOMConfigOverridesDrift(t *testing.T) {

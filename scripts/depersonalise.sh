@@ -12,9 +12,10 @@
 # (eth + bat0 + onboarding APs). Older releases (radio3 / setup-node2.sh) are not supported.
 #
 # Keys are a management-plane asset (#13): give the deployment's batch key with --mesh-key/--ap-key
-# so the cards come up on the air; without them the public placeholder CHANGE-ME-NOW is baked and
-# The image's own guard keeps placeholder-key radios DOWN until `halow-setkey` is run over Ethernet: halow-keyguard
-# (#103) in a v1.x rom, batconverge (#255, carried keys) in a v2.0 rom. This script no longer installs a copy.
+# so the cards come up on the air. Without them the public placeholder CHANGE-ME-NOW is baked, and only the node's
+# own guard keeps placeholder-key radios DOWN until `halow-setkey` is run over Ethernet: batconverge (#255, carried
+# keys) in a v2.0 rom, or a halow-keyguard (#103) already on the node. This script no longer installs a guard, so on
+# a node with neither (a stock OpenMANET rom) it refuses to bake the placeholder (security re-review #455 A M1).
 #
 # Addressing is OpenMANET's two-stage scheme (#11 decision): the image carries only a bootstrap
 # 10.41.254.x; each card's openmanetd reserves a mesh-unique IP on first boot and reboots once.
@@ -39,6 +40,14 @@ while [ $# -gt 0 ]; do
 		*) echo "unknown arg $1"; exit 2;;
 	esac
 done
+
+# The placeholder key is public: never baked without a guard on the node that keeps those radios down.
+if { [ "$MESH_KEY" = CHANGE-ME-NOW ] || [ "$AP_KEY" = CHANGE-ME-NOW ]; } &&
+	[ ! -e "${DEPERSONALISE_ROOT:-}/etc/init.d/batconverge" ] && [ ! -e "${DEPERSONALISE_ROOT:-}/etc/init.d/halow-keyguard" ]; then
+	echo "refusing: the public placeholder key would go on the air — this node has no guard (no batconverge, no halow-keyguard)."
+	echo "Give the deployment keys: --mesh-key K --ap-key K"
+	exit 2
+fi
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 PROV="$HERE/../deploy/provisioning"

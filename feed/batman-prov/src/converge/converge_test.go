@@ -327,6 +327,29 @@ func TestServicesFollowReconverge(t *testing.T) {
 	}
 }
 
+// Security re-review #455 (B MINOR-5): verdict and converged are two files. A whole re-converge (remove converged →
+// keys → new verdict → converged) can fall between the reader's reads; then the reader must not answer the old
+// verdict (keys already changed): verdict, converged, verdict again, both equal.
+func TestReadSettledRace(t *testing.T) {
+	rd := rundir(t)
+	os.WriteFile(filepath.Join(rd, "verdict"), []byte("v1 "+bid+" valid\n"), 0o600)
+	os.WriteFile(filepath.Join(rd, "converged"), []byte(bid+"\n"), 0o600)
+	settleHook = func() { // a full re-converge to f5 between the reads
+		os.Remove(filepath.Join(rd, "converged"))
+		os.WriteFile(filepath.Join(rd, "verdict"), []byte("v1 "+bid+" f5 factory-untrusted\n"), 0o600)
+		os.WriteFile(filepath.Join(rd, "converged"), []byte(bid+"\n"), 0o600)
+	}
+	defer func() { settleHook = nil }()
+	if c, _ := ReadSettled(rd, bid); c == rstore.Valid {
+		t.Fatal("answered the verdict a re-converge had already replaced")
+	}
+	settleHook = func() { os.Remove(filepath.Join(rd, "converged")) } // mid re-converge
+	os.WriteFile(filepath.Join(rd, "verdict"), []byte("v1 "+bid+" valid\n"), 0o600)
+	if c, r := ReadSettled(rd, bid); c != rstore.F5 || r != ReasonNotConverged {
+		t.Fatalf("mid re-converge: %s %s", c, r)
+	}
+}
+
 // Security review #455 S5: Boot writes the verdict before the keys; a reader that acts on it (node state changes,
 // later the OTA gate) must also see this boot's converged, else it reads f5 not-converged.
 func TestReadSettled(t *testing.T) {

@@ -37,32 +37,42 @@ const maxSections = 64
 
 var reDev = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
 
+// uciPlan: err is fatal (a valid Desired that cannot be applied as a whole); bad holds the configs uci could not
+// read. A bad config gets no further lines, the others are still planned and committed: locking down is best effort
+// per config (security re-review #455 B MINOR-2); ApplyUCI still returns the read errors.
 type uciPlan struct {
 	u       UCI
 	lines   []string
 	changed []string
 	cfgs    map[string]bool
 	err     error
+	bad     map[string]error
 }
 
+func cfgOf(k string) string { return strings.SplitN(k, ".", 2)[0] }
+
+// stop: nothing more to plan for config c.
+func (p *uciPlan) stop(c string) bool { return p.err != nil || p.bad[c] != nil }
+
 func (p *uciPlan) get(k string) (string, bool) {
-	if p.err != nil {
+	if p.stop(cfgOf(k)) {
 		return "", false
 	}
 	v, ok, err := p.u.Get(k)
 	if err != nil {
-		p.err = err
+		p.bad[cfgOf(k)] = err
+		return "", false
 	}
 	return v, ok
 }
 
 func (p *uciPlan) note(k string) {
 	p.changed = append(p.changed, k)
-	p.cfgs[strings.SplitN(k, ".", 2)[0]] = true
+	p.cfgs[cfgOf(k)] = true
 }
 
 func (p *uciPlan) set(k, v string) {
-	if cur, ok := p.get(k); p.err != nil || (ok && cur == v) {
+	if cur, ok := p.get(k); p.stop(cfgOf(k)) || (ok && cur == v) {
 		return
 	}
 	if strings.ContainsAny(v, "'\n\x00") {
@@ -74,7 +84,7 @@ func (p *uciPlan) set(k, v string) {
 }
 
 func (p *uciPlan) del(k string) {
-	if _, ok := p.get(k); p.err != nil || !ok {
+	if _, ok := p.get(k); p.stop(cfgOf(k)) || !ok {
 		return
 	}
 	p.lines = append(p.lines, "delete "+k)
@@ -103,7 +113,7 @@ func onoff(b bool) string {
 
 // ApplyUCI writes the uci carried keys of d.
 func ApplyUCI(u UCI, d Desired) (UCIResult, error) {
-	p := &uciPlan{u: u, cfgs: map[string]bool{}}
+	p := &uciPlan{u: u, cfgs: map[string]bool{}, bad: map[string]error{}}
 	// access
 	for _, s := range p.sections("dropbear", "dropbear") {
 		p.set(s+".PasswordAuth", onoff(d.PasswordAuth))
@@ -111,6 +121,10 @@ func ApplyUCI(u UCI, d Desired) (UCIResult, error) {
 	}
 	if d.TTYLogin {
 		p.set("system.@system[0].ttylogin", "1")
+	}
+	// rpcd login (design §6 access keys): root's shadow field, never a password of its own
+	for _, s := range p.sections("rpcd", "login") {
+		p.set(s+".password", "$p$root")
 	}
 	if d.Wireless != Keep {
 		wireless(p, d)
@@ -124,9 +138,12 @@ func ApplyUCI(u UCI, d Desired) (UCIResult, error) {
 	if p.err != nil {
 		return UCIResult{}, p.err
 	}
+	if len(p.bad) > 0 && d.Wireless == FromR {
+		return UCIResult{}, p.badErr() // valid: all or nothing (the caller locks down)
+	}
 	res := UCIResult{Changed: p.changed, ContDrift: drift}
 	if len(p.lines) == 0 {
-		return res, nil
+		return res, p.badErr()
 	}
 	cfgs := make([]string, 0, len(p.cfgs))
 	for c := range p.cfgs {
@@ -137,7 +154,21 @@ func ApplyUCI(u UCI, d Desired) (UCIResult, error) {
 	for _, c := range cfgs {
 		script += "commit " + c + "\n"
 	}
-	return res, u.Batch(script)
+	return res, errors.Join(u.Batch(script), p.badErr())
+}
+
+// badErr: the configs uci could not read, in a fixed order; nil when none.
+func (p *uciPlan) badErr() error {
+	cs := make([]string, 0, len(p.bad))
+	for c := range p.bad {
+		cs = append(cs, c)
+	}
+	sort.Strings(cs)
+	var errs []error
+	for _, c := range cs {
+		errs = append(errs, fmt.Errorf("ckeys: uci %s unreadable: %w", c, p.bad[c]))
+	}
+	return errors.Join(errs...)
 }
 
 func wireless(p *uciPlan, d Desired) {
@@ -151,14 +182,14 @@ func wireless(p *uciPlan, d Desired) {
 	for _, s := range p.sections("wireless", "wifi-iface") {
 		mode, _ := p.get(s + ".mode")
 		dev, _ := p.get(s + ".device")
-		if p.err != nil {
+		if p.stop("wireless") {
 			return
 		}
 		if mode != "mesh" && mode != "ap" {
 			continue // client / monitor interfaces: not carried keys
 		}
 		if typ, _ := p.get("wireless." + dev); !reDev.MatchString(dev) || typ != "wifi-device" {
-			if p.err != nil {
+			if p.stop("wireless") {
 				return
 			}
 			if fromR {
@@ -199,7 +230,7 @@ func wireless(p *uciPlan, d Desired) {
 			}
 		}
 	}
-	if haveMesh && meshIfaces == 0 && p.err == nil {
+	if haveMesh && meshIfaces == 0 && !p.stop("wireless") {
 		p.err = errors.New("ckeys: a member node without a mesh interface")
 		return
 	}
@@ -233,7 +264,7 @@ func keepGuard(p *uciPlan) {
 	for _, s := range p.sections("wireless", "wifi-iface") {
 		mode, _ := p.get(s + ".mode")
 		key, _ := p.get(s + ".key")
-		if p.err != nil || key != rstore.Placeholder {
+		if p.stop("wireless") || key != rstore.Placeholder {
 			continue
 		}
 		switch mode {
@@ -260,7 +291,7 @@ func continuity(p *uciPlan, d Desired) []string {
 		{"openmanetd.config.dhcpconfigured", c.DHCPConfigured}, // last: it is the bootstrap marker
 	}
 	dh, ok := p.get("openmanetd.config.dhcpconfigured")
-	if p.err != nil {
+	if p.stop("openmanetd") {
 		return nil
 	}
 	if !ok || dh == "0" {

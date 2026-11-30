@@ -173,66 +173,95 @@ func omWith(cur []byte) []byte {
 	return []byte(strings.Join(out, "") + omManaged)
 }
 
-// Apply writes the non-uci carried keys of d. Returns the files it changed (relative paths: logged as drift). Order: doors before the password
-// (authorized_keys, openmanetd, host keys, permissions, then root's field last; prov_apply_lock's rule).
+// fileStep is one carried-keys file write: name (relative path, logged as drift) and the write itself.
+type fileStep struct {
+	name string
+	do   func() (changed bool, err error)
+}
+
+// Apply writes the non-uci carried keys of d. Returns the files it changed (relative paths: logged as drift).
+//
+// Valid (opening): doors before the password — authorized_keys, openmanetd, host keys, permissions, then root's field
+// last (prov_apply_lock's rule); the first error stops (the caller locks down). Locking (any other verdict): root's
+// field first, then every other step, each tried whatever the others did (best effort, security re-review #455
+// A M3 / B MINOR-3); the errors are returned together.
 func (f Files) Apply(d Desired) ([]string, error) {
-	var n []string
-	cur := ""
-	count := func(changed bool, err error) error {
-		if changed {
-			n = append(n, cur)
-		}
-		return err
-	}
 	keys := ""
 	if len(d.SSHKeys) > 0 {
 		keys = strings.Join(d.SSHKeys, "\n") + "\n"
 	}
-	cur = pAuthKeys
-	if err := count(f.put(pAuthKeys, []byte(keys))); err != nil {
-		return n, err
+	shadow := []fileStep{
+		{pShadow, func() (bool, error) {
+			sh, ok, err := f.read(pShadow)
+			if err != nil {
+				return false, err
+			}
+			if !ok {
+				return false, errors.New("ckeys: no /etc/shadow")
+			}
+			want, err := shadowWith(sh, d.Root)
+			if err != nil {
+				return false, err
+			}
+			return f.put(pShadow, want)
+		}},
+		{pShadow + " (mode)", func() (bool, error) { return f.secure(pShadow) }},
 	}
-	om, _, err := f.read(pOMConfig)
-	if err != nil {
-		return n, err
-	}
-	cur = pOMConfig
-	if err := count(f.put(pOMConfig, omWith(om))); err != nil {
-		return n, err
+	steps := []fileStep{
+		{pAuthKeys, func() (bool, error) { return f.put(pAuthKeys, []byte(keys)) }},
+		{pOMConfig, func() (bool, error) {
+			om, _, err := f.read(pOMConfig)
+			if err != nil {
+				return false, err
+			}
+			return f.put(pOMConfig, omWith(om))
+		}},
 	}
 	for _, h := range d.HostKeys { // valid only (Compute leaves them nil otherwise): R wins
-		cur = filepath.Join(pDropbear, h.Name)
-		if err := count(f.put(filepath.Join(pDropbear, h.Name), h.Data)); err != nil {
-			return n, err
-		}
+		p, data := filepath.Join(pDropbear, h.Name), h.Data
+		steps = append(steps, fileStep{p, func() (bool, error) { return f.put(p, data) }})
 	}
-	hk, _ := filepath.Glob(filepath.Join(f.p(pDropbear), "dropbear_*_host_key"))
 	secret := []string{pWireless, pAuthKeys, pOMConfig}
-	for _, p := range hk {
-		rel, _ := filepath.Rel(f.Root, p)
-		secret = append(secret, rel)
-	}
 	for _, rel := range secret {
-		cur = rel + " (mode)"
-		if err := count(f.secure(rel)); err != nil {
-			return n, err
+		steps = append(steps, fileStep{rel + " (mode)", func() (bool, error) { return f.secure(rel) }})
+	}
+	// host keys are listed when their step runs (a valid apply may just have written one)
+	steps = append(steps, fileStep{"host keys (mode)", nil})
+
+	var n []string
+	run := func(s fileStep) error {
+		if s.do == nil {
+			hk, _ := filepath.Glob(filepath.Join(f.p(pDropbear), "dropbear_*_host_key"))
+			var errs []error
+			for _, p := range hk {
+				rel, _ := filepath.Rel(f.Root, p)
+				ch, err := f.secure(rel)
+				if ch {
+					n = append(n, rel+" (mode)")
+				}
+				errs = append(errs, err)
+			}
+			return errors.Join(errs...)
+		}
+		ch, err := s.do()
+		if ch {
+			n = append(n, s.name)
+		}
+		return err
+	}
+	if d.Wireless == FromR {
+		for _, s := range append(steps, shadow...) {
+			if err := run(s); err != nil {
+				return n, err
+			}
+		}
+		return n, nil
+	}
+	var errs []error
+	for _, s := range append(shadow, steps...) {
+		if err := run(s); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", s.name, err))
 		}
 	}
-	sh, ok, err := f.read(pShadow)
-	if err != nil {
-		return n, err
-	}
-	if !ok {
-		return n, errors.New("ckeys: no /etc/shadow")
-	}
-	want, err := shadowWith(sh, d.Root)
-	if err != nil {
-		return n, err
-	}
-	cur = pShadow
-	if err := count(f.put(pShadow, want)); err != nil {
-		return n, err
-	}
-	cur = pShadow + " (mode)"
-	return n, count(f.secure(pShadow))
+	return n, errors.Join(errs...)
 }

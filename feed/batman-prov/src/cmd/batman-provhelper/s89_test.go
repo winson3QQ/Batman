@@ -7,6 +7,8 @@ package main
 import (
 	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -110,6 +112,56 @@ func TestS89RetriesWhenNoVerdict(t *testing.T) {
 	}
 }
 
+// Security re-review #455 (B MINOR-5): a verdict without this boot's converged (Boot failed after the verdict) is a
+// converge that did not finish: retried like f5 internal, not a boot with every gate closed.
+func TestS89RetriesWhenNotConverged(t *testing.T) {
+	r := &s89rec{}
+	if done := s89Step(deps("f5", "not-converged", r)); done || r.retries != 1 {
+		t.Fatalf("done=%v %+v", done, r)
+	}
+}
+
+// Wiring (security re-review #455 A m2 / B MINOR-4): what the node's S89 and the node's state-change gate read is
+// the SETTLED verdict — this boot's verdict without this boot's converged reads f5 not-converged — and the S89
+// converge env makes the services follow (Services wired).
+func TestNodeWiringReadsSettled(t *testing.T) {
+	rd := t.TempDir()
+	if err := os.Chmod(rd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rd, "verdict"), []byte("v1 "+bootID()+" valid\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, r := nodeS89(rd).verdict(); c != rstore.F5 || r != "not-converged" {
+		t.Fatalf("S89 reads %s %s", c, r)
+	}
+	if c := settledCode(rd)(); c != rstore.F5 {
+		t.Fatalf("node R2Verdict reads %s", c)
+	}
+	if err := os.WriteFile(filepath.Join(rd, "converged"), []byte(bootID()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := nodeS89(rd).verdict(); c != rstore.Valid {
+		t.Fatalf("settled S89 reads %s", c)
+	}
+	if c := settledCode(rd)(); c != rstore.Valid {
+		t.Fatalf("settled R2Verdict reads %s", c)
+	}
+	if nodeS89Env(rd).Services == nil {
+		t.Fatal("S89 converge env without Services: services would not follow a re-converge")
+	}
+}
+
+// Security re-review #455 (A M2): the v1 wireless transaction replay at helper start (BootFinish) writes the mesh
+// secret back — only on a node whose settled #255 verdict carries the wireless (valid, f7), never while it is locked.
+func TestBootFinishOnlyWhenWirelessCarried(t *testing.T) {
+	for code, want := range map[string]bool{"valid": true, "f7": true, "f1": false, "factory-pending": false, "f5": false, "": false} {
+		if got := bootFinishAllowed(code); got != want {
+			t.Errorf("%q: %v, want %v", code, got, want)
+		}
+	}
+}
+
 // Security review #455 S4 / S6: the gate decides (one table, gate.sh); refused -> stop, allowed and enabled ->
 // start, allowed but not enabled -> nothing. Guardians follow the same rule.
 func TestApplyServices(t *testing.T) {
@@ -118,8 +170,10 @@ func TestApplyServices(t *testing.T) {
 	enabled := map[string]bool{"dropbear": true, "uhttpd": true, "rpcd": true, "dockerd": true, "batman-payload-ots": true}
 	applyServices([]string{"dropbear", "uhttpd", "rpcd", "openmanetd", "dockerd", "batman-payload-ots"},
 		func(n string) bool { return allowed[n] }, func(n string) bool { return enabled[n] },
-		func(n, a string) { acts = append(acts, n+":"+a) })
-	want := "dropbear:start,uhttpd:stop,rpcd:stop,dockerd:stop,batman-payload-ots:stop"
+		func(n, a string) { acts = append(acts, n+":"+a) }, func() { acts = append(acts, "wifi:reload") })
+	// security re-review #455 (B MINOR-6): the radios follow the re-converged wireless first (no hostapd left on an
+	// old key, no valid node waiting for a reboot to come on the air)
+	want := "wifi:reload,dropbear:start,uhttpd:stop,rpcd:stop,dockerd:stop,batman-payload-ots:stop"
 	if strings.Join(acts, ",") != want {
 		t.Fatalf("got %v want %s", acts, want)
 	}

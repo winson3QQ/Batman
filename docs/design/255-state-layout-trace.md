@@ -82,12 +82,17 @@
 | `release-min-version`（缺或變小 → build 失敗） | N23；建置檢查 | 新、缺 |
 | R 格式版本 n | N17 | 新 |
 | p1 標記 | N9 | 新 |
+| RUNDIR 在 S11 由 converge 建立（/tmp 每次開機是空的） | `TestBootCreatesMissingRunDir`；真機：已提交槽第二次開機（47ee build 40） | 新 |
+| 依判定行動的讀者讀「已定案」：verdict → 這次開機的 converged → 再讀 verdict 一致，否則 f5 not-converged（node、S89） | `TestReadSettled`、`TestReadSettledRace`、`TestNodeWiringReadsSettled`、`TestS89RetriesWhenNotConverged` | 新 |
+| p5 每個檔：一般檔、≤ 1 MiB、不跟隨 symlink、不阻塞；掛載 nosymfollow | `TestHostileFilesAreUnreadable`（symlink、FIFO、大檔）；nosymfollow 在真機掛載驗 | 新 |
+| 驗得過雜湊但解不開的世代 = f5 broken（不重試） | `TestStage1ChildUndecodableGenIsBroken` | 新 |
 
 ## 6. 擁有權
 | 規格 | 測項 | 狀態 |
 |---|---|---|
 | 只有 helper 掛 p5、寫 R | **N39** | 缺 |
 | converge 是承載鍵最終寫入者 | N5、N22 | H、新 |
+| 上鎖節點的無線秘密只有 converge 寫：v1 無線交易回放（BootFinish）只在已定案判定 valid / f7 時跑 | `TestBootFinishOnlyWhenWirelessCarried` | 新 |
 | helper 是 `prov-state` 唯一寫入者 | N18、N21 | 新 |
 
 ## 7. 安全宣稱
@@ -100,5 +105,10 @@
 | 一律 fail-closed | N9、N20、N21、N28 | 新 |
 | 防降版 | N23 | 新 |
 | 攻擊重現類 | N1、N2 | M |
+| 佔位金鑰永遠不上線：F7 沿用無線但套 keyguard 規則；depersonalise 在沒有守門的節點拒絕燒佔位金鑰 | `TestUCIF7PlaceholderKeyguard`；`tests/prov-p2/depersonalise-guard-255.sh`（#456）；真機 47ee build 40 | 新 |
+| 上鎖逐項盡力：root 欄位先寫；一個 uci 設定檔或一個檔失敗不擋其他項，錯誤仍回報（→ f5 internal） | `TestUCILockBestEffortPerConfig`、`TestUCILockedSkipsBadSection`、`TestApplyFilesLockBestEffort` | 新 |
+| rpcd login 一律跟 root 的 shadow 欄位（`$p$root`） | `TestUCIRpcdLoginFollowsRoot` | 新 |
+| 閘門在 rc.common 的 `rc_procd`：init 自己寫 `boot()` 也繞不過；出貨 rootfs 的受閘 init 不自己開 procd service | firmware `test-rc-gate-255.sh`（含 witness-root lint）；真機：F5 開機 dockerd 不在跑 | 新 |
+| re-converge / 重試後無線先 reload，服務再依閘門 start / stop | `TestServicesFollowReconverge`、`TestApplyServices` | 新 |
 
 既有 v1.6 測項（認領、入網、離網、改設定、網路更新、claim.replay）在 v2.0 映像上全部重跑：寫入路徑換成了新的提交方式。

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 )
 
 const testID = "node-0123456789abcdef"
@@ -68,6 +69,54 @@ func TestValidGen(t *testing.T) {
 	if v.Code != Valid || v.Gen != 7 {
 		t.Fatalf("want valid gen 7, got %+v", v)
 	}
+}
+
+// Security re-review #455 (A m1 / B MINOR-1): p5 comes from a card someone may have had in their hands. Stage 1 runs
+// as root and must not follow a symlink, block on a FIFO or read a huge file: each is f5 unreadable, promptly.
+func TestHostileFilesAreUnreadable(t *testing.T) {
+	stage := func(t *testing.T, r string) Verdict {
+		t.Helper()
+		ch := make(chan Verdict, 1)
+		go func() { ch <- Stage1(r, live(testID, nil)) }()
+		select {
+		case v := <-ch:
+			return v
+		case <-time.After(3 * time.Second):
+			t.Fatal("stage 1 blocked")
+		}
+		return Verdict{}
+	}
+	valid := func(t *testing.T) (string, string) {
+		r, v2 := root(t)
+		s := mkGen(t, v2, 7, "factory")
+		must(t, os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", fmt.Sprintf("gen 7 %s", s)), 0o600))
+		return r, v2
+	}
+	t.Run("symlinked HEAD", func(t *testing.T) {
+		r, v2 := valid(t)
+		must(t, os.Rename(filepath.Join(v2, "HEAD"), filepath.Join(r, "elsewhere")))
+		must(t, os.Symlink(filepath.Join(r, "elsewhere"), filepath.Join(v2, "HEAD")))
+		if v := stage(t, r); v.Code != F5 || v.Reason != ReasonUnreadable {
+			t.Fatalf("got %+v", v)
+		}
+	})
+	t.Run("FIFO .t16-progress", func(t *testing.T) {
+		r, v2 := valid(t)
+		must(t, syscall.Mkfifo(filepath.Join(v2, ".t16-progress"), 0o600))
+		if v := stage(t, r); v.Code != F5 || v.Reason != ReasonUnreadable {
+			t.Fatalf("got %+v", v)
+		}
+	})
+	t.Run("huge generation file", func(t *testing.T) {
+		r, v2 := valid(t)
+		f, err := os.OpenFile(filepath.Join(v2, "gen-7", "auth.cbor"), os.O_WRONLY|os.O_TRUNC, 0)
+		must(t, err)
+		must(t, f.Truncate(64<<20)) // sparse
+		f.Close()
+		if v := stage(t, r); v.Code != F5 || v.Reason != ReasonUnreadable {
+			t.Fatalf("got %+v", v)
+		}
+	})
 }
 
 func TestFactoryIsPending(t *testing.T) {

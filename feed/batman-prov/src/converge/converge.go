@@ -352,16 +352,26 @@ func ReadVerdict(rundir, bootID string) (code, reason string) {
 	return f[2], ""
 }
 
-// ReadSettled is ReadVerdict for readers that act on the verdict (node state changes, the OTA gate): it also
+// settleHook runs between ReadSettled's first verdict read and its converged read (tests only; nil on a node).
+var settleHook func()
+
+// ReadSettled is ReadVerdict for readers that act on the verdict (node state changes, S89, the OTA gate): it also
 // requires this boot's `converged`, so the window in which Boot / Reconverge change keys reads as f5 (security
-// review #455 S5).
+// review #455 S5). Verdict, converged, verdict again: a whole re-converge between the reads changes the verdict and
+// reads as f5 too (security re-review #455 B MINOR-5).
 func ReadSettled(rundir, bootID string) (code, reason string) {
-	c, err := os.ReadFile(filepath.Join(rundir, "converged"))
 	code, reason = ReadVerdict(rundir, bootID)
 	if code == rstore.F5 {
 		return code, reason
 	}
+	if settleHook != nil {
+		settleHook()
+	}
+	c, err := os.ReadFile(filepath.Join(rundir, "converged"))
 	if err != nil || string(c) != bootID+"\n" {
+		return rstore.F5, ReasonNotConverged
+	}
+	if c2, r2 := ReadVerdict(rundir, bootID); c2 != code || r2 != reason {
 		return rstore.F5, ReasonNotConverged
 	}
 	return code, reason

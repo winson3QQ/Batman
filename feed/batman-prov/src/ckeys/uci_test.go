@@ -9,6 +9,7 @@ package ckeys
 // (TDD, owner 2026-11-30).
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,9 +27,69 @@ type fakeUCI struct {
 	m       map[string]string
 	batches []string
 	commits []string
+	failGet string // a key with this prefix: `uci get` errors (a broken config file)
 }
 
-func (f *fakeUCI) Get(k string) (string, bool, error) { v, ok := f.m[k]; return v, ok, nil }
+func (f *fakeUCI) Get(k string) (string, bool, error) {
+	if f.failGet != "" && strings.HasPrefix(k, f.failGet) {
+		return "", false, errors.New("uci get: rc 2")
+	}
+	v, ok := f.m[k]
+	return v, ok, nil
+}
+
+// Design §6 access keys "rpcd login" (security re-review #455 A m6): every rpcd login takes root's shadow field
+// ($p$root), whatever a writer left there (a literal hash would be a second root password the lock-down misses).
+func TestUCIRpcdLoginFollowsRoot(t *testing.T) {
+	for _, code := range []string{"valid", "f5"} {
+		u := node()
+		u.m["rpcd.@login[0]"] = "login"
+		u.m["rpcd.@login[0].username"] = "root"
+		u.m["rpcd.@login[0].password"] = "$1$x$abcdefghijklmnopqrstuv"
+		u.m["rpcd.@login[1]"] = "login"
+		var d Desired
+		if code == "valid" {
+			d = member()
+		} else {
+			d, _ = Compute(code, nil, nil, Rom{})
+		}
+		apply(t, u, d)
+		for _, k := range []string{"rpcd.@login[0].password", "rpcd.@login[1].password"} {
+			if u.m[k] != "$p$root" {
+				t.Errorf("%s: %s = %q", code, k, u.m[k])
+			}
+		}
+	}
+}
+
+// Security re-review #455 (B MINOR-2): one config that uci cannot read must not stop the lock-down of the others —
+// with dropbear unreadable the wireless secrets still go and the radios still go down; the error is still returned.
+func TestUCILockBestEffortPerConfig(t *testing.T) {
+	u := node()
+	u.failGet = "dropbear."
+	d, _ := Compute("f5", nil, nil, Rom{})
+	_, err := ApplyUCI(u, d)
+	if err == nil {
+		t.Fatal("no error for the unreadable config")
+	}
+	for _, k := range []string{"wireless.@wifi-iface[0].key", "wireless.@wifi-iface[1].key"} {
+		if _, ok := u.m[k]; ok {
+			t.Errorf("%s kept", k)
+		}
+	}
+	if u.m["wireless.radio1.disabled"] != "1" || u.m["wireless.@wifi-iface[0].disabled"] != "1" || u.m["system.@system[0].ttylogin"] != "1" {
+		t.Errorf("not locked: radio1 %q ap %q tty %q", u.m["wireless.radio1.disabled"], u.m["wireless.@wifi-iface[0].disabled"], u.m["system.@system[0].ttylogin"])
+	}
+	// and the other way round: wireless unreadable, the doors are still shut
+	u = node()
+	u.failGet = "wireless."
+	if _, err := ApplyUCI(u, d); err == nil {
+		t.Fatal("no error for unreadable wireless")
+	}
+	if u.m["dropbear.@dropbear[0].PasswordAuth"] != "off" || u.m["system.@system[0].ttylogin"] != "1" {
+		t.Errorf("doors open: %q %q", u.m["dropbear.@dropbear[0].PasswordAuth"], u.m["system.@system[0].ttylogin"])
+	}
+}
 
 func (f *fakeUCI) Batch(s string) error {
 	f.batches = append(f.batches, s)

@@ -30,7 +30,6 @@ import (
 
 	"batman-prov/boot"
 	"batman-prov/cbor"
-	"batman-prov/converge"
 	"batman-prov/health"
 	"batman-prov/keystore"
 	"batman-prov/node"
@@ -650,7 +649,7 @@ func daemon(p provstore.Paths) {
 	trial := newTrialCache(5*time.Second, execIsTrial) // info.state key 5 + Committed() share it (254-p2-impl §1.3)
 	n := node.New(p, ks, realSys{p}, logf)
 	// #255 §5.2 / §11: state changes follow this boot's RUNDIR verdict (claim only on F1, none while pending / F5)
-	n.R2Verdict = func() string { c, _ := converge.ReadSettled(p.RunDir, bootID()); return c }
+	n.R2Verdict = settledCode(p.RunDir)
 	// §3.7 / §3.8: the update verbs (not on a card without A/B slots: E_UNSUPPORTED)
 	rb := &realBulk{netDir: sysClassNet}
 	if ru := newRealUpdate(p, trial.Trial); ru != nil {
@@ -710,7 +709,8 @@ func daemon(p provstore.Paths) {
 	// docs/design/254-wireless-txn.md §3: an unfinished wireless change is finished BEFORE serving — the previous state
 	// of the record p5 confirmed. Not on an unknown verdict or an unread p5 (then the first saving verb, or the next
 	// boot, finishes it). A network to rejoin waits for the radio (up to 120 s); a forget / blocked radio does not.
-	if res.Unfinished && res.P5Read && !strings.HasPrefix(res.Verdict, "unknown") {
+	// #255: only where the settled verdict carries the wireless (bootFinishAllowed), never on a locked node.
+	if res.Unfinished && res.P5Read && !strings.HasPrefix(res.Verdict, "unknown") && bootFinishAllowed(n.R2Verdict()) {
 		n.BootFinish(func() { waitRadioUp(120 * time.Second) }) // holds the mutex from here until it ends (§15.2)
 	}
 	sw := &stableWriter{path: filepath.Join(p.RunDir, "provd-stable")}

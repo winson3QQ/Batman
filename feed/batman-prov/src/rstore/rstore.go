@@ -9,11 +9,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"batman-prov/provstore"
 )
@@ -52,8 +54,38 @@ type Verdict struct {
 	ResetPending bool
 }
 
+// MaxFile bounds every file read from p5. R's files are small (host keys ≤ 8 KiB each, the record well under that);
+// a bigger one is not ours.
+const MaxFile = 1 << 20
+
 // readFile is swapped by tests to inject read errors.
-var readFile = os.ReadFile
+var readFile = safeRead
+
+// safeRead reads a regular file of at most MaxFile bytes without following a symlink in the last component and
+// without blocking on a FIFO or device (security re-review #455: p5 is attacker-controlled under physical capture;
+// the mount itself is nosymfollow, converge.MountP5). ENOENT stays ENOENT (absence); anything else is an error.
+func safeRead(p string) ([]byte, error) {
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: not a regular file", p)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, MaxFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > MaxFile {
+		return nil, fmt.Errorf("%s: over %d bytes", p, MaxFile)
+	}
+	return b, nil
+}
 
 func f5(reason string) Verdict { return Verdict{Code: F5, Reason: reason} }
 

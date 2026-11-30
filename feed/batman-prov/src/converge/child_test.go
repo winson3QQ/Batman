@@ -86,6 +86,31 @@ func TestStage1ChildNonValidCopiesNothing(t *testing.T) {
 	}
 }
 
+// Security re-review #455 (A m3): a generation whose hashes match but whose content does not decode is broken R, the
+// same every time: f5 broken, not a child failure (f5 internal, retried every 60 s for the whole boot).
+func TestStage1ChildUndecodableGenIsBroken(t *testing.T) {
+	root, cfgPath := p5(t, "node-1")
+	g := filepath.Dir(cfgPath)
+	bad := []byte("not cbor")
+	if err := os.WriteFile(cfgPath, bad, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ab, _ := os.ReadFile(filepath.Join(g, "auth.cbor"))
+	man := []byte("parent factory\n" + hexsum(ab) + " auth.cbor\n" + hexsum(bad) + " cfg.cbor\n")
+	os.WriteFile(filepath.Join(g, "MANIFEST"), man, 0o600)
+	body := "batman-r 1\ngen 3 " + hexsum(man) + "\n"
+	os.WriteFile(filepath.Join(root, "v2", "HEAD"), []byte(body+"sum "+hexsum([]byte(body))[:16]+"\n"), 0o600)
+	work := t.TempDir()
+	var out bytes.Buffer
+	rc := Stage1Child(root, work, func() (string, error) { return "node-1", nil }, &out)
+	if rc != 0 || !strings.HasPrefix(out.String(), "f5 broken ") {
+		t.Fatalf("rc %d out %q", rc, out.String())
+	}
+	if m, _ := os.ReadDir(work); len(m) != 0 {
+		t.Fatalf("copied a broken generation: %v", m)
+	}
+}
+
 // The generation changes between the verdict and the copy (or cannot be copied): the child fails, prints nothing.
 func TestStage1ChildCopyFailureFailsChild(t *testing.T) {
 	root, _ := p5(t, "node-1")

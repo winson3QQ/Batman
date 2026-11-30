@@ -35,7 +35,7 @@ func s89Step(d s89Deps) bool {
 	// design §6.1: a failed converge is retried every 60 s — f5 internal, and a converge that wrote no usable verdict
 	// this boot (code review #455 F2)
 	case code == rstore.F5 && (reason == converge.ReasonInternal || reason == converge.ReasonMissing ||
-		reason == converge.ReasonStale || reason == converge.ReasonMalformed):
+		reason == converge.ReasonStale || reason == converge.ReasonMalformed || reason == converge.ReasonNotConverged):
 		v, err := d.retry()
 		d.log("converge retry: %s %s %v", v.Code, v.Reason, err)
 		return false
@@ -70,15 +70,30 @@ func s89Step(d s89Deps) bool {
 	return true
 }
 
-func nodeS89(rundir string) s89Deps {
-	env := converge.Env{
+// nodeS89Env is the converge env of the S89 re-converge / retry (Services: the running services follow, §6.1).
+func nodeS89Env(rundir string) converge.Env {
+	return converge.Env{
 		RunDir: rundir, BootID: bootID, Mount: converge.MountP5(converge.P5Dev), Unmount: converge.UnmountP5,
 		Stage1: converge.ChildStage1(helperBin), Keys: nodeKeys(rundir).apply, Bypass: cmdlineBypass, Services: nodeServices, Log: logf,
 		Timeout: converge.DefaultTimeout,
 	}
+}
+
+// settledCode is what acts on the verdict reads: this boot's settled verdict code (converge.ReadSettled).
+func settledCode(rundir string) func() string {
+	return func() string { c, _ := converge.ReadSettled(rundir, bootID()); return c }
+}
+
+// bootFinishAllowed: the v1 wireless transaction replay (docs/design/254-wireless-txn.md §3) writes wireless secrets;
+// it runs only where the settled #255 verdict carries the wireless (valid: from R; f7: the v1.6 wireless kept), never
+// on a locked node — converge owns the wireless secrets there (security re-review #455 A M2).
+func bootFinishAllowed(code string) bool { return code == rstore.Valid || code == rstore.F7 }
+
+func nodeS89(rundir string) s89Deps {
+	env := nodeS89Env(rundir)
 	exists := func(p string) func() bool { return func() bool { _, err := os.Lstat(p); return err == nil } }
 	return s89Deps{
-		verdict:      func() (string, string) { return converge.ReadVerdict(rundir, bootID()) },
+		verdict:      func() (string, string) { return converge.ReadSettled(rundir, bootID()) },
 		resetPending: exists(filepath.Join(rundir, converge.ResetPendingFile)),
 		p6Mounted: func() bool {
 			b, _ := os.ReadFile("/proc/mounts")
@@ -100,8 +115,10 @@ func nodeS89(rundir string) s89Deps {
 
 // applyServices makes each gated service follow the gate's answer for the current verdict (design §6.1; security
 // review #455 S4 / S6): refused -> stop; allowed and enabled -> start (procd: a no-op when running); allowed but not
-// enabled -> left alone. The gate (gate.sh) is the one table.
-func applyServices(names []string, allowed, enabled func(string) bool, run func(name, action string)) {
+// enabled -> left alone. The gate (gate.sh) is the one table. The wireless is reloaded first: the re-converge changed
+// uci only (security re-review #455 B MINOR-6).
+func applyServices(names []string, allowed, enabled func(string) bool, run func(name, action string), reloadWifi func()) {
+	reloadWifi()
 	for _, n := range names {
 		switch {
 		case !allowed(n):
@@ -136,6 +153,10 @@ func nodeServices(v rstore.Verdict) {
 		func(n, a string) {
 			err := exec.Command("/etc/init.d/"+n, a).Run()
 			logf("verdict %s: %s %s (%v)", v.Code, a, n, err)
+		},
+		func() {
+			err := exec.Command("/sbin/wifi", "reload").Run()
+			logf("verdict %s: wifi reload (%v)", v.Code, err)
 		})
 }
 

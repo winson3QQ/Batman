@@ -35,7 +35,8 @@
 - 保留集合 = HEAD 的世代 + `lkg` 的世代。
 
 ## 4. 掛載與讀取
-- 只有 helper 掛 p5；其他程式改讀 RUNDIR。掛載一律重播日誌（不准 `noload`）、帶 `errors=remount-ro`。
+- 只有 helper 掛 p5；其他程式改讀 RUNDIR。掛載一律重播日誌（不准 `noload`）、帶 `errors=remount-ro`、`nosymfollow`。
+- p5 的內容可能被拿到卡的人改過：每個檔只讀一般檔、不跟隨 symlink、不阻塞、最多 1 MiB，不符 → F5 unreadable（security 複審 #455）。
 - 讀取用 Go、看 errno（分得出讀取錯誤和不存在），在子程序裡跑；斷電實測：重播日誌的掛載 55/55 讀到一致的世代；子程序 crash 或逾時 → `f5 internal`。
 
 ## 5. 判定
@@ -45,7 +46,7 @@
 
 ## 6. converge（S11）與服務閘門
 - 新 init `batconverge`（S11，早於 rpcd、dropbear、network）。移除 `batman-prov-lock`、`halow-keyguard`（規則併入）。converge 開機時不 start 服務。
-- **閘門**（rom 的 `batman_gate`，放在 `start_service` / `reload_service`）讀 RUNDIR 的 `converged` 與 `verdict`：
+- **閘門**（rom 的 `batman_gate`，放在 rc.common 的 `rc_procd` 與 `reload`：init 自己寫 `boot()` 的也要經過，例如 dockerd）讀 RUNDIR 的 `converged` 與 `verdict`：
 
 | 服務 | F1 / pending | F5 | F7 試用 | valid |
 |---|---|---|---|---|
@@ -58,6 +59,9 @@
 - 無線一律由承載鍵控制（非 valid / 非 member → `disabled=1`、移除秘密），因為 autocommit 需要這些服務在跑、wpad 是 AP 與 mesh 共用。
 - 新 overlay 那次開機 guardian 只在 S10 被啟動一次（閘門一定拒絕），S89 helper 補啟動沒有 latch 的 guardian。
 - re-converge 失敗：先移除受影響的承載鍵、stop 服務，再寫 `f5 internal`；常駐 helper 每 60 秒重試，不重開。
+- 上鎖（非 valid）逐項盡力：root 欄位先寫；某個 uci 設定檔或某個檔寫不了，不影響其他項，錯誤仍回報（→ `f5 internal`）。valid 的套用是全有全無（失敗就上鎖）。
+- re-converge 或重試之後：無線先 `wifi reload`，再讓每個受閘服務照閘門 start / stop。
+- 依判定行動的讀者（node 的狀態變更、S89、OTA 閘門）讀「已定案」：verdict → 這次開機的 `converged` → 再讀 verdict 一致；否則當 `f5 not-converged`（S89 視同沒收斂，重試）。
 - **承載鍵**：存取類（shadow root 行、authorized_keys、dropbear 密碼登入、openmanetd 的 auth / terminal / setup 鍵、rpcd login）；無線類；延續類（IP、hostname、主機金鑰）；rom 常數（`ttylogin=1`、`login.sh`、shadow `root:!`）。走 uci API 加鎖；非 uci 檔相同不寫、不同 tmp → fsync → rename。
 - **秘密檔權限**：converge 每次開機強制 wireless、shadow、authorized_keys、主機金鑰、openmanetd 設定為 root 0600；執行期 `/var/run` 的 hostapd / wpa_supplicant 設定檔改 `root:network 0640`。
 - **延續類**：主機金鑰 R 為準；IP 類 overlay 是開機預設值才用 R 蓋，openmanetd 保留過的值保留並提交；認領提交時一併帶上（主機金鑰在認領時由 helper 產生）。
@@ -78,7 +82,7 @@
 | R（`/v2/*`） | helper | helper |
 | RUNDIR `verdict`、`converged`、工作副本 | helper | 閘門、batman-slot、autocommit、halow-status |
 | RUNDIR `batman-storage.crit` | batdata-mount | helper |
-| 承載鍵 | converge（次要寫入者：morse 驅動的頻道、chanfix、99-halow-identity、openmanetd 的位址與精靈） | 系統服務 |
+| 承載鍵 | converge（次要寫入者：morse 驅動的頻道、chanfix、99-halow-identity、openmanetd 的位址與精靈；v1 無線交易回放只在已定案判定 valid / f7 時寫，上鎖節點的無線秘密只有 converge 寫） | 系統服務 |
 | p6 `state/prov-state` | helper（99zz 移除） | 第二段判定、autocommit、v1.6（退回時） |
 | p6 清除 | helper | — |
 | p1 BAD、autoboot | batman-slot | 韌體 |
@@ -107,6 +111,7 @@ N3 讀取單元、N4 上鎖、N5 漂移蓋回、N6 斷電迴圈（真 p5）、N7
 - 換到舊槽後的延續值處理；跨 R 格式的 rollback 限制（rom `r-format-max`）。
 - `morse.sh` 也會產生含密碼的 AP 設定檔（不只 `hostapd.sh`）；改 umask 027。
 - OTA 閘門表補列不變的項目；harness 的 L44 流程先改。
+- `batman-config-save` 仍會寫 p5（`--seed --reformat` 甚至 mkfs）：PR 3 改成只經 helper；在那之前重試的唯讀掛載可能撞上 EBUSY（→ f5 unreadable，不重試），R 被 mkfs 掉會落到 F7（security 複審 #455 A m4）。
 - 其他見 PR 清單。
 
 ## 15. PR 順序

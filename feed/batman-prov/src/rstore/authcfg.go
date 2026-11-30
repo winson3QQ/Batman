@@ -35,6 +35,10 @@ var (
 	ErrSchemaTooNew = errors.New("rstore: file schema too new")
 	errAuth         = errors.New("rstore: auth.cbor schema")
 	errCfg          = errors.New("rstore: cfg.cbor schema")
+	// CopyGen's two p5-side failures (the stage-1 child maps them to f5 broken / f5 unreadable); any other CopyGen
+	// error is on the RUNDIR side (a child failure, f5 internal, retried).
+	ErrGenBroken     = errors.New("rstore: generation broken")
+	ErrGenUnreadable = errors.New("rstore: generation unreadable")
 )
 
 type Mesh struct{ Key, ID string }
@@ -301,7 +305,7 @@ func CopyGen(root string, g uint64, dst string) (err error) {
 	d := filepath.Join(root, "v2", fmt.Sprintf("gen-%d", g))
 	man, err := readFile(filepath.Join(d, "MANIFEST"))
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: MANIFEST: %v", ErrGenUnreadable, err)
 	}
 	want := map[string]string{}
 	for _, l := range strings.Split(strings.TrimSuffix(string(man), "\n"), "\n")[1:] {
@@ -322,18 +326,18 @@ func CopyGen(root string, g uint64, dst string) (err error) {
 	for _, name := range []string{"auth.cbor", "cfg.cbor"} {
 		b, err := readFile(filepath.Join(d, name))
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: %s: %v", ErrGenUnreadable, name, err)
 		}
 		if want[name] == "" || sha256Hex(b) != want[name] {
-			return fmt.Errorf("rstore: %s does not match the MANIFEST", name)
+			return fmt.Errorf("%w: %s does not match the MANIFEST", ErrGenBroken, name)
 		}
 		bodies[name] = b
 	}
 	if _, err := DecodeAuth(bodies["auth.cbor"]); err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrGenBroken, err)
 	}
 	if _, err := DecodeCfg(bodies["cfg.cbor"]); err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrGenBroken, err)
 	}
 	for _, name := range []string{"auth.cbor", "cfg.cbor"} {
 		p := filepath.Join(dst, name)
