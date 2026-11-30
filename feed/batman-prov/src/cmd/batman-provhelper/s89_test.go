@@ -5,12 +5,14 @@ package main
 // Written before the code (TDD, owner 2026-11-30).
 
 import (
+	"batman-prov/converge"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"batman-prov/rstore"
 )
@@ -185,5 +187,84 @@ func TestS89ReconvergeFailureRetries(t *testing.T) {
 	d.reconverge = func(rstore.Verdict) error { return errors.New("uci") }
 	if s89Step(d) {
 		t.Fatal("done after a failed re-converge")
+	}
+}
+
+// Security re-review r3 (#455 B MINOR-5): a failed lock-down takes the wireless down; otherwise it is reloaded.
+func TestWifiActionAfterLockDown(t *testing.T) {
+	if wifiAction(true) != "reload" || wifiAction(false) != "down" {
+		t.Fatalf("wifiAction: keys applied -> %s, lock-down failed -> %s", wifiAction(true), wifiAction(false))
+	}
+}
+
+// Security re-review r3 (#455 A m2): the services S89 starts or stops are decided by gate.sh — not by the helper. A
+// gate that refuses a service makes gateAllows refuse it; a gate that cannot be read refuses everything.
+func TestGateAllowsAsksTheGate(t *testing.T) {
+	old := gateScript
+	defer func() { gateScript = old }()
+	gateScript = filepath.Join(t.TempDir(), "gate.sh")
+	if err := os.WriteFile(gateScript, []byte("batman_gate() { [ \"$1\" = dropbear ]; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !gateAllows("dropbear") || gateAllows("uhttpd") {
+		t.Fatalf("gate allows dropbear=%v uhttpd=%v, want true false", gateAllows("dropbear"), gateAllows("uhttpd"))
+	}
+	gateScript = filepath.Join(t.TempDir(), "missing.sh")
+	if gateAllows("dropbear") {
+		t.Fatal("an unreadable gate allowed a service")
+	}
+}
+
+// Security re-review r3 (#455 B MINOR-6): the file node's live identity is read from p5 like every other p5 file —
+// a symlink there is not followed.
+func TestFileNodeIDSafeRead(t *testing.T) {
+	root := t.TempDir()
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(filepath.Join(root, "v2", "identity"), 0o700))
+	outside := filepath.Join(t.TempDir(), "id")
+	must(os.WriteFile(outside, []byte("someone-else\n"), 0o600))
+	must(os.Symlink(outside, filepath.Join(root, "v2", "identity", "node_id")))
+	if id, err := fileNodeID(root)(); err == nil {
+		t.Fatalf("node_id symlink followed: %q", id)
+	}
+}
+
+// Security re-review r3 (#455 A m4): a converge retry that keeps failing for the same lasting cause backs off (60 s
+// doubling to an hour) instead of re-applying and locking down the overlay every minute; once the verdict is not a
+// retried one, rounds are 60 s again.
+func TestS89BacksOffAPersistentFailure(t *testing.T) {
+	var waits []time.Duration
+	code, reason := rstore.F5, converge.ReasonInternal
+	d := s89Deps{
+		verdict: func() (string, string) { return code, reason },
+		retry: func() (rstore.Verdict, error) {
+			return rstore.Verdict{Code: rstore.F5, Reason: converge.ReasonInternal}, nil
+		},
+		log:          func(string, ...any) {},
+		resetPending: func() bool { return false }, p6Mounted: func() bool { return false }, crit: func() bool { return false },
+		provState: func() ([]byte, error) { return nil, os.ErrNotExist },
+		guardians: func(string) []string { return nil },
+	}
+	runS89Loop(d, func(w time.Duration) {
+		waits = append(waits, w)
+		switch len(waits) {
+		case 9:
+			code, reason = rstore.FactoryPending, "" // stage 2 pending (p6 not mounted): plain rounds
+		case 11:
+			code, reason = rstore.Valid, ""
+		}
+	})
+	want := []time.Duration{60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 60, 60}
+	if len(waits) != len(want) {
+		t.Fatalf("waits %v", waits)
+	}
+	for i := range want {
+		if waits[i] != want[i]*time.Second {
+			t.Fatalf("waits %v, want %v (s)", waits, want)
+		}
 	}
 }

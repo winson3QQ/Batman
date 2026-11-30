@@ -297,3 +297,22 @@ func TestApplyFilesCreatesMissing(t *testing.T) {
 		t.Fatal("wireless created")
 	}
 }
+
+// Security re-review r3 (#455 B MINOR-4): tailscale's state file holds the previous owner's tailnet identity — a
+// secret file like the others: 0600 root on every verdict; missing is fine (tailscale never ran).
+func TestTailscaleStateIsSecret(t *testing.T) {
+	f := tree(t)
+	must(t, os.MkdirAll(filepath.Join(f.Root, "etc/tailscale"), 0o755))
+	must(t, os.WriteFile(filepath.Join(f.Root, "etc/tailscale/tailscaled.state"), []byte("{}\n"), 0o644))
+	d, _ := Compute("f5", nil, nil, Rom{})
+	if _, err := f.Apply(d); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(filepath.Join(f.Root, "etc/tailscale/tailscaled.state")); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("tailscaled.state mode %v %v", st.Mode(), err)
+	}
+	g := tree(t)
+	if _, err := g.Apply(d); err != nil {
+		t.Fatalf("no tailscale state: %v", err)
+	}
+}

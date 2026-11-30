@@ -299,7 +299,7 @@ func TestServicesFollowReconverge(t *testing.T) {
 	rd, r := rundir(t), &rec{}
 	var seen []string
 	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
-	e.Services = func(v rstore.Verdict) {
+	e.Services = func(v rstore.Verdict, _ bool) {
 		if _, err := os.Stat(filepath.Join(rd, "converged")); err != nil {
 			t.Errorf("services ran before converged was written")
 		}
@@ -673,4 +673,46 @@ func TestHelperChild(t *testing.T) {
 		time.Sleep(10 * time.Second)
 	}
 	os.Exit(0)
+}
+
+// Security re-review r3 (#455 B MINOR-5): when the lock-down itself fails (the same cause as the failed valid apply,
+// e.g. ENOSPC), uci may still hold the wireless a valid batch committed — Services is told (keysOK=false) so the
+// wireless goes down instead of being reloaded. A lock-down that worked says keysOK=true.
+func TestServicesToldWhenLockDownFails(t *testing.T) {
+	rd, r := rundir(t), &rec{}
+	var seen []string
+	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
+	e.Services = func(v rstore.Verdict, ok bool) { seen = append(seen, fmt.Sprintf("%s:%s:%v", v.Code, v.Reason, ok)) }
+	e.Keys = func(rstore.Verdict) error { return errors.New("enospc") }
+	Reconverge(e, rstore.Verdict{Code: rstore.Valid})
+	Retry(e)
+	e.Keys = func(v rstore.Verdict) error {
+		if v.Code == rstore.Valid {
+			return errors.New("files")
+		}
+		return nil
+	}
+	Reconverge(e, rstore.Verdict{Code: rstore.Valid})
+	if got := strings.Join(seen, ","); got != "f5:internal:false,f5:internal:false,f5:internal:true" {
+		t.Fatalf("services saw %s", got)
+	}
+}
+
+// Security re-review r3 (#455 A m4): a mount point left by an unmount that failed means an earlier stage 1 still holds
+// p5; the retry does not mount and start another child on top of it (they would pile up every round).
+func TestNoSecondMountWhileOneIsLeft(t *testing.T) {
+	rd, r := rundir(t), &rec{}
+	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
+	if err := os.Mkdir(filepath.Join(rd, "p5.left"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := Retry(e)
+	for _, c := range r.calls {
+		if c == "mount" {
+			t.Fatalf("mounted again over a left mount point: %v", r.calls)
+		}
+	}
+	if v.Code != rstore.F5 || v.Reason != ReasonInternal {
+		t.Fatalf("verdict %s %s, want f5 internal (retried)", v.Code, v.Reason)
+	}
 }

@@ -17,7 +17,7 @@ import (
 func Stage1Child(root, work string, liveID func() (string, error), w io.Writer) int {
 	v := rstore.Stage1(root, liveID)
 	if v.Code == rstore.Valid {
-		if err := rstore.CopyGen(root, v.Gen, work); err != nil {
+		if err := rstore.CopyGen(root, v.Gen, v.Sha, work); err != nil {
 			switch {
 			case errors.Is(err, rstore.ErrGenBroken):
 				v = rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonBroken}

@@ -241,7 +241,7 @@ func TestCopyGen(t *testing.T) {
 
 	dst := filepath.Join(t.TempDir(), "r")
 	must(t, os.Mkdir(dst, 0o700))
-	if err := CopyGen(r, 4, dst); err != nil {
+	if err := CopyGen(r, 4, sumHex(man), dst); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"auth.cbor", "cfg.cbor"} {
@@ -266,7 +266,7 @@ func TestCopyGen(t *testing.T) {
 	other.Country = "TW"
 	ob, _ := other.Encode()
 	must(t, os.WriteFile(filepath.Join(d, "cfg.cbor"), ob, 0o600))
-	if err := CopyGen(r, 4, dst2); err == nil {
+	if err := CopyGen(r, 4, sumHex(man), dst2); err == nil {
 		t.Fatal("changed file copied")
 	}
 	if m, _ := os.ReadDir(dst2); len(m) != 0 {
@@ -278,7 +278,7 @@ func TestCopyGen(t *testing.T) {
 	dst3 := filepath.Join(t.TempDir(), "r")
 	must(t, os.Mkdir(dst3, 0o700))
 	must(t, os.WriteFile(filepath.Join(dst3, "gen"), []byte("1\n"), 0o600))
-	if err := CopyGen(r, 4, dst3); err == nil {
+	if err := CopyGen(r, 4, sumHex(man), dst3); err == nil {
 		t.Fatal("copy over an existing gen file accepted")
 	}
 	if m, _ := os.ReadDir(dst3); len(m) != 1 {
@@ -291,7 +291,7 @@ func TestCopyGen(t *testing.T) {
 	dst4 := filepath.Join(t.TempDir(), "r")
 	must(t, os.Mkdir(dst4, 0o700))
 	must(t, os.WriteFile(filepath.Join(dst4, "auth.cbor"), []byte("theirs"), 0o600))
-	if err := CopyGen(r, 4, dst4); err == nil {
+	if err := CopyGen(r, 4, sumHex(man), dst4); err == nil {
 		t.Fatal("copy over an existing auth.cbor accepted")
 	}
 	if g, err := os.ReadFile(filepath.Join(dst4, "auth.cbor")); err != nil || string(g) != "theirs" {
@@ -307,7 +307,7 @@ func TestCopyGen(t *testing.T) {
 		}
 		return old(p)
 	}
-	if err := CopyGen(r, 4, dst2); err == nil {
+	if err := CopyGen(r, 4, sumHex(man), dst2); err == nil {
 		t.Fatal("EIO copied")
 	}
 }
@@ -324,5 +324,32 @@ func TestLoadWorkRejectsBroken(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dst, "gen"), []byte("4\n"), 0o600))
 	if _, _, err := LoadWork(dst); err == nil {
 		t.Fatal("broken cfg accepted")
+	}
+}
+
+// Security re-review r3 (#455 B MINOR-6): CopyGen copies by the MANIFEST HEAD named — a MANIFEST that reads back
+// different (a hostile card; a write between the verdict and the copy) is f5 broken even when the files match it.
+func TestCopyGenChecksManifestAgainstHead(t *testing.T) {
+	r, v2 := root(t)
+	d := filepath.Join(v2, "gen-4")
+	must(t, os.MkdirAll(d, 0o700))
+	ab, _ := goodAuth().Encode()
+	cb, _ := goodCfg().Encode()
+	must(t, os.WriteFile(filepath.Join(d, "auth.cbor"), ab, 0o600))
+	must(t, os.WriteFile(filepath.Join(d, "cfg.cbor"), cb, 0o600))
+	headMan := []byte("parent factory\n" + sumHex(ab) + " auth.cbor\n" + sumHex(cb) + " cfg.cbor\n")
+	other := goodCfg()
+	other.Country = "TW"
+	ob, _ := other.Encode()
+	must(t, os.WriteFile(filepath.Join(d, "cfg.cbor"), ob, 0o600))
+	must(t, os.WriteFile(filepath.Join(d, "MANIFEST"), []byte("parent factory\n"+sumHex(ab)+" auth.cbor\n"+sumHex(ob)+" cfg.cbor\n"), 0o600))
+	dst := filepath.Join(t.TempDir(), "r")
+	must(t, os.Mkdir(dst, 0o700))
+	err := CopyGen(r, 4, sumHex(headMan), dst)
+	if !errors.Is(err, ErrGenBroken) {
+		t.Fatalf("MANIFEST that is not HEAD's: %v, want ErrGenBroken", err)
+	}
+	if m, _ := os.ReadDir(dst); len(m) != 0 {
+		t.Fatalf("copied: %v", m)
 	}
 }

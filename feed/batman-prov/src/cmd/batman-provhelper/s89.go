@@ -34,8 +34,7 @@ func s89Step(d s89Deps) bool {
 	switch {
 	// design §6.1: a failed converge is retried every 60 s — f5 internal, and a converge that wrote no usable verdict
 	// this boot (code review #455 F2)
-	case code == rstore.F5 && (reason == converge.ReasonInternal || reason == converge.ReasonMissing ||
-		reason == converge.ReasonStale || reason == converge.ReasonMalformed || reason == converge.ReasonNotConverged):
+	case retried(code, reason):
 		v, err := d.retry()
 		d.log("converge retry: %s %s %v", v.Code, v.Reason, err)
 		return false
@@ -68,6 +67,44 @@ func s89Step(d s89Deps) bool {
 		return true
 	}
 	return true
+}
+
+// retried: the verdicts S89 retries (a converge that failed or wrote no usable verdict this boot).
+func retried(code, reason string) bool {
+	return code == rstore.F5 && (reason == converge.ReasonInternal || reason == converge.ReasonMissing ||
+		reason == converge.ReasonStale || reason == converge.ReasonMalformed || reason == converge.ReasonNotConverged)
+}
+
+// The S89 round interval: 60 s; a retry that leaves the verdict a retried one again doubles it, up to an hour, and any
+// other round brings it back to 60 s (security re-review r3 A m4: a cause that does not go away — two root lines in
+// the shadow file, a stale radio name — must not rewrite the overlay every minute, #104).
+const (
+	s89MinWait = 60 * time.Second
+	s89MaxWait = time.Hour
+)
+
+func s89Next(prev time.Duration, retriedFailed bool) time.Duration {
+	if !retriedFailed || prev < s89MinWait {
+		return s89MinWait
+	}
+	if prev >= s89MaxWait/2 {
+		return s89MaxWait
+	}
+	return 2 * prev
+}
+
+// runS89Loop runs rounds until one is done.
+func runS89Loop(d s89Deps, sleep func(time.Duration)) {
+	var wait time.Duration
+	for {
+		c, r := d.verdict()
+		if s89Step(d) {
+			return
+		}
+		c2, r2 := d.verdict()
+		wait = s89Next(wait, retried(c, r) && retried(c2, r2))
+		sleep(wait)
+	}
 }
 
 // nodeS89Env is the converge env of the S89 re-converge / retry (Services: the running services follow, §6.1).
@@ -127,7 +164,7 @@ func applyServices(names []string, allowed, enabled func(string) bool, run func(
 // gatedServices lists the gated services installed on the node (the core ones and every payload guardian).
 func gatedServices() []string {
 	var out []string
-	for _, n := range []string{"dropbear", "uhttpd", "rpcd", "openmanetd", "dockerd"} {
+	for _, n := range []string{"dropbear", "uhttpd", "rpcd", "ttyd", "tailscale", "dpp-handler", "openmanetd", "dockerd"} {
 		if _, err := os.Stat("/etc/init.d/" + n); err == nil {
 			out = append(out, n)
 		}
@@ -139,26 +176,38 @@ func gatedServices() []string {
 	return out
 }
 
-func nodeServices(v rstore.Verdict) {
-	applyServices(gatedServices(),
-		func(n string) bool {
-			return exec.Command("/bin/sh", "-c", ". /usr/lib/batman/gate.sh && batman_gate \"$1\"", "gate", n).Run() == nil
-		},
+// gateScript is the one gate table (design §6.1); a variable for the tests only.
+var gateScript = "/usr/lib/batman/gate.sh"
+
+// gateAllows asks the gate about service n (rc 0 = allowed); any failure to ask is a refusal.
+func gateAllows(n string) bool {
+	return exec.Command("/bin/sh", "-c", ". \"$1\" && batman_gate \"$2\"", "gate", gateScript, n).Run() == nil
+}
+
+// wifiAction: reload makes the wireless follow the carried keys just written; after a failed lock-down they were not
+// written, and uci may hold what a failed valid apply committed: down (security re-review r3 B MINOR-5).
+func wifiAction(keysOK bool) string {
+	if keysOK {
+		return "reload"
+	}
+	return "down"
+}
+
+func nodeServices(v rstore.Verdict, keysOK bool) {
+	applyServices(gatedServices(), gateAllows,
 		func(n string) bool { m, _ := filepath.Glob("/etc/rc.d/S[0-9][0-9]" + n); return len(m) > 0 },
 		func(n, a string) {
 			err := exec.Command("/etc/init.d/"+n, a).Run()
 			logf("verdict %s: %s %s (%v)", v.Code, a, n, err)
 		},
 		func() {
-			err := exec.Command("/sbin/wifi", "reload").Run()
-			logf("verdict %s: wifi reload (%v)", v.Code, err)
+			a := wifiAction(keysOK)
+			err := exec.Command("/sbin/wifi", a).Run()
+			logf("verdict %s: wifi %s (%v)", v.Code, a, err)
 		})
 }
 
-// runS89 runs until the step is done; a round every 60 s (design §5.2 / §6.1).
+// runS89 runs until the step is done; a round every 60 s, longer while a retry keeps failing (design §5.2 / §6.1).
 func runS89(rundir string) {
-	d := nodeS89(rundir)
-	for !s89Step(d) {
-		time.Sleep(60 * time.Second)
-	}
+	runS89Loop(nodeS89(rundir), time.Sleep)
 }

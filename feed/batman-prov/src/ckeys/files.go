@@ -30,7 +30,9 @@ const (
 	pAuthKeys = "etc/dropbear/authorized_keys"
 	pOMConfig = "etc/openmanetd/config.yml"
 	pWireless = "etc/config/wireless"
-	pDropbear = "etc/dropbear"
+	// tailscale's node key (the tailnet identity): a secret file, 0600 (security re-review r3 B MINOR-4)
+	pTailscale = "etc/tailscale/tailscaled.state"
+	pDropbear  = "etc/dropbear"
 )
 
 // omManaged is the openmanetd access block (key names from the binary: auth.enable, setup.enabled, setup.complete,
@@ -221,7 +223,7 @@ func (f Files) Apply(d Desired) ([]string, error) {
 		p, data := filepath.Join(pDropbear, h.Name), h.Data
 		steps = append(steps, fileStep{p, func() (bool, error) { return f.put(p, data) }})
 	}
-	secret := []string{pWireless, pAuthKeys, pOMConfig}
+	secret := []string{pWireless, pAuthKeys, pOMConfig, pTailscale}
 	for _, rel := range secret {
 		steps = append(steps, fileStep{rel + " (mode)", func() (bool, error) { return f.secure(rel) }})
 	}

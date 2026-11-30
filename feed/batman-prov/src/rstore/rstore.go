@@ -47,6 +47,7 @@ type Verdict struct {
 	Code      string
 	Reason    string // set when Code == F5
 	Gen       uint64 // Valid: the generation HEAD points at
+	Sha       string // Valid: the MANIFEST sha HEAD names (CopyGen checks it again; not in the child line)
 	LastGen   uint64 // FactoryPending: last_gen from the factory line
 	ResumeT16 bool   // /v2/.t16-progress exists: the v1.6 conversion must be resumed
 	// ResetPending: FactoryPending with /v2/reset-progress present (or unreadable): T8 / TF is finishing, stage 2
@@ -60,6 +61,9 @@ const MaxFile = 1 << 20
 
 // readFile is swapped by tests to inject read errors.
 var readFile = safeRead
+
+// ReadFile is the one way to read a file of the mounted p5 (regular file, no symlink, no block, at most MaxFile).
+func ReadFile(p string) ([]byte, error) { return readFile(p) }
 
 // safeRead reads a regular file of at most MaxFile bytes without following a symlink in the last component and
 // without blocking on a FIFO or device (security re-review #455: p5 is attacker-controlled under physical capture;
@@ -173,7 +177,7 @@ func parseHead(v2 string, h []byte, liveID func() (string, error)) Verdict {
 		if v := checkIdentity(v2, liveID); v.Code == F5 {
 			return v
 		}
-		return Verdict{Code: Valid, Gen: g}
+		return Verdict{Code: Valid, Gen: g, Sha: f[2]}
 	}
 	return f5(ReasonBroken)
 }

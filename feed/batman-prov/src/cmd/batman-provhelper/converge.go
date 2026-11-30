@@ -3,6 +3,7 @@ package main
 // `batman-provhelper --converge` (init batconverge, S11) and its child `--stage1 <root> <work>` (design §6.1).
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,7 +49,7 @@ func (k keyAppliers) apply(v rstore.Verdict) error {
 	// review #455 S3): a failed lock-down must not leave the old doors open
 	fc, err := k.files(d)
 	if err != nil {
-		return err
+		return errors.Join(uerr, err) // both, in the log (security re-review r3 B MINOR-5)
 	}
 	if uerr != nil {
 		k.log("carried keys for %s: uci failed (%v); files applied", v.Code, uerr)
@@ -134,7 +135,7 @@ func runConverge(rundir string) int {
 // a chip node compares with the chip once the chip backend ships, #255 chip PR).
 func fileNodeID(root string) func() (string, error) {
 	return func() (string, error) {
-		b, err := os.ReadFile(filepath.Join(root, "v2", "identity", "node_id"))
+		b, err := rstore.ReadFile(filepath.Join(root, "v2", "identity", "node_id")) // safe read (r3 B MINOR-6)
 		return strings.TrimSpace(string(b)), err
 	}
 }

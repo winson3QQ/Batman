@@ -58,8 +58,10 @@ type Env struct {
 	Bypass  func() bool                                                          // batman_bypass=1 on the cmdline; nil = no
 	Log     func(format string, a ...any)
 	// Services makes the running services follow v after a re-converge or a retry (design §6.1); nil = none. Not
-	// called by Boot: at S11 rcS starts the services afterwards, each through the gate.
-	Services func(v rstore.Verdict)
+	// called by Boot: at S11 rcS starts the services afterwards, each through the gate. keysOK is false when the
+	// keys of v were not applied (a failed lock-down): uci may still hold what a failed valid apply committed, so the
+	// wireless must go down, not be reloaded (security re-review r3 B MINOR-5).
+	Services func(v rstore.Verdict, keysOK bool)
 	Timeout  time.Duration
 }
 
@@ -68,22 +70,29 @@ func internal() rstore.Verdict { return rstore.Verdict{Code: rstore.F5, Reason: 
 // Boot is the S11 step. It returns the verdict it wrote; err only when RUNDIR is unusable or a RUNDIR write failed
 // (then `converged` is not written and the gate stays closed).
 func Boot(e Env) (rstore.Verdict, error) {
+	v, _, err := boot(e)
+	return v, err
+}
+
+// boot is Boot; keysOK: the keys of the returned verdict were applied.
+func boot(e Env) (rstore.Verdict, bool, error) {
 	if err := ensureRunDir(e.RunDir); err != nil {
 		e.Log("RUNDIR unusable, nothing written (gate stays closed): %v", err)
-		return internal(), err
+		return internal(), false, err
 	}
 	v := readR(e)
 	if err := writeVerdict(e, v); err != nil {
-		return internal(), err
+		return internal(), false, err
 	}
+	keysOK := true
 	if err := e.Keys(v); err != nil {
 		e.Log("carried keys for %s failed: %v; locking down", v.Code, err)
-		v = lockDown(e)
+		v, keysOK = lockDown(e)
 		if err := writeVerdict(e, v); err != nil {
-			return v, err
+			return v, keysOK, err
 		}
 	}
-	return v, writeAtomic(e.RunDir, "converged", e.BootID()+"\n")
+	return v, keysOK, writeAtomic(e.RunDir, "converged", e.BootID()+"\n")
 }
 
 // Reconverge applies v after a commit or a retry (design §6.1): remove `converged` → keys → verdict → `converged`.
@@ -96,9 +105,10 @@ func Reconverge(e Env, v rstore.Verdict) error {
 		return err
 	}
 	var kerr error
+	keysOK := true
 	if kerr = e.Keys(v); kerr != nil {
 		e.Log("re-converge keys for %s failed: %v; locking down", v.Code, kerr)
-		v = lockDown(e)
+		v, keysOK = lockDown(e)
 	}
 	if err := writeVerdict(e, v); err != nil {
 		return err
@@ -107,18 +117,20 @@ func Reconverge(e Env, v rstore.Verdict) error {
 		return err
 	}
 	if e.Services != nil {
-		e.Services(v)
+		e.Services(v, keysOK)
 	}
 	return kerr
 }
 
-// lockDown applies the keys of f5 (no secrets, no keys); its own failure is logged: the verdict still closes the gate.
-func lockDown(e Env) rstore.Verdict {
+// lockDown applies the keys of f5 (no secrets, no keys); its own failure is logged and returned as ok=false: the
+// verdict still closes the gate.
+func lockDown(e Env) (rstore.Verdict, bool) {
 	v := internal()
 	if err := e.Keys(v); err != nil {
 		e.Log("lock-down keys failed too: %v", err)
+		return v, false
 	}
-	return v
+	return v, true
 }
 
 // WorkDir is the RUNDIR working copy of the generation HEAD points at (design §6.1): present only while the verdict
@@ -159,6 +171,12 @@ func readR(e Env) rstore.Verdict {
 
 // readInto mounts p5 in a private directory, runs stage 1 in the child with the time limit, and unmounts.
 func readInto(e Env, work string) rstore.Verdict {
+	// a p5.* mount point stays only when its unmount failed (a stage-1 child stuck in the kernel on a failing card):
+	// no second mount and child on top of it (security re-review r3 A m4) — internal, retried with the backoff
+	if left, _ := filepath.Glob(filepath.Join(e.RunDir, "p5.*")); len(left) > 0 {
+		e.Log("p5 still mounted at %s from an earlier stage 1: not mounted again", left[0])
+		return internal()
+	}
 	mp, err := os.MkdirTemp(e.RunDir, "p5.")
 	if err != nil {
 		e.Log("mount point: %v", err)
@@ -473,9 +491,9 @@ func Retry(e Env) (rstore.Verdict, error) {
 	if err := os.Remove(filepath.Join(e.RunDir, "converged")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return internal(), err
 	}
-	v, err := Boot(e)
+	v, keysOK, err := boot(e)
 	if err == nil && e.Services != nil {
-		e.Services(v)
+		e.Services(v, keysOK)
 	}
 	return v, err
 }

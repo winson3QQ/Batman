@@ -301,11 +301,15 @@ func DecodeCfg(b []byte) (*Cfg, error) {
 // CopyGen copies gen-<g>'s auth.cbor and cfg.cbor into dst (the RUNDIR working copy, a private directory) after
 // checking each against the generation's MANIFEST, and decodes them; then writes dst/gen. All or nothing: on any
 // error the files it wrote are removed. Called by the stage-1 child right after a `valid` verdict on the same mount.
-func CopyGen(root string, g uint64, dst string) (err error) {
+func CopyGen(root string, g uint64, sha string, dst string) (err error) {
 	d := filepath.Join(root, "v2", fmt.Sprintf("gen-%d", g))
 	man, err := readFile(filepath.Join(d, "MANIFEST"))
 	if err != nil {
 		return fmt.Errorf("%w: MANIFEST: %v", ErrGenUnreadable, err)
+	}
+	if sha256Hex(man) != sha {
+		// read again: not the MANIFEST stage 1 checked against HEAD (security re-review r3 B MINOR-6)
+		return fmt.Errorf("%w: MANIFEST does not match HEAD", ErrGenBroken)
 	}
 	want := map[string]string{}
 	for _, l := range strings.Split(strings.TrimSuffix(string(man), "\n"), "\n")[1:] {

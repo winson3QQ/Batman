@@ -366,9 +366,9 @@ func TestUCICommitsOnlyChanged(t *testing.T) {
 	}
 }
 
-// RealUCI against a stub with the real tool's format (47ee, 2026-11-30: `uci -q get` prints "1\n" = 31 0a; a missing
-// option, section or config is rc 1 with no output; a section prints its type). Batch gets the script on stdin and
-// the secret never reaches argv.
+// RealUCI against a stub with the real tool's format (47ee, 2026-11-30: `uci get` prints "1\n" = 31 0a; 2026-12-01:
+// a missing option, section or config is rc 1 with "uci: Entry not found" on stderr; a section prints its type).
+// Batch gets the script on stdin and the secret never reaches argv.
 func TestRealUCIFormat(t *testing.T) {
 	dir := t.TempDir()
 	stub := filepath.Join(dir, "uci")
@@ -377,11 +377,11 @@ func TestRealUCIFormat(t *testing.T) {
 	must(t, os.WriteFile(stub, []byte(`#!/bin/sh
 echo "$*" >> `+log+`
 case "$*" in
-"-q get system.@system[0].ttylogin") printf '1\n' ;;
-"-q get dropbear.@dropbear[0]") printf 'dropbear\n' ;;
-"-q get broken.x.y") exit 2 ;;
+"get system.@system[0].ttylogin") printf '1\n' ;;
+"get dropbear.@dropbear[0]") printf 'dropbear\n' ;;
+"get broken.x.y") exit 2 ;;
 "batch") cat > `+in+` ;;
-*) exit 1 ;;
+*) echo "uci: Entry not found" >&2; exit 1 ;;
 esac
 `), 0o755))
 	u := RealUCI{Bin: stub, Env: []string{"PATH=/usr/bin:/bin"}, Timeout: 5 * time.Second}

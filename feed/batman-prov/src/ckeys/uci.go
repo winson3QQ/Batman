@@ -1,7 +1,7 @@
 package ckeys
 
 // The uci carried keys (design §6.3): dropbear's doors, system.ttylogin, the wireless secrets and radio states, and
-// the continuity values. Read key by key (`uci -q get`; never `uci show`, which prints every secret), written only
+// the continuity values. Read key by key (`uci get`; never `uci show`, which prints every secret), written only
 // where different through ONE `uci batch` on stdin (secrets never in argv), committing only the configs that changed
 // (libuci locks the file while it commits). Sections are chosen by type and index; a radio is the one an interface's
 // .device names. The returned change list carries key names only: it is what gets logged.
@@ -22,7 +22,7 @@ import (
 
 // UCI is the part of uci converge uses.
 type UCI interface {
-	Get(key string) (value string, ok bool, err error) // uci -q get: rc 1 = missing
+	Get(key string) (value string, ok bool, err error) // uci get: rc 1 "Entry not found" = missing
 	Batch(script string) error                         // uci batch, script on stdin
 }
 
@@ -196,12 +196,10 @@ func wireless(p *uciPlan, d Desired) {
 				p.err = fmt.Errorf("ckeys: %s names radio %q that is not a wifi-device", s, dev)
 				return
 			}
-			// locking down is best effort (security review #455 S3): this section's secret goes, its radio cannot
-			// be named; the other sections are still locked
-			p.del(s + ".key")
-			if mode == "ap" {
-				p.set(s+".disabled", "1")
-			}
+			// locking down is best effort (security review #455 S3): this section's secrets go and, its radio not
+			// being nameable, the interface itself goes down (r3 A m5); the other sections are still locked
+			delSecrets(p, s)
+			p.set(s+".disabled", "1")
 			continue
 		}
 		if !seen[dev] {
@@ -216,7 +214,7 @@ func wireless(p *uciPlan, d Desired) {
 				p.set(s+".key", d.Mesh.Key)
 				p.set(s+".mesh_id", d.Mesh.ID)
 			} else {
-				p.del(s + ".key")
+				delSecrets(p, s)
 			}
 		case "ap":
 			if haveAP {
@@ -225,7 +223,7 @@ func wireless(p *uciPlan, d Desired) {
 				p.set(s+".encryption", d.AP.Encryption)
 				p.del(s + ".disabled")
 			} else {
-				p.del(s + ".key")
+				delSecrets(p, s)
 				p.set(s+".disabled", "1")
 			}
 		}
@@ -253,6 +251,16 @@ func wireless(p *uciPlan, d Desired) {
 				p.set(base+".txpower", d.TxPower)
 			}
 		}
+	}
+}
+
+// secretOpts: every option of a wifi-iface that can hold a secret (netifd's wifi scripts: key, sae_password, the
+// WEP key1..key4). Locked: all removed (security re-review r3 A m5).
+var secretOpts = []string{"key", "sae_password", "key1", "key2", "key3", "key4"}
+
+func delSecrets(p *uciPlan, s string) {
+	for _, o := range secretOpts {
+		p.del(s + "." + o)
 	}
 }
 
@@ -319,7 +327,7 @@ type RealUCI struct {
 // NodeUCI is the node's uci.
 var NodeUCI = RealUCI{Bin: "/sbin/uci", Env: []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}, Timeout: 30 * time.Second}
 
-func (r RealUCI) run(stdin []byte, args ...string) ([]byte, int, error) {
+func (r RealUCI) run(stdin []byte, args ...string) ([]byte, []byte, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), r.Timeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, r.Bin, args...)
@@ -329,35 +337,40 @@ func (r RealUCI) run(stdin []byte, args ...string) ([]byte, int, error) {
 	c.Stdout, c.Stderr = &out, &errb
 	err := c.Run()
 	if ctx.Err() != nil {
-		return nil, -1, ctx.Err()
+		return nil, nil, -1, ctx.Err()
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return out.Bytes(), ee.ExitCode(), nil
+		return out.Bytes(), errb.Bytes(), ee.ExitCode(), nil
 	}
 	if err != nil {
-		return nil, -1, err
+		return nil, nil, -1, err
 	}
-	return out.Bytes(), 0, nil
+	return out.Bytes(), errb.Bytes(), 0, nil
 }
 
-// Get: uci prints the value and a newline; rc 1 is "not found".
+// uciNotFound is the one message uci gives for a missing option, section or config (47ee 2026-12-01). A config it
+// cannot parse is rc 1 too, with "uci: Parse error ..." (security re-review r3 B MINOR-3), so Get runs WITHOUT -q
+// and tells them apart. The message is never put in an error (it could quote the file).
+const uciNotFound = "uci: Entry not found"
+
+// Get: uci prints the value and a newline; rc 1 with "Entry not found" is missing; any other failure is an error.
 func (r RealUCI) Get(k string) (string, bool, error) {
-	out, rc, err := r.run(nil, "-q", "get", k)
+	out, stderr, rc, err := r.run(nil, "get", k)
 	switch {
 	case err != nil:
 		return "", false, err
-	case rc == 1:
+	case rc == 1 && strings.TrimSpace(string(stderr)) == uciNotFound:
 		return "", false, nil
 	case rc != 0:
-		return "", false, fmt.Errorf("uci get %s: rc %d", k, rc)
+		return "", false, fmt.Errorf("uci get %s: rc %d (not %q)", k, rc, uciNotFound)
 	}
 	return strings.TrimSuffix(string(out), "\n"), true, nil
 }
 
 // Batch never echoes the script (it holds secrets) in its error.
 func (r RealUCI) Batch(script string) error {
-	_, rc, err := r.run([]byte(script), "batch")
+	_, _, rc, err := r.run([]byte(script), "batch")
 	if err != nil {
 		return err
 	}
