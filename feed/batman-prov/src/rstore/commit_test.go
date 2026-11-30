@@ -44,7 +44,7 @@ func TestCommitFromFactory(t *testing.T) {
 		t.Fatalf("after commit: %+v", v)
 	}
 	dst := t.TempDir()
-	if err := CopyGen(r, 1, dst); err != nil {
+	if err := CopyGen(r, 1, v.Sha, dst); err != nil {
 		t.Fatalf("committed generation does not copy: %v", err)
 	}
 	a, _, _ := LoadWork(dst)
