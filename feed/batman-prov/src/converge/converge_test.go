@@ -222,6 +222,39 @@ func TestRetryRemovesConvergedFirst(t *testing.T) {
 	}
 }
 
+// N4b / S-bypass (design-v7 lifecycle: `batman_bypass=1` -> R neither read nor written, locked, mesh down; only a
+// bench rom has the lab keys): converge does not mount p5, does not run stage 1, writes f5 bypass, applies the
+// locked keys, leaves no working copy.
+func TestBootBypass(t *testing.T) {
+	rd, r := rundir(t), &rec{}
+	os.MkdirAll(filepath.Join(rd, "r"), 0o700)
+	e := env(t, rd, r, func(context.Context, string, string) (rstore.Verdict, error) {
+		t.Errorf("stage 1 ran on a bypass boot")
+		return rstore.Verdict{Code: rstore.Valid}, nil
+	})
+	e.Bypass = func() bool { return true }
+	v, err := Boot(e)
+	if err != nil || v.Code != rstore.F5 || v.Reason != ReasonBypass {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if strings.Join(r.calls, ",") != "keys:f5:bypass" {
+		t.Fatalf("calls %v (no mount on a bypass boot)", r.calls)
+	}
+	if got := readf(t, filepath.Join(rd, "verdict")); got != "v1 "+bid+" f5 bypass\n" {
+		t.Fatalf("verdict %q", got)
+	}
+	if names := ls(rd); names != "converged verdict" {
+		t.Fatalf("RUNDIR [%s]", names)
+	}
+	// Bypass nil (not wired) or false: a normal boot
+	r2 := &rec{}
+	e2 := env(t, rundir(t), r2, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
+	e2.Bypass = func() bool { return false }
+	if v, _ := Boot(e2); v.Code != rstore.FactoryPending {
+		t.Fatalf("bypass false: %+v", v)
+	}
+}
+
 func TestBootF5ReasonInFile(t *testing.T) {
 	rd, r := rundir(t), &rec{}
 	if _, err := Boot(env(t, rd, r, fixed(rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonBroken}))); err != nil {

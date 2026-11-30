@@ -70,7 +70,8 @@ func s89Step(d s89Deps) bool {
 func nodeS89(rundir string) s89Deps {
 	env := converge.Env{
 		RunDir: rundir, BootID: bootID, Mount: converge.MountP5(converge.P5Dev), Unmount: converge.UnmountP5,
-		Stage1: converge.ChildStage1(helperBin), Keys: nodeKeys(rundir).apply, Log: logf, Timeout: converge.DefaultTimeout,
+		Stage1: converge.ChildStage1(helperBin), Keys: nodeKeys(rundir).apply, Bypass: cmdlineBypass, Log: logf,
+		Timeout: converge.DefaultTimeout,
 	}
 	exists := func(p string) func() bool { return func() bool { _, err := os.Lstat(p); return err == nil } }
 	return s89Deps{

@@ -77,6 +77,7 @@ func runConverge(rundir string) int {
 		Unmount: converge.UnmountP5,
 		Stage1:  converge.ChildStage1(helperBin),
 		Keys:    nodeKeys(rundir).apply,
+		Bypass:  cmdlineBypass,
 		Log:     logf,
 		Timeout: converge.DefaultTimeout,
 	}
@@ -96,6 +97,17 @@ func fileNodeID(root string) func() (string, error) {
 		b, err := os.ReadFile(filepath.Join(root, "v2", "identity", "node_id"))
 		return strings.TrimSpace(string(b)), err
 	}
+}
+
+// cmdlineBypass: batman_bypass=1 on the kernel command line (the same flag 96 and batman-config-save honour).
+func cmdlineBypass() bool {
+	b, _ := os.ReadFile("/proc/cmdline")
+	for _, w := range strings.Fields(string(b)) {
+		if w == "batman_bypass=1" {
+			return true
+		}
+	}
+	return false
 }
 
 func runStage1(args []string) int {

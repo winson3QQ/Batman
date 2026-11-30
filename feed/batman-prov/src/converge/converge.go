@@ -37,6 +37,7 @@ const F1 = "f1"
 // Reasons added by converge (rstore has the stage-1 ones).
 const (
 	ReasonInternal  = "internal"   // the reader crashed or timed out, or the keys could not be applied
+	ReasonBypass    = "bypass"     // batman_bypass=1: R is neither read nor written this boot
 	ReasonMissing   = "no-verdict" // reader side: no verdict file
 	ReasonStale     = "stale"      // reader side: the verdict is from another boot
 	ReasonMalformed = "malformed"  // reader side: not the v1 format
@@ -53,6 +54,7 @@ type Env struct {
 	Unmount func(dir string) error
 	Stage1  func(ctx context.Context, root, work string) (rstore.Verdict, error) // in a child; fills work on valid
 	Keys    func(v rstore.Verdict) error                                         // carried keys for v (§6.3)
+	Bypass  func() bool                                                          // batman_bypass=1 on the cmdline; nil = no
 	Log     func(format string, a ...any)
 	Timeout time.Duration
 }
@@ -118,6 +120,11 @@ const WorkDir = "r"
 
 // readR runs stage 1 and leaves RUNDIR/r exactly when the verdict is valid.
 func readR(e Env) rstore.Verdict {
+	if e.Bypass != nil && e.Bypass() {
+		os.RemoveAll(filepath.Join(e.RunDir, WorkDir))
+		e.Log("bypass boot: R not read, node locked")
+		return rstore.Verdict{Code: rstore.F5, Reason: ReasonBypass}
+	}
 	work, err := os.MkdirTemp(e.RunDir, "r.new.")
 	if err != nil {
 		e.Log("work dir: %v", err)
