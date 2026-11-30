@@ -43,20 +43,26 @@ chk_sl_verdict_255() {
 bchk_sl_boot_nowrite_255() {
 	local n=$1 a b
 	sl_fixed "$n" || return 1
-	a=$(sl_ssh "$n" 20 'sync; awk "{print \$7}" /sys/block/mmcblk0p5/stat; cat /proc/sys/kernel/random/boot_id')
+	a=$(sl_ssh "$n" 20 'sync; awk "{print \$7}" /sys/block/mmcblk0/mmcblk0p5/stat; cat /proc/sys/kernel/random/boot_id')
 	sl_ssh "$n" 10 'sync; (sleep 1; reboot) >/dev/null 2>&1 &' ; sleep 60
-	local _; for _ in $(seq 1 30); do b=$(sl_ssh "$n" 15 'awk "{print \$7}" /sys/block/mmcblk0p5/stat; cat /proc/sys/kernel/random/boot_id') && [ -n "$b" ] && break; sleep 10; done
+	# wait until the node is back AND the boot has settled (uptime >= SL_SETTLE s, default 600: autocommit, joinwatch
+	# and the address reservation have run), then read the counter for the whole boot so far
+	local _ u; for _ in $(seq 1 90); do b=$(sl_ssh "$n" 15 'cat /proc/uptime | cut -d. -f1; awk "{print \$7}" /sys/block/mmcblk0/mmcblk0p5/stat; cat /proc/sys/kernel/random/boot_id') || b=""
+		u=$(sed -n 1p <<< "$b"); [ -n "$u" ] && [ "$u" -ge "${SL_SETTLE:-600}" ] && break; sleep 10; done
+	b=$(sed -n '2,3p' <<< "$b")
 	{ [ "$(sed -n 2p <<< "$a")" != "$(sed -n 2p <<< "$b")" ] && echo "PASS rebooted" || echo "FAIL the node did not reboot"
-	  w=$(sed -n 1p <<< "$b"); [ "$w" = 0 ] && echo "PASS p5 sectors written since boot: 0" || echo "FAIL p5 sectors written since boot: $w"; echo SLDONE; } | sl_tag "$n"; }
+	  w=$(sed -n 1p <<< "$b"); [ "$w" = 0 ] && echo "PASS p5 sectors written in the first ${SL_SETTLE:-600} s of the boot: 0" || echo "FAIL p5 sectors written in the first ${SL_SETTLE:-600} s of the boot: [$w]"; echo SLDONE; } | sl_tag "$n"; }
 
 bchk_sl_drift_255() {
-	local n=$1
+	local n=$1 b0
 	sl_fixed "$n" || return 1
+	b0=$(sl_ssh "$n" 15 'cat /proc/sys/kernel/random/boot_id')
 	# plant: one extra authorized_keys line (a throwaway public key, no private half kept) and a changed AP key
 	sl_ssh "$n" 30 'echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDriftDriftDriftDriftDriftDriftDriftDriftDrift sl-drift-255" >> /etc/dropbear/authorized_keys
 		i=0; while uci -q get "wireless.@wifi-iface[$i]" >/dev/null; do [ "$(uci -q get "wireless.@wifi-iface[$i].mode")" = ap ] && { uci set "wireless.@wifi-iface[$i].key=sl-drift-255-x"; uci commit wireless; break; }; i=$((i+1)); done; echo planted' >/dev/null
 	sl_ssh "$n" 10 'sync; (sleep 1; reboot) >/dev/null 2>&1 &'; sleep 60
-	local _ o; for _ in $(seq 1 30); do o=$(sl_ssh "$n" 30 'grep -c sl-drift-255 /etc/dropbear/authorized_keys; grep -c sl-drift-255 /etc/config/wireless; . /usr/lib/batman/rundir.sh; grep -c "drift" $RUNDIR/converge.log 2>/dev/null') && [ -n "$o" ] && break; sleep 10; done
+	local _ o; for _ in $(seq 1 30); do o=$(sl_ssh "$n" 30 'grep -c sl-drift-255 /etc/dropbear/authorized_keys; grep -c sl-drift-255 /etc/config/wireless; cat /proc/sys/kernel/random/boot_id; . /usr/lib/batman/rundir.sh; grep -c "drift" $RUNDIR/converge.log 2>/dev/null') && [ -n "$o" ] && break; sleep 10; done
 	{ [ "$(sed -n 1p <<< "$o")" = 0 ] && echo "PASS planted authorized_keys line removed" || echo "FAIL planted authorized_keys line survived the reboot"
 	  [ "$(sed -n 2p <<< "$o")" = 0 ] && echo "PASS planted AP key replaced by R's value" || echo "FAIL planted AP key survived the reboot"
-	  [ "$(sed -n 3p <<< "$o")" -ge 1 ] 2>/dev/null && echo "PASS drift logged" || echo "FAIL no drift line in converge.log"; echo SLDONE; } | sl_tag "$n"; }
+	  [ -n "$b0" ] && [ "$(sed -n 3p <<< "$o")" != "$b0" ] && echo "PASS rebooted" || echo "FAIL the node did not reboot"
+	  [ "$(sed -n 4p <<< "$o")" -ge 1 ] 2>/dev/null && echo "PASS drift logged" || echo "FAIL no drift line in converge.log"; echo SLDONE; } | sl_tag "$n"; }
