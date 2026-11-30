@@ -1,0 +1,348 @@
+// Package converge is the S11 boot step `batconverge` and the helper's re-converge (docs/design/255-state-layout.md
+// §6): read R through the stage-1 verdict, write RUNDIR `verdict`, apply the carried keys, and write `converged` last.
+// The gate (rom batman_gate) reads `converged` and `verdict`; anything missing, stale or malformed is treated as f5.
+//
+// Contracts (design §12):
+//
+//	RUNDIR/verdict    "v1 <boot_id> <code> [<reason>]\n", code ∈ valid factory-pending f1 f7 f5; reason only (and
+//	                  always) with f5. Written by the helper only (this package), read by the gate, batman-slot,
+//	                  autocommit, halow-status.
+//	RUNDIR/converged  "<boot_id>\n"; written last; absent while a re-converge changes keys.
+//
+// Stage 1 runs in a child process with a time limit: a crash or a hang of the reader becomes `f5 internal`, never a
+// boot without a verdict (design §4, §6.1). Writes are tmp → fsync → rename inside RUNDIR, which must be a private
+// directory of ours (same rule as rundir.sh batman_rundir): otherwise nothing is written and the gate stays closed.
+package converge
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"batman-prov/rstore"
+)
+
+// Verdict codes written by stage 2 only (stage 1 never decides F1).
+const F1 = "f1"
+
+// Reasons added by converge (rstore has the stage-1 ones).
+const (
+	ReasonInternal  = "internal"   // the reader crashed or timed out, or the keys could not be applied
+	ReasonMissing   = "no-verdict" // reader side: no verdict file
+	ReasonStale     = "stale"      // reader side: the verdict is from another boot
+	ReasonMalformed = "malformed"  // reader side: not the v1 format
+)
+
+// DefaultTimeout bounds stage 1 (design §4: rcS has no timeout of its own).
+const DefaultTimeout = 60 * time.Second
+
+// Env is everything converge touches; the helper wires the node, tests inject fakes.
+type Env struct {
+	RunDir  string
+	BootID  func() string
+	Mount   func(dir string) error // p5 read-only (journal replay, errors=remount-ro) at dir
+	Unmount func(dir string) error
+	Stage1  func(ctx context.Context, root string) (rstore.Verdict, error) // in a child process
+	Keys    func(v rstore.Verdict) error                                   // carried keys for v (§6.3)
+	Log     func(format string, a ...any)
+	Timeout time.Duration
+}
+
+func internal() rstore.Verdict { return rstore.Verdict{Code: rstore.F5, Reason: ReasonInternal} }
+
+// Boot is the S11 step. It returns the verdict it wrote; err only when RUNDIR is unusable or a RUNDIR write failed
+// (then `converged` is not written and the gate stays closed).
+func Boot(e Env) (rstore.Verdict, error) {
+	if err := checkRunDir(e.RunDir); err != nil {
+		e.Log("RUNDIR unusable, nothing written (gate stays closed): %v", err)
+		return internal(), err
+	}
+	v := readR(e)
+	if err := writeVerdict(e, v); err != nil {
+		return internal(), err
+	}
+	if err := e.Keys(v); err != nil {
+		e.Log("carried keys for %s failed: %v; locking down", v.Code, err)
+		v = lockDown(e)
+		if err := writeVerdict(e, v); err != nil {
+			return v, err
+		}
+	}
+	return v, writeAtomic(e.RunDir, "converged", e.BootID()+"\n")
+}
+
+// Reconverge applies v after a commit or a retry (design §6.1): remove `converged` → keys → verdict → `converged`.
+// A failed apply locks down and ends `f5 internal` (converged written again, the gate closes on the verdict).
+func Reconverge(e Env, v rstore.Verdict) error {
+	if err := checkRunDir(e.RunDir); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(e.RunDir, "converged")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var kerr error
+	if kerr = e.Keys(v); kerr != nil {
+		e.Log("re-converge keys for %s failed: %v; locking down", v.Code, kerr)
+		v = lockDown(e)
+	}
+	if err := writeVerdict(e, v); err != nil {
+		return err
+	}
+	if err := writeAtomic(e.RunDir, "converged", e.BootID()+"\n"); err != nil {
+		return err
+	}
+	return kerr
+}
+
+// lockDown applies the keys of f5 (no secrets, no keys); its own failure is logged: the verdict still closes the gate.
+func lockDown(e Env) rstore.Verdict {
+	v := internal()
+	if err := e.Keys(v); err != nil {
+		e.Log("lock-down keys failed too: %v", err)
+	}
+	return v
+}
+
+// readR mounts p5 in a private directory, runs stage 1 in the child with the time limit, and unmounts.
+func readR(e Env) rstore.Verdict {
+	mp, err := os.MkdirTemp(e.RunDir, "p5.")
+	if err != nil {
+		e.Log("mount point: %v", err)
+		return internal()
+	}
+	if err := e.Mount(mp); err != nil {
+		os.Remove(mp)
+		e.Log("p5 mount failed: %v", err)
+		return rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonUnreadable}
+	}
+	t := e.Timeout
+	if t <= 0 {
+		t = DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), t)
+	v, err := e.Stage1(ctx, mp)
+	if err == nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	cancel()
+	if uerr := e.Unmount(mp); uerr != nil {
+		e.Log("p5 unmount failed: %v", uerr) // left mounted read-only; the mount point stays
+	} else {
+		os.Remove(mp)
+	}
+	if err != nil {
+		e.Log("stage 1 failed: %v", err)
+		return internal()
+	}
+	return v
+}
+
+func writeVerdict(e Env, v rstore.Verdict) error {
+	line := "v1 " + e.BootID() + " " + v.Code
+	if v.Code == rstore.F5 {
+		line += " " + v.Reason
+	}
+	return writeAtomic(e.RunDir, "verdict", line+"\n")
+}
+
+// writeAtomic: tmp (0600, O_EXCL in RUNDIR) → fsync → rename.
+func writeAtomic(dir, name, body string) error {
+	f, err := os.CreateTemp(dir, "."+name+".tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	ok := false
+	defer func() {
+		if !ok {
+			os.Remove(tmp)
+		}
+	}()
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.WriteString(body); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		return err
+	}
+	ok = true
+	return nil
+}
+
+// checkRunDir is rundir.sh batman_rundir in Go: RUNDIR and its parent are ours and not symlinks; the parent is not
+// group / other writable; RUNDIR is exactly 0700.
+func checkRunDir(rd string) error {
+	ours := func(p string) (fs.FileInfo, error) {
+		st, err := os.Lstat(p)
+		if err != nil {
+			return nil, err
+		}
+		if st.Mode()&fs.ModeSymlink != 0 || !st.IsDir() {
+			return nil, fmt.Errorf("%s is not a directory (or is a symlink)", p)
+		}
+		if s, ok := st.Sys().(*syscall.Stat_t); !ok || int(s.Uid) != os.Geteuid() {
+			return nil, fmt.Errorf("%s is not owned by us", p)
+		}
+		return st, nil
+	}
+	pst, err := ours(filepath.Dir(rd))
+	if err != nil {
+		return err
+	}
+	if pst.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("parent of %s is group/other-writable", rd)
+	}
+	st, err := ours(rd)
+	if err != nil {
+		return err
+	}
+	if st.Mode().Perm() != 0o700 {
+		return fmt.Errorf("%s mode %v, want 0700", rd, st.Mode().Perm())
+	}
+	return nil
+}
+
+var codes = map[string]bool{rstore.Valid: true, rstore.FactoryPending: true, F1: true, rstore.F7: true, rstore.F5: true}
+
+func reasonOK(r string) bool {
+	if r == "" || r == "-" {
+		return false
+	}
+	for _, c := range r {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// ReadVerdict is the reader side of the contract: code and reason, or f5 with why the file could not be trusted.
+func ReadVerdict(rundir, bootID string) (code, reason string) {
+	p := filepath.Join(rundir, "verdict")
+	st, err := os.Lstat(p)
+	if err != nil {
+		return rstore.F5, ReasonMissing
+	}
+	if !st.Mode().IsRegular() {
+		return rstore.F5, ReasonMalformed
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return rstore.F5, ReasonMissing
+	}
+	if !bytes.HasSuffix(b, []byte("\n")) || bytes.Count(b, []byte("\n")) != 1 {
+		return rstore.F5, ReasonMalformed
+	}
+	f := strings.Split(strings.TrimSuffix(string(b), "\n"), " ")
+	if len(f) < 3 || f[0] != "v1" || !codes[f[2]] {
+		return rstore.F5, ReasonMalformed
+	}
+	switch {
+	case f[2] == rstore.F5 && (len(f) != 4 || !reasonOK(f[3])):
+		return rstore.F5, ReasonMalformed
+	case f[2] != rstore.F5 && len(f) != 3:
+		return rstore.F5, ReasonMalformed
+	}
+	if f[1] != bootID {
+		return rstore.F5, ReasonStale
+	}
+	if f[2] == rstore.F5 {
+		return f[2], f[3]
+	}
+	return f[2], ""
+}
+
+// FormatChildLine is what the stage-1 child prints: "<code> <reason|-> <gen> <last_gen> <resume 0|1>\n".
+func FormatChildLine(v rstore.Verdict) string {
+	r := v.Reason
+	if r == "" {
+		r = "-"
+	}
+	res := 0
+	if v.ResumeT16 {
+		res = 1
+	}
+	return fmt.Sprintf("%s %s %d %d %d\n", v.Code, r, v.Gen, v.LastGen, res)
+}
+
+// ParseChildLine is the parent side; anything but exactly one well-formed line is an error.
+func ParseChildLine(s string) (rstore.Verdict, error) {
+	bad := fmt.Errorf("stage-1 child output %q", s)
+	if !strings.HasSuffix(s, "\n") || strings.Count(s, "\n") != 1 {
+		return rstore.Verdict{}, bad
+	}
+	f := strings.Split(strings.TrimSuffix(s, "\n"), " ")
+	if len(f) != 5 || !codes[f[0]] || f[0] == F1 {
+		return rstore.Verdict{}, bad
+	}
+	v := rstore.Verdict{Code: f[0]}
+	if f[0] == rstore.F5 {
+		if !reasonOK(f[1]) {
+			return rstore.Verdict{}, bad
+		}
+		v.Reason = f[1]
+	} else if f[1] != "-" {
+		return rstore.Verdict{}, bad
+	}
+	var err error
+	if v.Gen, err = strconv.ParseUint(f[2], 10, 64); err != nil {
+		return rstore.Verdict{}, bad
+	}
+	if v.LastGen, err = strconv.ParseUint(f[3], 10, 64); err != nil {
+		return rstore.Verdict{}, bad
+	}
+	switch f[4] {
+	case "0":
+	case "1":
+		v.ResumeT16 = true
+	default:
+		return rstore.Verdict{}, bad
+	}
+	return v, nil
+}
+
+// runChild runs the child built by mk under ctx and parses its one line. A non-zero exit, a signal, the deadline or
+// any other output is an error.
+func runChild(ctx context.Context, mk func(ctx context.Context, root string) *exec.Cmd, root string) (rstore.Verdict, error) {
+	cmd := mk(ctx, root)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return rstore.Verdict{}, ctx.Err()
+	}
+	if err != nil {
+		return rstore.Verdict{}, err
+	}
+	return ParseChildLine(string(out))
+}
+
+// ChildStage1 returns the Env.Stage1 that re-runs bin as `<bin> --stage1 <root>` with an empty environment.
+func ChildStage1(bin string) func(ctx context.Context, root string) (rstore.Verdict, error) {
+	return func(ctx context.Context, root string) (rstore.Verdict, error) {
+		return runChild(ctx, func(ctx context.Context, root string) *exec.Cmd {
+			c := exec.CommandContext(ctx, bin, "--stage1", root)
+			c.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+			return c
+		}, root)
+	}
+}
