@@ -368,13 +368,13 @@ fi
 # 2h. #255 state layout (docs/design/255-state-layout.md §13; scripts/dv/state-layout-255.sh). Tier A on every fleet node
 #     (read-only); tier B (--destructive) on DNODE, one reboot each. A pre-#255 image fails each suite with ONE line
 #     "FAIL pre-state-layout image: ..." (KNOWN, #255, until it ships).
-suite sl-verdict-255 "RUNDIR verdict + converged written this boot with a known code; a claimed / member node is valid on:$FLEET (#255 §5)" "chk_sl_verdict_255 $FLEET"
+suite sl-verdict-255 "RUNDIR verdict + converged written this boot with a known code; a claimed / member node is valid and has PasswordAuth off on:$FLEET (#255 §5, §6)" "chk_sl_verdict_255 $FLEET"
 SL_B="sl-boot-nowrite-255 sl-drift-255"
 if [ "$FEATURE_MODE" != --destructive ]; then
   for s in $SL_B; do suite "$s" "#255 state layout tier B — needs FEATURE_MODE=--destructive" ""; done
 else
   suite sl-boot-nowrite-255 "clean reboot of $DNODE0: p5 sectors written during the next boot = 0 (#255 N14, #41)" "bchk_sl_boot_nowrite_255 $DNODE0" D
-  suite sl-drift-255 "drift planted in $DNODE0's overlay (an authorized_keys line, the AP key) is gone after a reboot and logged by key name (#255 N5)" "bchk_sl_drift_255 $DNODE0" D
+  suite sl-drift-255 "drift planted in $DNODE0 overlay (an authorized_keys line, the AP key) is gone after a reboot, logged by key name without the value; the node is restored afterwards (#255 N5)" "bchk_sl_drift_255 $DNODE0" D
 fi
 
 # 3. Hardware: the A/B bench card. Refuses on its own if the target is not an A/B card.
