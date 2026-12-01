@@ -1,5 +1,7 @@
 # #255 v2.0：設定狀態放哪裡（state layout）設計
 
+> **SL-3（寫入端）2026-12-01 凍結**：`255-sl3-write-side.md`。它修訂本文以下各處（以那份為準）：§2 / §3 的 `wtxn` 與 `lkg`（SL-3 沒有 wtxn、不設 lkg；auth 加 `pending`、`last_op`、`last_maint`；auth / cfg 檔內 schema 2；AP 密碼移到 auth）、§6 「運作中不 re-converge」（例外：shadow root 欄與 root authorized_keys）、§6.1「開 / 改…健康才確認，未確認回到舊的一份」（改為提交 → 重開 → 回報，不試用、不退回）、§7 OTA 閘門與 §8 reset 自查的「沒有 wtxn」（改為「沒有 pending 的 `last_op`」；OTA 只在維護模式下）、§13 N13（改為 N48 / N49）、§14 v1 `.txn` 那一條、§15 第 3 項。
+
 狀態：**凍結**（使用者 2026-11-30）；**SL-2 部分修訂後再凍結（2026-12-01）**：無線與 uci 的套用改成「開機套用、確認前不開、運作中只准關」（§6.1），v1.6 轉換拿掉（使用者：v3.0 之前不 release、不真佈署）。審查紀錄見 `255-reviews/state-layout.md`。
 範圍：#255 的聯合設計（唯一來源、開機判定、恢復原廠），並處理 #41、#439、#405 的相關部分。審查等級 L3。
 

@@ -155,3 +155,52 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | `/proc` 只給非 root 看自己的程序；halow-setkey 的金鑰經 stdin | `tests/sl2/hidepid-255.sh`、`tests/sl2/setkey-argv-255.sh`；真機 build 44 | ✅ 真機：nobody 看得到 4 個程序、pid 1 讀不到（v1.6 上 166 個、讀得到）；logd、ubusd、logread、ubus 正常 |
 
 既有 v1.6 測項（認領、入網、離網、改設定、網路更新、claim.replay）在 v2.0 映像上全部重跑：寫入路徑換成了新的提交方式。
+
+## 9. SL-3 寫入端（`255-sl3-write-side.md`，凍結 2026-12-01）
+規則同上：每列的測項先寫、記負向對照，再寫產品程式。I1–I13 是凍結時留給實作的 implementation detail，各自附測試（實作 PR 的 checklist）。
+
+| 規格（設計 §13 的路徑） | 測項 / 負向對照 | 狀態 |
+|---|---|---|
+| 第一次開機、認領：C4 試算、提交、重開、S89 回報 | N46 / 拿掉 S89 回報 → 永遠 pending | 新 |
+| 一般開機：沒有待回報 → 開機不寫 p5 | N14 | 新 |
+| 開 / 改 → 回報：§5（ok 需 converge 對 HEAD 世代成功） | N47 / AP 設成起不來 → `failed`、BLE 改回成功；AP 密碼輪替但 converge 失敗 → 不得報 ok | 新 |
+| 提交前試算：C4 | N66 / 成員但沒有 mesh 介面的 auth → `EState{plan}`、R 不變；拿掉試算 → 開機上鎖 | 新 |
+| 提交中斷電：提交點前 = 沒做；後 = §5 | N48 | 新 |
+| 套用後的開機斷電、當機、操作員 reboot：下次開機仍 pending → 重新監看 | N49（Shelly） | 新 |
+| 套用後開機上鎖：殘餘：重新佈建 | N67 / C4 試算擋下的 auth 不會被提交（見 N66） | 新 |
+| 套用後當機迴圈：殘餘：重新佈建 | 文件化（N28 已涵蓋 S11 失敗上鎖） | 新 |
+| 提交後、重開前 helper 掛掉：`commit_boot_id` → 補排定重開 | N50 / 拿掉 → 提交那次開機就回報 | 新 |
+| 排定重開失敗：`failed(reboot)`、不擋 | N68 / stub `batman-slot reboot` 失敗 → 之後的開 / 改不是 `EBusy` | 新 |
+| p5 唯讀 × 關、helper respawn：C3 `unpersisted.cbor` | N52 / 唯讀 p5 移除公鑰 → kill helper → 該公鑰仍登不進；拿掉 unpersisted → 登得進 | 新 |
+| p5 唯讀 × 開 / 改：`EStorage`、不留 pending | N69 / 拿掉先檢查 → pending 卡住 | 新 |
+| OTA 試用 × 關：`EBusy` | N53 / 試用中送 `silence.enter` → `EBusy`、電台不變；拿掉 → 試用退回後電台在靜默中發射 | 新 |
+| 入網 → 離網 → cfg：cfg 一直有非成員用的 country / channel | N70 / 認領 → 入網 → 離網 → 開機 valid；v4 規則下 `errCfg` | 新 |
+| 兩段式換金鑰：§6；一次到場 | N54 / 一段式在 #116 下會讓遠端錯過（協定測試） | 新 |
+| pending 被分叉取代：拒絕 | N59 / 以現用版本簽 v+1′ 送到已有合法 pending 的節點 → `EStaleVersion` | 新 |
+| 經過 pending 的鏈：接受 | N71 / pending v+1，送 v+1→v+2 鏈 → 接受；只送 v+2 → 拒絕 | 新 |
+| switch 驗章與順序：先驗章再比雜湊 | N61 / 未簽章的 switch 不得收到 `pending_hash` | 新 |
+| 舊鏈重放：C1 + C2 | N57 | 新 |
+| 重送（pending 中）：C9 | N62 / 未授權的重送不得拿到狀態；授權的只排一次重開 | 新 |
+| 重設密碼兩次：不去重 | N60 | 新 |
+| SSH 連線：全部 root 連線結束 | N63 / 非 root `logger` 偽造 → 該 pid 不被 kill | 新 |
+| openmanetd 改密碼：拒絕 | N64 | 新 |
+| 維護模式：§10 | N65 / 非維護模式 prepare → 拒絕；只有 provd 上傳、沒有擁有者請求 25 h → 結束；`power-ok` 不過 → 拒絕；移除開啟者 → 結束 | 新 |
+| `ota-gate` / helper 不在：fail-closed | N72 / 停 helper → batman-slot arm 拒絕 | 新 |
+| T8：刪 lkg、gen-*、v1 `.txn` | N7 擴充 | 新 |
+| 升級 / 回滾：只在維護模式；試用中不寫 R | N26 | 新 |
+| 降版到無 SL-3：舊映像讀 schema 2 → `ErrSchemaTooNew` → F5 太新 → 基準 §11（`tryboot-other`）；bench only | N17 | 新 |
+| 依賴重啟（helper、provd、joinwatch、batpower）：helper respawn：磁碟 HEAD ＋ `unpersisted.cbor` ＋ `last_op`；provd 只轉送；joinwatch 掛 → 不回報 isolated；batpower 依 `power-ok` | N19、N50、N52 | 新 |
+| 平台：Pi 4 / CM4；Pi 3 不支援 | — | 新 |
+| 實作細節 I1 疊加順序 | 實作 PR 內的測試 | 新 |
+| 實作細節 I2 ok 的世代依據（RUNDIR r/gen） | 實作 PR 內的測試 | 新 |
+| 實作細節 I3 試算加 DryUCI | 實作 PR 內的測試 | 新 |
+| 實作細節 I4 提交點後回錯的接續 | 實作 PR 內的測試 | 新 |
+| 實作細節 I5 第一段的冪等 | 實作 PR 內的測試 | 新 |
+| 實作細節 I6 降版 = F5 broken | 實作 PR 內的測試 | 新 |
+| 實作細節 I7 ota-gate 的鎖與順序 | 實作 PR 內的測試 | 新 |
+| 實作細節 I8 bench root sysupgrade | 實作 PR 內的測試 | 新 |
+| 實作細節 I9 unpersisted 格式 | 實作 PR 內的測試 | 新 |
+| 實作細節 I10 重開失敗的偵測 | 實作 PR 內的測試 | 新 |
+| 實作細節 I11 prov-state 第 3 欄 | 實作 PR 內的測試 | 新 |
+| 實作細節 I12 經 AP 的關先回覆 | 實作 PR 內的測試 | 新 |
+| 實作細節 I13 上機：openmanetd、BLE、mesh 重新加入時間、診斷包存取 | 實作 PR 內的測試 | 新 |
