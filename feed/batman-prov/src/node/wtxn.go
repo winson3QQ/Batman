@@ -484,16 +484,15 @@ const (
 	causeLocked           finishCause = "locked"                  // #255: the settled verdict locks the wireless
 )
 
-// wirelessCarried (#255 design §9, security re-review r3 B MAJOR-1): the v1 wireless transaction replay writes the
-// wireless secrets, so it runs only where this boot's SETTLED verdict carries the wireless — valid (from R) or f7 (the
-// v1.6 wireless kept). Read on every finish (verbs, boot Finish, boot retries): a re-converge can lock the node
-// between two tries. No R2Verdict = not a #255 helper (tests of the v1 machinery).
+// wirelessCarried (#255 design §9; SL-2 re-freeze 2026-12-01, §6.1): the v1 wireless transaction replay writes the
+// wireless secrets. On a #255 helper it never runs, whatever the verdict (valid included): S11 alone writes the
+// wireless; a .txn left by v1 stays for SL-3 to move into R. No R2Verdict = not a #255 helper (tests of the v1
+// machinery).
 func (n *Node) wirelessCarried() (string, bool) {
 	if n.R2Verdict == nil {
 		return "", true
 	}
-	code := n.R2Verdict()
-	return code, code == "valid" || code == "f7"
+	return n.R2Verdict(), false
 }
 
 // retryable: only failures a retry can cure and whose try is short (never the 300 s deadline). Unknown causes are not

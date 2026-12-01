@@ -46,15 +46,18 @@ func TestFinishRefusedOnLockedVerdict(t *testing.T) {
 			}
 		})
 	}
-	t.Run("carried", func(t *testing.T) {
-		for _, code := range []string{"valid", "f7"} {
-			r, _ := memberRig(t)
-			r.crashTxn2("sae-v2-pass", "m2", "36")
-			r.n.R2Verdict = func() string { return code }
-			if err := r.fin(); err != nil {
-				t.Fatalf("%s: %v", code, err)
-			}
-			r.finishedCleanly("sae-v1-pass/m1/28")
+	// SL-2 re-freeze 2026-12-01 (design §6.1, r8 A M3): on a #255 helper no verdict replays the v1 wireless
+	// transaction — valid included (S11 alone writes the wireless; the .txn is SL-3's to move into R)
+	t.Run("valid too", func(t *testing.T) {
+		r, _ := memberRig(t)
+		r.crashTxn2("sae-v2-pass", "m2", "36")
+		r.n.R2Verdict = func() string { return "valid" }
+		sk := len(r.sys.setkeys)
+		r.n.BootFinish(func() {})
+		r.n.mu.Lock()
+		r.n.mu.Unlock()
+		if len(r.sys.setkeys) != sk || !provstore.TxnPresent(r.n.P) {
+			t.Fatalf("boot Finish on valid replayed: setkeys +%d txn=%v", len(r.sys.setkeys)-sk, provstore.TxnPresent(r.n.P))
 		}
 	})
 }
