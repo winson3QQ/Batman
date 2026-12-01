@@ -151,6 +151,13 @@ func TestSL3ClaimCommitsR(t *testing.T) {
 		t.Fatalf("p6 last_known_state %q", r.sys.lastKnown)
 	}
 	noV1(t, r)
+	// the first commit wrote the identity stage 1 requires (found on 47ee: without it the claim locks the node)
+	if b, err := os.ReadFile(filepath.Join(rs.root, "v2", "identity", "node_id")); err != nil || string(b) != r.ks.DeviceID()+"\n" {
+		t.Fatalf("identity/node_id %q %v", b, err)
+	}
+	if v := rstore.Stage1(rs.root, func() (string, error) { return r.ks.DeviceID(), nil }); v.Code != rstore.Valid || v.Gen != 1 {
+		t.Fatalf("stage 1 after the claim: %+v", v)
+	}
 	// a second claim is refused and changes nothing
 	if c, _ := r.claim(); c == OK {
 		t.Fatal("a second claim was accepted")

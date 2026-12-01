@@ -642,6 +642,9 @@ func cmdNode(args []string) {
 		pw, _ := r.get(3).(string)
 		savePw(pw)
 		fmt.Printf("RESULT claim.verify code=%d tag=%s adv=%s pw=%s\n", code, short(tag), short(adv), short([]byte(pw)))
+		if opv, ok := r.get(4).([]byte); ok { // SL-3 (#255): a claim that reboots: op, reboot_in_s, expected_down_s
+			fmt.Printf("RESULT claim.verify sl3 op=%x reboot_in_s=%v expected_down_s=%v\n", opv, r.get(5), r.get(6))
+		}
 	case "replay": // claim.replay with the STORED owner_pub (hex arg 1): one nonce gives both the CheckMac nonce and
 		// the owner-op's nonce_helper (a second `nonce` call would make the helper pick the newer node nonce)
 		ownerPub := hexArg(1)

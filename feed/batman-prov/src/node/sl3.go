@@ -139,7 +139,7 @@ func (n *Node) claimVerifyR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error
 	}
 	op := sha256.Sum256(raw)
 	rep, err := n.r.Store.Apply(rwrite.Change{
-		Kind: "claim", Op: op[:], Reboot: true, Plan: n.r.Plan,
+		Kind: "claim", Op: op[:], Reboot: true, Plan: n.r.Plan, Identity: n.KS.DeviceID(),
 		Mutate: func(cur *rstore.Auth, _ *rstore.Cfg) (*rstore.Auth, *rstore.Cfg, error) {
 			if cur != nil {
 				return nil, nil, errors.New("R already holds a generation")

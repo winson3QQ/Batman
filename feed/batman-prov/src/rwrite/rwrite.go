@@ -64,6 +64,7 @@ type Change struct {
 	Reboot     bool                                                                   // takes effect at the next boot (§5)
 	Mutate     func(a *rstore.Auth, c *rstore.Cfg) (*rstore.Auth, *rstore.Cfg, error) // on copies of the effective state
 	Plan       func(a *rstore.Auth, c *rstore.Cfg) error                              // C4 (nil: none)
+	Identity   string                                                                 // the claim: /v2/identity/node_id when absent
 }
 
 // Reply of a committed change.
@@ -221,6 +222,11 @@ func (s *Store) Apply(ch Change) (Reply, error) {
 	if ch.Plan != nil {
 		if err := ch.Plan(a, c); err != nil {
 			return Reply{}, fmt.Errorf("%w: %v", ErrPlan, err)
+		}
+	}
+	if ch.Identity != "" {
+		if err := rstore.EnsureIdentity(s.env.Root, ch.Identity); err != nil {
+			return Reply{}, err
 		}
 	}
 	g, err := s.commit(a, c)
