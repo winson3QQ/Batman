@@ -202,31 +202,39 @@ func TestEIOIsUnreadableNotMissing(t *testing.T) {
 	}
 }
 
-func TestV16LayoutIsF7(t *testing.T) {
+// Design §5 (SL-2 re-freeze 2026-12-01, T16 dropped): no HEAD but a v1.6 record on p5 -> factory-pending; the v1.6
+// record is never read for state (stage 2 still checks the p6 witness). No HEAD and no v1.6 record stays F5 missing
+// (F2: wiping p5 must not make a node claimable).
+func TestV16LayoutIsFactoryPending(t *testing.T) {
 	r, _ := root(t)
 	must(t, os.WriteFile(filepath.Join(r, "prov.meta"), []byte("v=1 state=claimed gen=4 sha="+sumHex([]byte("a"))+" rm=1\n"), 0o600))
 	v := Stage1(r, live(testID, nil))
-	if v.Code != F7 {
-		t.Fatalf("want f7, got %+v", v)
+	if v.Code != FactoryPending || v.LastGen != 0 {
+		t.Fatalf("want factory-pending (v1.6 record not carried over), got %+v", v)
 	}
 }
 
-func TestT16ProgressResumes(t *testing.T) {
+func TestNoHeadNoV16StaysMissing(t *testing.T) {
+	r, _ := root(t)
+	v := Stage1(r, live(testID, nil))
+	if v.Code != F5 || v.Reason != ReasonMissing {
+		t.Fatalf("want f5 missing, got %+v", v)
+	}
+}
+
+// A leftover /v2/.t16-progress (T16 dropped) changes nothing: it is neither read for state nor a reason to resume.
+func TestStrayT16ProgressIsIgnored(t *testing.T) {
 	r, v2 := root(t)
 	must(t, os.WriteFile(filepath.Join(v2, ".t16-progress"), []byte("v16-bad\n"), 0o600))
-	s := mkGen(t, v2, 1, "factory")
-	must(t, os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", fmt.Sprintf("gen 1 %s", s)), 0o600))
-	v := Stage1(r, live(testID, nil))
-	if v.Code != Valid || !v.ResumeT16 {
-		t.Fatalf("want valid + resume T16, got %+v", v)
+	must(t, os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", "factory 0"), 0o600))
+	if v := Stage1(r, live(testID, nil)); v.Code != FactoryPending {
+		t.Fatalf("want factory-pending, got %+v", v)
 	}
-	// HEAD not written yet: f7 + resume
 	r2, v22 := root(t)
 	must(t, os.WriteFile(filepath.Join(v22, ".t16-progress"), []byte("v16-bad\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(r2, "prov.meta"), []byte("v=1 state=claimed gen=4 sha="+sumHex([]byte("a"))+" rm=1\n"), 0o600))
-	v = Stage1(r2, live(testID, nil))
-	if v.Code != F7 || !v.ResumeT16 {
-		t.Fatalf("want f7 + resume T16, got %+v", v)
+	if v := Stage1(r2, live(testID, nil)); v.Code != FactoryPending {
+		t.Fatalf("want factory-pending, got %+v", v)
 	}
 }
 

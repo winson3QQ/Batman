@@ -38,7 +38,7 @@
 - 讀取用 Go、看 errno（分得出讀取錯誤和不存在），在子程序裡跑；斷電實測：重播日誌的掛載 55/55 讀到一致的世代；子程序 crash 或逾時 → `f5 internal`。
 
 ## 5. 判定
-**第一段（S11，只讀 R）**：`gen` 且驗得過 → valid；`factory` 或沒有 HEAD（含 p5 只有 v1.6 紀錄：一律不讀不搬）→ factory-pending（上鎖）；n > 1 → F5 太新；其他 → F5。factory-pending、F1、F5 的存取面相同（全關）。
+**第一段（S11，只讀 R）**：`gen` 且驗得過 → valid；`factory`，或沒有 HEAD 而 p5 有 v1.6 紀錄（v1.6 紀錄一律不讀不搬）→ factory-pending（上鎖；第二段照樣看 p6 見證，見證是 claimed / member 就 F5）；沒有 HEAD 也沒有 v1.6 紀錄 → F5 missing；n > 1 → F5 太新；其他 → F5。factory-pending、F1、F5 的存取面相同（全關）。
 
 **第二段（S89 helper，p6 已掛）**：只在 factory-pending 時執行；`reset-progress` 存在時不執行（收尾中）。p6 的 `prov-state` 不存在或是 unclaimed → F1；是 claimed / member 或壞掉 → F5 出廠不可信（不換槽）；p6 沒掛 → 維持 pending；batdata-mount 判定 p6 修不了 → F5。第二段定案前，helper 拒絕認領。
 
@@ -105,7 +105,7 @@
 | p1 BAD、autoboot | batman-slot | 韌體 |
 
 ## 10. v1.6 轉換（拿掉）
-使用者 2026-12-01：v3.0 之前不 release、不真佈署，沒有 v1.6 節點要帶過來。p5 只有 v1.6 紀錄 → factory-pending（§5）；bench 節點走遠端升級：備份 p5 → OTA 試用 → lab 金鑰 ssh → bench owner 遠端認領 → 健康才提交，否則自動退回。
+使用者 2026-12-01：v3.0 之前不 release、不真佈署，沒有 v1.6 節點要帶過來。p5 只有 v1.6 紀錄 → factory-pending（§5）；bench 節點走遠端升級：在 v1.6 槽上備份 p5 與 p6 `state/prov-state`，清掉 p6 的見證（否則第二段判 F5 出廠不可信）→ OTA 試用 → lab 金鑰 ssh → bench owner 遠端認領 → 健康才提交，否則自動退回。
 
 ## 11. F5 與換槽、防降版
 - 讀取錯誤類、太新 → `batman-slot tryboot-other`（新子命令，只試一次）；內部錯誤 → 不換槽；S11 內對暫時性原因有上限地重來，仍失敗由 joinwatch 自動重開帳本處理（§6.1）；出廠不可信、p6 壞、身分不符 → 不換槽。F5 不接受推送。

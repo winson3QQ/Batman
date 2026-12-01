@@ -1,0 +1,11 @@
+# argv0	args	rc	stdout	stderr  (recorded from root-bcm27xx/sbin/uci under qemu, savedir -t)
+/sbin/uci	get demo.one.name	0	alpha	
+/sbin/uci	get demo.one.missing	1		/sbin/uci: Entry not found
+/sbin/uci	get demo.nosection.x	1		/sbin/uci: Entry not found
+/sbin/uci	get nosuchconfig.a.b	1		/sbin/uci: Entry not found
+/sbin/uci	get bad.@thing[0].broken	1		/sbin/uci: Parse error (EOF with unterminated ") at line 2, byte 29
+uci	get demo.one.name	0	alpha	
+uci	get demo.one.missing	1		uci: Entry not found
+uci	get demo.nosection.x	1		uci: Entry not found
+uci	get nosuchconfig.a.b	1		uci: Entry not found
+uci	get bad.@thing[0].broken	1		uci: Parse error (EOF with unterminated ") at line 2, byte 29
