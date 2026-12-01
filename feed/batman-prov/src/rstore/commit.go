@@ -93,6 +93,48 @@ func HeadBase(root string) (string, error) {
 	return hs.line2, err
 }
 
+// ReadHead is C1's read: HEAD's base and, when HEAD is a generation, its auth and cfg (nil on a factory HEAD), with
+// the checks of a writer (HEAD verified, files against the MANIFEST).
+func ReadHead(root string) (string, *Auth, *Cfg, error) {
+	v2 := filepath.Join(root, "v2")
+	hs, err := readHeadForWrite(v2)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if !hs.isGen {
+		return hs.line2, nil, nil, nil
+	}
+	_, a, c, err := readGen(root, hs.gen, strings.Fields(hs.line2)[2])
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return hs.line2, a, c, nil
+}
+
+// NextGen is the number the next Commit will use while nothing else writes (the caller holds helper.flock).
+func NextGen(root string) (uint64, error) {
+	v2 := filepath.Join(root, "v2")
+	hs, err := readHeadForWrite(v2)
+	if err != nil {
+		return 0, err
+	}
+	return nextGen(v2, hs), nil
+}
+
+// nextGen: §3 numbers only go up — HEAD's N, last_gen, every generation on disk (orphans included), plus one.
+func nextGen(v2 string, hs headState) uint64 {
+	n := hs.gen
+	if hs.lastGen > n {
+		n = hs.lastGen
+	}
+	for _, g := range genNumbers(v2) {
+		if g > n {
+			n = g
+		}
+	}
+	return n + 1
+}
+
 // Commit writes a and c as a new generation and makes it HEAD (design §7 steps 2–7), only if HEAD is still base
 // (SL-3 C2: compare and swap; the caller holds helper.flock across read, compute and commit). Returns the new number.
 // SL-3 keeps no lkg: after the commit only HEAD's generation remains.
@@ -120,17 +162,7 @@ func Commit(root, base string, a *Auth, c *Cfg) (uint64, error) {
 	if hs.isGen {
 		keep[hs.gen] = true
 	}
-	// §3: numbers only go up — HEAD's N, last_gen, every generation on disk (orphans included)
-	n := hs.gen
-	if hs.lastGen > n {
-		n = hs.lastGen
-	}
-	for _, g := range genNumbers(v2) {
-		if g > n {
-			n = g
-		}
-	}
-	n++
+	n := nextGen(v2, hs)
 
 	// 2. clean what a cut commit left: .stage, HEAD.tmp, generations outside the keep set; with HEAD on a
 	// generation a leftover reset-progress too. identity/, wtxn and .t16-progress are never touched (lkg and v1

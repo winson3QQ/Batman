@@ -500,21 +500,9 @@ func DecodeCfg(b []byte) (*Cfg, error) {
 // checking each against the generation's MANIFEST, and decodes them; then writes dst/gen. All or nothing: on any
 // error the files it wrote are removed. Called by the stage-1 child right after a `valid` verdict on the same mount.
 func CopyGen(root string, g uint64, sha string, dst string) (err error) {
-	d := filepath.Join(root, "v2", fmt.Sprintf("gen-%d", g))
-	man, err := readFile(filepath.Join(d, "MANIFEST"))
+	bodies, _, _, err := readGen(root, g, sha)
 	if err != nil {
-		return fmt.Errorf("%w: MANIFEST: %v", ErrGenUnreadable, err)
-	}
-	if sha256Hex(man) != sha {
-		// read again: not the MANIFEST stage 1 checked against HEAD (security re-review r3 B MINOR-6)
-		return fmt.Errorf("%w: MANIFEST does not match HEAD", ErrGenBroken)
-	}
-	want := map[string]string{}
-	for _, l := range strings.Split(strings.TrimSuffix(string(man), "\n"), "\n")[1:] {
-		f := strings.Fields(l)
-		if len(f) == 2 {
-			want[f[1]] = f[0]
-		}
+		return err
 	}
 	var written []string
 	defer func() {
@@ -524,28 +512,6 @@ func CopyGen(root string, g uint64, sha string, dst string) (err error) {
 			}
 		}
 	}()
-	bodies := map[string][]byte{}
-	for _, name := range []string{"auth.cbor", "cfg.cbor"} {
-		b, err := readFile(filepath.Join(d, name))
-		if err != nil {
-			return fmt.Errorf("%w: %s: %v", ErrGenUnreadable, name, err)
-		}
-		if want[name] == "" || sha256Hex(b) != want[name] {
-			return fmt.Errorf("%w: %s does not match the MANIFEST", ErrGenBroken, name)
-		}
-		bodies[name] = b
-	}
-	a, err := DecodeAuth(bodies["auth.cbor"])
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrGenBroken, err)
-	}
-	c, err := DecodeCfg(bodies["cfg.cbor"])
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrGenBroken, err)
-	}
-	if err := Pair(a, c); err != nil {
-		return fmt.Errorf("%w: %v", ErrGenBroken, err)
-	}
 	for _, name := range []string{"auth.cbor", "cfg.cbor"} {
 		p := filepath.Join(dst, name)
 		if err := writeNew(p, bodies[name]); err != nil {
@@ -600,4 +566,48 @@ func LoadWork(dir string) (*Auth, *Cfg, error) {
 		return nil, nil, err
 	}
 	return a, c, nil
+}
+
+// readGen reads gen-<g>'s two files, each checked against the MANIFEST and the MANIFEST against HEAD's sha, and
+// decodes them (ErrGenUnreadable / ErrGenBroken as CopyGen documents).
+func readGen(root string, g uint64, sha string) (map[string][]byte, *Auth, *Cfg, error) {
+	d := filepath.Join(root, "v2", fmt.Sprintf("gen-%d", g))
+	man, err := readFile(filepath.Join(d, "MANIFEST"))
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%w: MANIFEST: %v", ErrGenUnreadable, err)
+	}
+	if sha256Hex(man) != sha {
+		// read again: not the MANIFEST stage 1 checked against HEAD (security re-review r3 B MINOR-6)
+		return nil, nil, nil, fmt.Errorf("%w: MANIFEST does not match HEAD", ErrGenBroken)
+	}
+	want := map[string]string{}
+	for _, l := range strings.Split(strings.TrimSuffix(string(man), "\n"), "\n")[1:] {
+		f := strings.Fields(l)
+		if len(f) == 2 {
+			want[f[1]] = f[0]
+		}
+	}
+	bodies := map[string][]byte{}
+	for _, name := range []string{"auth.cbor", "cfg.cbor"} {
+		b, err := readFile(filepath.Join(d, name))
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("%w: %s: %v", ErrGenUnreadable, name, err)
+		}
+		if want[name] == "" || sha256Hex(b) != want[name] {
+			return nil, nil, nil, fmt.Errorf("%w: %s does not match the MANIFEST", ErrGenBroken, name)
+		}
+		bodies[name] = b
+	}
+	a, err := DecodeAuth(bodies["auth.cbor"])
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%w: %v", ErrGenBroken, err)
+	}
+	c, err := DecodeCfg(bodies["cfg.cbor"])
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%w: %v", ErrGenBroken, err)
+	}
+	if err := Pair(a, c); err != nil {
+		return nil, nil, nil, fmt.Errorf("%w: %v", ErrGenBroken, err)
+	}
+	return bodies, a, c, nil
 }
