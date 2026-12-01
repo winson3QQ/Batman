@@ -229,6 +229,7 @@ jobs:
             bash tests/sl2/meshled-sl2-255.sh             # SL-2 §6.1: LOCKED vs needs-a-reboot on the red LED
             bash tests/sl2/setkey-argv-255.sh             # SL-2 §9: keys to uci on stdin, not argv
             bash tests/sl2/hidepid-255.sh                 # SL-2 §9: /proc shows a user only its own processes
+            bash tests/sl2/halow-status-posture-255.sh feed/batman-provision/files/usr/bin/halow-status   # SL-2 #137: posture from the #255 verdict
           else
             echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
           fi
