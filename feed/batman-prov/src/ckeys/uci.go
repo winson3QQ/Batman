@@ -345,8 +345,11 @@ type DryUCI struct{ Inner UCI }
 
 func (d DryUCI) Get(k string) (string, bool, error) { return d.Inner.Get(k) }
 
+// ErrPlanNotEmpty: the read-back found something left to write (DryUCI was handed a batch).
+var ErrPlanNotEmpty = errors.New("ckeys: read-back: plan not empty")
+
 // Batch never runs the script (it holds secrets) and never echoes it.
-func (d DryUCI) Batch(string) error { return errors.New("ckeys: read-back: plan not empty") }
+func (d DryUCI) Batch(string) error { return ErrPlanNotEmpty }
 
 // NodeUCI is the node's uci.
 var NodeUCI = RealUCI{Bin: "/sbin/uci", Env: []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}, Timeout: 30 * time.Second,

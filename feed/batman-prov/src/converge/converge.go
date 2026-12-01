@@ -182,6 +182,14 @@ func readR(e Env) rstore.Verdict {
 	}
 	var v rstore.Verdict
 	for try := 0; try < Stage1Tries; try++ {
+		if try > 0 { // a try that timed out may have left part of a working copy: start from an empty one
+			os.RemoveAll(work)
+			if work, err = os.MkdirTemp(e.RunDir, "r.new."); err != nil {
+				e.Log("work dir: %v", err)
+				os.RemoveAll(filepath.Join(e.RunDir, WorkDir))
+				return internal()
+			}
+		}
 		var transient bool
 		v, transient = readInto(e, work)
 		if !transient {

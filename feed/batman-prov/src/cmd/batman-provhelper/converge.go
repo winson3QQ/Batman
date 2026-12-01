@@ -52,6 +52,9 @@ func (k keyAppliers) verify(v rstore.Verdict) error {
 		return err
 	}
 	ur, err := k.verifyUCI(d)
+	if errors.Is(err, ckeys.ErrPlanNotEmpty) {
+		return fmt.Errorf("read-back: uci still differs [%s]", strings.Join(ur.Changed, " ")) // names only
+	}
 	if err != nil {
 		return fmt.Errorf("read-back uci: %w", err)
 	}
