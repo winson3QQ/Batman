@@ -369,6 +369,7 @@ fi
 #     (read-only); tier B (--destructive) on DNODE, one reboot each. A pre-#255 image fails each suite with ONE line
 #     "FAIL pre-state-layout image: ..." (KNOWN, #255, until it ships).
 suite sl-verdict-255 "RUNDIR verdict + converged written this boot with a known code; a claimed / member node is valid and has PasswordAuth off on:$FLEET (#255 §5, §6)" "chk_sl_verdict_255 $FLEET"
+suite sl-login-255 "root with an empty password is refused by openmanetd (8087 / 8080), LuCI, rpcd and ssh, or the surface is closed, on:$FLEET (#255 A5, #439)" "chk_sl_login_255 $FLEET"
 SL_B="sl-boot-nowrite-255 sl-drift-255"
 if [ "$FEATURE_MODE" != --destructive ]; then
   for s in $SL_B; do suite "$s" "#255 state layout tier B — needs FEATURE_MODE=--destructive" ""; done

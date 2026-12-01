@@ -5,6 +5,9 @@
 #   tier A (read-only):
 #     chk_sl_verdict_255 <node...>   RUNDIR verdict + converged exist, this boot_id, a known code; a claimed /
 #                                    member node is `valid`; a claimed / member node has dropbear PasswordAuth off
+#     chk_sl_login_255 <node...>   A5 (#439): root with an EMPTY password is refused by every login surface the node
+#                                    exposes in its state (openmanetd 8087 / 8080, LuCI, rpcd /ubus, ssh); a surface that
+#                                    is not listening counts as closed. Only failed logins are attempted: no state change.
 #   tier B (reboots the node once; D):
 #     bchk_sl_boot_nowrite_255 <node>  N14: clean reboot, p5 write counter read once the boot has settled
 #     bchk_sl_drift_255 <node>         N5: plant drift in the overlay (an authorized_keys line, the AP key), reboot,
@@ -47,6 +50,37 @@ chk_sl_verdict_255() {
 			esac
 			echo SLDONE' | sl_tag "$n" || r=1
 	done; return $r; }
+
+# sl_login_probe <node>: one "PASS|FAIL <surface> ..." line per login surface, trying root with an EMPTY password.
+# OPEN (the login worked) is a FAIL; REFUSED and CLOSED (nothing listening) pass. Run from the validation host.
+sl_login_probe() {
+	local n=$1 h b o r t; t=$(mktemp) || { echo "FAIL no temp file"; return; }
+	for p in 8087 8080; do
+		h=$(curl -s -m 8 -o "$t" -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+			--data '{"username":"root","password":""}' "http://$n:$p/auth/login" 2>/dev/null)
+		case $h in 200) echo "FAIL openmanetd:$p accepted root with an empty password" ;;
+			401|403) echo "PASS openmanetd:$p refused root/empty (http $h)" ;; 000) echo "PASS openmanetd:$p closed" ;;
+			*) echo "FAIL openmanetd:$p unexpected http $h" ;; esac
+	done
+	h=$(curl -s -m 8 -o "$t" -w '%{http_code}' --data 'luci_username=root&luci_password=' "http://$n/cgi-bin/luci/" 2>/dev/null)
+	case $h in 302) echo "FAIL luci accepted root with an empty password" ;; 403|200) echo "PASS luci refused root/empty (http $h)" ;;
+		000) echo "PASS luci closed" ;; *) echo "FAIL luci unexpected http $h" ;; esac
+	h=$(curl -s -m 8 -o "$t" -w '%{http_code}' -H 'Content-Type: application/json' --data \
+		'{"jsonrpc":"2.0","id":1,"method":"call","params":["00000000000000000000000000000000","session","login",{"username":"root","password":""}]}' \
+		"http://$n/ubus" 2>/dev/null)
+	if [ "$h" = 000 ]; then echo "PASS rpcd closed"; elif grep -q ubus_rpc_session "$t"; then echo "FAIL rpcd gave a session to root/empty"
+	elif grep -q '"result":\[6\]' "$t"; then echo "PASS rpcd refused root/empty"; else echo "FAIL rpcd unexpected answer (http $h)"; fi
+	: > "$t"; rm -f -- "$t"
+	o=$(timeout 15 ssh -o BatchMode=yes -o PubkeyAuthentication=no -o PreferredAuthentications=none,password,keyboard-interactive \
+		"${SL_SSHO[@]}" "root@$n" 'echo SL-LOGIN-IN' 2>&1)
+	case $o in *SL-LOGIN-IN*) echo "FAIL ssh let root in without a key" ;; *"Permission denied"*) echo "PASS ssh refused root without a key" ;;
+		*) echo "FAIL ssh: no answer to judge [$(tail -1 <<< "$o" | cut -c1-60)]" ;; esac
+	echo SLDONE; }
+
+chk_sl_login_255() {
+	local n r=0
+	for n in "$@"; do sl_fixed "$n" || { r=1; continue; }; sl_login_probe "$n" | sl_tag "$n" || r=1; done
+	return $r; }
 
 bchk_sl_boot_nowrite_255() {
 	local n=$1 a b u
