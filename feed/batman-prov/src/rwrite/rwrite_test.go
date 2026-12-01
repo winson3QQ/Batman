@@ -42,6 +42,7 @@ type rig struct {
 	ticks    chan time.Time
 	commit   func(root, base string, a *rstore.Auth, c *rstore.Cfg) (uint64, error)
 	mu       sync.Mutex
+	rw       atomic.Int32 // read-write mounts asked for (N14: a boot with nothing to report asks for none)
 }
 
 func newRig(t *testing.T) *rig {
@@ -65,6 +66,7 @@ func (r *rig) env() Env {
 		Root: r.root, RunDir: r.run,
 		Lock: func() (func(), error) { r.mu.Lock(); return r.mu.Unlock, nil },
 		MountRW: func() (func(), error) {
+			r.rw.Add(1)
 			if r.ro {
 				return nil, errors.New("p5 read-only")
 			}

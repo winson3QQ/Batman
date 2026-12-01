@@ -158,6 +158,7 @@ type Node struct {
 	httpBindFailed atomic.Bool // provd's poll: its bind of http.2 failed (status key 15)
 	psksRate       bucket      // psks.get: 1/s
 	clock          func() time.Time
+	r              *RSource // SL-3: R is the state (SetR; nil = the v1 path)
 }
 
 type nonce struct {
@@ -279,6 +280,9 @@ func (n *Node) dispatch(verb string, a cbor.Map) (cbor.Map, *Error) {
 	}
 	if stateChanging[verb] && (n.Verdict == "" || strings.HasPrefix(n.Verdict, "unknown")) {
 		return nil, fail(EState, "this boot's verdict is %q — state changes refused", n.Verdict)
+	}
+	if n.r != nil {
+		return n.dispatchR(verb, a)
 	}
 	// §18.4 (review 4 A m6 / B m9): no new wireless change while batman-slot writes the other slot — its freshness
 	// gate (`--check`: .txn -> refused) has already run, so a change failing now would leave a .txn the new slot never
@@ -558,50 +562,59 @@ func (n *Node) setPassword(pw string, saveFailCode int) *Error {
 	return fail(saveFailCode, "--save rc=%d", rc)
 }
 
-func (n *Node) claimVerify(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error) {
+// claimCheck: claim.verify's arguments and proofs (219 §5.3 / §5.4), shared by the v1 path and R (SL-3).
+func (n *Node) claimCheck(rec *provstore.Record, a cbor.Map) (ownerPub, encPub []byte, e *Error) {
 	if e := onlyKeys(a, 1, 2, 3, 4, 5); e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	h, e := bytesArg(a, 1, 32)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	resp, e := bytesArg(a, 2, 32)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
-	ownerPub, e := bytesArg(a, 3, 65)
+	ownerPub, e = bytesArg(a, 3, 65)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
-	encPub, e := bytesArg(a, 4, 65)
+	encPub, e = bytesArg(a, 4, 65)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	sigEnc, e := bytesArg(a, 5, 64)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	if rec.State != provstore.Legacy && rec.State != provstore.Unclaimed {
-		return nil, fail(EForbidden, "state %s cannot be claimed", rec.State)
+		return nil, nil, fail(EForbidden, "state %s cannot be claimed", rec.State)
 	}
 	nn := n.takeNodeNonce(h)
 	if nn == nil {
-		return nil, fail(EForbidden, "no nonce for this session")
+		return nil, nil, fail(EForbidden, "no nonce for this session")
 	}
 	// the node recomputes ClientChal from ITS nonce, ITS DAC and the owner_pub about to be stored (219 §5.4)
 	if !n.KS.CheckMac(proto.ClientChal(nn, h, n.KS.Cert(), ownerPub), resp) {
-		return nil, fail(EForbidden, "CheckMac")
+		return nil, nil, fail(EForbidden, "CheckMac")
 	}
 	if !proto.VerifyES256(ownerPub, append([]byte(proto.LabelOwnerEnc), encPub...), sigEnc) {
-		return nil, fail(EForbidden, "sig_enc")
+		return nil, nil, fail(EForbidden, "sig_enc")
 	}
 	// legacy safety gate — only after CheckMac passed (219 §5.3)
 	if rec.State == provstore.Legacy && !n.Sys.DevOpen() {
 		keys, _ := n.Sys.AuthorizedKeys()
 		if len(keys) == 0 {
-			return nil, fail(EUnsupported, "no-ssh-key")
+			return nil, nil, fail(EUnsupported, "no-ssh-key")
 		}
+	}
+	return ownerPub, encPub, nil
+}
+
+func (n *Node) claimVerify(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error) {
+	ownerPub, encPub, e := n.claimCheck(rec, a)
+	if e != nil {
+		return nil, e
 	}
 	tag, adv, pw := rnd(32), rnd(32), genPassword()
 	next := *rec

@@ -667,6 +667,8 @@ func daemon(p provstore.Paths) {
 	n := node.New(p, ks, realSys{p}, logf)
 	// #255 §5.2 / §11: state changes follow this boot's RUNDIR verdict (claim only on F1, none while pending / F5)
 	n.R2Verdict = settledCode(p.RunDir)
+	// SL-3: R is the state; the S89 report of a change committed in an earlier boot (docs/design/255-sl3-write-side.md)
+	go wireR(n, p.RunDir, trial.Trial)
 	// §3.7 / §3.8: the update verbs (not on a card without A/B slots: E_UNSUPPORTED)
 	rb := &realBulk{netDir: sysClassNet}
 	if ru := newRealUpdate(p, trial.Trial); ru != nil {

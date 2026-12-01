@@ -49,7 +49,8 @@ type Env struct {
 	Trial        func() bool // this is an OTA trial boot
 	OTAArmed     func() bool // tryboot armed or an OTA in progress
 	ApplyClose   func(a *rstore.Auth, c Close) error
-	Reboot       func() error // batman-slot reboot committed
+	Reboot       func() error  // batman-slot reboot committed
+	RebootDelay  time.Duration // §5 step 1: the reply leaves first (0: at once)
 	After        func(time.Duration) <-chan time.Time
 	Commit       func(root, base string, a *rstore.Auth, c *rstore.Cfg) (uint64, error) // nil: rstore.Commit
 	Logf         func(format string, a ...any)
@@ -67,8 +68,9 @@ type Change struct {
 
 // Reply of a committed change.
 type Reply struct {
-	Gen    uint64
-	Reboot bool
+	Gen      uint64
+	Reboot   bool
+	RebootIn time.Duration // reboot_in_s of the reply
 }
 
 // Store is R as the helper holds it.
@@ -229,7 +231,11 @@ func (s *Store) Apply(ch Change) (Reply, error) {
 	if ch.Reboot {
 		s.schedule(ch.Op)
 	}
-	return Reply{Gen: g, Reboot: ch.Reboot}, nil
+	rep := Reply{Gen: g, Reboot: ch.Reboot}
+	if ch.Reboot {
+		rep.RebootIn = s.env.RebootDelay
+	}
+	return rep, nil
 }
 
 // Close is a close: refused only during an OTA trial (C7); runtime() first, then R — committed when p5 can be
@@ -272,6 +278,13 @@ func (s *Store) schedule(op []byte) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
+		if s.env.RebootDelay > 0 {
+			select {
+			case <-s.env.After(s.env.RebootDelay):
+			case <-s.stop:
+				return
+			}
+		}
 		err := s.env.Reboot()
 		if err != nil {
 			s.env.Logf("rwrite: reboot: %v; retrying in %s", err, retryAfter)

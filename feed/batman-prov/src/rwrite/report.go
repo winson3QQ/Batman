@@ -1,0 +1,77 @@
+package rwrite
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"batman-prov/rstore"
+)
+
+// ErrNoReport: no last_op is awaiting a report (or it is not the one named).
+var ErrNoReport = errors.New("rwrite: nothing to report")
+
+// HeadGen is the generation HEAD names (0 for a factory HEAD).
+func (s *Store) HeadGen() uint64 {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return 0
+	}
+	defer unlock()
+	return headGen(s.base)
+}
+
+func headGen(base string) uint64 {
+	f := strings.Fields(base)
+	if len(f) < 2 || f[0] != "gen" {
+		return 0
+	}
+	n, _ := strconv.ParseUint(f[1], 10, 64)
+	return n
+}
+
+// Awaiting is §5 step 3's first rows: last_op pending, committed in an earlier boot, and this boot is not an OTA trial
+// (I-4: a trial neither decides nor writes). The boot that committed it waits for its reboot instead (N50).
+func (s *Store) Awaiting() (*rstore.LastOp, bool) {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return nil, false
+	}
+	defer unlock()
+	a, _ := s.Effective()
+	if a == nil || a.LastOp == nil || a.LastOp.Result != "pending" || a.LastOp.CommitBootID == s.env.BootID() ||
+		s.env.Trial() {
+		return nil, false
+	}
+	lo := *a.LastOp
+	return &lo, true
+}
+
+// Report commits result as last_op's result, if last_op is still the pending op named. A p5 that cannot be written
+// leaves it pending (ErrStorage; the caller records storage-ro in RUNDIR and the next boot reports again).
+func (s *Store) Report(op []byte, result string) error {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if s.env.Trial() {
+		return ErrBusy
+	}
+	a, c := s.Effective()
+	if a == nil || a.LastOp == nil || a.LastOp.Result != "pending" || string(a.LastOp.Op) != string(op) {
+		return ErrNoReport
+	}
+	a.LastOp.Result = result
+	un, err := s.env.MountRW()
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrStorage, err)
+	}
+	defer un()
+	if _, err := s.commit(a, c); err != nil {
+		return err
+	}
+	s.clearUnpersisted()
+	return nil
+}

@@ -43,6 +43,7 @@ type fakeSys struct {
 	marked     bool
 	lastKnown  string
 	cryptErr   error
+	cryptR     bool // CryptPassword gives a hash R accepts (SL-3 tests)
 	lockCalls  []string
 	// the txn marker ($RUNDIR/prov-txn): batman-config-save --save waits for it and gives up after 10 s
 	txnMarker       bool
@@ -248,6 +249,9 @@ func (f *fakeSys) SetLastKnown(s string) error { f.lastKnown = s; return nil }
 func (f *fakeSys) CryptPassword(pw string) (string, error) {
 	if f.cryptErr != nil {
 		return "", f.cryptErr
+	}
+	if f.cryptR { // a field R accepts (rstore: the prov-lock.sh rule, 86 characters after the salt)
+		return "$6$x$" + pw + strings.Repeat("a", 86-len(pw)), nil
 	}
 	return "$6$x$" + pw, nil
 }
