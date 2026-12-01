@@ -9,8 +9,9 @@
 # are the carried keys' job, design §6.2).
 #
 #   ssh       dropbear                                   valid; a bench rom: every verdict (lab keys only)
-#   web       uhttpd rpcd ttyd tailscale dpp-handler     valid (the web doors, the tailnet, a wireless writer:
-#                                                        security re-review r3 B MINOR-4 / A m1)
+#   web       uhttpd rpcd ttyd tailscale                 valid (the web doors, the tailnet: security re-review r3
+#                                                        B MINOR-4 / A m1)
+#   off       dpp-handler                                never (its wizard writes the wireless at runtime; SL-2 §6.1)
 #   om        openmanetd                                 valid f7 f1 factory-pending (address reservation)
 #   payload   dockerd batman-ots-firstload batman-payload-*   valid f7 (the trial checks the payload)
 #
@@ -28,7 +29,8 @@
 _bg_class() {
 	case "$1" in
 	dropbear) echo ssh ;;
-	uhttpd | rpcd | ttyd | tailscale | dpp-handler) echo web ;;
+	uhttpd | rpcd | ttyd | tailscale) echo web ;;
+	dpp-handler) echo off ;;
 	openmanetd) echo om ;;
 	dockerd | batman-ots-firstload | batman-payload-*) echo payload ;;
 	*) echo none ;;

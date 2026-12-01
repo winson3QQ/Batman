@@ -225,6 +225,7 @@ jobs:
             bash tests/sl2/joinwatch-sl2-255.sh           # SL-2 §6.1: bounded reboot for f5 internal / a refused radio
             bash tests/sl2/autocommit-sl2-255.sh          # SL-2 §6.1: no commit without this boot's verified wireless
             bash tests/sl2/chanfix-255.sh                 # SL-2 §6.1: chanfix idle on a #255 image (S11 writes the channel)
+            bash tests/sl2/dpp-off-255.sh                 # SL-2 §6.1: dpp-handler never starts
           else
             echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
           fi
