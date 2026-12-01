@@ -10,6 +10,10 @@
 START=11
 
 boot() {
+	# SL-2 §9: before network (S20) starts a radio, a process sees only its own user's processes in /proc (root sees
+	# all). Not fatal: a kernel that refuses it is logged and the boot goes on.
+	mount -o remount,hidepid=invisible /proc 2>/dev/null || mount -o remount,hidepid=2 /proc 2>/dev/null \
+		|| logger -t batconverge "could not remount /proc with hidepid"
 	/usr/bin/batman-provhelper --converge
 	return 0
 }
