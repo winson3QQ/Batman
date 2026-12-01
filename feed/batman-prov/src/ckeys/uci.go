@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -310,6 +311,10 @@ type RealUCI struct {
 	Bin     string
 	Env     []string
 	Timeout time.Duration
+	// Free reports the bytes free where uci commits (the overlay); with MinFree > 0 a batch is not run below it or
+	// when Free fails (SL-2 §6.1, r6 A M2: a commit on a full overlay can leave a 0-byte config). nil = no check.
+	Free    func() (uint64, error)
+	MinFree uint64
 }
 
 // DryUCI reads through Inner and never runs a batch (the S11 read-back, SL-2 §6.1): a batch it is handed means the
@@ -322,7 +327,18 @@ func (d DryUCI) Get(k string) (string, bool, error) { return d.Inner.Get(k) }
 func (d DryUCI) Batch(string) error { return errors.New("ckeys: read-back: plan not empty") }
 
 // NodeUCI is the node's uci.
-var NodeUCI = RealUCI{Bin: "/sbin/uci", Env: []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}, Timeout: 30 * time.Second}
+var NodeUCI = RealUCI{Bin: "/sbin/uci", Env: []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}, Timeout: 30 * time.Second,
+	Free: func() (uint64, error) { return freeBytes("/etc/config") }, MinFree: 256 << 10}
+
+// freeBytes: bytes available to an unprivileged writer on the filesystem holding dir (statfs Bavail; root's reserve
+// is not counted, so the check errs on the safe side).
+func freeBytes(dir string) (uint64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0, err
+	}
+	return st.Bavail * uint64(st.Bsize), nil
+}
 
 func (r RealUCI) run(stdin []byte, args ...string) ([]byte, []byte, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), r.Timeout)
@@ -379,6 +395,15 @@ func isNotFound(stderr string) bool {
 
 // Batch never echoes the script (it holds secrets) in its error.
 func (r RealUCI) Batch(script string) error {
+	if r.Free != nil && r.MinFree > 0 {
+		free, err := r.Free()
+		if err != nil {
+			return fmt.Errorf("uci batch: free space unknown (%v): not committing", err)
+		}
+		if free < r.MinFree {
+			return fmt.Errorf("uci batch: %d bytes free, %d needed: not committing", free, r.MinFree)
+		}
+	}
 	_, _, rc, err := r.run([]byte(script), "batch")
 	if err != nil {
 		return err
