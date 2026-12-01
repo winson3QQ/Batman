@@ -214,14 +214,41 @@ radio_up() {
 	iw dev wlh0 info >/dev/null 2>&1
 }
 
+# ------------------------------------------------------------ #255 states
+
+# sl2_led: on a #255 image (batconverge in /rom or /etc) echoes "locked" (locked on purpose: factory-pending, f1, an
+# f5 other than internal, or the radio closed this boot) or "refused" (needs a reboot: f5 internal, no settled
+# verdict, or a valid node whose wireless gate refuses); nothing otherwise (Batman #255 SL-2 §6.1).
+sl2_led() {
+	[ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ] || return 0
+	_b=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+	set -- $(head -n 1 "$RUNDIR/closed" 2>/dev/null)
+	[ -n "${1:-}" ] && [ "$1" = "$_b" ] && { echo locked; return 0; }
+	set -- $(head -n 1 "$RUNDIR/verdict" 2>/dev/null)
+	{ [ "${1:-}" = v1 ] && [ "${2:-}" = "$_b" ]; } || { echo refused; return 0; }
+	case "${3:-}:${4:-}" in
+	f5:internal) echo refused ;;
+	valid:)
+		set -- $(head -n 1 "$RUNDIR/wireless-verified" 2>/dev/null)
+		_h=$(sha256sum /etc/config/wireless 2>/dev/null | cut -d' ' -f1)
+		{ [ "${1:-}" = "$_b" ] && [ -n "$_h" ] && [ "$_h" = "${2:-}" ]; } || echo refused ;;
+	*) echo locked ;;
+	esac
+}
+
 # ------------------------------------------------------------ state machine
 
 # echoes:  <red-state> <green-state> [failed checks...]
 evaluate() {
 	_red=""; _grn=""
 
+	_sl2=$(sl2_led)
 	if check_undervolt; then
 		_red=UNDERVOLT
+	elif [ "$_sl2" = refused ]; then
+		_red=FAULT; FAILED=" wireless-refused"   # #255: a reboot brings S11 again (joinwatch takes one)
+	elif [ "$_sl2" = locked ]; then
+		_red=LOCKED; FAILED=""
 	elif check_system; then
 		_red=OK
 	elif [ "$(cut -d. -f1 /proc/uptime)" -lt "$BOOT_GRACE" ]; then
@@ -253,6 +280,7 @@ apply() {
 		UNDERVOLT) p_5hz   "$LED_RED" ;;
 		FAULT)     p_2hz5  "$LED_RED" ;;
 		BOOTING)   p_1hz   "$LED_RED" ;;
+		LOCKED)    p_pulse "$LED_RED" ;;   # #255: locked on purpose (unclaimed, frozen, radio closed)
 		OK)        p_solid "$LED_RED" ;;
 	esac
 	case "$2" in
