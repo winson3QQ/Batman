@@ -224,6 +224,7 @@ jobs:
             bash tests/sl2/wireless-gate-255.sh           # N40: the wireless gate (SL-2 §6.1)
             bash tests/sl2/joinwatch-sl2-255.sh           # SL-2 §6.1: bounded reboot for f5 internal / a refused radio
             bash tests/sl2/autocommit-sl2-255.sh          # SL-2 §6.1: no commit without this boot's verified wireless
+            bash tests/sl2/chanfix-255.sh                 # SL-2 §6.1: chanfix idle on a #255 image (S11 writes the channel)
           else
             echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
           fi
