@@ -97,8 +97,20 @@ mesh_netdev(){ iw dev 2>/dev/null 9>&- | awk '/^\tInterface/{i=$2} /type mesh po
 
 # ---- validation (#254 §15.1: ONE implementation for the write modes and --check-only) --------------
 # exits 2 with the reason; sets RADIO, BW, CENTRE_KHZ
+# uci_set_secret <uci key> <value>: a secret goes to uci on stdin (`uci batch`), never as a command-line argument —
+# any process can read another's argv while it runs (#255 SL-2 §9). printf is a shell builtin (no argv either).
+# validate() has already refused ' and newlines, so the single-quoted batch line cannot be broken out of.
+uci_set_secret() {
+	printf "set %s='%s'\n" "$1" "$2" | uci -q batch
+}
+
 validate() {
 	for k in "$MESH" "$AP"; do [ -z "$k" ] || [ ${#k} -ge 8 ] || { echo "key must be >= 8 characters"; exit 2; }; done
+	_nl='
+'
+	for v in "$MESH" "$AP" "$MESHID"; do
+		case "$v" in *"$_nl"*|*"$(printf '\r')"*) echo "refusing: a key / mesh id may not contain a line break"; exit 2 ;; esac
+	done
 	for k in "$MESH" "$AP"; do [ "$k" != "$PLACEHOLDER" ] || { echo "refusing the placeholder as a key"; exit 2; }; done
 	for v in "$MESH" "$AP" "$MESHID"; do
 		case "$v" in *[\`\$\(\)\;\|\&\<\>\']*) echo "refusing: a key / mesh id may not contain any of  \` \$ ( ) ; | & < > '  — p5 (the config that survives a reflash) cannot carry it (#202)"; exit 2 ;; esac
@@ -434,11 +446,11 @@ validate
 prev_chan=$(uci -q get "wireless.$RADIO.channel")
 changed=""
 for s in $(mesh_ifaces); do
-	[ -n "$MESH" ] && { uci -q set "wireless.$s.key=$MESH"; uci -q set "wireless.$s.encryption=sae"; changed="$changed $s"; }
+	[ -n "$MESH" ] && { uci_set_secret "wireless.$s.key" "$MESH"; uci -q set "wireless.$s.encryption=sae"; changed="$changed $s"; }
 	[ -n "$MESHID" ] && { uci -q set "wireless.$s.mesh_id=$MESHID"; changed="$changed $s"; }
 done
 for s in $(ap_ifaces); do
-	[ -n "$AP" ] && { uci -q set "wireless.$s.key=$AP"; changed="$changed $s"; }
+	[ -n "$AP" ] && { uci_set_secret "wireless.$s.key" "$AP"; changed="$changed $s"; }
 done
 [ -n "$CHAN" ] && { uci -q set "wireless.$RADIO.channel=$CHAN"; changed="$changed $RADIO"; }
 # release what the guard disabled, but only where the key is no longer the placeholder

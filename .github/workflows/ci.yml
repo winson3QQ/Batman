@@ -227,6 +227,7 @@ jobs:
             bash tests/sl2/chanfix-255.sh                 # SL-2 §6.1: chanfix idle on a #255 image (S11 writes the channel)
             bash tests/sl2/dpp-off-255.sh                 # SL-2 §6.1: dpp-handler never starts
             bash tests/sl2/meshled-sl2-255.sh             # SL-2 §6.1: LOCKED vs needs-a-reboot on the red LED
+            bash tests/sl2/setkey-argv-255.sh             # SL-2 §9: keys to uci on stdin, not argv
           else
             echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
           fi
