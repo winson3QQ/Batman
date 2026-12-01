@@ -11,6 +11,7 @@ printf 'config thing\n\toption broken "unterminated\n' > "$W/conf/bad"
 echo "# argv0	args	rc	stdout	stderr  (recorded from $(basename "$R")/sbin/uci under qemu, savedir -t)"
 for a0 in /sbin/uci uci; do
   for args in "get demo.one.name" "get demo.one.missing" "get demo.nosection.x" "get nosuchconfig.a.b" "get bad.@thing[0].broken"; do
+    # shellcheck disable=SC2086   # $args is the uci argument list, split on purpose
     out=$(cd /; $Q -L "$R" -0 "$a0" "$R/sbin/uci" -c "$W/conf" -t "$W/save" $args 2>"$W/err"); rc=$?
     printf '%s\t%s\t%s\t%s\t%s\n' "$a0" "$args" "$rc" "$out" "$(cat "$W/err")"
   done
