@@ -5,6 +5,7 @@ package main
 // in an earlier boot (§5 step 3).
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -128,11 +129,36 @@ const msNoSymFollow = 0x100
 
 // p5Mount mounts p5 at one RUNDIR point (not p5.*: converge's leftover check owns that name), depth-counted; every
 // call is under helper.flock. Read-write only for a commit (C5: a failure is "p5 cannot be written").
+//
+// Found on 47ee (build 48): an unmount right after reading R can fail with EBUSY for a moment (most likely a child
+// another goroutine is forking still holds the fds it inherited until its exec). The release retries, then detaches
+// lazily (a read mount loses nothing; a commit has fsynced); a mount a failed release left is cleared first.
 type p5Mount struct {
-	dev, dir string
-	depth    int
-	rw       bool
-	log      func(string, ...any)
+	dev, dir  string
+	depth     int
+	rw        bool
+	stale     bool // a release could not unmount
+	log       func(string, ...any)
+	sleep     func(time.Duration)
+	doMount   func(dir string, rw bool) error
+	doUnmount func(dir string, flags int) error
+}
+
+const (
+	unmountTries = 20
+	unmountPause = 50 * time.Millisecond
+)
+
+func newP5Mount(dev, dir string, log func(string, ...any)) *p5Mount {
+	return &p5Mount{dev: dev, dir: dir, log: log, sleep: time.Sleep,
+		doMount: func(d string, rw bool) error {
+			flags := uintptr(syscall.MS_NOSUID | syscall.MS_NODEV | syscall.MS_NOEXEC | msNoSymFollow)
+			if !rw {
+				flags |= syscall.MS_RDONLY
+			}
+			return syscall.Mount(dev, d, "ext4", flags, "errors=remount-ro")
+		},
+		doUnmount: func(d string, fl int) error { return syscall.Unmount(d, fl) }}
 }
 
 func (m *p5Mount) mount(rw bool) (func(), error) {
@@ -143,14 +169,15 @@ func (m *p5Mount) mount(rw bool) (func(), error) {
 		m.depth++
 		return m.release, nil
 	}
+	if m.stale {
+		if err := m.unmount(); err != nil {
+			return nil, fmt.Errorf("an earlier p5 mount is still there: %w", err)
+		}
+	}
 	if err := os.Mkdir(m.dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
-	flags := uintptr(syscall.MS_NOSUID | syscall.MS_NODEV | syscall.MS_NOEXEC | msNoSymFollow)
-	if !rw {
-		flags |= syscall.MS_RDONLY
-	}
-	if err := syscall.Mount(m.dev, m.dir, "ext4", flags, "errors=remount-ro"); err != nil {
+	if err := m.doMount(m.dir, rw); err != nil {
 		return nil, err
 	}
 	m.depth, m.rw = 1, rw
@@ -161,9 +188,29 @@ func (m *p5Mount) release() {
 	if m.depth--; m.depth > 0 {
 		return
 	}
-	if err := syscall.Unmount(m.dir, 0); err != nil {
+	if err := m.unmount(); err != nil {
+		m.stale = true
 		m.log("sl3: p5 unmount: %v", err)
 	}
+}
+
+// unmount: EBUSY is retried for about a second, then the mount is detached lazily.
+func (m *p5Mount) unmount() error {
+	var err error
+	for i := 0; i < unmountTries; i++ {
+		if err = m.doUnmount(m.dir, 0); err == nil || !errors.Is(err, syscall.EBUSY) {
+			break
+		}
+		m.sleep(unmountPause)
+	}
+	if err != nil && errors.Is(err, syscall.EBUSY) {
+		m.log("sl3: p5 busy at unmount: detaching it")
+		err = m.doUnmount(m.dir, syscall.MNT_DETACH)
+	}
+	if err == nil {
+		m.stale = false
+	}
+	return err
 }
 
 // otaArmed: C7 — an OTA being written or an armed trial (batman-slot writes shutdown.reason when it arms).
@@ -175,16 +222,41 @@ func otaArmed(rundir string, busy func() bool) bool {
 	return strings.HasPrefix(string(b), "sysupgrade-trial")
 }
 
-// servicesUp: every gated service the gate allows and that is enabled is running (§5 claim ok condition).
+// procdRunning reads `ubus call service list {"name": svc}`: configured = procd has an instance of svc (a service whose
+// uci disables it, like ttyd with enable=0, has none); running = every instance runs. An answer that cannot be parsed
+// is configured and not running (fail closed: not ok).
+func procdRunning(js []byte, svc string) (configured, running bool) {
+	var l map[string]struct {
+		Instances map[string]struct {
+			Running bool `json:"running"`
+		} `json:"instances"`
+	}
+	if err := json.Unmarshal(js, &l); err != nil {
+		return true, false
+	}
+	s, ok := l[svc]
+	if !ok || len(s.Instances) == 0 {
+		return false, false
+	}
+	for _, in := range s.Instances {
+		if !in.Running {
+			return true, false
+		}
+	}
+	return true, true
+}
+
+// servicesUp: §5 claim ok — every gated service the gate allows and procd has an instance of is running.
 func servicesUp() bool {
 	for _, n := range gatedServices() {
 		if !gateAllows(n) {
 			continue
 		}
-		if m, _ := filepath.Glob("/etc/rc.d/S[0-9][0-9]" + n); len(m) == 0 {
-			continue
+		out, err := exec.Command("/bin/ubus", "call", "service", "list", `{"name":"`+n+`"}`).Output()
+		if err != nil {
+			return false
 		}
-		if exec.Command("/etc/init.d/"+n, "running").Run() != nil {
+		if cf, run := procdRunning(out, n); cf && !run {
 			return false
 		}
 	}
@@ -195,7 +267,7 @@ func servicesUp() bool {
 // the node and runs the S89 report once.
 func wireR(n *node.Node, rundir string, trial func() bool) {
 	lk := &helperLock{path: filepath.Join(rundir, "helper.flock")}
-	mnt := &p5Mount{dev: converge.P5Dev, dir: filepath.Join(rundir, "p5w"), log: logf}
+	mnt := newP5Mount(converge.P5Dev, filepath.Join(rundir, "p5w"), logf)
 	rom, err := ckeys.LoadRom("/rom")
 	if err != nil {
 		logf("sl3: rom: %v", err)
