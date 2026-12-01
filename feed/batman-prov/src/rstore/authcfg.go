@@ -1,17 +1,24 @@
 package rstore
 
-// gen-N/auth.cbor and gen-N/cfg.cbor (design §3 "auth / cfg 分界"). Written only by the helper's commit (PR 3);
-// read by converge through the RUNDIR working copy. The decoder is strict (core deterministic CBOR, exact key set,
-// exact types) and validates every value that converge later writes as root into /etc/shadow, authorized_keys, the
-// dropbear host key files or uci: nothing in here may add a line, a field or a path.
+// gen-N/auth.cbor and gen-N/cfg.cbor (design §3 "auth / cfg 分界"; SL-3 §2 data placement, file schema 2). Written
+// only by the helper's commit; read by converge through the RUNDIR working copy. The decoder is strict (core
+// deterministic CBOR, exact key set, exact types) and validates every value that converge later writes as root into
+// /etc/shadow, authorized_keys, the dropbear host key files or uci: nothing in here may add a line, a field or a path.
 //
-//	auth.cbor  {1: 1 (schema), 2: record (bytes, prov.cbor as today), 3: root shadow field, 4: [ssh line...],
-//	            5: emcon (bool), 6: mesh {1: key, 2: mesh_id} | null, 7: [{1: name, 2: data}...] host keys,
-//	            8: cont {1: hostname, 2: ipaddr, 3: proto, 4: dhcpconfigured, 5: roipconfigured} | null}
-//	cfg.cbor   {1: 1 (schema), 2: ap {1: ssid, 2: key, 3: encryption} | null, 3: country, 4: txpower, 5: channel}
+//	auth.cbor  {1: 2 (schema), 2: record (bytes, prov.cbor as today), 3: root shadow field, 4: [ssh line...],
+//	            5: emcon (bool), 6: mesh {1: key, 2: mesh_id, 3: channel} | null (derived from the record by the
+//	            helper; member only), 7: [{1: name, 2: data}...] host keys,
+//	            8: cont {1: hostname, 2: ipaddr, 3: proto, 4: dhcpconfigured, 5: roipconfigured} | null,
+//	            9: AP password | "" (none), 10: pending | null, 11: last_op | null, 12: last_maint | null}
+//	pending    {1: net_config, 2: net_secrets (sealed, as received), 3: version, 4: net_id, 5: obj_hash, 6: signer_hash}
+//	last_op    {1: op, 2: kind, 3: result, 4: gen, 5: signer_hash | h'', 6: commit_boot_id | ""}
+//	last_maint {1: event, 2: how, 3: signer_hash | h''}
+//	cfg.cbor   {1: 2 (schema), 2: ap {1: ssid, 2: encryption} | null, 3: country, 4: txpower, 5: channel}
 //
-// The schema number is per file; a value above 1 is ErrSchemaTooNew (the R format number in HEAD is what decides
-// "too new" for the whole of R; this only keeps a newer file from being read as a broken one).
+// cfg's country / channel are what the node uses while it is NOT a member (always present; joining and leaving do
+// not write cfg); a member's channel is auth.mesh's (from its record), its country stays cfg's (the country changes
+// only while not in a network, settingsset.go). The schema number is per file: 1 (bench images before SL-3) is
+// broken here; above 2 is ErrSchemaTooNew.
 
 import (
 	"errors"
@@ -29,19 +36,23 @@ import (
 // Placeholder is the public key of the golden image: never a real key (halow-keyguard rule, merged into converge).
 const Placeholder = "CHANGE-ME-NOW"
 
+// Schema is the file schema of auth.cbor and cfg.cbor this image writes and reads.
+const Schema = 2
+
 const maxGenFile = 65536
 
 var (
 	ErrSchemaTooNew = errors.New("rstore: file schema too new")
 	errAuth         = errors.New("rstore: auth.cbor schema")
 	errCfg          = errors.New("rstore: cfg.cbor schema")
+	errPair         = errors.New("rstore: auth and cfg do not fit together")
 	// CopyGen's two p5-side failures (the stage-1 child maps them to f5 broken / f5 unreadable); any other CopyGen
 	// error is on the RUNDIR side (a child failure, f5 internal, retried).
 	ErrGenBroken     = errors.New("rstore: generation broken")
 	ErrGenUnreadable = errors.New("rstore: generation unreadable")
 )
 
-type Mesh struct{ Key, ID string }
+type Mesh struct{ Key, ID, Channel string }
 
 type HostKey struct {
 	Name string
@@ -50,17 +61,44 @@ type HostKey struct {
 
 type Cont struct{ Hostname, IPAddr, Proto, DHCPConfigured, ROIPConfigured string }
 
-type Auth struct {
-	Record   []byte
-	Root     string
-	SSHKeys  []string
-	EMCON    bool
-	Mesh     *Mesh
-	HostKeys []HostKey
-	Cont     *Cont
+// Pending is the first half of a mesh key change (SL-3 §6): stored, not applied.
+type Pending struct {
+	NetCfg, SecRaw      []byte
+	Version             uint64
+	NetID               []byte
+	ObjHash, SignerHash []byte
 }
 
-type AP struct{ SSID, Key, Encryption string }
+// LastOp is the one change that waits for (or got) its report after the reboot (SL-3 §5).
+type LastOp struct {
+	Op           []byte
+	Kind, Result string
+	Gen          uint64
+	SignerHash   []byte
+	CommitBootID string
+}
+
+// LastMaint is the maintenance-mode audit (SL-3 §10), apart from last_op.
+type LastMaint struct {
+	Event, How string
+	SignerHash []byte
+}
+
+type Auth struct {
+	Record    []byte
+	Root      string
+	SSHKeys   []string
+	EMCON     bool
+	Mesh      *Mesh
+	HostKeys  []HostKey
+	Cont      *Cont
+	APKey     string
+	Pending   *Pending
+	LastOp    *LastOp
+	LastMaint *LastMaint
+}
+
+type AP struct{ SSID, Encryption string }
 
 type Cfg struct {
 	AP      *AP
@@ -68,6 +106,16 @@ type Cfg struct {
 	TxPower string
 	Channel string
 }
+
+// Kinds and Results of last_op (SL-3 §2).
+var (
+	Kinds   = []string{"claim", "join", "leave", "silence-enter", "silence-exit", "switch", "settings", "owner", "ssh", "root"}
+	Results = []string{"pending", "ok", "ok(silent)", "isolated", "superseded", "storage-ro"} // + failed(<reason>)
+	// maintenance audit
+	maintEvents = map[string]bool{"enter": true, "exit": true}
+	maintHows   = map[string]bool{"ble": true, "ap": true, "request": true, "owner-removed": true, "timeout": true,
+		"ota-reboot": true}
+)
 
 var (
 	// the exact rule of prov-lock.sh prov_root_hash_ok (what musl can verify), plus "!" (no password)
@@ -81,15 +129,46 @@ var (
 	reHostname = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 	reSSID     = regexp.MustCompile(`^[\x20-\x26\x28-\x7e]{1,32}$`)
 	reCountry  = regexp.MustCompile(`^[A-Z]{2}$`)
-	reDigits   = regexp.MustCompile(`^[0-9]{0,4}$`)
-	reChannel  = regexp.MustCompile(`^[0-9]{1,4}$`)
-	encs       = map[string]bool{"psk2": true, "sae": true, "sae-mixed": true, "psk2+ccmp": true}
+	// txpower normalised (SL-3 §2): no leading zero, so two equal settings are equal bytes; "" = the driver default
+	reTxPower = regexp.MustCompile(`^(|0|[1-9][0-9]{0,3})$`)
+	reChannel = regexp.MustCompile(`^[0-9]{1,4}$`)
+	reReason  = regexp.MustCompile(`^failed\([a-z0-9-]{1,32}\)$`)
+	reBootID  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	encs      = map[string]bool{"psk2": true, "sae": true, "sae-mixed": true, "psk2+ccmp": true}
 )
 
 func keyOK(k string) bool { return reKey.MatchString(k) && k != Placeholder }
 
 // ValidSSHLine: a plain public key line (type, base64, optional comment; no options such as command=).
 func ValidSSHLine(l string) bool { return len(l) <= 8192 && reSSH.MatchString(l) }
+
+func in(s string, set []string) bool {
+	for _, x := range set {
+		if s == x {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidResult: one of Results, or failed(<reason>).
+func ValidResult(r string) bool { return in(r, Results) || reReason.MatchString(r) }
+
+func hashOK(b []byte, optional bool) bool { return len(b) == 32 || optional && len(b) == 0 }
+
+func (p *Pending) valid() bool {
+	return len(p.NetCfg) > 0 && len(p.NetCfg) <= 16384 && len(p.SecRaw) > 0 && len(p.SecRaw) <= 16384 &&
+		p.Version > 0 && len(p.NetID) > 0 && len(p.NetID) <= 64 && hashOK(p.ObjHash, false) && hashOK(p.SignerHash, false)
+}
+
+func (o *LastOp) valid() bool {
+	return len(o.Op) > 0 && len(o.Op) <= 64 && in(o.Kind, Kinds) && ValidResult(o.Result) &&
+		hashOK(o.SignerHash, true) && (o.CommitBootID == "" || reBootID.MatchString(o.CommitBootID))
+}
+
+func (m *LastMaint) valid() bool {
+	return maintEvents[m.Event] && maintHows[m.How] && hashOK(m.SignerHash, true)
+}
 
 func (a *Auth) valid() bool {
 	if !reRoot.MatchString(a.Root) || len(a.Record) == 0 {
@@ -100,7 +179,7 @@ func (a *Auth) valid() bool {
 			return false
 		}
 	}
-	if a.Mesh != nil && (!keyOK(a.Mesh.Key) || !reMeshID.MatchString(a.Mesh.ID)) {
+	if m := a.Mesh; m != nil && (!keyOK(m.Key) || !reMeshID.MatchString(m.ID) || !reChannel.MatchString(m.Channel)) {
 		return false
 	}
 	seen := map[string]bool{}
@@ -119,16 +198,36 @@ func (a *Auth) valid() bool {
 			return false
 		}
 	}
-	return true
+	if a.APKey != "" && !keyOK(a.APKey) {
+		return false
+	}
+	return (a.Pending == nil || a.Pending.valid()) && (a.LastOp == nil || a.LastOp.valid()) &&
+		(a.LastMaint == nil || a.LastMaint.valid())
 }
 
 func bit(s string) bool { return s == "0" || s == "1" }
 
 func (c *Cfg) valid() bool {
-	if ap := c.AP; ap != nil && (!reSSID.MatchString(ap.SSID) || !keyOK(ap.Key) || !encs[ap.Encryption]) {
+	if ap := c.AP; ap != nil && (!reSSID.MatchString(ap.SSID) || !encs[ap.Encryption]) {
 		return false
 	}
-	return reCountry.MatchString(c.Country) && reDigits.MatchString(c.TxPower) && reChannel.MatchString(c.Channel)
+	return reCountry.MatchString(c.Country) && reTxPower.MatchString(c.TxPower) && reChannel.MatchString(c.Channel)
+}
+
+// Pair checks the rules that span both files: an AP in cfg has its password in auth, and a password has an AP.
+// Commit refuses a pair that fails it; the stage-1 copy (LoadWork) does too.
+func Pair(a *Auth, c *Cfg) error {
+	if (c.AP != nil) != (a.APKey != "") {
+		return errPair
+	}
+	return nil
+}
+
+func hb(b []byte) []byte {
+	if b == nil {
+		return []byte{}
+	}
+	return b
 }
 
 // Encode serialises a; an invalid value is refused here too (the commit must never write what converge rejects).
@@ -141,8 +240,8 @@ func (a *Auth) Encode() ([]byte, error) {
 		ssh = append(ssh, l)
 	}
 	var mesh any
-	if a.Mesh != nil {
-		mesh = cbor.M(1, a.Mesh.Key, 2, a.Mesh.ID)
+	if m := a.Mesh; m != nil {
+		mesh = cbor.M(1, m.Key, 2, m.ID, 3, m.Channel)
 	}
 	hk := []any{}
 	for _, h := range a.HostKeys {
@@ -152,7 +251,18 @@ func (a *Auth) Encode() ([]byte, error) {
 	if c := a.Cont; c != nil {
 		cont = cbor.M(1, c.Hostname, 2, c.IPAddr, 3, c.Proto, 4, c.DHCPConfigured, 5, c.ROIPConfigured)
 	}
-	return cbor.Encode(cbor.M(1, uint64(1), 2, a.Record, 3, a.Root, 4, ssh, 5, a.EMCON, 6, mesh, 7, hk, 8, cont))
+	var pend, lop, lm any
+	if p := a.Pending; p != nil {
+		pend = cbor.M(1, p.NetCfg, 2, p.SecRaw, 3, p.Version, 4, p.NetID, 5, p.ObjHash, 6, p.SignerHash)
+	}
+	if o := a.LastOp; o != nil {
+		lop = cbor.M(1, o.Op, 2, o.Kind, 3, o.Result, 4, o.Gen, 5, hb(o.SignerHash), 6, o.CommitBootID)
+	}
+	if m := a.LastMaint; m != nil {
+		lm = cbor.M(1, m.Event, 2, m.How, 3, hb(m.SignerHash))
+	}
+	return cbor.Encode(cbor.M(1, uint64(Schema), 2, a.Record, 3, a.Root, 4, ssh, 5, a.EMCON, 6, mesh, 7, hk, 8, cont,
+		9, a.APKey, 10, pend, 11, lop, 12, lm))
 }
 
 func (c *Cfg) Encode() ([]byte, error) {
@@ -161,12 +271,12 @@ func (c *Cfg) Encode() ([]byte, error) {
 	}
 	var ap any
 	if c.AP != nil {
-		ap = cbor.M(1, c.AP.SSID, 2, c.AP.Key, 3, c.AP.Encryption)
+		ap = cbor.M(1, c.AP.SSID, 2, c.AP.Encryption)
 	}
-	return cbor.Encode(cbor.M(1, uint64(1), 2, ap, 3, c.Country, 4, c.TxPower, 5, c.Channel))
+	return cbor.Encode(cbor.M(1, uint64(Schema), 2, ap, 3, c.Country, 4, c.TxPower, 5, c.Channel))
 }
 
-// top decodes b as a map of exactly n keys 1..n with schema 1 in key 1.
+// top decodes b as a map of exactly n keys 1..n with schema Schema in key 1.
 func top(b []byte, n int, bad error) (func(int) any, error) {
 	if len(b) > maxGenFile {
 		return nil, bad
@@ -176,7 +286,16 @@ func top(b []byte, n int, bad error) (func(int) any, error) {
 		return nil, bad
 	}
 	m, ok := x.(cbor.Map)
-	if !ok || len(m) != n {
+	if !ok {
+		return nil, bad
+	}
+	// the schema first: a newer file may have another key set, and must not read as a broken one
+	if v, _ := m.Get(1); v != nil {
+		if s, ok := v.(uint64); ok && s > Schema {
+			return nil, ErrSchemaTooNew
+		}
+	}
+	if len(m) != n {
 		return nil, bad
 	}
 	for i := 1; i <= n; i++ {
@@ -185,33 +304,94 @@ func top(b []byte, n int, bad error) (func(int) any, error) {
 		}
 	}
 	get := func(k int) any { v, _ := m.Get(k); return v }
-	if v, ok := get(1).(uint64); !ok || v != 1 {
-		if ok && v > 1 {
-			return nil, ErrSchemaTooNew
-		}
+	if v, ok := get(1).(uint64); !ok || v != Schema {
 		return nil, bad
 	}
 	return get, nil
 }
 
-// sub decodes an exact sub-map of string values 1..n.
-func sub(x any, n int) ([]string, bool) {
+// subMap decodes an exact sub-map with keys 1..n (any value types).
+func subMap(x any, n int) (func(int) any, bool) {
 	m, ok := x.(cbor.Map)
 	if !ok || len(m) != n {
 		return nil, false
 	}
+	for i := 1; i <= n; i++ {
+		if _, ok := m.Get(i); !ok {
+			return nil, false
+		}
+	}
+	return func(k int) any { v, _ := m.Get(k); return v }, true
+}
+
+// sub decodes an exact sub-map of string values 1..n.
+func sub(x any, n int) ([]string, bool) {
+	get, ok := subMap(x, n)
+	if !ok {
+		return nil, false
+	}
 	out := make([]string, n)
 	for i := 1; i <= n; i++ {
-		v, _ := m.Get(i)
-		if out[i-1], ok = v.(string); !ok {
+		if out[i-1], ok = get(i).(string); !ok {
 			return nil, false
 		}
 	}
 	return out, true
 }
 
+func decodePending(x any) (*Pending, bool) {
+	get, ok := subMap(x, 6)
+	if !ok {
+		return nil, false
+	}
+	p := &Pending{}
+	var ok1, ok2, ok3, ok4, ok5, ok6 bool
+	p.NetCfg, ok1 = get(1).([]byte)
+	p.SecRaw, ok2 = get(2).([]byte)
+	p.Version, ok3 = get(3).(uint64)
+	p.NetID, ok4 = get(4).([]byte)
+	p.ObjHash, ok5 = get(5).([]byte)
+	p.SignerHash, ok6 = get(6).([]byte)
+	return p, ok1 && ok2 && ok3 && ok4 && ok5 && ok6
+}
+
+func decodeLastOp(x any) (*LastOp, bool) {
+	get, ok := subMap(x, 6)
+	if !ok {
+		return nil, false
+	}
+	o := &LastOp{}
+	var ok1, ok2, ok3, ok4, ok5, ok6 bool
+	o.Op, ok1 = get(1).([]byte)
+	o.Kind, ok2 = get(2).(string)
+	o.Result, ok3 = get(3).(string)
+	o.Gen, ok4 = get(4).(uint64)
+	o.SignerHash, ok5 = get(5).([]byte)
+	o.CommitBootID, ok6 = get(6).(string)
+	if len(o.SignerHash) == 0 {
+		o.SignerHash = nil
+	}
+	return o, ok1 && ok2 && ok3 && ok4 && ok5 && ok6
+}
+
+func decodeLastMaint(x any) (*LastMaint, bool) {
+	get, ok := subMap(x, 3)
+	if !ok {
+		return nil, false
+	}
+	m := &LastMaint{}
+	var ok1, ok2, ok3 bool
+	m.Event, ok1 = get(1).(string)
+	m.How, ok2 = get(2).(string)
+	m.SignerHash, ok3 = get(3).([]byte)
+	if len(m.SignerHash) == 0 {
+		m.SignerHash = nil
+	}
+	return m, ok1 && ok2 && ok3
+}
+
 func DecodeAuth(b []byte) (*Auth, error) {
-	get, err := top(b, 8, errAuth)
+	get, err := top(b, 12, errAuth)
 	if err != nil {
 		return nil, err
 	}
@@ -238,11 +418,11 @@ func DecodeAuth(b []byte) (*Auth, error) {
 		return nil, errAuth
 	}
 	if x := get(6); x != nil {
-		s, ok := sub(x, 2)
+		s, ok := sub(x, 3)
 		if !ok {
 			return nil, errAuth
 		}
-		a.Mesh = &Mesh{Key: s[0], ID: s[1]}
+		a.Mesh = &Mesh{Key: s[0], ID: s[1], Channel: s[2]}
 	}
 	hk, ok := get(7).([]any)
 	if !ok {
@@ -269,6 +449,24 @@ func DecodeAuth(b []byte) (*Auth, error) {
 		}
 		a.Cont = &Cont{Hostname: s[0], IPAddr: s[1], Proto: s[2], DHCPConfigured: s[3], ROIPConfigured: s[4]}
 	}
+	if a.APKey, ok = get(9).(string); !ok {
+		return nil, errAuth
+	}
+	if x := get(10); x != nil {
+		if a.Pending, ok = decodePending(x); !ok {
+			return nil, errAuth
+		}
+	}
+	if x := get(11); x != nil {
+		if a.LastOp, ok = decodeLastOp(x); !ok {
+			return nil, errAuth
+		}
+	}
+	if x := get(12); x != nil {
+		if a.LastMaint, ok = decodeLastMaint(x); !ok {
+			return nil, errAuth
+		}
+	}
 	if !a.valid() {
 		return nil, errAuth
 	}
@@ -282,11 +480,11 @@ func DecodeCfg(b []byte) (*Cfg, error) {
 	}
 	c := &Cfg{}
 	if x := get(2); x != nil {
-		s, ok := sub(x, 3)
+		s, ok := sub(x, 2)
 		if !ok {
 			return nil, errCfg
 		}
-		c.AP = &AP{SSID: s[0], Key: s[1], Encryption: s[2]}
+		c.AP = &AP{SSID: s[0], Encryption: s[1]}
 	}
 	var ok1, ok2, ok3 bool
 	c.Country, ok1 = get(3).(string)
@@ -337,10 +535,15 @@ func CopyGen(root string, g uint64, sha string, dst string) (err error) {
 		}
 		bodies[name] = b
 	}
-	if _, err := DecodeAuth(bodies["auth.cbor"]); err != nil {
+	a, err := DecodeAuth(bodies["auth.cbor"])
+	if err != nil {
 		return fmt.Errorf("%w: %v", ErrGenBroken, err)
 	}
-	if _, err := DecodeCfg(bodies["cfg.cbor"]); err != nil {
+	c, err := DecodeCfg(bodies["cfg.cbor"])
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrGenBroken, err)
+	}
+	if err := Pair(a, c); err != nil {
 		return fmt.Errorf("%w: %v", ErrGenBroken, err)
 	}
 	for _, name := range []string{"auth.cbor", "cfg.cbor"} {
@@ -391,6 +594,9 @@ func LoadWork(dir string) (*Auth, *Cfg, error) {
 	}
 	c, err := DecodeCfg(cb)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := Pair(a, c); err != nil {
 		return nil, nil, err
 	}
 	return a, c, nil

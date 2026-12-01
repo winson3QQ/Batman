@@ -35,14 +35,15 @@ func auth(t *testing.T, state string) *rstore.Auth {
 		Record:   rec(t, state),
 		Root:     "$6$saltsaltsaltsalt$" + strings.Repeat("a", 86),
 		SSHKeys:  []string{"ssh-ed25519 AAAAowner owner"},
-		Mesh:     &rstore.Mesh{Key: "meshkey-0123456789", ID: "batmesh-1"},
+		Mesh:     &rstore.Mesh{Key: "meshkey-0123456789", ID: "batmesh-1", Channel: "42"},
+		APKey:    "apkey-01234567",
 		HostKeys: []rstore.HostKey{{Name: "dropbear_ed25519_host_key", Data: []byte{9}}},
 		Cont:     &rstore.Cont{Hostname: "manet-1", IPAddr: "10.41.1.1", Proto: "static", DHCPConfigured: "1", ROIPConfigured: "0"},
 	}
 }
 
 func cfg() *rstore.Cfg {
-	return &rstore.Cfg{AP: &rstore.AP{SSID: "bat-1", Key: "apkey-01234567", Encryption: "psk2"}, Country: "US", Channel: "42"}
+	return &rstore.Cfg{AP: &rstore.AP{SSID: "bat-1", Encryption: "psk2"}, Country: "US", Channel: "42"}
 }
 
 var prod = Rom{LabKeys: []string{"ssh-ed25519 AAAAlab lab"}} // a production rom never applies them (Bench false)

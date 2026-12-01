@@ -35,7 +35,7 @@ func factoryRoot(t *testing.T, lastGen uint64) (string, string) {
 
 func TestCommitFromFactory(t *testing.T) {
 	r, v2 := factoryRoot(t, 0)
-	g, err := Commit(r, goodAuth(), goodCfg())
+	g, err := cm(r, goodAuth(), goodCfg())
 	if err != nil || g != 1 {
 		t.Fatalf("gen %d %v", g, err)
 	}
@@ -72,11 +72,11 @@ func TestCommitFromFactory(t *testing.T) {
 // pushes it on).
 func TestGenerationNumbers(t *testing.T) {
 	r, v2 := factoryRoot(t, 7)
-	if g, err := Commit(r, goodAuth(), goodCfg()); err != nil || g != 8 {
+	if g, err := cm(r, goodAuth(), goodCfg()); err != nil || g != 8 {
 		t.Fatalf("after factory 7: gen %d %v", g, err)
 	}
 	mkGen(t, v2, 12, "orphan") // an orphan from a cut commit
-	if g, err := Commit(r, goodAuth(), goodCfg()); err != nil || g != 13 {
+	if g, err := cm(r, goodAuth(), goodCfg()); err != nil || g != 13 {
 		t.Fatalf("with an orphan gen-12: gen %d %v", g, err)
 	}
 	// the orphan was reclaimed (not in the keep set), the previous HEAD generation too (no lkg)
@@ -85,23 +85,23 @@ func TestGenerationNumbers(t *testing.T) {
 	}
 }
 
-// §7 step 2 / §3 keep set: leftovers are removed, the HEAD generation and the lkg generation stay; identity, lkg,
+// §7 step 2 / §3 keep set (SL-3: HEAD only): leftovers are removed, only the HEAD generation stays; identity, lkg,
 // wtxn and .t16-progress are never touched; a leftover reset-progress goes once HEAD is a generation.
 func TestCommitCleansAndKeeps(t *testing.T) {
 	r, v2 := factoryRoot(t, 0)
-	g1, _ := Commit(r, goodAuth(), goodCfg())
-	must(t, SetLKG(r, g1)) // g1 proven (join-proof) while it was HEAD
-	g2, _ := Commit(r, goodAuth(), goodCfg())
+	g1, _ := cm(r, goodAuth(), goodCfg())
+	must(t, os.WriteFile(filepath.Join(v2, "lkg"), []byte(fmt.Sprint(g1)+"\n"), 0o600)) // a bench image's lkg
+	g2, _ := cm(r, goodAuth(), goodCfg())
 	must(t, os.MkdirAll(filepath.Join(v2, ".stage", "gen-99"), 0o700))
 	must(t, os.WriteFile(filepath.Join(v2, "HEAD.tmp"), []byte("junk"), 0o600))
 	must(t, os.WriteFile(filepath.Join(v2, "wtxn"), []byte("txn\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(v2, ".t16-progress"), []byte("p\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(v2, "reset-progress"), []byte("reset 1\n"), 0o600))
-	g3, err := Commit(r, goodAuth(), goodCfg())
+	g3, err := cm(r, goodAuth(), goodCfg())
 	if err != nil || g3 != g2+1 {
 		t.Fatalf("gen %d %v", g3, err)
 	}
-	want := fmt.Sprintf("gen-%d,gen-%d", g1, g3) // lkg + HEAD; g2 reclaimed
+	want := fmt.Sprintf("gen-%d", g3) // SL-3: HEAD only; the old lkg keeps nothing alive
 	if got := strings.Join(gens(t, v2), ","); got != want {
 		t.Fatalf("generations %s, want %s", got, want)
 	}
@@ -132,7 +132,7 @@ func TestCommitRefusesUnreadableR(t *testing.T) {
 		r, v2 := factoryRoot(t, 0)
 		setup(v2)
 		before, _ := os.ReadFile(filepath.Join(v2, "HEAD"))
-		if _, err := Commit(r, goodAuth(), goodCfg()); err == nil {
+		if _, err := Commit(r, "factory 0", goodAuth(), goodCfg()); err == nil {
 			t.Errorf("%s: committed", name)
 		}
 		after, _ := os.ReadFile(filepath.Join(v2, "HEAD"))
@@ -144,7 +144,7 @@ func TestCommitRefusesUnreadableR(t *testing.T) {
 	r, v2 := factoryRoot(t, 0)
 	bad := goodAuth()
 	bad.Root = "root:x"
-	if _, err := Commit(r, bad, goodCfg()); err == nil {
+	if _, err := Commit(r, "factory 0", bad, goodCfg()); err == nil {
 		t.Fatal("invalid auth committed")
 	}
 	if len(gens(t, v2)) != 0 {
@@ -158,7 +158,7 @@ func TestCommitCutAtEveryStep(t *testing.T) {
 	for _, step := range CommitSteps {
 		t.Run(step, func(t *testing.T) {
 			r, v2 := factoryRoot(t, 0)
-			g1, err := Commit(r, goodAuth(), goodCfg())
+			g1, err := cm(r, goodAuth(), goodCfg())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -170,7 +170,7 @@ func TestCommitCutAtEveryStep(t *testing.T) {
 				return nil
 			}
 			defer func() { faultAt = nil }()
-			_, err = Commit(r, goodAuth(), goodCfg())
+			_, err = cm(r, goodAuth(), goodCfg())
 			faultAt = nil
 			if !errors.Is(err, cut) {
 				t.Fatalf("the fault at %s did not stop the commit: %v", step, err)
@@ -179,7 +179,7 @@ func TestCommitCutAtEveryStep(t *testing.T) {
 			if v.Code != Valid || (v.Gen != g1 && v.Gen != g1+1) {
 				t.Fatalf("after a cut at %s: %+v", step, v)
 			}
-			g3, err := Commit(r, goodAuth(), goodCfg())
+			g3, err := cm(r, goodAuth(), goodCfg())
 			if err != nil {
 				t.Fatalf("the next commit after a cut at %s: %v", step, err)
 			}
@@ -196,34 +196,24 @@ func TestCommitCutAtEveryStep(t *testing.T) {
 	}
 }
 
-// lkg (§3, §12): one line, written only when it changes; points at a generation that exists.
-func TestSetLKG(t *testing.T) {
-	r, v2 := factoryRoot(t, 0)
-	g, _ := Commit(r, goodAuth(), goodCfg())
-	must(t, SetLKG(r, g))
-	if b, _ := os.ReadFile(filepath.Join(v2, "lkg")); string(b) != fmt.Sprintf("%d\n", g) {
-		t.Fatalf("lkg %q", b)
-	}
-	st1, _ := os.Stat(filepath.Join(v2, "lkg"))
-	must(t, SetLKG(r, g))
-	st2, _ := os.Stat(filepath.Join(v2, "lkg"))
-	if !st1.ModTime().Equal(st2.ModTime()) || os.SameFile(st1, st2) == false {
-		t.Fatal("lkg rewritten with the same value")
-	}
-	if err := SetLKG(r, g+5); err == nil {
-		t.Fatal("lkg pointing at a missing generation accepted")
-	}
-}
-
 // §7 step 2: reset-progress is removed only when HEAD is a generation. With HEAD at factory it is T8 / TF's own
 // progress and must survive a commit (else stage 2 would run early and finish nothing).
 func TestCommitKeepsResetProgressOnFactory(t *testing.T) {
 	r, v2 := factoryRoot(t, 3)
 	must(t, os.WriteFile(filepath.Join(v2, "reset-progress"), []byte("reset 4\n"), 0o600))
-	if _, err := Commit(r, goodAuth(), goodCfg()); err != nil {
+	if _, err := cm(r, goodAuth(), goodCfg()); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(filepath.Join(v2, "reset-progress")); err != nil || string(b) != "reset 4\n" {
 		t.Fatalf("reset-progress removed or changed on a factory HEAD: %q %v", b, err)
 	}
+}
+
+// cm commits on top of whatever HEAD is now (the tests that are not about C2).
+func cm(r string, a *Auth, c *Cfg) (uint64, error) {
+	b, err := HeadBase(r)
+	if err != nil {
+		return 0, err
+	}
+	return Commit(r, b, a, c)
 }

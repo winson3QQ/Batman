@@ -134,8 +134,8 @@ func node() *fakeUCI {
 func member() Desired {
 	return Desired{
 		Root: "!", OMAuth: true, TTYLogin: true, Wireless: FromR,
-		Mesh:    &rstore.Mesh{Key: "meshkey-0123456789", ID: "batmesh-1"},
-		AP:      &rstore.AP{SSID: "bat-1", Key: "apkey-01234567", Encryption: "psk2"},
+		Mesh: &rstore.Mesh{Key: "meshkey-0123456789", ID: "batmesh-1"},
+		AP:   &rstore.AP{SSID: "bat-1", Encryption: "psk2"}, APKey: "apkey-01234567",
 		Country: "US", Channel: "42",
 		Cont: &rstore.Cont{Hostname: "manet-1", IPAddr: "10.41.12.1", Proto: "static", DHCPConfigured: "1", ROIPConfigured: "0"},
 	}

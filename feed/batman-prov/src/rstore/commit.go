@@ -80,24 +80,26 @@ func genNumbers(v2 string) []uint64 {
 	return out
 }
 
-// readLKG: the lkg generation, ok only when the file holds one number and that generation exists.
-func readLKG(v2 string) (uint64, bool) {
-	b, err := readFile(filepath.Join(v2, "lkg"))
-	if err != nil {
-		return 0, false
-	}
-	g, err := strconv.ParseUint(strings.TrimSuffix(string(b), "\n"), 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	if st, err := os.Stat(filepath.Join(v2, fmt.Sprintf("gen-%d", g))); err != nil || !st.IsDir() {
-		return 0, false
-	}
-	return g, true
+// ErrStale: HEAD on disk is not the one the caller computed from (SL-3 C2); nothing was written. The caller rereads.
+var ErrStale = errors.New("rstore: HEAD moved since it was read")
+
+// ErrAfterCommitPoint wraps an error after HEAD was renamed (the reclaim): the new generation IS HEAD (SL-3 I4).
+var ErrAfterCommitPoint = errors.New("rstore: committed; cleanup after the commit point failed")
+
+// HeadBase is HEAD's line 2 ("factory <n>" | "gen <N> <sha>") after the same checks a writer makes: the base a caller
+// passes to Commit.
+func HeadBase(root string) (string, error) {
+	hs, err := readHeadForWrite(filepath.Join(root, "v2"))
+	return hs.line2, err
 }
 
-// Commit writes a and c as a new generation and makes it HEAD (design §7 steps 2–7). Returns the new number.
-func Commit(root string, a *Auth, c *Cfg) (uint64, error) {
+// Commit writes a and c as a new generation and makes it HEAD (design §7 steps 2–7), only if HEAD is still base
+// (SL-3 C2: compare and swap; the caller holds helper.flock across read, compute and commit). Returns the new number.
+// SL-3 keeps no lkg: after the commit only HEAD's generation remains.
+func Commit(root, base string, a *Auth, c *Cfg) (uint64, error) {
+	if err := Pair(a, c); err != nil {
+		return 0, err
+	}
 	ab, err := a.Encode()
 	if err != nil {
 		return 0, err
@@ -111,12 +113,12 @@ func Commit(root string, a *Auth, c *Cfg) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if hs.line2 != base {
+		return 0, ErrStale
+	}
 	keep := map[uint64]bool{}
 	if hs.isGen {
 		keep[hs.gen] = true
-	}
-	if g, ok := readLKG(v2); ok {
-		keep[g] = true
 	}
 	// §3: numbers only go up — HEAD's N, last_gen, every generation on disk (orphans included)
 	n := hs.gen
@@ -131,7 +133,8 @@ func Commit(root string, a *Auth, c *Cfg) (uint64, error) {
 	n++
 
 	// 2. clean what a cut commit left: .stage, HEAD.tmp, generations outside the keep set; with HEAD on a
-	// generation a leftover reset-progress too. identity/, lkg, wtxn and .t16-progress are never touched.
+	// generation a leftover reset-progress too. identity/, wtxn and .t16-progress are never touched (lkg and v1
+	// .txn are T8's to remove).
 	if err := step("clean"); err != nil {
 		return 0, err
 	}
@@ -206,31 +209,14 @@ func Commit(root string, a *Auth, c *Cfg) (uint64, error) {
 		return 0, err
 	}
 
-	// 7. reclaim every generation outside the new keep set (HEAD's, lkg's); a plain unlink (design v5, U-e)
+	// 7. reclaim every generation but the new HEAD's; a plain unlink (design v5, U-e)
 	if err := step("reclaim"); err != nil {
-		return n, err
+		return n, fmt.Errorf("%w: %w", ErrAfterCommitPoint, err)
 	}
-	keep = map[uint64]bool{n: true}
-	if g, ok := readLKG(v2); ok {
-		keep[g] = true
+	if err := reclaim(v2, map[uint64]bool{n: true}); err != nil {
+		return n, fmt.Errorf("%w: %w", ErrAfterCommitPoint, err)
 	}
-	return n, reclaim(v2, keep)
-}
-
-// SetLKG points lkg at generation g (written only when it changes; g must exist).
-func SetLKG(root string, g uint64) error {
-	v2 := filepath.Join(root, "v2")
-	if st, err := os.Stat(filepath.Join(v2, fmt.Sprintf("gen-%d", g), "MANIFEST")); err != nil || !st.Mode().IsRegular() {
-		return fmt.Errorf("rstore: lkg -> gen-%d: no such generation", g)
-	}
-	want := strconv.FormatUint(g, 10) + "\n"
-	if b, err := readFile(filepath.Join(v2, "lkg")); err == nil && string(b) == want {
-		return nil
-	}
-	if err := writeSync(filepath.Join(v2, "lkg"), []byte(want)); err != nil {
-		return err
-	}
-	return fsyncDir(v2)
+	return n, nil
 }
 
 func reclaim(v2 string, keep map[uint64]bool) error {
