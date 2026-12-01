@@ -134,7 +134,7 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | S11 暫時性失敗重來最多 2 次；持續性不重來 | `TestBootRetriesTransientStage1`、`TestBootTransientStage1Bounded`、`TestBootPersistentStage1NotRetried` | ✅ |
 | 運作中不 re-converge、不重試；判定只會變嚴、不寫承載鍵、不動 `wireless-verified` | `TestSetVerdictNoKeysKeepsWireless`、`TestSetVerdictOnlyStricter`、`TestS89NoRuntimeRetry`、`TestS89LoopFixedInterval`、`TestApplyServices` | ✅ |
 | 無線閘門：`/rom` 或 `/etc` 有 batconverge 才閘；verified 這次開機、暫存 ≤ 0 byte、雜湊相符才放行；不讀 converged / verdict | **N40** `tests/sl2/wireless-gate-255.sh`；firmware `test-wireless-gate-255.sh`（netifd setup 分派：拒絕、gate.sh 缺或沒函式都拒、teardown 不問）、`test-rc-gate-255.sh`（`/rom`）；真機 | ✅（腳本）＋✅ 真機 build 44：改檔後 `wifi up` → radio0 拒絕（retry_setup_failed）；改回 → 放行；重開後 S11 依 R 寫回、radio 恢復 |
-| netifd handler 都是 `.sh`（閘門接在 shell 分派） | — | **缺**（lint 還沒做；build 42、44 的 `lib/netifd/wireless/` 只有 mac80211.sh、morse.sh，人工確認都是 shell 且走 init_wireless_driver） |
+| netifd handler 都是 shell、source netifd-wireless.sh、走 `init_wireless_driver "$@"`（閘門接在 shell 分派） | firmware `test-wireless-handlers-255.sh`（建好的 rootfs；負向對照：ucode handler、自己分派的 handler） | ✅（build 44：mac80211.sh、morse.sh） |
 | 「關」：closed → 刪 verified → down → 讀回 → 寫 R；respawn 不起 | SL-3 動詞落地時 | —（SL-3） |
 | 源頭拒絕：v1 無線動詞 EState、不回放 v1 交易；openmanetd 寫入回 FailedPrecondition；ACL 不給 wireless 寫入、不開放 `switch_wifi_driver` | **N41** `TestSL2WirelessVerbsRefused`、`TestFinishRefusedOnLockedVerdict`；openmanetd 套件 patch 的 `internal/batman255` 測項（handler 行為真機）；firmware `test-acl-wireless-255.sh` | ✅（單元／lint）；build 44 映像含 openmanetd 套件 patch（witness）；handler 的實際回應與 v1 動詞在真機上要簽章 / 登入，這次沒在節點上呼叫 |
 | dpp 不啟動、reset 短按不觸發；rfkill / wps 在 #255 不動作 | `tests/sl2/dpp-off-255.sh`；firmware `test-wireless-buttons-255.sh`、`test-rc-button.sh` | ✅ |
@@ -147,7 +147,7 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | p5 只有 v1.6 紀錄、沒有 HEAD → factory-pending；全空 → F5 missing；殘留 `.t16-progress` 不讀 | `TestV16LayoutIsFactoryPending`、`TestNoHeadNoV16StaysMissing`、`TestStrayT16ProgressIsIgnored` | ✅ |
 | f7 / `Keep` 拿掉：寫著 f7 的 verdict 檔讀成 f5 malformed | `TestReadVerdict`、`gate-255.sh`（f7 malformed） | ✅ |
 | 開 / 改＝試用、健康才確認、未確認回舊的一份；撤銷不回 | SL-3 設計時定測項 | —（SL-3） |
-| meshled 的「無線被拒 / f5 internal」樣式 | `tests/sl2/meshled-sl2-255.sh`；真機 build 44 | ✅ 真機：f1 → LOCKED；valid 改檔被拒 → FAULT wireless-refused。⚠️ 已認領非成員的 valid 節點（mesh 依規則關）顯示 v1.6 原有的 FAULT radio-disabled，待處理 |
+| meshled 的「無線被拒 / f5 internal」樣式 | `tests/sl2/meshled-sl2-255.sh`；真機 build 44 | ✅ 真機：f1 → LOCKED；valid 改檔被拒 → FAULT wireless-refused；valid 而 mesh radio 依設計關著（非成員、R 的關電台）→ LOCKED（真機上發現原本顯示 FAULT radio-disabled，已修，`meshled-sl2-255.sh` 加案例） |
 | 重開到 up、到加入 mesh、到 app 看得到的時間 | build 44 量測 | ⚠️ 部分：47ee 下 reboot 到 ssh 39 秒、converge 在 15.1 秒；加入 mesh 與 Pi4 RTO（含 OTS）未量 |
 | `/proc` 只給非 root 看自己的程序；halow-setkey 的金鑰經 stdin | `tests/sl2/hidepid-255.sh`、`tests/sl2/setkey-argv-255.sh`；真機 build 44 | ✅ 真機：nobody 看得到 4 個程序、pid 1 讀不到（v1.6 上 166 個、讀得到）；logd、ubusd、logread、ubus 正常 |
 
