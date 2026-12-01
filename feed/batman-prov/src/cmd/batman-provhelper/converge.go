@@ -3,6 +3,8 @@ package main
 // `batman-provhelper --converge` (init batconverge, S11) and its child `--stage1 <root> <work>` (design §6.1).
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -24,6 +26,44 @@ type keyAppliers struct {
 	uci   func(ckeys.Desired) (ckeys.UCIResult, error)
 	files func(ckeys.Desired) ([]string, error)
 	log   func(string, ...any)
+	// the S11 read-back (SL-2 §6.1): the same plan, dry
+	verifyUCI   func(ckeys.Desired) (ckeys.UCIResult, error)
+	verifyFiles func(ckeys.Desired) ([]string, error)
+}
+
+// verify re-plans the carried keys of v without writing: nil only when nothing is left to write. Key names only in
+// the error, never a value.
+func (k keyAppliers) verify(v rstore.Verdict) error {
+	if k.verifyUCI == nil || k.verifyFiles == nil {
+		return errors.New("read-back not wired")
+	}
+	var a *rstore.Auth
+	var c *rstore.Cfg
+	if v.Code == rstore.Valid {
+		var err error
+		if a, c, err = k.load(); err != nil {
+			return err
+		}
+	}
+	d, err := ckeys.Compute(v.Code, a, c, k.rom)
+	if err != nil {
+		return err
+	}
+	ur, err := k.verifyUCI(d)
+	if err != nil {
+		return fmt.Errorf("read-back uci: %w", err)
+	}
+	if len(ur.Changed) > 0 {
+		return fmt.Errorf("read-back: uci still differs [%s]", strings.Join(ur.Changed, " "))
+	}
+	fc, err := k.verifyFiles(d)
+	if err != nil {
+		return fmt.Errorf("read-back files: %w", err)
+	}
+	if len(fc) > 0 {
+		return fmt.Errorf("read-back: files still differ [%s]", strings.Join(fc, " "))
+	}
+	return nil
 }
 
 // apply: uci first (the doors: dropbear password auth off, wireless secrets), then the files (root's field last).
@@ -63,6 +103,34 @@ func (k keyAppliers) apply(v rstore.Verdict) error {
 	return nil
 }
 
+func verifyWithLog(rundir string, log func(string, ...any)) func(rstore.Verdict) error {
+	k := nodeKeys(rundir)
+	k.log = log
+	return func(v rstore.Verdict) error {
+		if st := uciStagedIn("/tmp/.uci"); len(st) > 0 {
+			return fmt.Errorf("read-back: staged uci changes [%s]", strings.Join(st, " "))
+		}
+		return k.verify(v)
+	}
+}
+
+// fileSHA256: hex sha256 of a regular file (never through a symlink).
+func fileSHA256(p string) (string, error) {
+	st, err := os.Lstat(p)
+	if err != nil {
+		return "", err
+	}
+	if !st.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", p)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 func keysWithLog(rundir string, log func(string, ...any)) func(rstore.Verdict) error {
 	k := nodeKeys(rundir)
 	k.log = log
@@ -82,6 +150,10 @@ func nodeKeys(rundir string) keyAppliers {
 		uci:   func(d ckeys.Desired) (ckeys.UCIResult, error) { return ckeys.ApplyUCI(ckeys.NodeUCI, d) },
 		files: ckeys.Node.Apply,
 		log:   logf,
+		verifyUCI: func(d ckeys.Desired) (ckeys.UCIResult, error) {
+			return ckeys.ApplyUCI(ckeys.DryUCI{Inner: ckeys.NodeUCI}, d)
+		},
+		verifyFiles: ckeys.NodeDry.Apply,
 	}
 }
 
@@ -121,6 +193,9 @@ func runConverge(rundir string) int {
 		Bypass:  cmdlineBypass,
 		Log:     log,
 		Timeout: converge.DefaultTimeout,
+		Verify:  verifyWithLog(rundir, log),
+		// the file netifd reads (its uci view adds /tmp/.uci, which the read-back requires empty: uciStagedIn)
+		WirelessHash: func() (string, error) { return fileSHA256("/etc/config/wireless") },
 	}
 	v, err := converge.Boot(e)
 	if err != nil {

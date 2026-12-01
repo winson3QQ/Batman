@@ -100,13 +100,6 @@ func TestHostileFilesAreUnreadable(t *testing.T) {
 			t.Fatalf("got %+v", v)
 		}
 	})
-	t.Run("FIFO .t16-progress", func(t *testing.T) {
-		r, v2 := valid(t)
-		must(t, syscall.Mkfifo(filepath.Join(v2, ".t16-progress"), 0o600))
-		if v := stage(t, r); v.Code != F5 || v.Reason != ReasonUnreadable {
-			t.Fatalf("got %+v", v)
-		}
-	})
 	t.Run("huge generation file", func(t *testing.T) {
 		r, v2 := valid(t)
 		f, err := os.OpenFile(filepath.Join(v2, "gen-7", "auth.cbor"), os.O_WRONLY|os.O_TRUNC, 0)
@@ -168,9 +161,10 @@ func TestF5Cases(t *testing.T) {
 			s := mkGen(t, v2, 3, "factory")
 			must(t, os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", fmt.Sprintf("gen 3 %s", s)), 0o600))
 		}, live("", errors.New("chip did not answer")), ReasonIdentityLost},
-		{"v1.6 stub without HEAD", func(t *testing.T, r, v2 string) {
+		// SL-2 re-freeze 2026-12-01: no conversion any more; a prov.meta this image cannot parse (v=2) is F5 broken
+		{"too-new prov.meta without HEAD", func(t *testing.T, r, v2 string) {
 			must(t, os.WriteFile(filepath.Join(r, "prov.meta"), []byte("v=2 state=claimed gen=4 sha="+sumHex([]byte("a"))+" rm=1\n"), 0o600))
-		}, live(testID, nil), ReasonConversionBroken},
+		}, live(testID, nil), ReasonBroken},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

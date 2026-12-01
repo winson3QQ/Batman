@@ -63,6 +63,11 @@ type Env struct {
 	// wireless must go down, not be reloaded (security re-review r3 B MINOR-5).
 	Services func(v rstore.Verdict, keysOK bool)
 	Timeout  time.Duration
+	// Verify is the read-back of the carried keys of v (SL-2 §6.1): re-plan, nil = nothing left to write. nil field =
+	// no read-back (tests of the older behaviour only).
+	Verify func(v rstore.Verdict) error
+	// WirelessHash is the sha256 (hex) of /etc/config/wireless, recorded in RUNDIR/wireless-verified (SL-2 §6.1).
+	WirelessHash func() (string, error)
 }
 
 func internal() rstore.Verdict { return rstore.Verdict{Code: rstore.F5, Reason: ReasonInternal} }
@@ -80,6 +85,10 @@ func boot(e Env) (rstore.Verdict, bool, error) {
 		e.Log("RUNDIR unusable, nothing written (gate stays closed): %v", err)
 		return internal(), false, err
 	}
+	if err := os.Remove(filepath.Join(e.RunDir, VerifiedFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		e.Log("old %s: %v", VerifiedFile, err)
+		return internal(), false, err
+	}
 	v := readR(e)
 	if err := writeVerdict(e, v); err != nil {
 		return internal(), false, err
@@ -92,7 +101,55 @@ func boot(e Env) (rstore.Verdict, bool, error) {
 			return v, keysOK, err
 		}
 	}
+	if keysOK {
+		var ok bool
+		if v, ok = readBack(e, v); !ok {
+			keysOK = false
+		}
+		if err := writeVerdict(e, v); err != nil {
+			return v, keysOK, err
+		}
+	}
 	return v, keysOK, writeAtomic(e.RunDir, "converged", e.BootID()+"\n")
+}
+
+// VerifiedFile: RUNDIR/wireless-verified "<boot_id> <sha256 of /etc/config/wireless>\n" (SL-2 §6.1). Written only
+// after the read-back of the final verdict's carried keys passed and the file did not change during it; read by the
+// wireless gate (rom netifd-wireless.sh), joinwatch and autocommit. Absent = the wireless stays down this boot.
+const VerifiedFile = "wireless-verified"
+
+// readBack re-plans v (nothing left to write = verified) and records the wireless file hash. A failed read-back of a
+// valid verdict locks down and verifies the locked plan once; ok is false when nothing could be verified.
+func readBack(e Env, v rstore.Verdict) (rstore.Verdict, bool) {
+	if e.Verify == nil || e.WirelessHash == nil {
+		e.Log("no read-back wired: %s not written", VerifiedFile)
+		return v, false
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		h1, herr := e.WirelessHash()
+		err := e.Verify(v)
+		h2, herr2 := e.WirelessHash()
+		switch {
+		case err == nil && herr == nil && herr2 == nil && h1 == h2 && h1 != "":
+			if werr := writeAtomic(e.RunDir, VerifiedFile, e.BootID()+" "+h1+"\n"); werr != nil {
+				e.Log("%s: %v", VerifiedFile, werr)
+				return v, false
+			}
+			return v, true
+		case err == nil:
+			e.Log("read-back of %s passed but the wireless file changed or could not be hashed: not verified", v.Code)
+			return v, false
+		}
+		e.Log("read-back of %s failed: %v", v.Code, err)
+		if v.Code == rstore.F5 && v.Reason == ReasonInternal {
+			return v, false
+		}
+		var ok bool
+		if v, ok = lockDown(e); !ok {
+			return v, false
+		}
+	}
+	return v, false
 }
 
 // Reconverge applies v after a commit or a retry (design §6.1): remove `converged` → keys → verdict → `converged`.
@@ -150,7 +207,15 @@ func readR(e Env) rstore.Verdict {
 		os.RemoveAll(filepath.Join(e.RunDir, WorkDir))
 		return internal()
 	}
-	v := readInto(e, work)
+	var v rstore.Verdict
+	for try := 0; try < Stage1Tries; try++ {
+		var transient bool
+		v, transient = readInto(e, work)
+		if !transient {
+			break
+		}
+		e.Log("stage 1 try %d of %d failed (timeout / crash)", try+1, Stage1Tries)
+	}
 	old := filepath.Join(e.RunDir, WorkDir)
 	if err := os.RemoveAll(old); err != nil {
 		e.Log("old working copy: %v", err)
@@ -169,23 +234,28 @@ func readR(e Env) rstore.Verdict {
 	return v
 }
 
-// readInto mounts p5 in a private directory, runs stage 1 in the child with the time limit, and unmounts.
-func readInto(e Env, work string) rstore.Verdict {
+// Stage1Tries: a stage-1 timeout or crash is tried again inside S11, at most twice more (SL-2 §6.1); a verdict the
+// reader gives (unreadable, broken, too new …) is not.
+const Stage1Tries = 3
+
+// readInto mounts p5 in a private directory, runs stage 1 in the child with the time limit, and unmounts. transient:
+// the child timed out or crashed (worth another try).
+func readInto(e Env, work string) (rstore.Verdict, bool) {
 	// a p5.* mount point stays only when its unmount failed (a stage-1 child stuck in the kernel on a failing card):
 	// no second mount and child on top of it (security re-review r3 A m4) — internal, retried with the backoff
 	if left, _ := filepath.Glob(filepath.Join(e.RunDir, "p5.*")); len(left) > 0 {
 		e.Log("p5 still mounted at %s from an earlier stage 1: not mounted again", left[0])
-		return internal()
+		return internal(), false
 	}
 	mp, err := os.MkdirTemp(e.RunDir, "p5.")
 	if err != nil {
 		e.Log("mount point: %v", err)
-		return internal()
+		return internal(), false
 	}
 	if err := e.Mount(mp); err != nil {
 		os.Remove(mp)
 		e.Log("p5 mount failed: %v", err)
-		return rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonUnreadable}
+		return rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonUnreadable}, false
 	}
 	t := e.Timeout
 	if t <= 0 {
@@ -204,9 +274,9 @@ func readInto(e Env, work string) rstore.Verdict {
 	}
 	if err != nil {
 		e.Log("stage 1 failed: %v", err)
-		return internal()
+		return internal(), true
 	}
-	return v
+	return v, false
 }
 
 // ResetPendingFile is the RUNDIR fact for the S89 stage 2 (design §5.2): present = T8 / TF is finishing, wait.

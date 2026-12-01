@@ -20,10 +20,15 @@ import (
 type Files struct {
 	Root     string
 	UID, GID int
+	// Dry: report what would change, write nothing (the S11 read-back, SL-2 §6.1).
+	Dry bool
 }
 
 // Node is the real tree.
 var Node = Files{Root: "/", UID: 0, GID: 0}
+
+// NodeDry is the real tree for the S11 read-back: reports, never writes (SL-2 §6.1).
+var NodeDry = Files{Root: "/", UID: 0, GID: 0, Dry: true}
 
 const (
 	pShadow   = "etc/shadow"
@@ -73,6 +78,9 @@ func (f Files) put(rel string, want []byte) (bool, error) {
 	if ok && bytes.Equal(cur, want) {
 		return false, nil
 	}
+	if f.Dry {
+		return true, nil
+	}
 	p := f.p(rel)
 	t, err := os.CreateTemp(filepath.Dir(p), ".ck-"+filepath.Base(p)+".")
 	if err != nil {
@@ -114,6 +122,9 @@ func (f Files) secure(rel string) (bool, error) {
 	}
 	s, ok := st.Sys().(*syscall.Stat_t)
 	changed := false
+	if f.Dry {
+		return !ok || int(s.Uid) != f.UID || int(s.Gid) != f.GID || st.Mode().Perm() != 0o600, nil
+	}
 	if !ok || int(s.Uid) != f.UID || int(s.Gid) != f.GID {
 		if err := os.Lchown(p, f.UID, f.GID); err != nil {
 			return false, err

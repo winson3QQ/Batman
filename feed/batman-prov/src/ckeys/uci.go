@@ -179,14 +179,15 @@ func wireless(p *uciPlan, d Desired) {
 	seen := map[string]bool{}
 	meshDev := map[string]bool{}
 	meshIfaces := 0
+	apNamed := false
 	for _, s := range p.sections("wireless", "wifi-iface") {
 		mode, _ := p.get(s + ".mode")
 		dev, _ := p.get(s + ".device")
 		if p.stop("wireless") {
 			return
 		}
-		if mode != "mesh" && mode != "ap" {
-			continue // client / monitor interfaces: not carried keys
+		if mode == "sta" {
+			continue // the field uplink: not a carried key (design §6), left as it is
 		}
 		if typ, _ := p.get("wireless." + dev); !reDev.MatchString(dev) || typ != "wifi-device" {
 			if p.stop("wireless") {
@@ -206,17 +207,24 @@ func wireless(p *uciPlan, d Desired) {
 			seen[dev] = true
 			devs = append(devs, dev)
 		}
-		switch mode {
-		case "mesh":
+		// allowlist (SL-2 §6.1): every non-sta interface is off and without secrets unless R names it — R names one
+		// mesh interface (the first) and one AP (the first on a non-HaLow radio; morse.sh adds an AP to a new morse
+		// section, which R never names)
+		switch {
+		case mode == "mesh" && meshIfaces == 0:
 			meshIfaces++
 			meshDev[dev] = true
 			if haveMesh {
 				p.set(s+".key", d.Mesh.Key)
 				p.set(s+".mesh_id", d.Mesh.ID)
+				p.set(s+".encryption", "sae")
+				p.del(s + ".disabled")
 			} else {
 				delSecrets(p, s)
+				p.set(s+".disabled", "1")
 			}
-		case "ap":
+		case mode == "ap" && !apNamed && radioType(p, dev) != "morse":
+			apNamed = true
 			if haveAP {
 				p.set(s+".ssid", d.AP.SSID)
 				p.set(s+".key", d.AP.Key)
@@ -226,6 +234,9 @@ func wireless(p *uciPlan, d Desired) {
 				delSecrets(p, s)
 				p.set(s+".disabled", "1")
 			}
+		default:
+			delSecrets(p, s)
+			p.set(s+".disabled", "1")
 		}
 	}
 	if haveMesh && meshIfaces == 0 && !p.stop("wireless") {
@@ -252,6 +263,12 @@ func wireless(p *uciPlan, d Desired) {
 			}
 		}
 	}
+}
+
+// radioType: the wifi-device's type option ("morse", "mac80211"); "" when unset or unreadable.
+func radioType(p *uciPlan, dev string) string {
+	t, _ := p.get("wireless." + dev + ".type")
+	return t
 }
 
 // secretOpts: every option of a wifi-iface that can hold a secret (netifd's wifi scripts: key, sae_password, the
@@ -324,6 +341,15 @@ type RealUCI struct {
 	Timeout time.Duration
 }
 
+// DryUCI reads through Inner and never runs a batch (the S11 read-back, SL-2 §6.1): a batch it is handed means the
+// plan was not empty.
+type DryUCI struct{ Inner UCI }
+
+func (d DryUCI) Get(k string) (string, bool, error) { return d.Inner.Get(k) }
+
+// Batch never runs the script (it holds secrets) and never echoes it.
+func (d DryUCI) Batch(string) error { return errors.New("ckeys: read-back: plan not empty") }
+
 // NodeUCI is the node's uci.
 var NodeUCI = RealUCI{Bin: "/sbin/uci", Env: []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}, Timeout: 30 * time.Second}
 
@@ -349,10 +375,12 @@ func (r RealUCI) run(stdin []byte, args ...string) ([]byte, []byte, int, error) 
 	return out.Bytes(), errb.Bytes(), 0, nil
 }
 
-// uciNotFound is the one message uci gives for a missing option, section or config (47ee 2026-12-01). A config it
-// cannot parse is rc 1 too, with "uci: Parse error ..." (security re-review r3 B MINOR-3), so Get runs WITHOUT -q
-// and tells them apart. The message is never put in an error (it could quote the file).
-const uciNotFound = "uci: Entry not found"
+// uciNotFound is the one message uci gives for a missing option, section or config. uci prefixes every message with
+// argv[0] as invoked (cli.c:686): "/sbin/uci: Entry not found" on the node, "uci: Entry not found" from a shell (N43
+// golden, recorded from the image's uci under qemu: testdata/uci-contract-golden.tsv). A config it cannot parse is
+// rc 1 too, with "<argv0>: Parse error ...", so Get runs WITHOUT -q and tells them apart. The message is never put in
+// an error (it could quote the file).
+const uciNotFound = ": Entry not found"
 
 // Get: uci prints the value and a newline; rc 1 with "Entry not found" is missing; any other failure is an error.
 func (r RealUCI) Get(k string) (string, bool, error) {
@@ -360,12 +388,22 @@ func (r RealUCI) Get(k string) (string, bool, error) {
 	switch {
 	case err != nil:
 		return "", false, err
-	case rc == 1 && strings.TrimSpace(string(stderr)) == uciNotFound:
+	case rc == 1 && isNotFound(string(stderr)):
 		return "", false, nil
 	case rc != 0:
 		return "", false, fmt.Errorf("uci get %s: rc %d (not %q)", k, rc, uciNotFound)
 	}
 	return strings.TrimSuffix(string(out), "\n"), true, nil
+}
+
+// isNotFound: exactly one line "<argv0>: Entry not found" (argv0 without spaces).
+func isNotFound(stderr string) bool {
+	l := strings.TrimSuffix(stderr, "\n")
+	if strings.Contains(l, "\n") || !strings.HasSuffix(l, uciNotFound) {
+		return false
+	}
+	a0 := strings.TrimSuffix(l, uciNotFound)
+	return a0 != "" && !strings.ContainsAny(a0, " \t:")
 }
 
 // Batch never echoes the script (it holds secrets) in its error.

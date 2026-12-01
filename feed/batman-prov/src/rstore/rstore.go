@@ -100,27 +100,19 @@ func absent(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 // identity); it is consulted only for a valid generation.
 func Stage1(root string, liveID func() (string, error)) Verdict {
 	v2 := filepath.Join(root, "v2")
-	resume := false
-	if _, err := readFile(filepath.Join(v2, ".t16-progress")); err == nil {
-		resume = true
-	} else if !absent(err) {
-		return f5(ReasonUnreadable)
-	}
 	h, err := readFile(filepath.Join(v2, "HEAD"))
 	if err != nil {
 		if !absent(err) {
 			return f5(ReasonUnreadable)
 		}
-		v := noHead(root)
-		v.ResumeT16 = resume && v.Code == F7
-		return v
+		return noHead(root)
 	}
-	v := parseHead(v2, h, liveID)
-	v.ResumeT16 = resume && v.Code == Valid
-	return v
+	return parseHead(v2, h, liveID)
 }
 
-// noHead: no /v2/HEAD. A valid v1.6 layout is F7 (conversion); the v=2 stub without HEAD is a broken conversion.
+// noHead: no /v2/HEAD. A v1.6 record on p5 is factory-pending and is never read for state (SL-2 re-freeze
+// 2026-12-01: the v1.6 conversion is dropped; stage 2 still checks the p6 witness). Nothing at all stays F5 missing
+// (F2: wiping p5 must not make a node claimable); an unreadable or malformed prov.meta is F5 too.
 func noHead(root string) Verdict {
 	m, err := readFile(filepath.Join(root, "prov.meta"))
 	if err != nil {
@@ -130,12 +122,9 @@ func noHead(root string) Verdict {
 		return f5(ReasonUnreadable)
 	}
 	if _, perr := provstore.ParseMeta(m); perr != nil {
-		if errors.Is(perr, provstore.ErrTooNew) {
-			return f5(ReasonConversionBroken)
-		}
 		return f5(ReasonBroken)
 	}
-	return Verdict{Code: F7}
+	return Verdict{Code: FactoryPending}
 }
 
 func parseHead(v2 string, h []byte, liveID func() (string, error)) Verdict {
