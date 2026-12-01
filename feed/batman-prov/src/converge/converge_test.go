@@ -192,36 +192,6 @@ func TestBootResetPendingMarker(t *testing.T) {
 	}
 }
 
-// Design §6.1: the helper retries a failed converge (f5 internal) every 60 s. The retry reads R again like a boot,
-// but `converged` from the failed attempt must be gone first: Boot writes the verdict before the keys, and a gate
-// seeing the old `converged` with the new verdict would open before the keys are applied.
-func TestRetryRemovesConvergedFirst(t *testing.T) {
-	rd, r := rundir(t), &rec{}
-	e := env(t, rd, r, func(context.Context, string, string) (rstore.Verdict, error) {
-		return rstore.Verdict{}, errors.New("crash")
-	})
-	if _, err := Boot(e); err != nil {
-		t.Fatal(err)
-	}
-	if got := readf(t, filepath.Join(rd, "verdict")); got != "v1 "+bid+" f5 internal\n" {
-		t.Fatalf("setup: %q", got)
-	}
-	e.Stage1 = fixed(rstore.Verdict{Code: rstore.Valid, Gen: 2})
-	e.Keys = func(v rstore.Verdict) error {
-		if _, err := os.Lstat(filepath.Join(rd, "converged")); err == nil {
-			t.Errorf("converged present while the retry applies keys for %s", v.Code)
-		}
-		return nil
-	}
-	v, err := Retry(e)
-	if err != nil || v.Code != rstore.Valid {
-		t.Fatalf("%+v %v", v, err)
-	}
-	if got := readf(t, filepath.Join(rd, "converged")); got != bid+"\n" {
-		t.Fatalf("converged %q", got)
-	}
-}
-
 // N4b / S-bypass (design-v7 lifecycle: `batman_bypass=1` -> R neither read nor written, locked, mesh down; only a
 // bench rom has the lab keys): converge does not mount p5, does not run stage 1, writes f5 bypass, applies the
 // locked keys, leaves no working copy.
@@ -284,46 +254,11 @@ func TestBootCreatesMissingRunDir(t *testing.T) {
 	if _, err := os.Lstat(rd2); err == nil {
 		t.Fatal("something was created under a world-writable parent")
 	}
-	// Reconverge too
+	// SetVerdict (runtime) never creates RUNDIR: no S11 this boot = nothing to change, fail-closed
 	parent3 := t.TempDir()
 	rd3 := filepath.Join(parent3, "batman")
-	if err := Reconverge(env(t, rd3, &rec{}, fixed(rstore.Verdict{Code: rstore.Valid})), rstore.Verdict{Code: "f1"}); err != nil {
-		t.Fatalf("reconverge with a missing RUNDIR: %v", err)
-	}
-}
-
-// Security review #455 S4 / S6, design §6.1 "re-converge ... reload / start / stop 受影響的服務": after a re-converge
-// or a successful retry the services follow the new verdict (Services runs once converged is back, with the final
-// verdict — f5 internal after a lock-down). The S11 boot leaves that to rcS (no Services call).
-func TestServicesFollowReconverge(t *testing.T) {
-	rd, r := rundir(t), &rec{}
-	var seen []string
-	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
-	e.Services = func(v rstore.Verdict, _ bool) {
-		if _, err := os.Stat(filepath.Join(rd, "converged")); err != nil {
-			t.Errorf("services ran before converged was written")
-		}
-		seen = append(seen, v.Code+":"+v.Reason)
-	}
-	if _, err := Boot(e); err != nil {
-		t.Fatal(err)
-	}
-	if len(seen) != 0 {
-		t.Fatalf("Boot (S11) touched services: %v", seen)
-	}
-	Reconverge(e, rstore.Verdict{Code: rstore.F5, Reason: "factory-untrusted"})
-	e.Keys = func(v rstore.Verdict) error {
-		if v.Code == rstore.Valid {
-			return errors.New("uci")
-		}
-		return nil
-	}
-	Reconverge(e, rstore.Verdict{Code: rstore.Valid})
-	e.Keys = func(rstore.Verdict) error { return nil }
-	e.Stage1 = fixed(rstore.Verdict{Code: "f7"})
-	Retry(e)
-	if strings.Join(seen, ",") != "f5:factory-untrusted,f5:internal,f7:" {
-		t.Fatalf("services saw %v", seen)
+	if err := SetVerdict(env(t, rd3, &rec{}, fixed(rstore.Verdict{Code: rstore.Valid})), rstore.Verdict{Code: rstore.F5, Reason: "factory-untrusted"}); err == nil {
+		t.Fatal("SetVerdict with a missing RUNDIR accepted")
 	}
 }
 
@@ -513,58 +448,6 @@ func TestBootRefusesUnsafeRunDir(t *testing.T) {
 	}
 }
 
-// N28 (contract half): during re-converge `converged` does not exist; afterwards verdict and converged are back.
-func TestReconvergeRemovesConvergedFirst(t *testing.T) {
-	rd, r := rundir(t), &rec{}
-	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
-	if _, err := Boot(e); err != nil {
-		t.Fatal(err)
-	}
-	e.Keys = func(v rstore.Verdict) error {
-		if _, err := os.Lstat(filepath.Join(rd, "converged")); err == nil {
-			t.Errorf("converged still present while keys change")
-		}
-		return nil
-	}
-	if err := Reconverge(e, rstore.Verdict{Code: rstore.Valid, Gen: 1}); err != nil {
-		t.Fatal(err)
-	}
-	if got := readf(t, filepath.Join(rd, "verdict")); got != "v1 "+bid+" valid\n" {
-		t.Fatalf("verdict [%q]", got)
-	}
-	if got := readf(t, filepath.Join(rd, "converged")); got != bid+"\n" {
-		t.Fatalf("converged [%q]", got)
-	}
-}
-
-func TestReconvergeKeysFailEndsF5Internal(t *testing.T) {
-	rd, r := rundir(t), &rec{}
-	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.Valid}))
-	if _, err := Boot(e); err != nil {
-		t.Fatal(err)
-	}
-	var seen []string
-	e.Keys = func(v rstore.Verdict) error {
-		seen = append(seen, v.Code+":"+v.Reason)
-		if v.Code == rstore.Valid {
-			return errors.New("boom")
-		}
-		return nil
-	}
-	if err := Reconverge(e, rstore.Verdict{Code: rstore.Valid, Gen: 3}); err == nil {
-		t.Fatal("want error")
-	}
-	if strings.Join(seen, ",") != "valid:,f5:internal" {
-		t.Fatalf("keys %v", seen)
-	}
-	if got := readf(t, filepath.Join(rd, "verdict")); got != "v1 "+bid+" f5 internal\n" {
-		t.Fatalf("verdict [%q]", got)
-	}
-	if got := readf(t, filepath.Join(rd, "converged")); got != bid+"\n" {
-		t.Fatalf("converged [%q]", got)
-	}
-}
-
 // Readers (§12): missing, other boot, malformed, symlink → f5.
 func TestReadVerdict(t *testing.T) {
 	rd := rundir(t)
@@ -675,29 +558,6 @@ func TestHelperChild(t *testing.T) {
 	os.Exit(0)
 }
 
-// Security re-review r3 (#455 B MINOR-5): when the lock-down itself fails (the same cause as the failed valid apply,
-// e.g. ENOSPC), uci may still hold the wireless a valid batch committed — Services is told (keysOK=false) so the
-// wireless goes down instead of being reloaded. A lock-down that worked says keysOK=true.
-func TestServicesToldWhenLockDownFails(t *testing.T) {
-	rd, r := rundir(t), &rec{}
-	var seen []string
-	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
-	e.Services = func(v rstore.Verdict, ok bool) { seen = append(seen, fmt.Sprintf("%s:%s:%v", v.Code, v.Reason, ok)) }
-	e.Keys = func(rstore.Verdict) error { return errors.New("enospc") }
-	Reconverge(e, rstore.Verdict{Code: rstore.Valid})
-	Retry(e)
-	e.Keys = func(v rstore.Verdict) error {
-		if v.Code == rstore.Valid {
-			return errors.New("files")
-		}
-		return nil
-	}
-	Reconverge(e, rstore.Verdict{Code: rstore.Valid})
-	if got := strings.Join(seen, ","); got != "f5:internal:false,f5:internal:false,f5:internal:true" {
-		t.Fatalf("services saw %s", got)
-	}
-}
-
 // Security re-review r3 (#455 A m4): a mount point left by an unmount that failed means an earlier stage 1 still holds
 // p5; the retry does not mount and start another child on top of it (they would pile up every round).
 func TestNoSecondMountWhileOneIsLeft(t *testing.T) {
@@ -706,7 +566,7 @@ func TestNoSecondMountWhileOneIsLeft(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(rd, "p5.left"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	v, _ := Retry(e)
+	v, _ := Boot(e)
 	for _, c := range r.calls {
 		if c == "mount" {
 			t.Fatalf("mounted again over a left mount point: %v", r.calls)
@@ -714,5 +574,60 @@ func TestNoSecondMountWhileOneIsLeft(t *testing.T) {
 	}
 	if v.Code != rstore.F5 || v.Reason != ReasonInternal {
 		t.Fatalf("verdict %s %s, want f5 internal (retried)", v.Code, v.Reason)
+	}
+}
+
+// SL-2 re-freeze 2026-12-01 (design §6.1): at runtime the verdict only gets stricter (stage 2: factory-pending -> f1 /
+// f5) and pending / f1 / f5 carry the same keys, so SetVerdict writes no keys and leaves wireless-verified alone:
+// remove converged -> verdict -> converged -> the services follow. A verdict that is not stricter is refused.
+func TestSetVerdictNoKeysKeepsWireless(t *testing.T) {
+	rd, r := rundir(t), &rec{}
+	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
+	e.Verify = func(rstore.Verdict) error { return nil }
+	e.WirelessHash = func() (string, error) { return "aa11", nil }
+	if _, err := Boot(e); err != nil {
+		t.Fatal(err)
+	}
+	before := readf(t, filepath.Join(rd, VerifiedFile))
+	var seen []string
+	e.Keys = func(v rstore.Verdict) error { t.Errorf("keys written at runtime for %s", v.Code); return nil }
+	e.Services = func(v rstore.Verdict, _ bool) {
+		if _, err := os.Stat(filepath.Join(rd, "converged")); err != nil {
+			t.Error("services ran before converged was written")
+		}
+		seen = append(seen, v.Code+":"+v.Reason)
+	}
+	for _, v := range []rstore.Verdict{{Code: F1}, {Code: rstore.F5, Reason: "factory-untrusted"}} {
+		if err := SetVerdict(e, v); err != nil {
+			t.Fatalf("%s: %v", v.Code, err)
+		}
+	}
+	if strings.Join(seen, ",") != "f1:,f5:factory-untrusted" {
+		t.Fatalf("services saw %v", seen)
+	}
+	if got := readf(t, filepath.Join(rd, "verdict")); got != "v1 "+bid+" f5 factory-untrusted\n" {
+		t.Fatalf("verdict %q", got)
+	}
+	if got := readf(t, filepath.Join(rd, "converged")); got != bid+"\n" {
+		t.Fatalf("converged %q", got)
+	}
+	if after := readf(t, filepath.Join(rd, VerifiedFile)); after != before {
+		t.Fatalf("wireless-verified changed: %q -> %q", before, after)
+	}
+}
+
+func TestSetVerdictOnlyStricter(t *testing.T) {
+	rd, r := rundir(t), &rec{}
+	e := env(t, rd, r, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
+	if _, err := Boot(e); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []rstore.Verdict{{Code: rstore.Valid}, {Code: rstore.FactoryPending}} {
+		if err := SetVerdict(e, v); err == nil {
+			t.Fatalf("runtime verdict %s accepted: verdicts only get stricter", v.Code)
+		}
+	}
+	if got := readf(t, filepath.Join(rd, "verdict")); got != "v1 "+bid+" factory-pending\n" {
+		t.Fatalf("verdict changed by a refused SetVerdict: %q", got)
 	}
 }

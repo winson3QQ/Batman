@@ -5,7 +5,6 @@ package main
 // Written before the code (TDD, owner 2026-11-30).
 
 import (
-	"batman-prov/converge"
 	"errors"
 	"io/fs"
 	"os"
@@ -19,7 +18,6 @@ import (
 
 type s89rec struct {
 	reconv  []string
-	retries int
 	started []string
 }
 
@@ -30,11 +28,10 @@ func deps(code, reason string, r *s89rec) s89Deps {
 		p6Mounted:    func() bool { return true },
 		crit:         func() bool { return false },
 		provState:    func() ([]byte, error) { return nil, fs.ErrNotExist },
-		reconverge: func(v rstore.Verdict) error {
+		setVerdict: func(v rstore.Verdict) error {
 			r.reconv = append(r.reconv, v.Code+":"+v.Reason)
 			return nil
 		},
-		retry:     func() (rstore.Verdict, error) { r.retries++; return rstore.Verdict{Code: rstore.Valid}, nil },
 		guardians: func(c string) []string { return []string{"batman-payload-ots"} },
 		start:     func(n string) error { r.started = append(r.started, n); return nil },
 		log:       func(string, ...any) {},
@@ -75,20 +72,20 @@ func TestS89PendingWaits(t *testing.T) {
 	}
 }
 
-func TestS89F5InternalRetries(t *testing.T) {
-	r := &s89rec{}
-	if done := s89Step(deps("f5", "internal", r)); done || r.retries != 1 {
-		t.Fatalf("done=%v %+v", done, r)
-	}
-	// any other F5 is final: no retry, no guardians
-	r = &s89rec{}
-	if done := s89Step(deps("f5", "broken", r)); !done || r.retries != 0 || len(r.started) != 0 {
-		t.Fatalf("f5 broken: done=%v %+v", done, r)
+// SL-2 re-freeze 2026-12-01 (design §6.1): no runtime retry of a failed converge — the node stays locked this boot;
+// joinwatch's automatic reboot (bounded) brings the next S11. Any f5, and a converge that wrote no usable verdict this
+// boot, is final for S89: nothing re-applied, no guardians.
+func TestS89NoRuntimeRetry(t *testing.T) {
+	for _, reason := range []string{"internal", "broken", "no-verdict", "stale", "malformed", "not-converged"} {
+		r := &s89rec{}
+		if done := s89Step(deps("f5", reason, r)); !done || len(r.reconv) != 0 || len(r.started) != 0 {
+			t.Fatalf("f5 %s: done=%v %+v", reason, done, r)
+		}
 	}
 }
 
 func TestS89ValidStartsGuardians(t *testing.T) {
-	for _, c := range []string{"valid", "f7"} {
+	for _, c := range []string{"valid"} {
 		r := &s89rec{}
 		if done := s89Step(deps(c, "", r)); !done || strings.Join(r.started, ",") != "batman-payload-ots" {
 			t.Fatalf("%s: done=%v %+v", c, done, r)
@@ -100,26 +97,6 @@ func TestS89ValidStartsGuardians(t *testing.T) {
 	d.start = func(string) error { return errors.New("gate refused") }
 	if !s89Step(d) {
 		t.Fatal("a failed guardian start must not loop forever")
-	}
-}
-
-// Code review #455 F2 / design §6.1: a converge that wrote no verdict this boot (missing, another boot's, malformed)
-// is a failed converge: retried every 60 s like f5 internal.
-func TestS89RetriesWhenNoVerdict(t *testing.T) {
-	for _, reason := range []string{"no-verdict", "stale", "malformed"} {
-		r := &s89rec{}
-		if done := s89Step(deps("f5", reason, r)); done || r.retries != 1 {
-			t.Fatalf("%s: done=%v %+v", reason, done, r)
-		}
-	}
-}
-
-// Security re-review #455 (B MINOR-5): a verdict without this boot's converged (Boot failed after the verdict) is a
-// converge that did not finish: retried like f5 internal, not a boot with every gate closed.
-func TestS89RetriesWhenNotConverged(t *testing.T) {
-	r := &s89rec{}
-	if done := s89Step(deps("f5", "not-converged", r)); done || r.retries != 1 {
-		t.Fatalf("done=%v %+v", done, r)
 	}
 }
 
@@ -150,7 +127,7 @@ func TestNodeWiringReadsSettled(t *testing.T) {
 		t.Fatalf("settled R2Verdict reads %s", c)
 	}
 	if nodeS89Env(rd).Services == nil {
-		t.Fatal("S89 converge env without Services: services would not follow a re-converge")
+		t.Fatal("S89 converge env without Services: services would not follow a verdict change")
 	}
 }
 
@@ -162,10 +139,9 @@ func TestApplyServices(t *testing.T) {
 	enabled := map[string]bool{"dropbear": true, "uhttpd": true, "rpcd": true, "dockerd": true, "batman-payload-ots": true}
 	applyServices([]string{"dropbear", "uhttpd", "rpcd", "openmanetd", "dockerd", "batman-payload-ots"},
 		func(n string) bool { return allowed[n] }, func(n string) bool { return enabled[n] },
-		func(n, a string) { acts = append(acts, n+":"+a) }, func() { acts = append(acts, "wifi:reload") })
-	// security re-review #455 (B MINOR-6): the radios follow the re-converged wireless first (no hostapd left on an
-	// old key, no valid node waiting for a reboot to come on the air)
-	want := "wifi:reload,dropbear:start,uhttpd:stop,rpcd:stop,dockerd:stop,batman-payload-ots:stop"
+		func(n, a string) { acts = append(acts, n+":"+a) })
+	// SL-2 re-freeze 2026-12-01: the runtime never touches the wireless (no reload / down); only the gated services
+	want := "dropbear:start,uhttpd:stop,rpcd:stop,dockerd:stop,batman-payload-ots:stop"
 	if strings.Join(acts, ",") != want {
 		t.Fatalf("got %v want %s", acts, want)
 	}
@@ -174,7 +150,7 @@ func TestApplyServices(t *testing.T) {
 func TestS89NothingElse(t *testing.T) {
 	for _, c := range []string{"f1", "f5", "malformed"} {
 		r := &s89rec{}
-		if done := s89Step(deps(c, "x", r)); !done || len(r.reconv) != 0 || len(r.started) != 0 || r.retries != 0 {
+		if done := s89Step(deps(c, "x", r)); !done || len(r.reconv) != 0 || len(r.started) != 0 {
 			t.Fatalf("%s: %+v", c, r)
 		}
 	}
@@ -184,16 +160,9 @@ func TestS89NothingElse(t *testing.T) {
 func TestS89ReconvergeFailureRetries(t *testing.T) {
 	r := &s89rec{}
 	d := deps("factory-pending", "", r)
-	d.reconverge = func(rstore.Verdict) error { return errors.New("uci") }
+	d.setVerdict = func(rstore.Verdict) error { return errors.New("rundir") }
 	if s89Step(d) {
-		t.Fatal("done after a failed re-converge")
-	}
-}
-
-// Security re-review r3 (#455 B MINOR-5): a failed lock-down takes the wireless down; otherwise it is reloaded.
-func TestWifiActionAfterLockDown(t *testing.T) {
-	if wifiAction(true) != "reload" || wifiAction(false) != "down" {
-		t.Fatalf("wifiAction: keys applied -> %s, lock-down failed -> %s", wifiAction(true), wifiAction(false))
+		t.Fatal("done after a failed verdict change")
 	}
 }
 
@@ -233,38 +202,21 @@ func TestFileNodeIDSafeRead(t *testing.T) {
 	}
 }
 
-// Security re-review r3 (#455 A m4): a converge retry that keeps failing for the same lasting cause backs off (60 s
-// doubling to an hour) instead of re-applying and locking down the overlay every minute; once the verdict is not a
-// retried one, rounds are 60 s again.
-func TestS89BacksOffAPersistentFailure(t *testing.T) {
+// The S89 loop: one round every 60 s while stage 2 waits, then done (no backoff any more: nothing is retried).
+func TestS89LoopFixedInterval(t *testing.T) {
 	var waits []time.Duration
-	code, reason := rstore.F5, converge.ReasonInternal
-	d := s89Deps{
-		verdict: func() (string, string) { return code, reason },
-		retry: func() (rstore.Verdict, error) {
-			return rstore.Verdict{Code: rstore.F5, Reason: converge.ReasonInternal}, nil
-		},
-		log:          func(string, ...any) {},
-		resetPending: func() bool { return false }, p6Mounted: func() bool { return false }, crit: func() bool { return false },
-		provState: func() ([]byte, error) { return nil, os.ErrNotExist },
-		guardians: func(string) []string { return nil },
-	}
+	code := rstore.FactoryPending
+	r := &s89rec{}
+	d := deps(code, "", r)
+	d.p6Mounted = func() bool { return false }
+	d.verdict = func() (string, string) { return code, "" }
 	runS89Loop(d, func(w time.Duration) {
 		waits = append(waits, w)
-		switch len(waits) {
-		case 9:
-			code, reason = rstore.FactoryPending, "" // stage 2 pending (p6 not mounted): plain rounds
-		case 11:
-			code, reason = rstore.Valid, ""
+		if len(waits) == 2 {
+			code = rstore.Valid
 		}
 	})
-	want := []time.Duration{60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 60, 60}
-	if len(waits) != len(want) {
+	if len(waits) != 2 || waits[0] != time.Minute || waits[1] != time.Minute {
 		t.Fatalf("waits %v", waits)
-	}
-	for i := range want {
-		if waits[i] != want[i]*time.Second {
-			t.Fatalf("waits %v, want %v (s)", waits, want)
-		}
 	}
 }

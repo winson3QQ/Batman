@@ -152,33 +152,6 @@ func readBack(e Env, v rstore.Verdict) (rstore.Verdict, bool) {
 	return v, false
 }
 
-// Reconverge applies v after a commit or a retry (design §6.1): remove `converged` → keys → verdict → `converged`.
-// A failed apply locks down and ends `f5 internal` (converged written again, the gate closes on the verdict).
-func Reconverge(e Env, v rstore.Verdict) error {
-	if err := ensureRunDir(e.RunDir); err != nil {
-		return err
-	}
-	if err := os.Remove(filepath.Join(e.RunDir, "converged")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	var kerr error
-	keysOK := true
-	if kerr = e.Keys(v); kerr != nil {
-		e.Log("re-converge keys for %s failed: %v; locking down", v.Code, kerr)
-		v, keysOK = lockDown(e)
-	}
-	if err := writeVerdict(e, v); err != nil {
-		return err
-	}
-	if err := writeAtomic(e.RunDir, "converged", e.BootID()+"\n"); err != nil {
-		return err
-	}
-	if e.Services != nil {
-		e.Services(v, keysOK)
-	}
-	return kerr
-}
-
 // lockDown applies the keys of f5 (no secrets, no keys); its own failure is logged and returned as ok=false: the
 // verdict still closes the gate.
 func lockDown(e Env) (rstore.Verdict, bool) {
@@ -552,18 +525,32 @@ func ChildStage1(bin string) func(ctx context.Context, root, work string) (rstor
 	}
 }
 
-// Retry is the helper's 60-second retry after a failed converge (design §6.1): `converged` is removed first (so the
-// gate stays closed while the new verdict's keys are applied), then R is read and applied exactly as at boot.
-func Retry(e Env) (rstore.Verdict, error) {
+// SetVerdict is the only runtime verdict change (SL-2 §6.1, stage 2): factory-pending -> f1, or any -> f5. The keys of
+// pending / f1 / f5 are the same (ckeys desired.go), so nothing is written but the verdict: remove converged ->
+// verdict -> converged -> the services follow. wireless-verified is left alone. Anything else is refused: at runtime
+// a verdict only gets stricter; opening is a commit to R and a reboot (SL-3).
+func SetVerdict(e Env, v rstore.Verdict) error {
 	if err := checkRunDir(e.RunDir); err != nil {
-		return internal(), err
+		return err
+	}
+	cur, _ := ReadSettled(e.RunDir, e.BootID())
+	switch {
+	case v.Code == rstore.F5:
+	case v.Code == F1 && cur == rstore.FactoryPending:
+	default:
+		return fmt.Errorf("converge: runtime verdict %s from %s refused (verdicts only get stricter)", v.Code, cur)
 	}
 	if err := os.Remove(filepath.Join(e.RunDir, "converged")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return internal(), err
+		return err
 	}
-	v, keysOK, err := boot(e)
-	if err == nil && e.Services != nil {
-		e.Services(v, keysOK)
+	if err := writeVerdict(e, v); err != nil {
+		return err
 	}
-	return v, err
+	if err := writeAtomic(e.RunDir, "converged", e.BootID()+"\n"); err != nil {
+		return err
+	}
+	if e.Services != nil {
+		e.Services(v, true)
+	}
+	return nil
 }
