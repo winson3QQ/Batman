@@ -3,10 +3,12 @@ package main
 // `batman-provhelper --converge` (init batconverge, S11) and its child `--stage1 <root> <work>` (design §6.1).
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,8 +112,36 @@ func verifyWithLog(rundir string, log func(string, ...any)) func(rstore.Verdict)
 		if st := uciStagedIn("/tmp/.uci"); len(st) > 0 {
 			return fmt.Errorf("read-back: staged uci changes [%s]", strings.Join(st, " "))
 		}
+		if err := checkHooks(); err != nil {
+			return fmt.Errorf("read-back: %w", err)
+		}
 		return k.verify(v)
 	}
+}
+
+// hookFiles: the files that carry the wireless gate, with their /rom copy (SL-2 implementation security review F4).
+// An overlay copy that differs from /rom (an opkg upgrade, a stray write) would remove the gate unnoticed.
+var hookFiles = [][2]string{
+	{"/lib/netifd/netifd-wireless.sh", "/rom/lib/netifd/netifd-wireless.sh"},
+	{"/usr/lib/batman/gate.sh", "/rom/usr/lib/batman/gate.sh"},
+}
+
+// checkHooks: each live hook must equal its /rom copy; no /rom copy = nothing to compare (not a #255 rom).
+func checkHooks() error {
+	for _, h := range hookFiles {
+		want, err := os.ReadFile(h[1])
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %v", h[1], err)
+		}
+		got, err := os.ReadFile(h[0])
+		if err != nil || !bytes.Equal(got, want) {
+			return fmt.Errorf("%s differs from %s (the wireless gate may be gone)", h[0], h[1])
+		}
+	}
+	return nil
 }
 
 // fileSHA256: hex sha256 of a regular file (never through a symlink).

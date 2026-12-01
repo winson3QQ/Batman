@@ -96,9 +96,13 @@ func (p *uciPlan) sections(config, typ string) []string {
 	for i := 0; i < maxSections; i++ {
 		s := fmt.Sprintf("%s.@%s[%d]", config, typ, i)
 		if _, ok := p.get(s); !ok {
-			break
+			return out
 		}
 		out = append(out, s)
+	}
+	// more sections than walked: never a silent stop (a section past the limit would keep its secrets) — fail closed
+	if _, ok := p.get(fmt.Sprintf("%s.@%s[%d]", config, typ, maxSections)); ok {
+		p.bad[config] = fmt.Errorf("more than %d %s sections", maxSections, typ)
 	}
 	return out
 }
@@ -206,10 +210,11 @@ func wireless(p *uciPlan, d Desired) {
 		// mesh interface (the first) and one AP (the first on a non-HaLow radio; morse.sh adds an AP to a new morse
 		// section, which R never names)
 		switch {
-		case mode == "mesh" && meshIfaces == 0:
+		case mode == "mesh" && meshIfaces == 0 && radioType(p, dev) == "morse":
 			meshIfaces++
 			meshDev[dev] = true
 			if haveMesh {
+				delSecretsExcept(p, s, "key")
 				p.set(s+".key", d.Mesh.Key)
 				p.set(s+".mesh_id", d.Mesh.ID)
 				p.set(s+".encryption", "sae")
@@ -221,6 +226,7 @@ func wireless(p *uciPlan, d Desired) {
 		case mode == "ap" && !apNamed && radioType(p, dev) != "morse":
 			apNamed = true
 			if haveAP {
+				delSecretsExcept(p, s, "key")
 				p.set(s+".ssid", d.AP.SSID)
 				p.set(s+".key", d.AP.Key)
 				p.set(s+".encryption", d.AP.Encryption)
@@ -232,6 +238,12 @@ func wireless(p *uciPlan, d Desired) {
 		default:
 			delSecrets(p, s)
 			p.set(s+".disabled", "1")
+		}
+	}
+	// wifi-station / wifi-vlan: R never uses them; their secrets go in every verdict (SL-2 §6.1)
+	for _, typ := range []string{"wifi-station", "wifi-vlan"} {
+		for _, s := range p.sections("wireless", typ) {
+			delSecrets(p, s)
 		}
 	}
 	if haveMesh && meshIfaces == 0 && !p.stop("wireless") {
@@ -266,13 +278,23 @@ func radioType(p *uciPlan, dev string) string {
 	return t
 }
 
-// secretOpts: every option of a wifi-iface that can hold a secret (netifd's wifi scripts: key, sae_password, the
-// WEP key1..key4). Locked: all removed (security re-review r3 A m5).
-var secretOpts = []string{"key", "sae_password", "key1", "key2", "key3", "key4"}
+// secretOpts: every option of a wifi-iface / wifi-station / wifi-vlan that can hold a secret or a credential — the
+// config_add_* names of the image's hostapd.sh / netifd-wireless.sh (probes rc-probe26) plus sae_password and the
+// *_file forms. Locked or unnamed: all removed; on an interface R names, all but the one R writes (SL-2 implementation
+// security review F2: a value planted by an earlier writer must not survive S11).
+var secretOpts = []string{"key", "key1", "key2", "key3", "key4", "sae_password", "sae_password_file", "password",
+	"wpa_psk_file", "auth_secret", "acct_secret", "dae_secret", "ppsk", "priv_key", "priv_key2", "priv_key_pwd",
+	"priv_key2_pwd", "private_key", "private_key_passwd", "multi_ap_backhaul_key", "wps_pin", "identity",
+	"anonymous_identity"}
 
-func delSecrets(p *uciPlan, s string) {
+func delSecrets(p *uciPlan, s string) { delSecretsExcept(p, s, "") }
+
+// delSecretsExcept removes every secret option of s but keep.
+func delSecretsExcept(p *uciPlan, s, keep string) {
 	for _, o := range secretOpts {
-		p.del(s + "." + o)
+		if o != keep {
+			p.del(s + "." + o)
+		}
 	}
 }
 

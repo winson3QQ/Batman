@@ -528,7 +528,9 @@ func SetVerdict(e Env, v rstore.Verdict) error {
 	}
 	cur, _ := ReadSettled(e.RunDir, e.BootID())
 	switch {
-	case v.Code == rstore.F5:
+	// f5 only from a verdict whose keys are already the locked ones: valid -> f5 would leave R's secrets on the air
+	// (that close is SL-3's: closed, drop wireless-verified, wifi down)
+	case v.Code == rstore.F5 && (cur == rstore.FactoryPending || cur == F1 || cur == rstore.F5):
 	case v.Code == F1 && cur == rstore.FactoryPending:
 	default:
 		return fmt.Errorf("converge: runtime verdict %s from %s refused (verdicts only get stricter)", v.Code, cur)
