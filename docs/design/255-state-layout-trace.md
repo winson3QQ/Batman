@@ -22,14 +22,14 @@
 ## 2. F5 的原因
 | 原因 | 測項 | 狀態 |
 |---|---|---|
-| 讀不到、不存在、壞掉、太新 | N3（離線映像）、N17 | 新 |
+| 讀不到、不存在、壞掉、太新 | N3（離線映像）、N17；真機 build 46（47ee，2026-12-01）故障注入：p5 掛不起來 → `f5 unreadable`；R 的世代目錄不見 → `f5 broken`；世代檔換成 FIFO → `f5 unreadable`、開機沒卡住；三案 p5 都沒被改寫（md5 相同、寫入 0） | 新；真機 ✅ |
 | 身分不符 | N3；真機 **N34**（兩台交換卡片；只對晶片節點有意義：檔案節點的身分就是卡上的 node_id，換卡永遠相等） | 新、缺 |
-| 身分讀不到 | N3 補案例 | 缺 |
+| 身分讀不到 | N3 `TestFileNodeIDUnreadableIsIdentityLost` | ✅（負向對照紀錄由維護者保管） |
 | 內部錯誤 | N9 | 新 |
 | 晶片沒回應、永久壞掉 | **N35**（I2C 故障注入） | 缺 |
 | v1.6 legacy | N8 | —（v2.0 不做：使用者 2026-12-01 拿掉 v1.6 轉換） |
-| bypass | **N4b** | 缺 |
-| 出廠不可信 | N21 | 新 |
+| bypass | **N4b** `TestBootBypass`；真機 build 46（47ee，2026-12-01）：`batman_bypass=1` → `f5 bypass`、converge 不讀 R、helper 不寫、p5 寫入 0 | ✅ |
+| 出廠不可信 | N21；真機 build 46（47ee，2026-12-01）：p5 只有 v1.6 紀錄、p6 見證 claimed → `f5 factory-untrusted`，p5 沒被改寫、見證第 3 欄不變 | 新；真機 ✅ |
 | p6 壞 | N27、**N36** | 新、缺 |
 | 轉換殘缺 | **N25b**（TF 在 mkfs 與 HEAD 之間斷電） | 缺 |
 
@@ -41,9 +41,9 @@
 | S-stage | N6、N13、N19 | 新 |
 | S-p6 | N20 | 新 |
 | S-chip | N35 | 缺 |
-| S-pwr | N6、N7、N13 | 新 |
+| S-pwr | N6、N7、N13；P2' 真機 build 46（47ee，2026-12-01）：Shelly 真斷電 16/16，每次斷電時 R 正連續提交，開機一律 valid、世代不倒退、`e2fsck -n` 乾淨 | 新；P2' ✅ |
 | S-bench | N17、N4 | 新 |
-| S-bypass | N4b | 缺 |
+| S-bypass | N4b | ✅（見 §2） |
 | S-joinwatch（F1、F5 不重開） | **N37** | 缺 |
 | S-root（不防） | 不測；文件照實寫 | — |
 
@@ -76,7 +76,7 @@
 |---|---|---|
 | RUNDIR `verdict`、`converged`、`wireless-verified`、`closed` | sl-verdict、N28、N40 | H、新 |
 | root 通道（權限、固定訊息集合） | N15（權限）、**N38**（未知訊息拒絕） | M、缺 |
-| `reset-progress`、`lkg` | N7、N11、N14 | 新、H（N14） |
+| `reset-progress`、`lkg` | N7、N11、N14 | 新、H（N14）：真機 build 46（47ee，2026-12-01） `bchk_sl_boot_nowrite_255` PASS（穩定 608 s，p5 寫入 0）；負向對照 v1.6 FAIL（440）。⚠️ PR 2 的 v1 開機協調在 p5 缺 v1.6 紀錄時仍寫 p5（真機重現 440），PR 3 移除 v1 開機協調時修，這次的重現當負向對照 |
 | p6 `prov-state` 寫入規則 | N21 | 新 |
 | `batman-storage.crit` | N36 | 缺 |
 | `release-min-version`（缺或變小 → build 失敗） | N23；建置檢查 | 新、缺 |
@@ -91,7 +91,7 @@
 | 規格 | 測項 | 狀態 |
 |---|---|---|
 | 只有 helper 掛 p5、寫 R | **N39** | 缺 |
-| converge 是承載鍵最終寫入者 | N5、N22 | H、新 |
+| converge 是承載鍵最終寫入者 | N5、N22 | H、新；真機 build 46（47ee，2026-12-01） `bchk_sl_drift_255` 6/6；root 欄位被清空後重開寫回 `!` |
 | 上鎖節點的無線秘密只有 converge 寫 | 同上兩列；`TestUCILockedRemovesEverySecret` | 新 |
 | `prov-state` 第 3 欄只有 helper 在認領 / 提交後寫；99zz 的對帳照抄、沒有行不建立（f7 拿掉，2026-12-01） | `TestProvStateWitnessKeptByV1Writers`、`TestWriteProvStateFieldThreeOwner`、`tests/prov-p2/99zz-witness-255.sh`（#456）；真機 N21 | 新 |
 | v1 無線交易回放在每次回放前重讀已定案判定，上鎖時不回放（動詞、開機、開機重試） | `TestFinishRefusedOnLockedVerdict`、`TestBootRetryRereadsVerdict` | 新 |
@@ -135,6 +135,9 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 運作中不 re-converge、不重試；判定只會變嚴、不寫承載鍵、不動 `wireless-verified` | `TestSetVerdictNoKeysKeepsWireless`、`TestSetVerdictOnlyStricter`、`TestS89NoRuntimeRetry`、`TestS89LoopFixedInterval`、`TestApplyServices` | ✅ |
 | 無線閘門：`/rom` 或 `/etc` 有 batconverge 才閘；verified 這次開機、暫存 ≤ 0 byte、雜湊相符才放行；不讀 converged / verdict | **N40** `tests/sl2/wireless-gate-255.sh`；firmware `test-wireless-gate-255.sh`（netifd setup 分派：拒絕、gate.sh 缺或沒函式都拒、teardown 不問）、`test-rc-gate-255.sh`（`/rom`）；真機 | ✅（腳本）＋✅ 真機 build 44：改檔後 `wifi up` → radio0 拒絕（retry_setup_failed）；改回 → 放行；重開後 S11 依 R 寫回、radio 恢復 |
 | netifd handler 都是 shell、source netifd-wireless.sh、走 `init_wireless_driver "$@"`（閘門接在 shell 分派） | firmware `test-wireless-handlers-255.sh`（建好的 rootfs；負向對照：ucode handler、自己分派的 handler） | ✅（build 44：mac80211.sh、morse.sh） |
+| root 為 `!` 時 LuCI、rpcd、openmanetd、ssh 都登不進去（A5，#439） | 真機探測（root＋空密碼）：F1 → openmanetd 401、LuCI / rpcd 沒在聽、ssh 只收公鑰；valid → 五個入口全拒（LuCI 403、rpcd `[6]`、openmanetd 401）；負向對照：`passwd -d root` 後 LuCI / rpcd / openmanetd 登入成功；重開後 converge 寫回 `!`、又全拒 | ✅ 真機 build 46（47ee，2026-12-01） |
+| 各狀態的對外埠（#439） | 真機 `netstat`：F1 = 22、openmanetd 8080/8081/8087；valid 加 80/443；F5 只量了程序（dropbear、hostapd、wpa_supplicant、meshled，沒有 uhttpd / rpcd / openmanetd），埠沒逐一記錄 | ✅ F1 / valid；⚠️ F5 只有程序清單；真機 build 46（47ee，2026-12-01） |
+| `/etc/batman-dev-open` 在 #255 映像上不開任何門 | `TestDevOpenIgnoredOn255`；真機：放了標記 `halow-status` 也沒有 DEV 行 | ✅ |
 | 「關」：closed → 刪 verified → down → 讀回 → 寫 R；respawn 不起 | SL-3 動詞落地時 | —（SL-3） |
 | 源頭拒絕：v1 無線動詞 EState、不回放 v1 交易；openmanetd 寫入回 FailedPrecondition；ACL 不給 wireless 寫入、不開放 `switch_wifi_driver` | **N41** `TestSL2WirelessVerbsRefused`、`TestFinishRefusedOnLockedVerdict`；openmanetd 套件 patch 的 `internal/batman255` 測項（handler 行為真機）；firmware `test-acl-wireless-255.sh` | ✅（單元／lint）；build 44 映像含 openmanetd 套件 patch（witness）；handler 的實際回應與 v1 動詞在真機上要簽章 / 登入，這次沒在節點上呼叫 |
 | dpp 不啟動、reset 短按不觸發；rfkill / wps 在 #255 不動作 | `tests/sl2/dpp-off-255.sh`；firmware `test-wireless-buttons-255.sh`、`test-rc-button.sh` | ✅ |
