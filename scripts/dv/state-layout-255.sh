@@ -35,7 +35,7 @@ chk_sl_verdict_255() {
 			set -- $(cat $R/verdict)
 			[ "$1" = v1 ] && echo "PASS verdict format v1" || echo "FAIL verdict format [$1]"
 			[ "$2" = "$b" ] && echo "PASS verdict is this boot" || echo "FAIL verdict boot_id [$2] is not this boot"
-			case "$3" in valid|factory-pending|f1|f7|f5) echo "PASS verdict code $3${4:+ ($4)}" ;; *) echo "FAIL unknown verdict code [$3]" ;; esac
+			case "$3" in valid|factory-pending|f1|f5) echo "PASS verdict code $3${4:+ ($4)}" ;; *) echo "FAIL unknown verdict code [$3]" ;; esac
 			c=$(cat $R/converged 2>/dev/null); [ "$c" = "$b" ] && echo "PASS converged this boot" || echo "FAIL converged [$c] is not this boot"
 			# p6 prov-state: field 3 = last known state (exact word; "unclaimed" must not match "claimed")
 			st=$(cut -d" " -f3 /opt/batdata/state/prov-state 2>/dev/null)
