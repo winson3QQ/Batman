@@ -12,7 +12,9 @@ set -u
 R=$(cd "$(dirname "$0")/../.." && pwd)
 M=${MESHLED:-$R/feed/batman-provision/files/usr/bin/meshled}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-mkdir -m 700 "$T/rd"; mkdir -p "$T/rom/etc/init.d" "$T/etc/init.d" "$T/etc/config"
+mkdir -m 700 "$T/rd"; mkdir -p "$T/rom/etc/init.d" "$T/etc/init.d" "$T/etc/config" "$T/bin"
+# uci stub: `uci -q get wireless.radio1.disabled` answers from the fixture file (as meshled's other checks ask uci)
+printf '#!/bin/sh\ngrep -q "option disabled 1" %s/etc/config/wireless && echo 1\n' "$T" > "$T/bin/uci"; chmod +x "$T/bin/uci"
 fn=$(sed -n '/^sl2_led()/,/^}/p' "$M")
 [ -n "$fn" ] || { echo "FAIL sl2_led not found in $M"; exit 1; }
 ap=$(sed -n '/^apply()/,/^}/p' "$M")
@@ -28,13 +30,17 @@ led(){ # <verdict|-> <verified|-> <closed|->
 	[ "$1" = - ] || printf '%b' "$1" > "$T/rd/verdict"
 	[ "$2" = - ] || printf '%b' "$2" > "$T/rd/wireless-verified"
 	[ "$3" = - ] || printf '%b' "$3" > "$T/rd/closed"
-	bash -c "MLDIR=$T/rd; RUNDIR=$T/rd; $fn
+	PATH="$T/bin:$PATH" bash -c "MLDIR=$T/rd; RUNDIR=$T/rd; $fn
 sl2_led"
 }
 where(){ rm -f "$T/rom/etc/init.d/batconverge" "$T/etc/init.d/batconverge"; case "$1" in rom) : > "$T/rom/etc/init.d/batconverge" ;; etc) : > "$T/etc/init.d/batconverge" ;; esac; }
 OK="$BID $H\n"
 where rom
 ck "valid, verified"                       "$(led "v1 $BID valid\n" "$OK" -)" ""
+# valid with the mesh radio off by design (not a member, or the operator's radio-off in R): locked, not a fault
+printf 'config wifi-device radio1\n\toption disabled 1\n' > "$T/etc/config/wireless"; H1=$(sha256sum "$T/etc/config/wireless" | cut -d' ' -f1)
+ck "valid, verified, mesh radio off by design" "$(led "v1 $BID valid\n" "$BID $H1\n" -)" locked
+printf 'config wifi-device radio1\n' > "$T/etc/config/wireless"
 ck "valid, no wireless-verified"           "$(led "v1 $BID valid\n" - -)" refused
 ck "valid, hash differs"                   "$(led "v1 $BID valid\n" "$BID 00\n" -)" refused
 ck "valid, closed this boot"               "$(led "v1 $BID valid\n" - "$BID revoke\n")" locked

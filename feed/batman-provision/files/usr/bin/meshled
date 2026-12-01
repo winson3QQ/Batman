@@ -217,7 +217,7 @@ radio_up() {
 # ------------------------------------------------------------ #255 states
 
 # sl2_led: on a #255 image (batconverge in /rom or /etc) echoes "locked" (locked on purpose: factory-pending, f1, an
-# f5 other than internal, or the radio closed this boot) or "refused" (needs a reboot: f5 internal, no settled
+# f5 other than internal, the radio closed this boot, or a valid node whose mesh radio is off by design) or "refused" (needs a reboot: f5 internal, no settled
 # verdict, or a valid node whose wireless gate refuses); nothing otherwise (Batman #255 SL-2 §6.1).
 sl2_led() {
 	[ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ] || return 0
@@ -231,7 +231,10 @@ sl2_led() {
 	valid:)
 		set -- $(head -n 1 "$RUNDIR/wireless-verified" 2>/dev/null)
 		_h=$(sha256sum /etc/config/wireless 2>/dev/null | cut -d' ' -f1)
-		{ [ "${1:-}" = "$_b" ] && [ -n "$_h" ] && [ "$_h" = "${2:-}" ]; } || echo refused ;;
+		if ! { [ "${1:-}" = "$_b" ] && [ -n "$_h" ] && [ "$_h" = "${2:-}" ]; }; then echo refused
+		# verified, mesh radio off by design (not a member, or radio-off in R): locked on purpose, not a fault
+		elif [ "$(uci -q get wireless.radio1.disabled)" = 1 ]; then echo locked
+		fi ;;
 	*) echo locked ;;
 	esac
 }
