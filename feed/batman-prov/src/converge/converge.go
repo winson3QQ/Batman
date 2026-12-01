@@ -4,7 +4,7 @@
 //
 // Contracts (design §12):
 //
-//	RUNDIR/verdict    "v1 <boot_id> <code> [<reason>]\n", code ∈ valid factory-pending f1 f7 f5; reason only (and
+//	RUNDIR/verdict    "v1 <boot_id> <code> [<reason>]\n", code ∈ valid factory-pending f1 f5; reason only (and
 //	                  always) with f5. Written by the helper only (this package), read by the gate, batman-slot,
 //	                  autocommit, halow-status.
 //	RUNDIR/converged  "<boot_id>\n"; written last; absent while a re-converge changes keys.

@@ -31,8 +31,8 @@ type Env struct {
 	Log      func(format string, a ...any)
 	KeyLines func() int // key lines in authorized_keys; nil = not checked (329-sshkeys-cut §3.3)
 	// OwnsLastKnown (#255 design §9): prov-state field 3 (last_known_state) is #255 stage 2's witness of the state
-	// before this boot; the reconcile writes it only when this returns true (the settled verdict is f7: v1.6 still
-	// owns the state). Otherwise the line is rewritten with field 3 kept, and not created. nil = always (v1.6).
+	// before this boot; the reconcile writes it only when this returns true (a #255 helper: never, since the v1.6
+	// conversion was dropped). Otherwise the line is rewritten with field 3 kept, and not created. nil = always (v1.6).
 	OwnsLastKnown func() bool
 	Generate      func(dir string) error
 	Sleep         func(time.Duration)

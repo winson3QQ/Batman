@@ -486,8 +486,7 @@ func bootEnv(p provstore.Paths) boot.Env {
 		KeyLines: keyLines,
 		Generate: keystore.Generate,
 		Sleep:    time.Sleep,
-		// #255 §9: the reconcile owns prov-state field 3 only on f7 (stage 1 ran at S11; stage 2 never yields f7)
-		// #255: the v1 writers never own prov-state field 3 (the v1.6 conversion that let them is dropped, SL-2)
+		// #255: the v1 writers never own prov-state field 3 (the v1.6 conversion, f7, is dropped: SL-2 2026-12-01)
 		OwnsLastKnown: func() bool { return false },
 	}
 }

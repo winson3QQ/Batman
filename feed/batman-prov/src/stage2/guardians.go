@@ -12,7 +12,7 @@ var reTenant = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // GuardiansToStart lists the payload guardians the S89 helper starts (design §6.2): /etc/init.d/batman-payload-<t>
 // that is enabled (an /etc/rc.d/S??batman-payload-<t> link), not running, and has no firstload latch this boot
-// (RUNDIR/batman-firstload-<t>.latch: firstload starts those after loading). Only for valid and f7, the verdicts the
+// (RUNDIR/batman-firstload-<t>.latch: firstload starts those after loading). Only for valid, the verdict the
 // gate lets payloads run on; each start still goes through the gate (rc.common). root is "/" on the node.
 func GuardiansToStart(root, rundir, code string, running func(name string) bool) []string {
 	if code != "valid" {
