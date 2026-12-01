@@ -118,30 +118,37 @@
 | CopyGen 依 HEAD 的 MANIFEST sha 複製；檔案節點身分走 p5 安全讀取 | `TestCopyGenChecksManifestAgainstHead`、`TestFileNodeIDSafeRead` | 新 |
 
 ## 8. SL-2 無線與 uci（設計 §6.1，2026-12-01）
-沒有測項的列先寫測項並記負向對照（修訂前的 build 42 或目前的程式），再寫產品程式。
+每一列的測項都先在實作前的程式上跑紅（負向對照紀錄由維護者保管），再寫產品程式。Go 測項在 `feed/batman-prov/src`；
+`tests/sl2/*` 在本 repo 的 CI；firmware 測項在 winson3QQ/firmware `feat/255-rom-lock` 的 `scripts/`，跑在原始碼與建好的
+rootfs 上。「真機」一欄要 build 43 上機。
 
-| 規格 | 測項 | 負向對照 | 狀態 |
-|---|---|---|---|
-| uci 讀取：不存在＝rc 1 且 stderr 以 `": Entry not found"` 結尾（含 `/sbin/uci:` 前綴），其他是錯誤 | **N43** 真 uci 契約：WSL 用映像內 uci（qemu）錄 golden、CI 用 golden、節點 dv 再跑 | build 42 的比對方式在真 uci 下判成錯誤 | 新 |
-| 暫存 > 0 byte 才算有暫存；ReadDir / Lstat 錯誤 fail-closed | `uciStagedIn` 單元（0 byte、非 0、讀不到） | 舊條件把 0 byte 當有暫存、把錯誤當沒有 | 新 |
-| `uci batch` 回傳碼不當成功依據；commit 前檢查 overlay 空間；commit 後無暫存 | 單元＋真機故障注入（overlay 滿 / 唯讀） | build 42：秘密上線 | 新、M |
-| 讀回確認＝再計畫一次為空，才寫 `wireless-verified` | 單元（注入讀回不符） | 移除確認 → 測項 FAIL | 新 |
-| 上鎖計畫是白名單（非 sta 一律關、刪所有秘密）；valid 的 mesh `encryption=sae`；R 沒指名的非 sta 介面關 | 單元（多出來的介面、morse.sh 附帶的 AP） | 舊黑名單漏掉多出來的介面 | 新 |
-| 依最終判定套用：其他 config 失敗 → f5 internal → 無線改套上鎖計畫 | 單元＋真機 | 修訂前 valid 無線留著 | 新 |
-| S11 暫時性失敗重來最多 2 次；持續性不重來 | 單元（注入逾時 / crash） | — | 新 |
-| 無線閘門：`/rom` 或 `/etc` 有 batconverge 才閘；verified 是這次開機、暫存 ≤ 0 byte、雜湊相符才放行；teardown 放行 | **N40**：真機改 wireless 後 `wifi up` → 拒絕；暫存 > 0 → 拒絕；拿掉 `/rom` 的 batconverge 檢查 → 測項 FAIL | build 42：照 uci 起 | 新 |
-| 閘門碼只在 `_wdev_handler` 內執行（smart_manager 會 source 同一檔）；handler 都是 `.sh` | firmware lint | — | 新 |
-| 「關」：closed → 刪 verified → down → 讀回 → 寫 R；之後 netifd respawn 不起 | N40 延伸（SL-3 動詞落地時）：kill netifd → radio 不起 | r7 設計下會起 | 新（SL-3） |
-| 源頭拒絕：openmanetd 寫入 wireless 的 RPC 與自動寫入回 FailedPrecondition；rpcd ACL 頂層 uci write 不含 wireless；v1 無線動詞回 EState、開機不回放 | **N41**：呼叫 `UpdateRadioSettings` → 拒絕且雜湊不變；ACL lint；v1 動詞單元 | build 42：寫入並上線 | 新 |
-| dpp 短按、`rc.button/rfkill`、`rc.button/wps` 移除；rootfs lint：所有寫 wireless 的檔都有處置 | rootfs lint（新增未登記寫入者 → FAIL） | 拿掉一個處置 → lint FAIL | 新 |
-| `99_morse_radio_defaults` 只在值不存在時寫；chanfix 停用 | **N42**：p5 頻道 ≠ 42 的 bench 節點做新 overlay 第一次開機，`iw` 頻道＝p5 值且加入 mesh | 修補前＝42 | 新 |
-| 執行期沒有其他 wireless 寫入（morse 真的起來時） | build 43：連續開機 N 次，閘門拒絕次數 = 0 | — | 新 |
-| joinwatch：valid 沒有 verified 或雜湊不符且沒有 `closed` → 自動重開（`RDIS=0`）；f5 internal → 重開，條款在 `verdict_locked` 之前 | joinwatch 單元＋真機 | 修訂前 f5 NOREBOOT | 新 |
-| autocommit：#255 映像沒有 verified 或判定 f5 → 不健康 → 退回 | 真機試用 | — | 新 |
-| p5 只有 v1.6 紀錄、沒有 HEAD → factory-pending；v1.6 紀錄不讀不搬 | rstore 單元；bench 遠端升級（47ee） | 現在的程式判 F7 | 新 |
-| 開 / 改＝試用、健康才確認、未確認回舊的一份；撤銷不回 | SL-3 設計時定測項 | — | —（SL-3） |
-| meshled 的「無線被拒 / f5 internal」樣式 | 真機目視（遠端：meshled.state） | — | 新 |
-| 重開到 up、到加入 mesh、到 app 看得到的時間（47ee、Pi4 RTO） | build 43 量測 | — | 新 |
-| 程序參數與 `/proc` 的金鑰外洩處理 | M | — | M |
+| 規格 | 測項 | 狀態 |
+|---|---|---|
+| uci 讀取：不存在＝rc 1 且 stderr 以 `": Entry not found"` 結尾（任何 argv[0] 前綴），其他是錯誤 | **N43** `TestRealUCIGetMatchesGolden`、`TestGoldenCoversNodeInvocation`（golden 由映像的 `/sbin/uci` 在 qemu 下錄：`tests/sl2/uci-contract-golden.sh`） | ✅ |
+| 暫存 > 0 byte 才算有暫存；讀不到 fail-closed | `TestUCIStagedInFailsClosedOnLookupError`、`TestUCIStagedInZeroByteIsNotStaged`、`TestUciStagedIn` | ✅ |
+| commit 後無暫存；`uci batch` 回傳碼不當成功依據 | 讀回前先查暫存（`verifyWithLog`）；讀回確認本身 | ✅ |
+| commit 前檢查 overlay 剩餘空間 | — | **缺**（讀回確認已讓寫壞的結果 fail-closed；空間檢查還沒做） |
+| 讀回確認＝同一計畫乾跑為空，才寫 `wireless-verified`；檔案在讀回期間變動 → 不寫 | `TestBootWritesWirelessVerifiedBeforeConverged`、`TestBootNoWirelessVerifiedWhenReadBackFails`、`TestBootHashChangedDuringReadBackNotVerified`、`TestVerifyPassesOnlyWhenNothingLeft`、`TestNodeVerifyIsDry`、`TestFilesDryReportsWithoutWriting` | ✅ |
+| 上鎖計畫是白名單；valid 的 mesh `encryption=sae`；R 沒指名的非 sta 介面關 | `TestUCILockedAllowlistNonStaOff`、`TestUCIValidMeshIsSAE`、`TestUCIValidUnnamedNonStaOff` | ✅ |
+| 依最終判定套用：非無線失敗 → f5 internal → 驗證上鎖計畫 | `TestBootFinalVerdictPlanIsVerified` | ✅ |
+| S11 暫時性失敗重來最多 2 次；持續性不重來 | `TestBootRetriesTransientStage1`、`TestBootTransientStage1Bounded`、`TestBootPersistentStage1NotRetried` | ✅ |
+| 運作中不 re-converge、不重試；判定只會變嚴、不寫承載鍵、不動 `wireless-verified` | `TestSetVerdictNoKeysKeepsWireless`、`TestSetVerdictOnlyStricter`、`TestS89NoRuntimeRetry`、`TestS89LoopFixedInterval`、`TestApplyServices` | ✅ |
+| 無線閘門：`/rom` 或 `/etc` 有 batconverge 才閘；verified 這次開機、暫存 ≤ 0 byte、雜湊相符才放行；不讀 converged / verdict | **N40** `tests/sl2/wireless-gate-255.sh`；firmware `test-wireless-gate-255.sh`（netifd setup 分派：拒絕、gate.sh 缺或沒函式都拒、teardown 不問）、`test-rc-gate-255.sh`（`/rom`）；真機 | ✅（腳本）／真機待 build 43 |
+| netifd handler 都是 `.sh`（閘門接在 shell 分派） | — | **缺**（lint 還沒做） |
+| 「關」：closed → 刪 verified → down → 讀回 → 寫 R；respawn 不起 | SL-3 動詞落地時 | —（SL-3） |
+| 源頭拒絕：v1 無線動詞 EState、不回放 v1 交易；openmanetd 寫入回 FailedPrecondition；ACL 不給 wireless 寫入、不開放 `switch_wifi_driver` | **N41** `TestSL2WirelessVerbsRefused`、`TestFinishRefusedOnLockedVerdict`；openmanetd 套件 patch 的 `internal/batman255` 測項（handler 行為真機）；firmware `test-acl-wireless-255.sh` | ✅（單元／lint）／openmanetd handler 真機待 build 43 |
+| dpp 不啟動、reset 短按不觸發；rfkill / wps 在 #255 不動作 | `tests/sl2/dpp-off-255.sh`；firmware `test-wireless-buttons-255.sh`、`test-rc-button.sh` | ✅ |
+| 映像內每個 wireless 寫入者都有處置（新寫入者 → build 失敗） | firmware `test-wireless-writers-255.sh` + `wireless-writers-255.txt`（第一次跑就抓到 `switch_wifi_driver`） | ✅ |
+| `99_morse_radio_defaults` 只在沒值時寫；chanfix 在 #255 不動作 | firmware `test-morse-defaults-255.sh`；`tests/sl2/chanfix-255.sh` | ✅ |
+| 新 overlay 第一次開機的頻道＝p5 / R 的值 | **N42** 真機 | 待 build 43；要一台 p5 頻道 ≠ 42 的節點（47ee 的 p5 是 42，看不出覆寫） |
+| 執行期沒有其他 wireless 寫入（morse 真的起來時） | build 43：連續開機 N 次，閘門拒絕次數 = 0 | 待 build 43（47ee 一般開機 3 次、新 overlay 1 次 wireless 未被 S11 之後寫，morse 因佔位金鑰沒起） |
+| joinwatch：closed → 不重開；f5 internal → 第一次判斷就重開；valid 被拒 → 重開（RDIS=0）；`/rom` 或 `/etc` | `tests/sl2/joinwatch-sl2-255.sh`、`tests/prov-p2/joinwatch-verdict-255.sh` | ✅ |
+| autocommit：#255 映像沒有 verified 或判定 f5 → 不健康 | `tests/sl2/autocommit-sl2-255.sh` | ✅ |
+| p5 只有 v1.6 紀錄、沒有 HEAD → factory-pending；全空 → F5 missing；殘留 `.t16-progress` 不讀 | `TestV16LayoutIsFactoryPending`、`TestNoHeadNoV16StaysMissing`、`TestStrayT16ProgressIsIgnored` | ✅ |
+| f7 / `Keep` 拿掉：寫著 f7 的 verdict 檔讀成 f5 malformed | `TestReadVerdict`、`gate-255.sh`（f7 malformed） | ✅ |
+| 開 / 改＝試用、健康才確認、未確認回舊的一份；撤銷不回 | SL-3 設計時定測項 | —（SL-3） |
+| meshled 的「無線被拒 / f5 internal」樣式 | — | **缺** |
+| 重開到 up、到加入 mesh、到 app 看得到的時間 | build 43 量測 | 待 build 43 |
+| 程序參數與 `/proc` 的金鑰外洩處理 | M | M（還沒做） |
 
 既有 v1.6 測項（認領、入網、離網、改設定、網路更新、claim.replay）在 v2.0 映像上全部重跑：寫入路徑換成了新的提交方式。
