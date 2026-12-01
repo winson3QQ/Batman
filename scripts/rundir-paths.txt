@@ -111,4 +111,8 @@ autocommit.ble-warned
 # #255 state layout (docs/design/255-state-layout.md §2, §6, §9): helper writes; the gate, batman-slot, autocommit read
 verdict
 converged
+# #255 SL-2: wireless-verified written by converge (S11) after the read-back, read by the wireless gate / joinwatch /
+# autocommit / meshled; closed reserved for the SL-3 close verb (read by the gate and joinwatch)
+wireless-verified
+closed
 converge.log
