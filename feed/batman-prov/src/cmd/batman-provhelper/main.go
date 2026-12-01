@@ -432,7 +432,25 @@ func keyLines() int {
 	k, _ := realSys{}.AuthorizedKeys()
 	return len(k)
 }
-func (s realSys) DevOpen() bool { _, err := os.Stat("/etc/batman-dev-open"); return err == nil }
+func (s realSys) DevOpen() bool { return devOpen() }
+
+// devOpenMarker / batconvergeMarkers: variables for the tests only.
+var (
+	devOpenMarker      = "/etc/batman-dev-open"
+	batconvergeMarkers = []string{"/rom/etc/init.d/batconverge", "/etc/init.d/batconverge"}
+)
+
+// devOpen: the v1.6 dev-open marker is honoured only on a pre-#255 image; a #255 image (batconverge in /rom or /etc)
+// ignores it — bench access is the bench rom's lab keys (#255 SL-2, 2026-12-01).
+func devOpen() bool {
+	for _, m := range batconvergeMarkers {
+		if _, err := os.Lstat(m); err == nil {
+			return false
+		}
+	}
+	_, err := os.Stat(devOpenMarker)
+	return err == nil
+}
 func (s realSys) WriteTxnMarker(token string) error {
 	return os.WriteFile(filepath.Join(s.p.RunDir, "prov-txn"), []byte(token), 0o600)
 }
@@ -613,7 +631,7 @@ func qr(p provstore.Paths) int {
 	case provstore.Legacy:
 		tty, _ := os.Readlink("/proc/self/fd/0")
 		real := tty == "/dev/console" || strings.HasPrefix(tty, "/dev/ttyAMA") || tty == "/dev/tty1"
-		if _, err := os.Stat("/etc/batman-dev-open"); err != nil && !real {
+		if !devOpen() && !real {
 			fmt.Fprintln(os.Stderr, "qr: legacy node — only with /etc/batman-dev-open or on a physical console")
 			return 1
 		}
