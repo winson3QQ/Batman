@@ -30,9 +30,10 @@ f213f09e62fb8c9d319fa9612cd196eb77d4ca91:tests/prov-p3/cfgsave-ssid.sh:generic-a
 # #254 v1.6 g4 PR B test-ud-recover assert 11: the stub owner scan line "keys=0123456789abcdef" is a fixed hex fixture (a fake fingerprint), not a key.
 138d831217667c6f5fd6dc49b6db8ed99ebe93b3:scripts/dv/test-ud-recover-254.sh:generic-api-key:200
 # #255 PR 2 (#455) Go test fixtures: carried-key tests need a mesh / AP key value in rstore.Auth / rstore.Cfg / a
-# fake uci map ("0123456789abcdef0123", "SECRETmeshkey123", "apkey-01234567", "meshkey-0123456789" and the like);
+# fake uci map (placeholder strings defined in the _test.go files; not repeated here so this file is not a finding itself);
 # none is in any non-test file, no node ever had them. matched generic-api-key; not secrets. After the stack's
 # squash merge the fingerprints change: the main-side ones go in with the merge (as for #325).
+37c0fece2708264f94e045c1f97f7a1c708a0787:.gitleaksignore:generic-api-key:33
 1f0491c050de3cb4072d7495a01fb8bb2e85b77a:feed/batman-prov/src/ckeys/uci_test.go:generic-api-key:109
 1f0491c050de3cb4072d7495a01fb8bb2e85b77a:feed/batman-prov/src/ckeys/uci_test.go:generic-api-key:110
 1f0491c050de3cb4072d7495a01fb8bb2e85b77a:feed/batman-prov/src/ckeys/uci_test.go:generic-api-key:319
