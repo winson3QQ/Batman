@@ -96,18 +96,6 @@ func TestNonValidIgnoresR(t *testing.T) {
 	}
 }
 
-// N8: during the F7 trial no public key works and the wireless follows the v1.6 record (converge does not touch it).
-func TestF7TrialKeepsWirelessLocksAccess(t *testing.T) {
-	d, err := Compute(rstore.F7, nil, nil, prod)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lockedAccess(t, "f7", d, prod)
-	if d.Wireless != Keep {
-		t.Fatalf("wireless %v", d.Wireless)
-	}
-}
-
 func TestValidMember(t *testing.T) {
 	a := auth(t, provstore.Member)
 	d, err := Compute(rstore.Valid, a, cfg(), bench)

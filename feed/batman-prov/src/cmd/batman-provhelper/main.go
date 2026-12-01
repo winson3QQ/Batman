@@ -34,7 +34,6 @@ import (
 	"batman-prov/keystore"
 	"batman-prov/node"
 	"batman-prov/provstore"
-	"batman-prov/rstore"
 	"batman-prov/seam"
 	"batman-prov/shacrypt"
 	"batman-prov/sock"
@@ -488,7 +487,8 @@ func bootEnv(p provstore.Paths) boot.Env {
 		Generate: keystore.Generate,
 		Sleep:    time.Sleep,
 		// #255 §9: the reconcile owns prov-state field 3 only on f7 (stage 1 ran at S11; stage 2 never yields f7)
-		OwnsLastKnown: func() bool { return settledCode(p.RunDir)() == rstore.F7 },
+		// #255: the v1 writers never own prov-state field 3 (the v1.6 conversion that let them is dropped, SL-2)
+		OwnsLastKnown: func() bool { return false },
 	}
 }
 

@@ -56,12 +56,6 @@ func TestProvStateWitnessKeptByV1Writers(t *testing.T) {
 			}
 		})
 	}
-	t.Run("reconcile-f7", func(t *testing.T) {
-		e := bootEnv(provstore.Paths{RunDir: settledRunDir(t, "f7"), State: t.TempDir()})
-		if e.OwnsLastKnown == nil || !e.OwnsLastKnown() {
-			t.Fatal("f7: v1.6 still owns the state — the reconcile must write field 3")
-		}
-	})
 	_ = boot.KeptLastKnown
 }
 

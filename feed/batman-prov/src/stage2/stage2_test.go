@@ -22,7 +22,7 @@ func ps(line string) func() ([]byte, error) {
 }
 
 func TestNotPendingIsNotStage2(t *testing.T) {
-	for _, c := range []string{"valid", "f1", "f5", "f7"} {
+	for _, c := range []string{"valid", "f1", "f5"} {
 		if d := Decide(in(c)); d.Kind != NotApplicable {
 			t.Errorf("%s: %+v", c, d)
 		}

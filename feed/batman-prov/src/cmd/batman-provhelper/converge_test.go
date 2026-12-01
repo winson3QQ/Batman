@@ -125,7 +125,7 @@ func TestKeysLockedFilesEvenIfUCIFails(t *testing.T) {
 }
 
 func TestKeysNonValidNeverLoads(t *testing.T) {
-	for _, code := range []string{rstore.FactoryPending, "f1", rstore.F5, rstore.F7} {
+	for _, code := range []string{rstore.FactoryPending, "f1", rstore.F5} {
 		c := &kcall{}
 		if err := testKeys(c, nil, nil).apply(rstore.Verdict{Code: code}); err != nil {
 			t.Fatal(err)

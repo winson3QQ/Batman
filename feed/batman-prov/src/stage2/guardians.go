@@ -15,7 +15,7 @@ var reTenant = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 // (RUNDIR/batman-firstload-<t>.latch: firstload starts those after loading). Only for valid and f7, the verdicts the
 // gate lets payloads run on; each start still goes through the gate (rc.common). root is "/" on the node.
 func GuardiansToStart(root, rundir, code string, running func(name string) bool) []string {
-	if code != "valid" && code != "f7" {
+	if code != "valid" {
 		return nil
 	}
 	inits, _ := filepath.Glob(filepath.Join(root, "etc/init.d", "batman-payload-*"))

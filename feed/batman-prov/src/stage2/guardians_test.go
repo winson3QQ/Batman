@@ -39,10 +39,7 @@ func TestGuardiansToStart(t *testing.T) {
 	if strings.Join(got, ",") != "batman-payload-ots" {
 		t.Fatalf("got %v: want only the enabled, not running, unlatched guardian (ots); not cam (latch), off (not enabled), run (running), not other services", got)
 	}
-	if got := GuardiansToStart(root, rd, "f7", running); strings.Join(got, ",") != "batman-payload-ots" {
-		t.Fatalf("f7: %v", got)
-	}
-	for _, c := range []string{"factory-pending", "f1", "f5"} {
+	for _, c := range []string{"factory-pending", "f1", "f5", "f7"} { // f7: dropped with the v1.6 conversion
 		if got := GuardiansToStart(root, rd, c, running); len(got) != 0 {
 			t.Fatalf("%s: %v (the gate refuses payloads there)", c, got)
 		}

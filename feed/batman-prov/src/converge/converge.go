@@ -363,7 +363,7 @@ func checkParent(rd string) error {
 	return nil
 }
 
-var codes = map[string]bool{rstore.Valid: true, rstore.FactoryPending: true, F1: true, rstore.F7: true, rstore.F5: true}
+var codes = map[string]bool{rstore.Valid: true, rstore.FactoryPending: true, F1: true, rstore.F5: true}
 
 func reasonOK(r string) bool {
 	if r == "" || r == "-" {
@@ -439,21 +439,18 @@ func ReadSettled(rundir, bootID string) (code, reason string) {
 }
 
 // FormatChildLine is what the stage-1 child prints:
-// "<code> <reason|-> <gen> <last_gen> <resume 0|1> <reset-pending 0|1>\n".
+// "<code> <reason|-> <gen> <last_gen> 0 <reset-pending 0|1>\n" (the 0 was the v1.6 conversion's resume flag, dropped
+// 2026-12-01; the field stays so parent and child keep one format).
 func FormatChildLine(v rstore.Verdict) string {
 	r := v.Reason
 	if r == "" {
 		r = "-"
 	}
-	res := 0
-	if v.ResumeT16 {
-		res = 1
-	}
 	rp := 0
 	if v.ResetPending {
 		rp = 1
 	}
-	return fmt.Sprintf("%s %s %d %d %d %d\n", v.Code, r, v.Gen, v.LastGen, res, rp)
+	return fmt.Sprintf("%s %s %d %d 0 %d\n", v.Code, r, v.Gen, v.LastGen, rp)
 }
 
 // ParseChildLine is the parent side; anything but exactly one well-formed line is an error.
@@ -482,11 +479,7 @@ func ParseChildLine(s string) (rstore.Verdict, error) {
 	if v.LastGen, err = strconv.ParseUint(f[3], 10, 64); err != nil {
 		return rstore.Verdict{}, bad
 	}
-	switch f[4] {
-	case "0":
-	case "1":
-		v.ResumeT16 = true
-	default:
+	if f[4] != "0" {
 		return rstore.Verdict{}, bad
 	}
 	switch f[5] {

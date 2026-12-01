@@ -24,19 +24,17 @@ import (
 const (
 	Valid          = "valid"
 	FactoryPending = "factory-pending"
-	F7             = "f7"
 	F5             = "f5"
 )
 
 // F5 reasons (coarse codes; design §5.2 / lifecycle §3).
 const (
-	ReasonUnreadable       = "unreadable"
-	ReasonMissing          = "missing"
-	ReasonBroken           = "broken"
-	ReasonTooNew           = "too-new"
-	ReasonIdentity         = "identity"
-	ReasonIdentityLost     = "identity-lost"
-	ReasonConversionBroken = "conversion-broken"
+	ReasonUnreadable   = "unreadable"
+	ReasonMissing      = "missing"
+	ReasonBroken       = "broken"
+	ReasonTooNew       = "too-new"
+	ReasonIdentity     = "identity"
+	ReasonIdentityLost = "identity-lost"
 )
 
 // FormatVersion is the R format this code reads (HEAD line 1 "batman-r <n>"). Any change to R's format raises it.
@@ -44,12 +42,11 @@ const FormatVersion = 1
 
 // Verdict is the stage-1 result.
 type Verdict struct {
-	Code      string
-	Reason    string // set when Code == F5
-	Gen       uint64 // Valid: the generation HEAD points at
-	Sha       string // Valid: the MANIFEST sha HEAD names (CopyGen checks it again; not in the child line)
-	LastGen   uint64 // FactoryPending: last_gen from the factory line
-	ResumeT16 bool   // /v2/.t16-progress exists: the v1.6 conversion must be resumed
+	Code    string
+	Reason  string // set when Code == F5
+	Gen     uint64 // Valid: the generation HEAD points at
+	Sha     string // Valid: the MANIFEST sha HEAD names (CopyGen checks it again; not in the child line)
+	LastGen uint64 // FactoryPending: last_gen from the factory line
 	// ResetPending: FactoryPending with /v2/reset-progress present (or unreadable): T8 / TF is finishing, stage 2
 	// must not run (design §5.2).
 	ResetPending bool

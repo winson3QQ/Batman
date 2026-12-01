@@ -12,8 +12,8 @@
 #   web       uhttpd rpcd ttyd tailscale                 valid (the web doors, the tailnet: security re-review r3
 #                                                        B MINOR-4 / A m1)
 #   off       dpp-handler                                never (its wizard writes the wireless at runtime; SL-2 §6.1)
-#   om        openmanetd                                 valid f7 f1 factory-pending (address reservation)
-#   payload   dockerd batman-ots-firstload batman-payload-*   valid f7 (the trial checks the payload)
+#   om        openmanetd                                 valid f1 factory-pending (address reservation)
+#   payload   dockerd batman-ots-firstload batman-payload-*   valid
 #
 # `batman_wireless_gate <radio>` (SL-2 §6.1): asked by the rom netifd-wireless.sh setup dispatch before a radio comes
 # up (teardown never asks). rc 0 when the image has no batconverge (/rom or /etc: a v1.6 image is not gated), or
@@ -63,7 +63,7 @@ _bg_code() {
 	[ "$1" = v1 ] || { echo deny:malformed; return; }
 	[ "$2" = "$b" ] || { echo deny:stale; return; }
 	case "$3:$#" in
-	valid:3 | factory-pending:3 | f1:3 | f7:3) echo "$3" ;;
+	valid:3 | factory-pending:3 | f1:3) echo "$3" ;;
 	f5:4) echo f5 ;;
 	*) echo deny:malformed ;;
 	esac
@@ -75,7 +75,7 @@ batman_gate() {
 	[ "$cls" = none ] && return 0
 	code=$(_bg_code)
 	case "$cls:$code" in
-	ssh:valid | web:valid | om:valid | om:f7 | om:f1 | om:factory-pending | payload:valid | payload:f7) return 0 ;;
+	ssh:valid | web:valid | om:valid | om:f1 | om:factory-pending | payload:valid) return 0 ;;
 	ssh:deny:*) ;;
 	ssh:*) _bg_bench && return 0 ;;
 	esac

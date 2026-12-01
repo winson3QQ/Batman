@@ -245,49 +245,6 @@ func TestUCILockedIgnoresCarriedSecrets(t *testing.T) {
 	}
 }
 
-// F7 trial: the wireless stays exactly as the v1.6 record left it; only the doors change.
-// Security review #455 S1: F7 keeps the v1.6 wireless, but the keyguard rule (merged into converge, design §6.3)
-// still holds — a key that is the public placeholder never goes on the air: a placeholder mesh key puts its radio
-// down, a placeholder AP key its interface (the helper sets unclaimed AP keys to the placeholder on purpose).
-func TestUCIF7PlaceholderKeyguard(t *testing.T) {
-	u := node() // both keys are the placeholder
-	d, _ := Compute("f7", nil, nil, Rom{})
-	apply(t, u, d)
-	if u.m["wireless.radio1.disabled"] != "1" {
-		t.Error("placeholder mesh radio up in the F7 trial")
-	}
-	if u.m["wireless.@wifi-iface[0].disabled"] != "1" {
-		t.Error("placeholder AP up in the F7 trial")
-	}
-	if u.m["wireless.@wifi-iface[1].key"] != rstore.Placeholder || u.m["wireless.@wifi-iface[0].key"] != rstore.Placeholder {
-		t.Error("F7 rewrote a key (Keep only guards, it does not change secrets)")
-	}
-}
-
-func TestUCIF7KeepsWireless(t *testing.T) {
-	u := node()
-	u.m["wireless.@wifi-iface[0].key"] = "v16-ap-key-123" // real keys from the v1.6 record
-	u.m["wireless.@wifi-iface[1].key"] = "v16-mesh-key-123"
-	before := map[string]string{}
-	for k, v := range u.m {
-		if strings.HasPrefix(k, "wireless.") {
-			before[k] = v
-		}
-	}
-	d, _ := Compute("f7", nil, nil, Rom{})
-	apply(t, u, d)
-	for k, v := range before {
-		if u.m[k] != v {
-			t.Errorf("%s changed in the F7 trial", k)
-		}
-	}
-	for _, c := range u.commits {
-		if c == "wireless" {
-			t.Error("wireless committed in the F7 trial")
-		}
-	}
-}
-
 // N11: operator radio-off → every radio down, secrets kept (turning it back on needs no re-entry of keys).
 func TestUCIRadioOff(t *testing.T) {
 	u := node()

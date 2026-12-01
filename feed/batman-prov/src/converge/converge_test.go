@@ -457,7 +457,7 @@ func TestReadVerdict(t *testing.T) {
 	}{
 		{"v1 " + bid + " valid\n", "valid", ""},
 		{"v1 " + bid + " f1\n", "f1", ""},
-		{"v1 " + bid + " f7\n", "f7", ""},
+		{"v1 " + bid + " f7\n", "f5", ReasonMalformed}, // f7 dropped with the v1.6 conversion (2026-12-01)
 		{"v1 " + bid + " factory-pending\n", "factory-pending", ""},
 		{"v1 " + bid + " f5 too-new\n", "f5", "too-new"},
 		{"v1 other-boot valid\n", "f5", ReasonStale},
@@ -493,10 +493,9 @@ func TestReadVerdict(t *testing.T) {
 // The stage-1 child protocol: what the child prints, the parent parses; anything else is an error (→ f5 internal).
 func TestChildLineRoundTrip(t *testing.T) {
 	for _, v := range []rstore.Verdict{
-		{Code: rstore.Valid, Gen: 9, ResumeT16: true},
+		{Code: rstore.Valid, Gen: 9},
 		{Code: rstore.FactoryPending, LastGen: 3},
 		{Code: rstore.FactoryPending, LastGen: 3, ResetPending: true},
-		{Code: rstore.F7, ResumeT16: true},
 		{Code: rstore.F5, Reason: rstore.ReasonIdentityLost},
 	} {
 		got, err := ParseChildLine(FormatChildLine(v))

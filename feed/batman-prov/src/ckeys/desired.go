@@ -14,12 +14,11 @@ import (
 type Wireless int
 
 const (
-	Locked Wireless = iota // mesh and AP secrets removed, those interfaces disabled
-	Keep                   // F7 trial: the v1.6 record's wireless stays as it is (design §6.3, §10)
+	Locked Wireless = iota // every non-sta interface off and without secrets (SL-2 §6.1 allowlist)
 	FromR                  // valid: R's values
 )
 
-func (w Wireless) String() string { return [...]string{"locked", "keep", "from-r"}[w] }
+func (w Wireless) String() string { return [...]string{"locked", "from-r"}[w] }
 
 // Rom is what the image itself says (not R): the bench rom accepts the lab keys while the node is not valid (§6.2).
 type Rom struct {
@@ -65,8 +64,6 @@ func Compute(code string, a *rstore.Auth, c *rstore.Cfg, r Rom) (Desired, error)
 	switch code {
 	case rstore.FactoryPending, "f1", rstore.F5:
 		return locked(r, Locked), nil
-	case rstore.F7:
-		return locked(r, Keep), nil
 	case rstore.Valid:
 	default:
 		return Desired{}, fmt.Errorf("ckeys: unknown verdict %q", code)

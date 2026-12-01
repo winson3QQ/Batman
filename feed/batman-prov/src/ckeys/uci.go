@@ -16,8 +16,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"batman-prov/rstore"
 )
 
 // UCI is the part of uci converge uses.
@@ -126,11 +124,7 @@ func ApplyUCI(u UCI, d Desired) (UCIResult, error) {
 	for _, s := range p.sections("rpcd", "login") {
 		p.set(s+".password", "$p$root")
 	}
-	if d.Wireless != Keep {
-		wireless(p, d)
-	} else {
-		keepGuard(p) // F7: the v1.6 wireless stays, but never with the public placeholder key (security review #455 S1)
-	}
+	wireless(p, d)
 	var drift []string
 	if d.Cont != nil {
 		drift = continuity(p, d)
@@ -278,29 +272,6 @@ var secretOpts = []string{"key", "sae_password", "key1", "key2", "key3", "key4"}
 func delSecrets(p *uciPlan, s string) {
 	for _, o := range secretOpts {
 		p.del(s + "." + o)
-	}
-}
-
-// keepGuard is the halow-keyguard rule (merged into converge, design §6.3) for a wireless converge otherwise leaves
-// as it is (F7): a mesh interface whose key is the public placeholder puts its radio down, an AP interface with the
-// placeholder is disabled. Keys are only compared, never changed or logged. A radio name that does not resolve is
-// skipped (best effort: the rule must not stop on one bad section).
-func keepGuard(p *uciPlan) {
-	for _, s := range p.sections("wireless", "wifi-iface") {
-		mode, _ := p.get(s + ".mode")
-		key, _ := p.get(s + ".key")
-		if p.stop("wireless") || key != rstore.Placeholder {
-			continue
-		}
-		switch mode {
-		case "mesh":
-			dev, _ := p.get(s + ".device")
-			if typ, _ := p.get("wireless." + dev); reDev.MatchString(dev) && typ == "wifi-device" {
-				p.set("wireless."+dev+".disabled", "1")
-			}
-		case "ap":
-			p.set(s+".disabled", "1")
-		}
 	}
 }
 
