@@ -19,7 +19,8 @@ fn=$(sed -n '/^sl2_led()/,/^}/p' "$M")
 [ -n "$fn" ] || { echo "FAIL sl2_led not found in $M"; exit 1; }
 ap=$(sed -n '/^apply()/,/^}/p' "$M")
 fn=$(printf '%s\n' "$fn" | sed -e "s#/rom/etc/init.d/batconverge#$T/rom/etc/init.d/batconverge#g" \
-	-e "s# /etc/init.d/batconverge# $T/etc/init.d/batconverge#g" -e "s# /etc/config/wireless# $T/etc/config/wireless#g")
+	-e "s# /etc/init.d/batconverge# $T/etc/init.d/batconverge#g" -e "s# /etc/config/wireless# $T/etc/config/wireless#g" \
+	-e "s#/tmp/.uci/wireless#$T/tmp/.uci/wireless#g")
 printf 'config wifi-device radio1\n' > "$T/etc/config/wireless"
 H=$(sha256sum "$T/etc/config/wireless" | cut -d' ' -f1)
 BID=$(cat /proc/sys/kernel/random/boot_id)
@@ -37,6 +38,9 @@ where(){ rm -f "$T/rom/etc/init.d/batconverge" "$T/etc/init.d/batconverge"; case
 OK="$BID $H\n"
 where rom
 ck "valid, verified"                       "$(led "v1 $BID valid\n" "$OK" -)" ""
+mkdir -p "$T/tmp/.uci"; echo x > "$T/tmp/.uci/wireless"
+ck "valid, verified, staged delta (code review #6)" "$(led "v1 $BID valid\n" "$OK" -)" refused
+rm -f "$T/tmp/.uci/wireless"
 # valid with the mesh radio off by design (not a member, or the operator's radio-off in R): locked, not a fault
 printf 'config wifi-device radio1\n\toption disabled 1\n' > "$T/etc/config/wireless"; H1=$(sha256sum "$T/etc/config/wireless" | cut -d' ' -f1)
 ck "valid, verified, mesh radio off by design" "$(led "v1 $BID valid\n" "$BID $H1\n" -)" locked

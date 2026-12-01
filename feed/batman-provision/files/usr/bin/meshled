@@ -222,20 +222,22 @@ radio_up() {
 sl2_led() {
 	[ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ] || return 0
 	_b=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+	set -f
 	set -- $(head -n 1 "$RUNDIR/closed" 2>/dev/null)
-	[ -n "${1:-}" ] && [ "$1" = "$_b" ] && { echo locked; return 0; }
+	[ -n "${1:-}" ] && [ "$1" = "$_b" ] && { set +f; echo locked; return 0; }
 	set -- $(head -n 1 "$RUNDIR/verdict" 2>/dev/null)
-	{ [ "${1:-}" = v1 ] && [ "${2:-}" = "$_b" ]; } || { echo refused; return 0; }
+	{ [ "${1:-}" = v1 ] && [ "${2:-}" = "$_b" ]; } || { set +f; echo refused; return 0; }
 	case "${3:-}:${4:-}" in
-	f5:internal) echo refused ;;
+	f5:internal) set +f; echo refused ;;
 	valid:)
 		set -- $(head -n 1 "$RUNDIR/wireless-verified" 2>/dev/null)
 		_h=$(sha256sum /etc/config/wireless 2>/dev/null | cut -d' ' -f1)
-		if ! { [ "${1:-}" = "$_b" ] && [ -n "$_h" ] && [ "$_h" = "${2:-}" ]; }; then echo refused
+		set +f
+		if ! { [ "${1:-}" = "$_b" ] && [ -n "$_h" ] && [ "$_h" = "${2:-}" ]; } || [ -L /tmp/.uci/wireless ] || [ -s /tmp/.uci/wireless ]; then echo refused
 		# verified, mesh radio off by design (not a member, or radio-off in R): locked on purpose, not a fault
 		elif [ "$(uci -q get wireless.radio1.disabled)" = 1 ]; then echo locked
 		fi ;;
-	*) echo locked ;;
+	*) set +f; echo locked ;;
 	esac
 }
 

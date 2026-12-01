@@ -18,7 +18,7 @@ BID=$(cat /proc/sys/kernel/random/boot_id)
 awk '/^case "\$1" in/{exit} {print}' "$JW" | sed -e "s#^RUNDIR=.*#RUNDIR=$T/rd#" \
 	-e "s#/rom/etc/init.d/batconverge#$T/rom/etc/init.d/batconverge#g" \
 	-e "s# /etc/init.d/batconverge# $T/etc/init.d/batconverge#g" \
-	-e "s# /etc/config/wireless# $T/etc/config/wireless#g" > "$T/jw.sh"
+	-e "s# /etc/config/wireless# $T/etc/config/wireless#g" -e "s#/tmp/.uci/wireless#$T/tmp/.uci/wireless#g" > "$T/jw.sh"
 grep -q '^reboot_helps()' "$T/jw.sh" || { echo "FAIL reboot_helps not found in $JW"; exit 1; }
 if ! grep -q "$T/rom/etc/init.d/batconverge" "$T/jw.sh"; then echo "FAIL joinwatch does not look at /rom for batconverge"; exit 1; fi
 printf 'config wifi-device radio1\n' > "$T/etc/config/wireless"
@@ -50,13 +50,26 @@ ck "f5 internal but closed: no"                          "$(helps "v1 $BID f5 in
 ck "f5 broken: no"                                       "$(helps "v1 $BID f5 broken\n" - - 0 stuck)" no
 ck "factory-pending: no"                                 "$(helps "v1 $BID factory-pending\n" - - 0 stuck)" no
 ck "f1: no"                                              "$(helps "v1 $BID f1\n" - - 0 stuck)" no
+# code review #1: a #255 node without this boot's verdict = S11 did not finish: one reboot can help
 where etc
-ck "batconverge only in /etc, no verdict: locked (no)"   "$(helps - - - 0 stuck)" no
+ck "batconverge only in /etc, no verdict: yes"           "$(helps - - - 1)" yes
 where rom
-ck "batconverge only in /rom, no verdict: locked (no)"   "$(helps - - - 0 stuck)" no
+ck "batconverge only in /rom, no verdict: yes"           "$(helps - - - 1)" yes
+ck "another boot's verdict: yes"                         "$(helps "v1 other valid\n" - - 1)" yes
+ck "no verdict but closed this boot: no"                 "$(helps - - "$BID silence\n" 1)" no
+# code review #6: a staged wireless delta > 0 bytes is what the gate refuses too
+mkdir -p "$T/tmp/.uci"; echo x > "$T/tmp/.uci/wireless"
+ck "valid, verified, staged wireless delta: yes"         "$(helps "v1 $BID valid\n" "$OKV" - 0)" yes
+rm -f "$T/tmp/.uci/wireless"
 where none
 ck "pre-#255 (no batconverge, no verdict): today's rule" "$(helps - - - 0 stuck)" yes
-# f5 internal is decided at the first check, not after t_reboot
-if grep -q 'f5 internal' "$T/jw.sh"; then pass=$((pass+1)); else bad=$((bad+1)); echo "BAD  no early decision for f5 internal"; fi
+# code review #8: when the reboot decision is taken — at the first check (t_short) when S11 did not get the node up
+# (f5 internal, no verdict), after t_reboot otherwise
+after(){ rm -f "$T/rd/verdict"; [ "$1" = - ] || printf '%b' "$1" > "$T/rd/verdict"
+	PATH="/usr/bin:/bin" bash -c ". '$T/jw.sh' >/dev/null 2>&1; RUNDIR=$T/rd; T_SHORT=60; T_REBOOT=3600; jw_reboot_after"; }
+where rom
+ck "decide after: f5 internal"    "$(after "v1 $BID f5 internal\n")" 60
+ck "decide after: no verdict"     "$(after -)" 60
+ck "decide after: valid"          "$(after "v1 $BID valid\n")" 3600
 echo "joinwatch-sl2-255 tests: $pass ok, $bad bad"
 [ $bad = 0 ] && [ $pass -gt 0 ]
