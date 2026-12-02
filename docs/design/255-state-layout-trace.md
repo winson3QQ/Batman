@@ -217,39 +217,41 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 實作細節 I13 上機：openmanetd、BLE、mesh 重新加入時間、診斷包存取 | 實作 PR 內的測試 | 新 |
 
 ## 10. SL-3 S8 延續類進 R（`255-s8-carried.md`，凍結 2026-12-02）
-狀態欄：「新」= 測試還沒寫；寫好後改成測試名稱與結果。負向對照寫在括號裡。
+狀態欄：離線 ✅ = 測試在 repo 裡、`go test ./...` 通過（2026-12-03，WSL）；「真機 待測」= 還沒上機。負向對照寫在括號裡；「突變」= 把那條規則拿掉或改錯後測試會 FAIL（2026-12-03 跑過，20 個突變全部被抓到）。
 | 設計的列 | 測試 | 狀態 |
 |---|---|---|
-| §2 cont 的形狀（兩組、可為 null）、結構檢查、hostname 字元集 | N76（對照：main 的 5 鍵形狀） | 新 |
-| §2 schema 3：讀 2 和 3、寫 3；auth 與 cfg 一起 | N86 | 新 |
-| §2 S7 的 stage 1 讀 S8 的世代 → `f5 broken`、R 不變 | N86（main 17bf538 的 stage-1 子程序） | 新 |
-| §2 S8 讀 schema 4 → `f5 too-new` | N86（對照：不改對應 → broken） | 新 |
-| §3 認領提交含兩把主機金鑰 | N79（對照：main → hostkeys 為空） | 新 |
-| §3 金鑰產生失敗 → 認領失敗、不提交 | N79 | 新 |
-| §3 驗證不過的請求不執行 `dropbearkey` | N79 | 新 |
-| §3 helper 啟動清掉殘留的暫存目錄 | N79 | 新 |
-| §3 `claim.replay` 沿用金鑰 | N79 | 新 |
-| §3 私鑰不進紀錄、不回給手機、不進診斷包 | N79、N15（樣式加金鑰位元組） | 新 |
-| §3 rom 有 `dropbearkey`；沒有 ecdsa 型別 | rootfs lint（對照：拿掉該檔 → FAIL）；N79 前提檢查 | 新 |
-| §3 恢復原廠後再認領是新金鑰 | 這一版不做（要 T8，⑦）；離線以「清掉 auth 後認領 → 金鑰不同」代替（N79） | 新 |
-| §4 CC 的計時器：600 秒前不做、600 秒時確實做一次 | N77（對照：沿用 S89 迴圈 → 永遠不做） | 新 |
-| §4-1 每一個「這輪不做」的條件 | N77 各一例 | 新 |
-| §4-2 兩次讀不同 → 跳過；間隔 | N77（對照：間隔 0 → 收下不成對的值） | 新 |
-| §4-3 收下條件逐條 | N76，突變測試每條各一 | 新 |
-| §4-3 openmanetd 自己產生的值都被收下（3–30 台依序加入） | N76（對照：加回「位址不在自己範圍」→ 第 11 台被拒） | 新 |
-| §4-4 相同不寫；不同只換 cont；鎖內重判；HEAD 是 factory 不做 | N77（對照：鎖外判斷 → 有提交） | 新 |
-| §4-4 某一組不合 → R 的那一組變 null | N76 | 新 |
-| §4-4 換回舊槽 → R 變成舊槽的值 | N77 | 新 |
-| §4-5 `cc-done` 綁 boot_id；helper 重啟不重做；失敗紀錄每次開機一行 | N77 | 新 |
-| §4-7 R 每次開機最多被 CC 寫一次、要滿 600 秒 | N82 真機（對照：600 秒改成 0 的建置） | 新 |
-| §4 普通開機不寫 p5 | N14 重跑（對照：每次都寫的突變） | 新 |
-| §5 位址組兩步套用，內容等於 openmanetd 保留後的結果 | N78（golden 綁 openmanetd 版本；對照：main 的 `continuity()`） | 新 |
-| §5 中途失敗：標記沒寫、下次重套；判定 `f5 internal`；標記讀回 | N78（對照：main 的單一批次 → 標記被寫） | 新 |
-| §5 R 的位址組不合條件 → 當作沒有、不上鎖 | N85 離線 + 真機（對照：拿掉檢查） | 新 |
-| §5 名稱組：bootstrap 標記成立才寫，同時寫核心 hostname | N78；N80 | 新 |
-| §5、§3 OTA 前後位址、DHCP 起點、hostname、主機金鑰不變；沒有保留重開；新舊槽設定逐鍵相同 | N80 真機（前提：節點用 S8 映像認領；對照：現在的映像） | 新 |
-| §6 來源檔、`/tmp/.uci`、金鑰檔只有 root 能寫；本機介面塞不進鄰居資料 | N81 真機 | 新（`/tmp/.uci` = root 0700 已於 2026-12-02 兩台唯讀確認） |
+| §2 cont 的形狀（兩組、可為 null）、結構檢查、hostname 字元集 | `TestS8ContShape`、`TestDecodeValidatesRawCBOR`、`TestAuthRejectsInjection` 的 cont 列（rstore） | 離線 ✅（main 的測試檔對新型別編譯不過：main 是 5 鍵形狀） |
+| §2 schema 3：讀 2 和 3、寫 3；auth 與 cfg 一起；schema 2 帶 cont 是壞的 | `TestS8Schema`（rstore）、`TestS8Stage1ReadsSchema2`（converge） | 離線 ✅（突變：schema 2 帶 cont 照讀 → FAIL） |
+| §2 S7 的 stage 1 讀 S8 的世代 → `f5 broken`、R 不變 | 用 main 17bf538 建的 helper 執行 `--stage1` | ✅ 2026-12-02 WSL root：輸出 `f5 broken 0 0 0 0`、複製 0 個檔、auth.cbor 的 sha256 前後相同；同一份世代用本分支的 helper → `valid - 3 0 0 0`。一次性的對照，不在 CI（CI 沒有 main 的二進位檔） |
+| §2 S8 讀更新的 schema → `f5 too-new`（auth、cfg 各一） | `TestS8Stage1NewerSchemaIsTooNew`（converge） | 離線 ✅（突變：對應拿掉 → `f5 broken`，FAIL） |
+| §3 認領提交含兩把主機金鑰，與 last_op 同一個世代；不帶 cont | `TestS8ClaimMakesHostKeys`（node） | 離線 ✅（main：認領的世代沒有 hostkeys） |
+| §3 金鑰產生失敗 / 沒有金鑰 / 沒接產生器 → 認領失敗、不提交、可重試 | `TestS8ClaimWithoutKeysCommitsNothing`（node）、`TestS8HostKeysAllOrNone`（cmd） | 離線 ✅ |
+| §3 驗證不過、p5 唯讀、seed 失敗、OTA 試用的請求不執行產生器 | `TestS8GeneratorOnlyAfterTheChecks`（node） | 離線 ✅（C4 試算失敗的請求已經跑過產生器：試算要用新世代） |
+| §3 產生在 RUNDIR 的 0700 目錄、`-y -f` 驗過、全有全無、不留檔；啟動清殘留 | `TestS8HostKeysGenerated`、`TestS8HostKeysAllOrNone`、`TestS8HostKeysRefusesOddKeyFile`、`TestS8HostKeysCleanLeftOver`（cmd；stub 用真機 `dropbearkey` 的輸出格式） | 離線 ✅；真機 待測（N80 的認領那一步） |
+| §3 `claim.replay` 沿用金鑰、不執行產生器 | `TestS8ReplayKeepsHostKeys`（node） | 離線 ✅ |
+| §3 私鑰不進紀錄、不回給手機 | `TestS8ClaimMakesHostKeys`（回覆與 helper 紀錄）、`TestS8HostKeysGenerated`（產生器紀錄） | 離線 ✅；診斷包與 uid 471 的黑箱搜尋（N15 樣式加金鑰位元組）真機 待測 |
+| §3 rom 有可執行的 `dropbearkey`（相對連結） | `tests/sl3/rootfs-lint-255.sh` L5、它自己的測試 `tests/sl3/rootfs-lint-dropbearkey.sh`（6 例） | 離線 ✅；最終 S7 映像的 rootfs（3557 檔）PASS |
+| §3 這個 dropbear 沒有 ecdsa 型別 | 真機 `dropbearkey -t ecdsa` 應失敗 | 真機 待測（N80 的前提檢查） |
+| §3 恢復原廠後再認領是新金鑰 | 這一版不做（要 T8，⑦） | — |
+| §4 CC 的計時器：600 秒前不做、600 秒時確實做一次 | `TestS8CCNotBefore600s`、`TestS8CCCarriesOnceAfter600s`（cmd） | 離線 ✅（突變：門檻拿掉 → FAIL） |
+| §4-1 每一個「這輪不做」的條件 | `TestS8CCSkipsARound`（判定、試用、維護模式、store 忙）、`TestS8CarryRefusals`（rwrite：試用、OTA arm、未持久的關、last_op pending 當次與前次開機、factory HEAD、p5 唯讀） | 離線 ✅（突變各一，全部 FAIL） |
+| §4-2 兩次讀不同 → 跳過；間隔 5 秒 | `TestS8CCTwoReads`、`TestS8CCCarriesOnceAfter600s`（間隔） | 離線 ✅（突變：不比較 → 收下半套值） |
+| §4-3 收下條件逐條；兩組獨立 | `TestS8AcceptAddressRules`（22 例）、`TestS8AcceptHostname`、`TestS8AcceptReserved`（ckeys） | 離線 ✅（突變 7 個，全部 FAIL） |
+| §4-3 openmanetd 自己產生的值都被收下（3–30 台依序加入） | `TestS8AcceptWhatOpenmanetdProduces` | 離線 ✅。⚠️ 表是照 openmanetd 1.3.10 原始碼的規則算的，不是執行它算的 |
+| §4-4 相同不寫（不掛 p5）；不同只換 cont；不重開；鎖內判斷；不留呼叫者的指標 | `TestS8CarryChangesOnlyCont`、`TestS8CarryJudgesUnderTheLock`（rwrite） | 離線 ✅ |
+| §4-4 某一組不合 → R 的那一組變 null；換回舊槽 → R 變成舊槽的值 | `TestS8CCRFollowsTheOverlay`（cmd） | 離線 ✅ |
+| §4-5 `cc-done` 綁 boot_id、0600、不跟 symlink；失敗紀錄每次開機一行；被拒的值不進紀錄 | `TestS8CCDoneFile`、`TestS8CCFailureLogsOnce`（cmd） | 離線 ✅ |
+| §4-7 R 每次開機最多被 CC 寫一次、要滿 600 秒 | N82 真機（對照：600 秒改成 0 的建置） | 真機 待測 |
+| §4 普通開機不寫 p5 | N14 重跑 | 真機 待測 |
+| §5 位址組兩步套用，內容等於 openmanetd 保留後的結果；標記獨立一個批次、在最後 | `TestS8ApplyWholeReservation`（ckeys；golden = 02 保留後的鍵值，P4） | 離線 ✅（main 的 `continuity()`：5 鍵加標記在同一批次）。⚠️ golden 是逐鍵的值，不是 `uci export` 的區段文字；bootstrap overlay 的內容依原始碼。真機逐鍵比對在 N80 |
+| §5 中途失敗：標記沒寫、下次重套；標記讀回；錯誤訊息不帶值 | `TestS8MarkerOnlyAfterReadBack`（4 種沒寫成的行）、`TestS8ApplyFailures`（批次失敗、標記寫入失敗、標記沒寫成、斷電後讀回） | 離線 ✅（突變：讀回拿掉 → FAIL）。判定 `f5 internal` 由既有的 valid 全有全無路徑給（ApplyUCI 回錯誤），真機併入 N28 |
+| §5 R 的位址組不合條件 → 當作沒有、不上鎖；hostname 照套 | `TestS8BadAddressInRIsAbsent` | 離線 ✅；真機 待測（N85） |
+| §5 名稱組：bootstrap 標記成立才寫；兩組各自獨立；同時要求寫核心 hostname | `TestS8ApplyGroups`、`TestS8ApplyWholeReservation`（`UCIResult.Hostname`） | 離線 ✅；核心 hostname 實際寫入 真機 待測（N80） |
+| §5 已保留的 overlay 不寫（位址、DHCP 起點、名稱），差異回報 | `TestS8ReservedOverlayIsKept`、`TestUCIContinuity` | 離線 ✅（突變：照寫 → FAIL） |
+| §5 `ip6class` 是 list | `TestS8IP6ClassIsAList` | 離線 ✅ |
+| §5 C4 試算（`ckeys.Plan`）不做第 2 步的讀回 | `TestSL3PlanRefusesWhatS11Would`（既有） | 離線 ✅ |
+| §5、§3 OTA 前後位址、DHCP 起點、hostname（uci 與核心）、主機金鑰指紋與檔名集合不變；沒有保留重開；新舊槽設定逐鍵相同（`network.ahwlan.dns` 除外） | N80 真機（前提：節點用 S8 映像認領；對照：現在的映像） | 真機 待測 |
+| §6 來源檔、`/tmp/.uci`、金鑰檔只有 root 能寫；本機介面塞不進鄰居資料 | N81 真機 | 真機 待測（`/tmp/.uci` = root 0700 已於 2026-12-02 兩台唯讀確認） |
 | 基準 N31（延續類，量產 rom） | 對到 N79 + N80；量產 rom 上的 N80 這一版不做（量產 rom 的建置還不存在） | — |
-| gateway 節點 | 這一版不做（不收，行為同以前） | — |
+| gateway 節點 | 這一版不做（不收，行為同以前）；`TestS8AcceptAddressRules` 確認第三段 0 不收 | — |
 | 真機斷電：CC 提交中、認領提交中、S11 兩步之間 | 併入 S9 的斷電清單 | — |
-
