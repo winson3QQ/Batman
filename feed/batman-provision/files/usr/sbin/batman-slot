@@ -661,7 +661,10 @@ node_checks() {
 	fi
 	assert_fw_sane
 	ota_gate   # #255 SL-3 §10: maintenance mode (rc 19)
-	power_ok ota || die_c 20 "the supply is not good enough for an OTA now (batman-slot power-ok) — retry on a stable supply"
+	# no power_ok here: procd runs this (sysupgrade's image validation) and waits for it, while power_ok's
+	# `/etc/init.d/batpower running` asks procd over ubus — a deadlock the hardware watchdog ends with a reset
+	# (47ee 2026-12-02, f1d121c: three installs lost; flip test without the line: validation rc 0 in 17 s). The
+	# supply is checked where §10 puts it: before the apply (cmd_arm) and at maint.enter.
 
 	# #202 interlock: refuse to write a slot if the config partition p5 is a plain-ext4 partition
 	# that has never been seeded — a fresh slot would then boot UNPROVISIONED (no mesh key), and on
@@ -914,6 +917,8 @@ cmd_arm() {
 	echo "$1" | grep -qx '[0-9a-f]\{64\}' || die_c 13 "arm: '$1' is not a sha256"
 	[ -f "$2" ] && [ ! -L "$2" ] || die_c 13 "arm: key-8 list $2 missing"
 	node_checks
+	# #255 SL-3 §10: the supply once more before the apply (rc 20 → reason 27); the helper runs this, never procd
+	power_ok ota || die_c 20 "the supply is not good enough for an OTA now (batman-slot power-ok) — retry on a stable supply"
 	tboot_open
 	[ -f "$BM/$BADMARK" ] && die_c 13 "slot $T carries $BADMARK — refusing to arm it"
 	grep -q "root=PARTUUID=$TGUID batman_slot=$T\$" "$BM/cmdline.txt" 2>/dev/null || die_c 13 "slot $T does not carry its real cmdline — refusing to arm it"
