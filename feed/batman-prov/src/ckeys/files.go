@@ -195,6 +195,32 @@ type fileStep struct {
 	do   func() (changed bool, err error)
 }
 
+// ApplyAccess is SL-3 §7: the helper's runtime write of root's authorized_keys and root's shadow field — exactly
+// these two, from R's effective state, by put's rule (equal → no write, tmp → fsync → rename, no symlink). Keys
+// first: a close takes a key away before anything else; the field last (prov_apply_lock's order).
+func (f Files) ApplyAccess(root string, keys []string) error {
+	k := ""
+	if len(keys) > 0 {
+		k = strings.Join(keys, "\n") + "\n"
+	}
+	if _, err := f.put(pAuthKeys, []byte(k)); err != nil {
+		return err
+	}
+	sh, ok, err := f.read(pShadow)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("ckeys: no /etc/shadow")
+	}
+	want, err := shadowWith(sh, root)
+	if err != nil {
+		return err
+	}
+	_, err = f.put(pShadow, want)
+	return err
+}
+
 // Apply writes the non-uci carried keys of d. Returns the files it changed (relative paths: logged as drift).
 //
 // Valid (opening): doors before the password — authorized_keys, openmanetd, host keys, permissions, then root's field

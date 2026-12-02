@@ -205,13 +205,17 @@ func TestSL3ClaimSeedFailure(t *testing.T) {
 	}
 }
 
-// The verbs not on R yet (S4) are refused on an R helper — never a v1 write that S11 would undo.
-func TestSL3NotYetOnRRefused(t *testing.T) {
+// Every state-changing verb is on R (S4): none of them ever takes the v1 path on an R helper — a v1 write would be
+// undone by the next S11. A malformed request to each is refused without touching the v1 record.
+func TestSL3EveryChangeOnR(t *testing.T) {
 	r, _ := rRig(t)
 	r.n.R2Verdict = func() string { return "valid" }
-	for _, v := range []string{"owner.add", "owner.remove", "root_password.reset", "ssh_keys.set", "claim.replay"} {
-		if c, _ := r.call(v, cbor.M(1, r.h, 2, []byte{0xa0})); c != EState {
-			t.Fatalf("%s: code %d (want EState)", v, c)
+	for v := range stateChanging {
+		if !rVerbs[v] {
+			t.Errorf("%s changes state but is not on R", v)
+		}
+		if c, _ := r.call(v, cbor.M(1, r.h, 2, []byte{0xa0})); c == OK {
+			t.Fatalf("%s: a malformed request was accepted", v)
 		}
 	}
 	noV1(t, r)

@@ -96,6 +96,8 @@ whole-request = (
  // 2 => "diag/bundle",     3 => op-only-req, ? 7 => bytes16
  // 2 => "ssh_keys/set",    3 => ssh-keys-set-req, ? 7 => bytes16
  // 2 => "root_password/reset", 3 => op-only-req
+ // 2 => "silence/enter",   3 => op-only-req      ; #255 nodes only (255-sl3-write-side §4): radios off, kept in R
+ // 2 => "silence/exit",    3 => op-only-req      ; #255 nodes only: radios back at the next boot (a change that reboots)
  // 2 => "update/check",    3 => update-check-req
  // 2 => "update/prepare",  3 => update-sha-req, ? 7 => bytes16
  // 2 => "update/apply",    3 => update-sha-req, ? 7 => bytes16
@@ -113,6 +115,15 @@ whole-request = (
 ;   diag/summary -> diag-summary-resp, diag/bundle -> diag-bundle-resp (chunked),
 ;   update/check -> update-check-resp, update/prepare|apply|status -> update-progress,
 ;   bulk/open -> bulk-open-resp, everything else -> empty.
+; #255 nodes (255-sl3-write-side §4, §5) add sl3-fields to these responses (the keys are unused there):
+;   a change that reboots — claim/finish, network/join, settings/set, silence/exit: sl3-reboot (settings/set then
+;     carries no settings: they apply at the next boot);
+;   a close — network/leave, ssh_keys/set, owner/remove, root_password/reset, claim/replay, silence/enter: sl3-close.
+; A v1.6 node sends neither.
+sl3-reboot = ( 4 => sha256,   ; op: last_op of the change (what the boot report names)
+               5 => uint,     ; reboot_in_s: the node reboots this many seconds after the response
+               6 => uint )    ; expected_down_s: show the node as rebooting this long (150)
+sl3-close  = ( 7 => bool )    ; persisted: true = in R; false = p5 could not be written — holds until the next reboot
 response = ok-response / error-response / chunk-response
 ok-response    = { 1 => uint, 4 => 0, ? 3 => { * uint => any } }   ; body typed per table above
 error-response = { 1 => uint, 4 => error-code, 5 => error-detail } ; never carries a body (key 3)
@@ -159,6 +170,7 @@ msg-type = "info" / "claim/begin" / "claim/finish" / "auth/owner"
          / "update/check" / "update/prepare" / "update/apply" / "update/status"
          / "bulk/open" / "bulk/close" / "reset"
          / "claim/replay" / "op/nonce" / "ssh_keys/set" / "root_password/reset"
+         / "silence/enter" / "silence/exit"
 
 ; Message bodies accept (and ignore) unknown integer keys: "* uint => any".
 empty = { * uint => any }

@@ -1,0 +1,589 @@
+package node
+
+// SL-3 S4 (docs/design/255-sl3-write-side.md §3, §4, §7): the owner-op verbs on R.
+//   - open, reboots (net.apply network/join, settings.set, silence.exit): authorize → check the body → C9 (the same
+//     request already waiting for its reboot is answered from it) → C7 busy → state checks → C4 plan, commit with last_op
+//     pending, reboot → reply {…, 4: op, 5: reboot_in_s, 6: expected_down_s}. Nothing runs at runtime.
+//   - open, no reboot (owner.add, ssh_keys.set additions): commit; then §7 writes root's authorized_keys.
+//   - close (network.leave, silence.enter, owner.remove, ssh key removal, root_password.reset, claim.replay): the
+//     runtime part first (access files, radio, root's dropbear sessions), then R (rwrite.Close: committed, or kept in
+//     RUNDIR unpersisted.cbor when p5 cannot be written, C3); the reply carries 7: persisted. silence.enter takes the
+//     radios down only after its reply has left (I12: over the node's own AP the reply would be cut).
+// The record every check uses is R's effective state (C1); the v1 record, .txn, --save and setkey are never touched.
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"time"
+
+	"batman-prov/cbor"
+	"batman-prov/cose"
+	"batman-prov/proto"
+	"batman-prov/provstore"
+	"batman-prov/rstore"
+	"batman-prov/rwrite"
+)
+
+// silenceAfterReply: I12 — how long the radios stay up after silence.enter's reply was handed to provd.
+const silenceAfterReply = 3 * time.Second
+
+// ApplyClose applies one close to auth (rwrite.Env.ApplyClose). It is re-applied over R at every read of the
+// effective state, so every kind is idempotent and deterministic (no fresh secret: rwrite.Close.Final carries those).
+//
+//	leave         the record forgets its network (claimed, Left), auth.mesh and auth.pending go (§6.1 "pending × leave")
+//	silence       auth.emcon
+//	owner-remove  Arg = sha256(owner pub); never the last owner
+//	ssh-remove    Arg = CBOR [line...]: from auth.ssh and the record's SSHKeysAdded
+//	root          Arg = root's new shadow field (the one secret unpersisted.cbor may hold, I9)
+func ApplyClose(a *rstore.Auth, cl rwrite.Close) error {
+	switch cl.Kind {
+	case "silence":
+		a.EMCON = true
+		return nil
+	case "root":
+		if len(cl.Arg) == 0 {
+			return errors.New("root close without a field")
+		}
+		a.Root = string(cl.Arg)
+		return nil
+	case "leave", "owner-remove", "ssh-remove":
+	default:
+		return fmt.Errorf("unknown close %q", cl.Kind)
+	}
+	rec, err := provstore.Decode(a.Record)
+	if err != nil {
+		return err
+	}
+	switch cl.Kind {
+	case "leave":
+		if rec.State == provstore.Member {
+			rec.State = provstore.Claimed
+			rec.Net, rec.Members, rec.Admins = nil, nil, nil
+			rec.Left = true
+		}
+		a.Mesh, a.Pending = nil, nil
+	case "owner-remove":
+		var keep []provstore.Owner
+		for _, o := range rec.Owners {
+			if s := sha256.Sum256(o.Pub); !bytes.Equal(s[:], cl.Arg) {
+				keep = append(keep, o)
+			}
+		}
+		if len(keep) == 0 {
+			return errors.New("owner-remove would leave no owner")
+		}
+		rec.Owners = keep
+	case "ssh-remove":
+		x, err := cbor.Decode(cl.Arg)
+		if err != nil {
+			return err
+		}
+		list, ok := x.([]any)
+		if !ok {
+			return errors.New("ssh-remove: not a list")
+		}
+		gone := map[string]bool{}
+		for _, l := range list {
+			s, ok := l.(string)
+			if !ok {
+				return errors.New("ssh-remove: not a line")
+			}
+			gone[s] = true
+		}
+		a.SSHKeys = without(a.SSHKeys, gone)
+		rec.SSHKeysAdded = without(rec.SSHKeysAdded, gone)
+	}
+	enc, err := rec.Encode()
+	if err != nil {
+		return err
+	}
+	a.Record = enc
+	return nil
+}
+
+func without(l []string, gone map[string]bool) []string {
+	var out []string
+	for _, s := range l {
+		if !gone[s] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ownerOpR: the owner-op verbs on R — the envelope, then the owner-op against the effective record's owners (no v1
+// p5 record is read: on R it is not the state).
+func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Map, *Error) {
+	if e := onlyKeys(a, 1, 2); e != nil {
+		return nil, e
+	}
+	h, e := bytesArg(a, 1, 32)
+	if e != nil {
+		return nil, e
+	}
+	raw, e := bytesArg(a, 2, 0)
+	if e != nil {
+		return nil, e
+	}
+	typ, body, e := decodeEnvelope(raw)
+	if e != nil {
+		return nil, e
+	}
+	if verb == "net.apply" && typ == "network/update" {
+		return nil, fail(EState, "#255: network/update goes through the two-step key change (not on R yet)")
+	}
+	if typ != ownerOpType[verb] {
+		return nil, fail(EForbidden, "envelope type %q for %s", typ, verb)
+	}
+	if rec.State != provstore.Claimed && rec.State != provstore.Member {
+		return nil, fail(EForbidden, "no owner")
+	}
+	signer, e := n.verifyOwnerOp(h, typ, body, ownerPubs(rec))
+	if e != nil {
+		return nil, e
+	}
+	sh := sha256.Sum256(signer)
+	switch verb {
+	case "net.apply":
+		return n.joinR(rec, body, sh[:])
+	case "network.leave":
+		return n.leaveR(rec)
+	case "owner.add":
+		return n.ownerAddR(body)
+	case "owner.remove":
+		return n.ownerRemoveR(rec, body)
+	case "settings.set":
+		return n.settingsR(rec, body, sh[:])
+	case "root_password.reset":
+		pw, persisted, e := n.rootR()
+		if e != nil {
+			return nil, e
+		}
+		return cbor.M(1, pw, 7, persisted), nil
+	case "ssh_keys.set":
+		return n.sshKeysR(rec, body)
+	case "silence.enter":
+		return n.silenceEnterR()
+	case "silence.exit":
+		return n.silenceExitR(body, sh[:])
+	case "diag.bundle":
+		b, err := n.Sys.DiagBundle()
+		if err != nil {
+			return nil, fail(EApply, "%v", err)
+		}
+		return cbor.M(1, b), nil
+	case "update.prepare":
+		return n.updatePrepare(signer, body)
+	case "update.apply":
+		return n.updateApply(signer, body)
+	case "bulk.open":
+		return n.bulkOpen(signer, body)
+	case "bulk.close":
+		return n.bulkClose(signer, body)
+	}
+	return nil, fail(ESchema, "unreachable")
+}
+
+// ---- opens -------------------------------------------------------------------------------------------------------
+
+func openReply(op []byte, rep rwrite.Reply, kv ...any) cbor.Map {
+	kv = append(kv, 4, op, 5, uint64(rep.RebootIn/time.Second), 6, uint64(expectedDown/time.Second))
+	return cbor.M(kv...)
+}
+
+// reboot commits an open that takes effect at the next boot (§5 step 1); C9 first.
+func (n *Node) reboot(kind string, op, signer []byte, check func() *Error,
+	mut func(a *rstore.Auth, c *rstore.Cfg, rec *provstore.Record) error) (rwrite.Reply, *Error) {
+	if rep, ok := n.r.Store.Dup(kind, op); ok {
+		n.Log("%s: the same request already waits for its reboot (C9)", kind)
+		return rep, nil
+	}
+	if n.r.Store.Busy() {
+		return rwrite.Reply{}, rErr(rwrite.ErrBusy)
+	}
+	if e := check(); e != nil {
+		return rwrite.Reply{}, e
+	}
+	rep, err := n.r.Store.Apply(rwrite.Change{Kind: kind, Op: op, SignerHash: signer, Reboot: true, Plan: n.r.Plan,
+		Mutate: recMutate(mut)})
+	if err != nil {
+		return rwrite.Reply{}, rErr(err)
+	}
+	n.Log("%s committed to R generation %d; rebooting in %s", kind, rep.Gen, rep.RebootIn)
+	return rep, nil
+}
+
+// recMutate: a Mutate on the decoded record (re-encoded after).
+func recMutate(mut func(a *rstore.Auth, c *rstore.Cfg, rec *provstore.Record) error) func(a *rstore.Auth, c *rstore.Cfg) (*rstore.Auth, *rstore.Cfg, error) {
+	return func(a *rstore.Auth, c *rstore.Cfg) (*rstore.Auth, *rstore.Cfg, error) {
+		if a == nil {
+			return nil, nil, errors.New("R holds no claimed generation")
+		}
+		rec, err := provstore.Decode(a.Record)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := mut(a, c, rec); err != nil {
+			return nil, nil, err
+		}
+		if a.Record, err = rec.Encode(); err != nil {
+			return nil, nil, err
+		}
+		return a, c, nil
+	}
+}
+
+// joinR: network/join (non-member only), the first version self-signed; auth.mesh is derived from it (§2).
+func (n *Node) joinR(rec *provstore.Record, body cbor.Map, signer []byte) (cbor.Map, *Error) {
+	cfg, _ := body.Get(1)
+	sec, _ := body.Get(3)
+	if _, err := cose.VerifySign1(cfg, cose.CTNetcfg, proto.LabelNetcfg, n.adminsOf(cfg)); err != nil {
+		return nil, fail(EBadObject, "net_config v1")
+	}
+	p, e := n.parseNet(cfg, sec, n.adminsOf(cfg))
+	if e != nil {
+		return nil, e
+	}
+	op, err := proto.ArgsHash(body)
+	if err != nil {
+		return nil, fail(ESchema, "%v", err)
+	}
+	rep, e := n.reboot("join", op, signer, func() *Error {
+		if rec.Net != nil {
+			return fail(EStaleVersion, "already in a network: use network/update")
+		}
+		return nil
+	}, func(a *rstore.Auth, _ *rstore.Cfg, r *provstore.Record) error {
+		if r.Net != nil {
+			return errors.New("already in a network")
+		}
+		r.State, r.RadioManaged, r.Left = provstore.Member, true, false
+		r.Admins = p.admins
+		r.Net = &provstore.Net{Config: p.cfgRaw, Secrets: p.secRaw, Version: p.version, NetID: p.netID}
+		a.Mesh = &rstore.Mesh{Key: p.sae, ID: p.meshID, Channel: p.channel}
+		return nil
+	})
+	if e != nil {
+		return nil, e
+	}
+	if !rep.Dup {
+		n.lastKnown(provstore.Member)
+	}
+	return openReply(op, rep, 1, p.version), nil
+}
+
+// settingsR: the country (non-member) or the phone AP, into cfg / auth; S11 applies them at the next boot.
+func (n *Node) settingsR(rec *provstore.Record, body cbor.Map, signer []byte) (cbor.Map, *Error) {
+	key, cc, ssid, pass, e := settingsArg(body)
+	if e != nil {
+		return nil, e
+	}
+	op, err := proto.ArgsHash(body)
+	if err != nil {
+		return nil, fail(ESchema, "%v", err)
+	}
+	rep, e := n.reboot("settings", op, signer, func() *Error {
+		if !rec.RadioManaged {
+			return failR(EUnsupported, ReasonLegacy, "settings.set: a legacy node (radio not app-managed)")
+		}
+		if key == 2 && rec.Net != nil {
+			return failR(EReject, ReasonCountryJoin, "settings.set: the country changes only while not in a network")
+		}
+		return nil
+	}, func(a *rstore.Auth, c *rstore.Cfg, _ *provstore.Record) error {
+		if key == 2 {
+			c.Country = cc
+			return nil
+		}
+		enc := "psk2" // an AP R has never named: WPA2, what every phone joins
+		if c.AP != nil && c.AP.Encryption != "" {
+			enc = c.AP.Encryption
+		}
+		c.AP = &rstore.AP{SSID: ssid, Encryption: enc}
+		a.APKey = pass
+		return nil
+	})
+	if e != nil {
+		return nil, e
+	}
+	return openReply(op, rep), nil
+}
+
+// silenceExitR: a fresh owner-op (every owner-op is: nonce-bound) clears emcon; the radios come up at the next boot.
+func (n *Node) silenceExitR(body cbor.Map, signer []byte) (cbor.Map, *Error) {
+	if len(body.Without(31)) != 0 {
+		return nil, fail(ESchema, "silence/exit takes no arguments")
+	}
+	op, _ := proto.ArgsHash(body)
+	rep, e := n.reboot("silence-exit", op, signer, func() *Error {
+		if a, _ := n.r.Store.Effective(); a == nil || !a.EMCON {
+			return fail(EState, "not silenced")
+		}
+		return nil
+	}, func(a *rstore.Auth, _ *rstore.Cfg, _ *provstore.Record) error {
+		a.EMCON = false
+		return nil
+	})
+	if e != nil {
+		return nil, e
+	}
+	return openReply(op, rep), nil
+}
+
+// ownerAddR: add (or re-add = rotate the tag key of) an owner; no reboot, nothing at runtime.
+func (n *Node) ownerAddR(body cbor.Map) (cbor.Map, *Error) {
+	pub, enc, e := ownerAddArg(body)
+	if e != nil {
+		return nil, e
+	}
+	tag := rnd(32)
+	_, err := n.r.Store.Apply(rwrite.Change{Kind: "owner", Mutate: recMutate(func(_ *rstore.Auth, _ *rstore.Cfg, r *provstore.Record) error {
+		found := false
+		for i, o := range r.Owners {
+			if bytes.Equal(o.Pub, pub) {
+				r.Owners[i] = provstore.Owner{Pub: pub, EncPub: enc, TagKey: tag}
+				found = true
+			}
+		}
+		if !found {
+			if len(r.Owners) >= 4 {
+				return errFourOwners
+			}
+			r.Owners = append(r.Owners, provstore.Owner{Pub: pub, EncPub: enc, TagKey: tag})
+		}
+		return nil
+	})})
+	if errors.Is(err, errFourOwners) {
+		return nil, fail(EUnsupported, "4 owners")
+	}
+	if err != nil {
+		return nil, rErr(err)
+	}
+	return cbor.M(1, tag), nil
+}
+
+var errFourOwners = errors.New("4 owners")
+
+// sshKeysR: the app's keys. Removed ones are a close (gone at once, C3 when p5 is read-only); added ones an open
+// without a reboot (§4), committed on top (I1), then root's authorized_keys follows (§7).
+func (n *Node) sshKeysR(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
+	lines, e := sshArg(body)
+	if e != nil {
+		return nil, e
+	}
+	want, old := map[string]bool{}, map[string]bool{}
+	for _, l := range lines {
+		want[l] = true
+	}
+	var removed []any
+	for _, k := range rec.SSHKeysAdded {
+		old[k] = true
+		if !want[k] {
+			removed = append(removed, k)
+		}
+	}
+	var added []string
+	for _, l := range lines {
+		if !old[l] {
+			added = append(added, l)
+		}
+	}
+	persisted := true
+	if len(removed) > 0 {
+		arg, err := cbor.Encode(removed)
+		if err != nil {
+			return nil, fail(ESchema, "%v", err)
+		}
+		p, err := n.closeR(rwrite.Close{Kind: "ssh-remove", Arg: arg}, true)
+		if errors.Is(err, rwrite.ErrBusy) {
+			return nil, rErr(err)
+		}
+		if err != nil {
+			return nil, failR(EApply, ReasonSSHUnpersisted, "ssh_keys: removed in R (persisted %v); the running node: %v", p, err)
+		}
+		persisted = p
+	}
+	if len(added) > 0 {
+		_, err := n.r.Store.Apply(rwrite.Change{Kind: "ssh", Mutate: recMutate(func(a *rstore.Auth, _ *rstore.Cfg, r *provstore.Record) error {
+			r.SSHKeysAdded = lines
+			a.SSHKeys = append(without(a.SSHKeys, want), lines...)
+			return nil
+		})})
+		if err != nil {
+			return nil, rErr(err)
+		}
+		if err := n.access(); err != nil {
+			return nil, failR(EApply, ReasonSSHUnpersisted, "ssh_keys: in R; authorized_keys not written (the next boot writes it): %v", err)
+		}
+	}
+	return cbor.M(7, persisted), nil
+}
+
+// ---- closes ------------------------------------------------------------------------------------------------------
+
+// closeR: rwrite.Close with the runtime part of cl (§4, §7): the access files from the effective state with cl on
+// it, the HaLow radio for a leave, then (endRoot) every root dropbear session.
+func (n *Node) closeR(cl rwrite.Close, endRoot bool) (bool, error) {
+	return n.r.Store.Close(cl, func() error {
+		a, _ := n.r.Store.Effective()
+		var errs []error
+		if a != nil {
+			if err := ApplyClose(a, cl); err != nil {
+				return err
+			}
+			switch cl.Kind {
+			case "ssh-remove", "root":
+				if n.r.Access != nil {
+					errs = append(errs, n.r.Access(a.Root, a.SSHKeys))
+				}
+			case "leave":
+				if n.r.RadioDown != nil {
+					errs = append(errs, n.r.RadioDown(false))
+				}
+			}
+		}
+		if endRoot && n.r.EndRootSessions != nil {
+			k, err := n.r.EndRootSessions()
+			n.Log("%s: ended %d root ssh session(s)", cl.Kind, k)
+			errs = append(errs, err)
+		}
+		return errors.Join(errs...)
+	})
+}
+
+// access: §7 — root's shadow field and authorized_keys from the effective state.
+func (n *Node) access() error {
+	if n.r.Access == nil {
+		return nil
+	}
+	a, _ := n.r.Store.Effective()
+	if a == nil {
+		return nil
+	}
+	return n.r.Access(a.Root, a.SSHKeys)
+}
+
+// rootR: a new root password (root_password.reset, claim.replay): its hash is the close; once committed the password
+// is handed out even when the shadow write failed (S11 writes it at the next boot, §4).
+func (n *Node) rootR() (string, bool, *Error) {
+	pw := genPassword()
+	hash, err := n.Sys.CryptPassword(pw)
+	if err != nil {
+		return "", false, fail(EApply, "crypt: %v", err)
+	}
+	persisted, err := n.closeR(rwrite.Close{Kind: "root", Arg: []byte(hash)}, true)
+	if errors.Is(err, rwrite.ErrBusy) {
+		return "", false, rErr(err)
+	}
+	if err != nil {
+		if !persisted {
+			return "", false, fail(EApply, "root password: neither in R nor on the running node: %v", err)
+		}
+		n.Log("root password: in R; the running node not updated (%v): the next boot applies it", err)
+	}
+	return pw, persisted, nil
+}
+
+func (n *Node) claimReplayR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error) {
+	owner, e := n.replayCheck(rec, a)
+	if e != nil {
+		return nil, e
+	}
+	pw, persisted, e := n.rootR()
+	if e != nil {
+		return nil, e
+	}
+	n.lastKnown(rec.State)
+	return cbor.M(1, owner.TagKey, 2, rec.AdvOwnerKey, 3, pw, 7, persisted), nil
+}
+
+func (n *Node) leaveR(rec *provstore.Record) (cbor.Map, *Error) {
+	if rec.State != provstore.Member {
+		return nil, fail(EForbidden, "not a member")
+	}
+	persisted, err := n.closeR(rwrite.Close{Kind: "leave"}, false)
+	if errors.Is(err, rwrite.ErrBusy) {
+		return nil, rErr(err)
+	}
+	if err != nil {
+		n.Log("network.leave: the HaLow radio: %v (R: persisted %v)", err, persisted)
+	}
+	next := *rec
+	next.State, next.Net, next.Members, next.Admins, next.Left = provstore.Claimed, nil, nil, nil, true
+	n.peersRecordWritten(rec, &next)
+	n.lastKnown(provstore.Claimed)
+	if err := n.Sys.RemoveMeshMarkers(); err != nil {
+		n.Log("network.leave: mesh markers: %v", err)
+	}
+	return cbor.M(7, persisted), nil
+}
+
+func (n *Node) ownerRemoveR(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
+	kid, e := bytesArg(body, 1, 32)
+	if e != nil {
+		return nil, e
+	}
+	found := false
+	for _, o := range rec.Owners {
+		if s := sha256.Sum256(o.Pub); bytes.Equal(s[:], kid) {
+			found = true
+		}
+	}
+	if !found {
+		return nil, fail(EForbidden, "no such owner")
+	}
+	if len(rec.Owners) == 1 {
+		return nil, fail(EForbidden, "cannot remove the last owner (reflash to transfer)")
+	}
+	adv := rnd(32) // rotated on removal (219 §5.3) — only on a generation committed now (rwrite.Close.Final)
+	persisted, err := n.closeR(rwrite.Close{Kind: "owner-remove", Arg: kid, Final: func(a *rstore.Auth) {
+		if r, err := provstore.Decode(a.Record); err == nil {
+			r.AdvOwnerKey = adv
+			if b, err := r.Encode(); err == nil {
+				a.Record = b
+			}
+		}
+	}}, true)
+	if errors.Is(err, rwrite.ErrBusy) {
+		return nil, rErr(err)
+	}
+	if err != nil {
+		n.Log("owner.remove: root sessions: %v (R: persisted %v)", err, persisted)
+	}
+	n.updOwnerRemoved(kid)
+	return cbor.M(7, persisted), nil
+}
+
+// silenceEnterR: emcon into R (or unpersisted), the reply, then every radio down (I12).
+func (n *Node) silenceEnterR() (cbor.Map, *Error) {
+	persisted, err := n.closeR(rwrite.Close{Kind: "silence"}, false)
+	if errors.Is(err, rwrite.ErrBusy) {
+		return nil, rErr(err)
+	}
+	if err != nil {
+		n.Log("silence.enter: %v (R: persisted %v)", err, persisted)
+	}
+	down := func() {
+		if n.r.RadioDown == nil {
+			return
+		}
+		if err := n.r.RadioDown(true); err != nil {
+			n.Log("silence.enter: radios down: %v", err)
+		}
+	}
+	if n.r.AfterReply != nil {
+		n.r.AfterReply(down)
+	} else {
+		time.AfterFunc(silenceAfterReply, down)
+	}
+	return cbor.M(7, persisted), nil
+}
+
+// lastKnown: baseline §9 — p6 last_known_state follows R.
+func (n *Node) lastKnown(state string) {
+	if err := n.Sys.SetLastKnown(state); err != nil {
+		n.Log("p6 last_known_state not updated: %v", err)
+	}
+}

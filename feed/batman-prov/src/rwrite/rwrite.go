@@ -6,6 +6,7 @@
 package rwrite
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -37,6 +38,9 @@ const (
 type Close struct {
 	Kind string
 	Arg  []byte
+	// Final runs only on a generation this close commits now — never kept in unpersisted.cbor, never replayed by
+	// Env.ApplyClose: a step that is no close and carries a fresh secret (owner.remove rotates the advertising key, I9).
+	Final func(a *rstore.Auth)
 }
 
 // Env is everything outside this package; the helper gives the real ones, tests give fakes.
@@ -72,6 +76,7 @@ type Reply struct {
 	Gen      uint64
 	Reboot   bool
 	RebootIn time.Duration // reboot_in_s of the reply
+	Dup      bool          // C9: the same change already waits for its reboot; nothing was done again
 }
 
 // Store is R as the helper holds it.
@@ -195,7 +200,16 @@ func (s *Store) Apply(ch Change) (Reply, error) {
 		return Reply{}, err
 	}
 	defer unlock()
-	if s.env.Trial() || s.env.OTAArmed() || s.waitingReboot() {
+	if s.env.Trial() || s.env.OTAArmed() {
+		return Reply{}, ErrBusy
+	}
+	if s.waitingReboot() {
+		// C9: the same request (kind and op) again while its first copy waits for the reboot — answered from that
+		// copy. The caller decides only after the request is authorized; a change that does not reboot never gets here.
+		a, _ := s.Effective()
+		if lo := a.LastOp; ch.Reboot && len(ch.Op) > 0 && lo.Kind == ch.Kind && bytes.Equal(lo.Op, ch.Op) {
+			return Reply{Gen: lo.Gen, Reboot: true, Dup: true}, nil
+		}
 		return Reply{}, ErrBusy
 	}
 	un, err := s.env.MountRW()
@@ -244,6 +258,35 @@ func (s *Store) Apply(ch Change) (Reply, error) {
 	return rep, nil
 }
 
+// Dup is C9: the same change (kind, op) already waits for its reboot — the caller answers from it instead of
+// checking the request against a state that already has it. Asked only after the request is authorized.
+func (s *Store) Dup(kind string, op []byte) (Reply, bool) {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return Reply{}, false
+	}
+	defer unlock()
+	if len(op) == 0 || !s.waitingReboot() {
+		return Reply{}, false
+	}
+	a, _ := s.Effective()
+	if lo := a.LastOp; lo.Kind == kind && bytes.Equal(lo.Op, op) {
+		return Reply{Gen: lo.Gen, Reboot: true, Dup: true}, true
+	}
+	return Reply{}, false
+}
+
+// Busy is C7 for an open: an OTA trial, OTA armed, or a change waiting for its reboot — asked before the caller's own
+// state checks, so a request that only has to wait is told to retry rather than refused for a state not yet applied.
+func (s *Store) Busy() bool {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return false // Apply takes the lock again and fails there
+	}
+	defer unlock()
+	return s.env.Trial() || s.env.OTAArmed() || s.waitingReboot()
+}
+
 // Close is a close: refused only during an OTA trial (C7); runtime() first, then R — committed when p5 can be
 // written, else kept in unpersisted.cbor until a later commit or the next reboot (C3). It reports whether R has it.
 func (s *Store) Close(cl Close, runtime func() error) (bool, error) {
@@ -262,6 +305,9 @@ func (s *Store) Close(cl Close, runtime func() error) (bool, error) {
 	}
 	if un, err := s.env.MountRW(); err == nil {
 		a, c := s.effective(unp)
+		if cl.Final != nil {
+			cl.Final(a)
+		}
 		_, cerr := s.commit(a, c)
 		un()
 		if cerr == nil {

@@ -408,6 +408,7 @@ func p3Op(cl *client, op string, args []string, fd3 map[string]string, hexArg fu
 		env := cl.ownerOp("settings/set", body)
 		code, r := cl.call("settings.set", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Println(resultLine("settings.set(key "+args[2]+")", code, r, ifOK(code, fmtSettings(r))))
+		sl3Line("settings.set", r)
 	case "status-get":
 		hexArg(1)
 		opt := ""

@@ -25,6 +25,23 @@ func Plan(a *rstore.Auth, c *rstore.Cfg, r Rom, u UCI) error {
 	return err
 }
 
+// MeshRadio names the HaLow radio the plan uses (the radio of the first mesh interface on a morse radio): the one a
+// network/leave takes down at runtime (SL-3 §4). Named uci gets only.
+func MeshRadio(u UCI) (string, error) {
+	p := &uciPlan{u: u, cfgs: map[string]bool{}, bad: map[string]error{}}
+	for _, s := range p.sections("wireless", "wifi-iface") {
+		mode, _ := p.get(s + ".mode")
+		dev, _ := p.get(s + ".device")
+		if mode == "mesh" && reDev.MatchString(dev) && radioType(p, dev) == "morse" && len(p.bad) == 0 {
+			return dev, nil
+		}
+	}
+	if len(p.bad) > 0 {
+		return "", p.badErr()
+	}
+	return "", errors.New("ckeys: no mesh interface on a HaLow radio")
+}
+
 // LiveNonMember reads the country and channel the node's HaLow radio runs now — the radio of the first mesh interface
 // on a morse radio, the one the plan names — as the claim's first cfg (SL-3 §2). Named uci gets only.
 func LiveNonMember(u UCI) (*rstore.Cfg, error) {

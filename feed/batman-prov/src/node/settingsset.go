@@ -84,25 +84,25 @@ func isCountryCode(s string) bool {
 	return len(s) == 2 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'A' && s[1] <= 'Z'
 }
 
-func (n *Node) settingsSet(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
-	var key uint64
+// settingsArg: settings/set's one setting, its value checked — key 2 the country, key 20 the phone AP {ssid, passphrase}.
+func settingsArg(body cbor.Map) (key uint64, cc, ssid, pass string, e *Error) {
 	var val any
 	count := 0
 	for _, en := range body {
 		k, ok := en.K.(uint64)
 		if !ok {
 			if sk, _ := en.K.(string); sk == "hostname" {
-				return nil, fail(EUnsupported, "rename-pending") // P1's answer to a rename by name, kept (P-U7)
+				return 0, "", "", "", fail(EUnsupported, "rename-pending") // P1's answer to a rename by name, kept (P-U7)
 			}
-			return nil, failR(EInput, ReasonBadValue, "settings.set: a text key")
+			return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: a text key")
 		}
 		switch {
 		case k == 31: // the owner-op
 			continue
 		case k == 1:
-			return nil, fail(EUnsupported, "rename-pending") // P-U7 / D8: no rename before U5
+			return 0, "", "", "", fail(EUnsupported, "rename-pending") // P-U7 / D8: no rename before U5
 		case k >= 10 && k <= 13:
-			return nil, failR(EUnsupported, ReasonNoCapability, "settings.set: key %d (the channel goes through network/update)", k)
+			return 0, "", "", "", failR(EUnsupported, ReasonNoCapability, "settings.set: key %d (the channel goes through network/update)", k)
 		case k == 2 || k == 20:
 			key, val = k, en.V
 			count++
@@ -111,17 +111,42 @@ func (n *Node) settingsSet(rec *provstore.Record, body cbor.Map) (cbor.Map, *Err
 		}
 	}
 	if count != 1 {
-		return nil, failR(EInput, ReasonBadValue, "settings.set: exactly one of keys 2 / 20 (got %d)", count)
+		return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: exactly one of keys 2 / 20 (got %d)", count)
+	}
+	if key == 2 {
+		s, ok := val.(string)
+		if !ok || !isCountryCode(s) {
+			return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: country must be two capital letters")
+		}
+		return key, s, "", "", nil
+	}
+	m, ok := val.(cbor.Map)
+	if !ok {
+		return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: key 20 must be {1: ssid, 2: passphrase}")
+	}
+	sv, _ := m.Get(1)
+	pv, _ := m.Get(2)
+	s1, ok1 := sv.(string)
+	s2, ok2 := pv.(string)
+	if !ok1 || !ok2 {
+		return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: key 20 must be {1: ssid, 2: passphrase}")
+	}
+	if !apSSIDOK(s1) || !apPassOK(s2) {
+		return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: the phone AP's ssid / passphrase outside the allowed set or length")
+	}
+	return key, "", s1, s2, nil
+}
+
+func (n *Node) settingsSet(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
+	key, cc, ssid, pass, e := settingsArg(body)
+	if e != nil {
+		return nil, e
 	}
 	if !rec.RadioManaged {
 		return nil, failR(EUnsupported, ReasonLegacy, "settings.set: a legacy node (radio not app-managed)")
 	}
 	switch key {
 	case 2:
-		cc, ok := val.(string)
-		if !ok || !isCountryCode(cc) {
-			return nil, failR(EInput, ReasonBadValue, "settings.set: country must be two capital letters")
-		}
 		if rec.Net != nil {
 			return nil, failR(EReject, ReasonCountryJoin, "settings.set: the country changes only while not in a network")
 		}
@@ -131,20 +156,6 @@ func (n *Node) settingsSet(rec *provstore.Record, body cbor.Map) (cbor.Map, *Err
 			return nil, e
 		}
 	case 20:
-		m, ok := val.(cbor.Map)
-		if !ok {
-			return nil, failR(EInput, ReasonBadValue, "settings.set: key 20 must be {1: ssid, 2: passphrase}")
-		}
-		sv, _ := m.Get(1)
-		pv, _ := m.Get(2)
-		ssid, ok1 := sv.(string)
-		pass, ok2 := pv.(string)
-		if !ok1 || !ok2 {
-			return nil, failR(EInput, ReasonBadValue, "settings.set: key 20 must be {1: ssid, 2: passphrase}")
-		}
-		if !apSSIDOK(ssid) || !apPassOK(pass) {
-			return nil, failR(EInput, ReasonBadValue, "settings.set: the phone AP's ssid / passphrase outside the allowed set or length")
-		}
 		rc := n.Sys.SetAP(ssid, pass)
 		n.settingsReread()
 		if e := n.setkeyResult(rc, "phone AP"); e != nil {

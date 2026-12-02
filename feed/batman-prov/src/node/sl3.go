@@ -2,8 +2,8 @@ package node
 
 // SL-3 (docs/design/255-sl3-write-side.md): on a #255 helper R is the state. The helper's record is the effective
 // state of R (rwrite: HEAD ⊕ unpersisted closes, C1), and a verb that changes it commits a generation through rwrite
-// instead of writing the v1 record. S3 moves claim.verify; the verbs still on the v1 path are refused on an R helper
-// until S4 moves them (a v1 write would be undone by the next S11 — a change the owner was told happened).
+// instead of writing the v1 record (S3: claim.verify; S4: every other state-changing verb, sl3verbs.go). A verb not
+// on R is refused on an R helper (a v1 write would be undone by the next S11 — a change the owner was told happened).
 
 import (
 	"crypto/sha256"
@@ -25,6 +25,11 @@ type RSource struct {
 	// channel the node runs now, SL-3 §2) and the ssh keys (the rom's lab keys on a bench rom, none on a production
 	// rom — valid applies exactly R's keys).
 	Seed func() (*rstore.Cfg, []string, error)
+	// S4 runtime parts (§4, §7, I12); nil = none.
+	Access          func(root string, keys []string) error // root's shadow field and authorized_keys, exactly
+	EndRootSessions func() (int, error)                    // end every root dropbear session (pidfd)
+	RadioDown       func(all bool) error                   // all: every radio (silence); else the HaLow mesh radio (leave)
+	AfterReply      func(f func())                         // I12: f runs once the reply has left (nil: after 3 s)
 }
 
 // SetR makes R the node's state (#255 helper). src.Store may be nil until R can be read (SetRStore): the R verbs are
@@ -50,8 +55,10 @@ func (n *Node) OTABusy() bool { return n.otaBusy() }
 // expectedDown: §5 step 1 — the app shows the node as rebooting this long.
 const expectedDown = 150 * time.Second
 
-// verbs on R (S3: claim.verify) and the ones that never change R
-var rVerbs = map[string]bool{"claim.verify": true}
+// state-changing verbs on R (S3 claim.verify, S4 the rest)
+var rVerbs = map[string]bool{"claim.verify": true, "claim.replay": true, "net.apply": true, "network.leave": true,
+	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true,
+	"silence.enter": true, "silence.exit": true}
 
 // rRecord: the record of R's effective state; a factory HEAD is an unclaimed node.
 func (n *Node) rRecord() (*provstore.Record, *Error) {
@@ -101,8 +108,12 @@ func (n *Node) dispatchR(verb string, a cbor.Map) (cbor.Map, *Error) {
 		return n.psks(rec), nil
 	case "claim.verify":
 		return n.claimVerifyR(rec, a)
-	case "diag.bundle", "update.prepare", "update.apply", "bulk.open", "bulk.close":
-		return n.ownerOpVerb(verb, rec, a)
+	case "claim.replay":
+		return n.claimReplayR(rec, a)
+	case "net.apply", "network.leave", "owner.add", "owner.remove", "settings.set", "root_password.reset",
+		"ssh_keys.set", "silence.enter", "silence.exit",
+		"diag.bundle", "update.prepare", "update.apply", "bulk.open", "bulk.close":
+		return n.ownerOpR(verb, rec, a)
 	}
 	return nil, fail(ESchema, "unknown verb %q", verb)
 }

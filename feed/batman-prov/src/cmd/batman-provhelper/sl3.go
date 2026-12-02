@@ -274,14 +274,12 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 	}
 	env := rwrite.Env{
 		Root: mnt.dir, RunDir: rundir, Lock: lk.lock,
-		MountRO:  func() (func(), error) { return mnt.mount(false) },
-		MountRW:  func() (func(), error) { return mnt.mount(true) },
-		BootID:   bootID,
-		Trial:    trial,
-		OTAArmed: func() bool { return otaArmed(rundir, n.OTABusy) },
-		ApplyClose: func(*rstore.Auth, rwrite.Close) error {
-			return errors.New("no close is on R yet") // S4
-		},
+		MountRO:    func() (func(), error) { return mnt.mount(false) },
+		MountRW:    func() (func(), error) { return mnt.mount(true) },
+		BootID:     bootID,
+		Trial:      trial,
+		OTAArmed:   func() bool { return otaArmed(rundir, n.OTABusy) },
+		ApplyClose: node.ApplyClose,
 		Reboot: func() error {
 			return exec.Command("/usr/sbin/batman-slot", "reboot", "committed", "sl3 change").Run()
 		},
@@ -301,6 +299,9 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 			}
 			return c, keys, nil
 		},
+		Access:          ckeys.Node.ApplyAccess,
+		EndRootSessions: nodeProcs.endRootSessions,
+		RadioDown:       radioDown,
 	}) // no store yet: R verbs refused until it opens
 	var st *rwrite.Store
 	for {
@@ -312,6 +313,11 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 	}
 	n.SetRStore(st)
 	logf("sl3: R open (HEAD generation %d)", st.HeadGen())
+	if st.Degraded() { // I9: unpersisted.cbor was broken — this boot only silences
+		if err := radioDown(true); err != nil {
+			logf("sl3: silence after a broken unpersisted.cbor: %v", err)
+		}
+	}
 	sl3Report(sl3ReportDeps{rep: st, rundir: rundir, boot: bootID(), log: logf, sleep: time.Sleep,
 		judge: func(lo *rstore.LastOp) string {
 			code, _ := converge.ReadSettled(rundir, bootID())

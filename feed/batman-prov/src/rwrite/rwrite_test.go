@@ -296,7 +296,8 @@ func TestOpenSchedulesRebootAndBlocksNext(t *testing.T) {
 		t.Fatalf("reply %+v", rep)
 	}
 	waitFor(t, func() bool { return r.reboots.Load() == 1 })
-	if _, err := s.Apply(ch("settings", true, addKey("x"))); !errors.Is(err, ErrBusy) {
+	other := Change{Kind: "settings", Op: bytes.Repeat([]byte{8}, 32), Reboot: true, Mutate: addKey("x")} // C9: another op
+	if _, err := s.Apply(other); !errors.Is(err, ErrBusy) {
 		t.Fatalf("a second open before the reboot: %v", err)
 	}
 	if _, err := s.Close(Close{Kind: "ssh", Arg: []byte(keyTwo)}, func() error { return nil }); err != nil {

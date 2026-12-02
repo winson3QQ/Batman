@@ -282,23 +282,33 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 			}
 			sec := cl.netSecrets(in, netID, ver)
 			env := cl.ownerOp("network/join", cmap{{uint64(1), rawCBOR(cfg)}, {uint64(3), rawCBOR(sec)}})
-			code, _ := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+			code, r := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 			fmt.Printf("RESULT net.apply(join) code=%d version=%d net_id=%x %s\n", code, ver, netID, meshField(in.meshID))
+			sl3Line("net.apply(join)", r)
 		default:
 			die("net-apply: --first, --first-noop, --update, --update-stale-secrets or --join")
 		}
 	case "leave":
 		env := cl.ownerOp("network/leave", cmap{})
-		code, _ := cl.call("network.leave", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+		code, r := cl.call("network.leave", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Printf("RESULT network.leave code=%d\n", code)
+		sl3Line("network.leave", r)
+	case "silence-enter", "silence-exit": // #255 helpers only (SL-3 §4): owner-op, no arguments
+		typ := map[string]string{"silence-enter": "silence/enter", "silence-exit": "silence/exit"}[op]
+		verb := map[string]string{"silence-enter": "silence.enter", "silence-exit": "silence.exit"}[op]
+		env := cl.ownerOp(typ, cmap{})
+		code, r := cl.call(verb, cmap{{uint64(1), cl.h}, {uint64(2), env}})
+		fmt.Printf("RESULT %s code=%d\n", verb, code)
+		sl3Line(verb, r)
 	case "owner-add": // owner-add <pub> <enc_pub> <sig_enc>: sig_enc made by the NEW owner's key on the host
 		env := cl.ownerOp("owner/add", cmap{{uint64(1), hexArg(1)}, {uint64(2), hexArg(2)}, {uint64(3), hexArg(3)}})
 		code, _ := cl.call("owner.add", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Printf("RESULT owner.add code=%d\n", code)
 	case "owner-remove": // owner-remove <pub>: removes the owner whose SHA-256(pub) is the kid
 		env := cl.ownerOp("owner/remove", cmap{{uint64(1), sha(hexArg(1))}})
-		code, _ := cl.call("owner.remove", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+		code, r := cl.call("owner.remove", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Printf("RESULT owner.remove code=%d\n", code)
+		sl3Line("owner.remove", r)
 	case "diag":
 		env := cl.ownerOp("diag/bundle", cmap{})
 		code, r := cl.call("diag.bundle", cmap{{uint64(1), cl.h}, {uint64(2), env}})

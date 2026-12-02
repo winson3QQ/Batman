@@ -253,21 +253,22 @@ func (n *Node) handleQ(req cbor.Map, conn, statusConn *bucket) cbor.Map {
 }
 
 var stateChanging = map[string]bool{"claim.verify": true, "claim.replay": true, "net.apply": true, "network.leave": true,
-	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true}
+	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true,
+	"silence.enter": true, "silence.exit": true}
 
 // commitOnly: state-changing verbs that only commit the record (no save, no wireless) — 254-wireless-txn §4.1
 var commitOnly = map[string]bool{"owner.add": true, "owner.remove": true}
 
-// wirelessVerbs: the v1 verbs that write the wireless (through halow-setkey). On a #255 helper they are refused in
-// every verdict (SL-2 re-freeze 2026-12-01, design §6.1): at runtime nothing writes the wireless; a change goes
-// through R and a reboot (SL-3).
+// wirelessVerbs: the v1 verbs that write the wireless (through halow-setkey). On a #255 helper they never take the v1
+// path (SL-2 re-freeze 2026-12-01, design §6.1): at runtime nothing writes the wireless; with R wired they commit to R
+// and take effect at the next boot (SL-3 S4), without R they are refused.
 var wirelessVerbs = map[string]bool{"net.apply": true, "network.leave": true, "settings.set": true}
 
 func (n *Node) dispatch(verb string, a cbor.Map) (cbor.Map, *Error) {
 	if stateChanging[verb] && n.Sys.IsTrial() {
 		return nil, fail(EBusy, "trial slot (updating)")
 	}
-	if n.R2Verdict != nil && wirelessVerbs[verb] {
+	if n.R2Verdict != nil && wirelessVerbs[verb] && n.r == nil {
 		return nil, fail(EState, "#255: %s refused — wireless changes go through R and a reboot", verb)
 	}
 	if stateChanging[verb] && n.R2Verdict != nil {
@@ -642,16 +643,32 @@ func (n *Node) claimVerify(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error)
 }
 
 func (n *Node) claimReplay(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error) {
-	if e := onlyKeys(a, 1, 2); e != nil {
+	owner, e := n.replayCheck(rec, a)
+	if e != nil {
 		return nil, e
+	}
+	if err := n.Sys.SetLastKnown(string(rec.State)); err != nil {
+		n.Log("claim.replay: p6 last_known_state not updated: %v", err)
+	}
+	pw := genPassword()
+	if e := n.setPassword(pw, ELockIncomplete); e != nil {
+		return nil, e
+	}
+	return cbor.M(1, owner.TagKey, 2, rec.AdvOwnerKey, 3, pw), nil
+}
+
+// replayCheck: claim.replay's rate limit, envelope, owner-op and CheckMac (shared by the v1 path and R, SL-3 S4).
+func (n *Node) replayCheck(rec *provstore.Record, a cbor.Map) (provstore.Owner, *Error) {
+	if e := onlyKeys(a, 1, 2); e != nil {
+		return provstore.Owner{}, e
 	}
 	h, e := bytesArg(a, 1, 32)
 	if e != nil {
-		return nil, e
+		return provstore.Owner{}, e
 	}
 	envRaw, e := bytesArg(a, 2, 0)
 	if e != nil {
-		return nil, e
+		return provstore.Owner{}, e
 	}
 	now := n.Sys.Now()
 	var recent []time.Time
@@ -662,11 +679,11 @@ func (n *Node) claimReplay(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error)
 	}
 	n.replayF = recent
 	if len(recent) >= 10 {
-		return nil, fail(ERate, "claim.replay failures (10/h)")
+		return provstore.Owner{}, fail(ERate, "claim.replay failures (10/h)")
 	}
-	failOnce := func(code int, why string) (cbor.Map, *Error) {
+	failOnce := func(code int, why string) (provstore.Owner, *Error) {
 		n.replayF = append(n.replayF, now)
-		return nil, fail(code, "%s", why)
+		return provstore.Owner{}, fail(code, "%s", why)
 	}
 	if (rec.State != provstore.Claimed && rec.State != provstore.Member) || len(rec.Owners) != 1 {
 		return failOnce(EForbidden, "replay needs exactly one owner")
@@ -694,14 +711,7 @@ func (n *Node) claimReplay(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error)
 	if nn == nil || !n.KS.CheckMac(proto.ClientChal(nn, h, n.KS.Cert(), owner.Pub), resp) {
 		return failOnce(EForbidden, "CheckMac")
 	}
-	if err := n.Sys.SetLastKnown(string(rec.State)); err != nil {
-		n.Log("claim.replay: p6 last_known_state not updated: %v", err)
-	}
-	pw := genPassword()
-	if e := n.setPassword(pw, ELockIncomplete); e != nil {
-		return nil, e
-	}
-	return cbor.M(1, owner.TagKey, 2, rec.AdvOwnerKey, 3, pw), nil
+	return owner, nil
 }
 
 // ---- owner-op (219 §5.7) ---------------------------------------------------------------------------------------------
@@ -785,6 +795,13 @@ func ownerPubs(rec *provstore.Record) [][]byte {
 	return out
 }
 
+// ownerOpType: the envelope type each owner-op verb must carry (silence/* exist on a #255 helper only, SL-3 §4).
+var ownerOpType = map[string]string{"net.apply": "network/join", "network.leave": "network/leave", "owner.add": "owner/add",
+	"owner.remove": "owner/remove", "settings.set": "settings/set", "root_password.reset": "root_password/reset",
+	"diag.bundle": "diag/bundle", "ssh_keys.set": "ssh_keys/set", "update.prepare": "update/prepare",
+	"update.apply": "update/apply", "bulk.open": "bulk/open", "bulk.close": "bulk/close",
+	"silence.enter": "silence/enter", "silence.exit": "silence/exit"}
+
 var sshLine = regexp.MustCompile(`^ssh-ed25519 [A-Za-z0-9+/=]{1,200}( [ -~]{0,40})?$`)
 
 func (n *Node) ownerOpVerb(verb string, rec *provstore.Record, a cbor.Map) (cbor.Map, *Error) {
@@ -803,10 +820,7 @@ func (n *Node) ownerOpVerb(verb string, rec *provstore.Record, a cbor.Map) (cbor
 	if e != nil {
 		return nil, e
 	}
-	want := map[string]string{"net.apply": "network/join", "network.leave": "network/leave", "owner.add": "owner/add",
-		"owner.remove": "owner/remove", "settings.set": "settings/set", "root_password.reset": "root_password/reset",
-		"diag.bundle": "diag/bundle", "ssh_keys.set": "ssh_keys/set", "update.prepare": "update/prepare",
-		"update.apply": "update/apply", "bulk.open": "bulk/open", "bulk.close": "bulk/close"}[verb]
+	want := ownerOpType[verb]
 	if verb == "net.apply" && typ == "network/update" {
 		return n.netUpdate(rec, body) // version chain, no owner-op (219 §5.3)
 	}
@@ -883,26 +897,13 @@ func persisted(rc int) bool { return rc == 0 || rc == 6 }
 // write the new keys and --save. A failure once the file may have changed answers reason 25 ("unknown, may be partly
 // applied: send the same set again").
 func (n *Node) sshKeys(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
-	la, _ := body.Get(1)
-	list, ok := la.([]any)
-	if !ok || len(list) > 8 {
-		return nil, fail(ESchema, "keys: 0..8 lines")
+	lines, e := sshArg(body)
+	if e != nil {
+		return nil, e
 	}
-	var lines []string
 	want := map[string]bool{}
-	for _, l := range list {
-		s, ok := l.(string)
-		if !ok || len(s) > 256 || strings.ContainsAny(s, "\r\n") {
-			return nil, fail(ESchema, "key line rejected")
-		}
-		s = strings.TrimSpace(s) // the form AuthorizedKeys() reads back (main.go AuthorizedKeys)
-		if !sshLine.MatchString(s) {
-			return nil, fail(ESchema, "key line rejected")
-		}
-		if !want[s] {
-			want[s] = true
-			lines = append(lines, s)
-		}
+	for _, l := range lines {
+		want[l] = true
 	}
 	old := map[string]bool{}
 	for _, k := range rec.SSHKeysAdded {
@@ -956,21 +957,54 @@ func (n *Node) sshKeys(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) 
 	return cbor.M(), nil
 }
 
-func (n *Node) ownerAdd(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
-	pub, e := bytesArg(body, 1, 65)
-	if e != nil {
-		return nil, e
+// sshArg: ssh_keys/set's list — 0..8 ed25519 lines, trimmed, duplicates dropped, order kept.
+func sshArg(body cbor.Map) ([]string, *Error) {
+	la, _ := body.Get(1)
+	list, ok := la.([]any)
+	if !ok || len(list) > 8 {
+		return nil, fail(ESchema, "keys: 0..8 lines")
 	}
-	enc, e := bytesArg(body, 2, 65)
-	if e != nil {
-		return nil, e
+	var lines []string
+	want := map[string]bool{}
+	for _, l := range list {
+		s, ok := l.(string)
+		if !ok || len(s) > 256 || strings.ContainsAny(s, "\r\n") {
+			return nil, fail(ESchema, "key line rejected")
+		}
+		s = strings.TrimSpace(s) // the form AuthorizedKeys() reads back (main.go AuthorizedKeys)
+		if !sshLine.MatchString(s) {
+			return nil, fail(ESchema, "key line rejected")
+		}
+		if !want[s] {
+			want[s] = true
+			lines = append(lines, s)
+		}
+	}
+	return lines, nil
+}
+
+// ownerAddArg: owner/add's {1: pub, 2: enc_pub, 3: sig_enc}, sig_enc checked.
+func ownerAddArg(body cbor.Map) (pub, enc []byte, e *Error) {
+	if pub, e = bytesArg(body, 1, 65); e != nil {
+		return nil, nil, e
+	}
+	if enc, e = bytesArg(body, 2, 65); e != nil {
+		return nil, nil, e
 	}
 	se, e := bytesArg(body, 3, 64)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	if !proto.VerifyES256(pub, append([]byte(proto.LabelOwnerEnc), enc...), se) {
-		return nil, fail(EForbidden, "sig_enc")
+		return nil, nil, fail(EForbidden, "sig_enc")
+	}
+	return pub, enc, nil
+}
+
+func (n *Node) ownerAdd(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
+	pub, enc, e := ownerAddArg(body)
+	if e != nil {
+		return nil, e
 	}
 	next := *rec
 	next.Owners = append([]provstore.Owner(nil), rec.Owners...)
