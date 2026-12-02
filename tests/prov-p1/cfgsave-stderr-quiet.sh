@@ -21,7 +21,9 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cases=0; fails=0
 ok(){ echo "ok   $*"; }; no(){ echo "FAIL cfgsave-stderr-quiet: $*"; fails=$((fails+1)); }
 fin(){ echo "CFGSAVE-STDERR-QUIET cases=$cases fails=$fails"; [ "$cases" -gt 0 ] && [ "$fails" = 0 ]; }
-[ -f "$CS" ] || { no "no product batman-config-save at $CS"; fin; exit 1; }
+# #255 SL-3 S7: batman-config-save (the A3 guard's home) is removed from the product — parts 2 and 3 go with it;
+# part 1 (the lint over every product file, with its own self-test) still runs
+HAVE_CS=0; [ -f "$CS" ] && HAVE_CS=1
 BB=$(command -v busybox 2>/dev/null) || { no "no busybox on this host — the A3 block must run under the node's shell (busybox ash)"; fin; exit 1; }
 
 # ---- 1. lint ----------------------------------------------------------------------------------------------------
@@ -69,6 +71,7 @@ hits=$(cd "$R" && grep -rnE "$RE" feed/*/files 2>/dev/null | grep -vE '^([^:]*:)
 if [ -z "$hits" ]; then ok "lint: no unguarded redirect-read in feed/*/files"
 else printf '%s\n' "$hits" | sed 's/^/       /'; no "lint: $(printf '%s\n' "$hits" | wc -l) unguarded redirect-read(s) in feed/*/files, first $(printf '%s\n' "$hits" | head -1 | cut -d: -f1,2) — busybox ash prints \"can't open\" before 2> applies; write { cmd < f; } 2>/dev/null (a '<' inside a string: split the line) (#320)"; fi
 
+if [ "$HAVE_CS" = 1 ]; then
 # ---- 2. the A3 block under busybox ash --------------------------------------------------------------------------
 # the product comment line is the marker; the block ends at the next column-0 `fi` and is bounded (<= 15 lines)
 a3(){ awk '/^# write-amplification guard \(#202 A3\)/{p=1} p{print} p&&/^fi$/{exit}' "$1"; }
@@ -121,5 +124,8 @@ else
 	else no "mutant (old line) did not reproduce: rc=$(cat "$T/rc") stderr=[$(tr '\n' ' ' < "$T/err" | cut -c1-200)]"; fi
 	cases=$((cases+1)); m=$(lint "$T/mutant" | wc -l)
 	[ "$m" = 1 ] && ok "mutant (old line): lint 1 hit" || no "mutant (old line): lint $m hits, want 1"
+fi
+else
+	echo "note: no batman-config-save in this product (#255 SL-3 S7): parts 2 and 3 (its A3 guard) do not apply"
 fi
 fin

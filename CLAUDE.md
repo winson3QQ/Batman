@@ -16,9 +16,9 @@
 - 以下是**兩塊板共用**的 A/B 檔案,完整清單見 `docs/boards-and-builds.md` §6(和 CI 的 `paths` 是同一份):
   - `batman-slot`
   - `platform-ab.sh`
-  - `95` / `96` / `98` 的 uci-defaults
+  - `95` / `98` 的 uci-defaults
   - `batman-autocommit`(含 init 腳本)
-  - `meshjoin.sh`、`joinwatch`、`batman-config-save`
+  - `meshjoin.sh`、`joinwatch`
   - Pi 3 firmware 白名單
   - `deploy/provisioning` 裡的複本
   - `feed/batman-payload-host/`

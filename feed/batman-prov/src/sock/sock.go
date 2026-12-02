@@ -41,7 +41,8 @@ type Server struct {
 	// OnPeer (optional) is told of every admitted connection: the peer's SO_PEERCRED pid / uid and a channel closed
 	// when the connection ends (254-p3-impl §3.7.6 (b): "provd stable 60 s"). It must not block.
 	OnPeer func(pid, uid int, done <-chan struct{})
-	GID    int // group of the socket dir / socket (provd)
+	GID    int         // group of the socket dir / socket (provd); -1: no chown (the root channel, SL-3 §9: root's own)
+	Mode   os.FileMode // the socket's mode (0: 0660)
 	Idle   time.Duration
 	Log    func(string, ...any)
 	ln     *net.UnixListener
@@ -95,7 +96,7 @@ func PrepareDir(dir string, gid int) error {
 	return nil
 }
 
-// Listen creates the socket (0660, group gid).
+// Listen creates the socket (Mode, default 0660; group GID unless -1).
 func (s *Server) Listen() error {
 	addr := &net.UnixAddr{Name: s.Path, Net: "unixpacket"}
 	ln, err := net.ListenUnix("unixpacket", addr)
@@ -103,11 +104,17 @@ func (s *Server) Listen() error {
 		return err
 	}
 	ln.SetUnlinkOnClose(true)
-	if err := os.Chown(s.Path, 0, s.GID); err != nil {
-		ln.Close()
-		return err
+	if s.GID >= 0 {
+		if err := os.Chown(s.Path, 0, s.GID); err != nil {
+			ln.Close()
+			return err
+		}
 	}
-	if err := os.Chmod(s.Path, 0o660); err != nil {
+	mode := s.Mode
+	if mode == 0 {
+		mode = 0o660
+	}
+	if err := os.Chmod(s.Path, mode); err != nil {
 		ln.Close()
 		return err
 	}
@@ -242,7 +249,11 @@ func (s *Server) serveConn(c *net.UnixConn, newConn func() Handler) {
 			c.Write(resp)
 			return
 		}
-		out, err := cbor.Encode(h(m))
+		resp := h(m)
+		if resp == nil { // the handler closes: an unknown message on the root channel (SL-3 §9, N38)
+			return
+		}
+		out, err := cbor.Encode(resp)
 		if err != nil {
 			return
 		}

@@ -325,6 +325,24 @@ func fmtStatus(r cmap) string {
 	if jf, ok := r.get(5).(cmap); ok {
 		s += fmt.Sprintf(" join_failure=%v", jf.get(1))
 	}
+	// #255 SL-3 §6 point 6, §8: 10 last_op (owner {1 result, 2 kind, 3 gen, 4 signer_hash}; member {1 result}),
+	// 11 pending (owner {1 version, 2 signer_hash}; member {})
+	if lo, ok := r.get(10).(cmap); ok {
+		s += fmt.Sprintf(" last_op=%v/%v/gen%v", lo.get(1), lo.get(2), lo.get(3))
+	}
+	if p, ok := r.get(11).(cmap); ok {
+		sh, _ := p.get(2).([]byte)
+		s += fmt.Sprintf(" pending=v%v/signer%s/keys%d", p.get(1), short(sh), len(p))
+	}
+	// S6 §8 (owner only): 12 maintenance mode {1 on, 2 left_s, 3 signer_hash}, 13 last_maint {1 event, 2 how, 3 signer_hash}
+	if m, ok := r.get(12).(cmap); ok {
+		sh, _ := m.get(3).([]byte)
+		s += fmt.Sprintf(" maint=%v/left%v/signer%s", m.get(1), m.get(2), short(sh))
+	}
+	if m, ok := r.get(13).(cmap); ok {
+		sh, _ := m.get(3).([]byte)
+		s += fmt.Sprintf(" last_maint=%v/%v/signer%s", m.get(1), m.get(2), short(sh))
+	}
 	if m, ok := r.get(15).(cmap); ok {
 		var names []string
 		for _, e := range m {
@@ -408,6 +426,7 @@ func p3Op(cl *client, op string, args []string, fd3 map[string]string, hexArg fu
 		env := cl.ownerOp("settings/set", body)
 		code, r := cl.call("settings.set", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Println(resultLine("settings.set(key "+args[2]+")", code, r, ifOK(code, fmtSettings(r))))
+		sl3Line("settings.set", r)
 	case "status-get":
 		hexArg(1)
 		opt := ""

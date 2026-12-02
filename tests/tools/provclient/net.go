@@ -33,6 +33,7 @@ const (
 	labelNetcfg  = "batman-netcfg-v1"
 	labelSecrets = "batman-secrets-v1"
 	labelMembers = "batman-members-v1"
+	labelSwitch  = "batman-network-switch-v1"
 )
 
 // netInput: the values read from fd 3 (before the drop)
@@ -230,8 +231,9 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 			rand.Read(netID)
 			cfg, sec := cl.netObjects(in, ownerPub, netID, 1, nil)
 			env := cl.ownerOp("network/join", cmap{{uint64(1), rawCBOR(cfg)}, {uint64(3), rawCBOR(sec)}})
-			code, _ := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+			code, r := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 			fmt.Printf("RESULT net.apply code=%d version=1 net_id=%x %s\n", code, netID, meshField(in.meshID))
+			sl3Line("net.apply", r)
 			printNetcfg(cfg) // not secret: the signed config (no keys); withheld under PROVCLIENT_NET_QUIET
 		case "--first-noop": // the same join WITHOUT the owner-op (key 31): a release helper must refuse it (E_FORBIDDEN);
 			// helper-nojoinop accepts it (the prov-netjoin-254 negative control)
@@ -282,23 +284,74 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 			}
 			sec := cl.netSecrets(in, netID, ver)
 			env := cl.ownerOp("network/join", cmap{{uint64(1), rawCBOR(cfg)}, {uint64(3), rawCBOR(sec)}})
-			code, _ := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+			code, r := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 			fmt.Printf("RESULT net.apply(join) code=%d version=%d net_id=%x %s\n", code, ver, netID, meshField(in.meshID))
+			sl3Line("net.apply(join)", r)
 		default:
 			die("net-apply: --first, --first-noop, --update, --update-stale-secrets or --join")
 		}
+	case "net-switch": // net-switch <owner_pub> <pending net_config hex> [wrong-hash|wrong-version] — SL-3 §6 point 2:
+		// COSE batman/network-switch {1 net_id, 2 version, 3 pending_hash} signed by this owner (the test net's admin),
+		// forwarded without an owner-op like provd does
+		if len(args) < 3 {
+			die("usage: net-switch <owner_pub> <pending-net_config-hex> [wrong-hash|wrong-version]")
+		}
+		hexArg(1)
+		cfg := hexArg(2)
+		x, _, err := cDec(cfg)
+		if err != nil {
+			die("net_config: %v", err)
+		}
+		pl, _ := x.(ctag).v.([]any)[2].([]byte)
+		pm, _, _ := cDec(pl)
+		netID, _ := pm.(cmap).get(1).([]byte)
+		ver, _ := pm.(cmap).get(2).(uint64)
+		h := objectHash(cfg)
+		mode := ""
+		if len(args) > 3 {
+			mode = args[3]
+		}
+		switch mode {
+		case "":
+		case "wrong-hash":
+			h = sha([]byte("not the pending"))
+		case "wrong-version":
+			ver++
+		default:
+			die("net-switch: wrong-hash or wrong-version")
+		}
+		sw := cl.sign1("batman/network-switch", labelSwitch, cEnc(cmap{{uint64(1), netID}, {uint64(2), ver}, {uint64(3), h}}))
+		env := cEnc(cmap{{uint64(0), []any{uint64(1), uint64(0)}}, {uint64(1), uint64(1)}, {uint64(2), "network/switch"},
+			{uint64(3), cmap{{uint64(1), rawCBOR(sw)}}}})
+		code, r := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+		fmt.Println(resultLine("net.apply(switch"+map[bool]string{true: "", false: " " + mode}[mode == ""]+")", code, r,
+			fmt.Sprintf(" version=%v", r.get(1))))
+		sl3Line("net.apply(switch)", r)
 	case "leave":
 		env := cl.ownerOp("network/leave", cmap{})
-		code, _ := cl.call("network.leave", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+		code, r := cl.call("network.leave", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Printf("RESULT network.leave code=%d\n", code)
+		sl3Line("network.leave", r)
+	case "silence-enter", "silence-exit", "maint-enter", "maint-exit": // #255 helpers only (SL-3 §4, §10): owner-op, no arguments
+		typ := map[string]string{"silence-enter": "silence/enter", "silence-exit": "silence/exit", "maint-enter": "maint/enter", "maint-exit": "maint/exit"}[op]
+		verb := map[string]string{"silence-enter": "silence.enter", "silence-exit": "silence.exit", "maint-enter": "maint.enter", "maint-exit": "maint.exit"}[op]
+		env := cl.ownerOp(typ, cmap{})
+		code, r := cl.call(verb, cmap{{uint64(1), cl.h}, {uint64(2), env}})
+		extra := "" // a refusal's reason (maint/enter: 26-28); maint/enter's idle_s
+		if code == 0 && op == "maint-enter" {
+			extra = fmt.Sprintf(" left=%v", r.get(1))
+		}
+		fmt.Println(resultLine(verb, code, r, extra))
+		sl3Line(verb, r)
 	case "owner-add": // owner-add <pub> <enc_pub> <sig_enc>: sig_enc made by the NEW owner's key on the host
 		env := cl.ownerOp("owner/add", cmap{{uint64(1), hexArg(1)}, {uint64(2), hexArg(2)}, {uint64(3), hexArg(3)}})
 		code, _ := cl.call("owner.add", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Printf("RESULT owner.add code=%d\n", code)
 	case "owner-remove": // owner-remove <pub>: removes the owner whose SHA-256(pub) is the kid
 		env := cl.ownerOp("owner/remove", cmap{{uint64(1), sha(hexArg(1))}})
-		code, _ := cl.call("owner.remove", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+		code, r := cl.call("owner.remove", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Printf("RESULT owner.remove code=%d\n", code)
+		sl3Line("owner.remove", r)
 	case "diag":
 		env := cl.ownerOp("diag/bundle", cmap{})
 		code, r := cl.call("diag.bundle", cmap{{uint64(1), cl.h}, {uint64(2), env}})

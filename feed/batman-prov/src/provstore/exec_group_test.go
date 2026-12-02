@@ -34,15 +34,6 @@ func TestExecKillsTheGroup(t *testing.T) {
 	t.Fatalf("the grandchild %d survived the deadline", pid)
 }
 
-// review 3 B m9: an uppercase token is refused (config-save --txn accepts [0-9a-f] only)
-func TestTxnTokenLowercaseOnly(t *testing.T) {
-	d := t.TempDir()
-	os.WriteFile(filepath.Join(d, ".txn"), []byte(strings.Repeat("AB", 16)+" 1 2 network/join\nprev - - -\n"), 0o600)
-	if TxnToken(Paths{Dir: d}) != "" {
-		t.Fatal("uppercase token accepted")
-	}
-}
-
 // #254 L112 A4 m3 / v16-group1 §12-§13: a member that IGNORES SIGTERM is killed (10 s after the TERM) even when the
 // leader died on TERM at once; the note goes before the "timed out" line (callers log the last line). Fails on main
 // (the KILL branch ran only while the leader was alive).

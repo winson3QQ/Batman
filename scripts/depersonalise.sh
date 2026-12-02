@@ -51,7 +51,7 @@ fi
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 PROV="$HERE/../deploy/provisioning"
-for f in meshpoint-1.8.0.sh halow-setkey batpower batpower.init flightrec flightrec.init joinwatch joinwatch.init meshjoin.sh rundir.sh wireless-settle.sh halow-status www/status www/bundle www/mesh www/index.html uci-defaults/95-batman-storage uci-defaults/96-batman-config-migrate batman-config-save; do
+for f in meshpoint-1.8.0.sh halow-setkey batpower batpower.init flightrec flightrec.init joinwatch joinwatch.init meshjoin.sh rundir.sh wireless-settle.sh halow-status www/status www/bundle www/mesh www/index.html uci-defaults/95-batman-storage; do
 	[ -f "$PROV/$f" ] || { echo "missing $PROV/$f — stage the repo on the node (scripts/ + deploy/)"; exit 1; }
 done
 [ -f "$HERE/meshled.1.8.0" ] && [ -f "$HERE/meshled.init" ] || { echo "missing scripts/meshled.1.8.0 or meshled.init"; exit 1; }
@@ -120,10 +120,6 @@ rm -f /etc/openmanetd/openmanetd.db /etc/openmanetd/openmanetd.db-wal /etc/openm
 echo "==> 8. installing first-boot hooks"
 cp "$PROV/uci-defaults/95-batman-storage" /etc/uci-defaults/95-batman-storage && chmod 0755 /etc/uci-defaults/95-batman-storage
 echo "    /etc/uci-defaults/95-batman-storage (#88/#61)"
-cp "$PROV/uci-defaults/96-batman-config-migrate" /etc/uci-defaults/96-batman-config-migrate && chmod 0755 /etc/uci-defaults/96-batman-config-migrate
-cp "$PROV/batman-config-save" /usr/bin/batman-config-save && chmod 0755 /usr/bin/batman-config-save
-echo "    /etc/uci-defaults/96-batman-config-migrate + /usr/bin/batman-config-save (#88/#89 config survival)"
-echo "    NOTE: p5 is seeded per-card at deployment (batman-config-save --seed), not baked into the image (needs the card's p5)"
 cat > /etc/uci-defaults/99-halow-identity <<'FIRSTBOOT'
 #!/bin/sh
 # 99-halow-identity — runs once on the card's first boot, then OpenWrt deletes it.

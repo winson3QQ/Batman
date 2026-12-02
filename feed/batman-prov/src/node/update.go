@@ -26,7 +26,6 @@ type UpdateSys interface {
 	Uptime() int                                              // s
 	BootID() string                                           // /proc/sys/kernel/random/boot_id
 	ActiveSlot() string                                       // "A" | "B"
-	PreSave()                                                 // §3.3 F63: a p5 stale only in P3's new keys is saved once
 	Slot(timeout time.Duration, args ...string) (int, string) // batman-slot (write/arm/disarm/bootinfo/precheck-node in a private mount namespace)
 	RootBytes(slot string) (int64, bool)                      // that slot's root partition size (the payload's rootfs may not exceed it)
 }
@@ -61,6 +60,10 @@ func slotReason(rc int) (reason uint64, busy bool) {
 		return release.ReasonBootCfg, false
 	case 16:
 		return 2, false
+	case 19: // #255 SL-3 §10: not in maintenance mode / ota-gate refused
+		return 26, false
+	case 20: // #255 SL-3 §10: batman-slot power-ok
+		return 27, false
 	}
 	return 21, false // 17 / 18 / 124 / 127 / killed / anything else: the node cannot write a slot now
 }
@@ -305,8 +308,6 @@ func (n *Node) updateCheck(a cbor.Map) (cbor.Map, *Error) {
 		u.updMu.Unlock()
 	}
 	ram = r.Size + r.BootTotal
-	// 2. P3's new PRESERVE keys may leave p5 stale on a node upgraded by ssh: save once (§3.3 F63)
-	u.sys.PreSave()
 	// 3. + 4. node checks (every call — they change: .txn, p5, trial) and the target's boot config, inside slotMu
 	ver, board := u.sys.Build()
 	if r.Board != board {

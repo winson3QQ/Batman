@@ -11,7 +11,8 @@
 //	provclient sign <keyfile>     on the WSL host: answers SIGN lines with an ES256 (low-s) signature.
 //	provclient keygen <keyfile>   a fresh P-256 owner key (0600) — one per run; prints the public key hex.
 //	                              node ops: info, claim, claim-attacker, claim-attacker-chal, replay, ssh-keys, root-reset, rename, verb,
-//	                              and (net.go) net-apply --first|--update, leave, owner-add, owner-remove, diag;
+//	                              and (net.go) net-apply --first|--update, net-switch, leave, silence-enter, silence-exit, maint-enter, maint-exit,
+//	                              owner-add, owner-remove, diag;
 //	                              (p3.go) settings-get, settings-set, status-get, diag-summary, diag-bundle, diag-read,
 //	                              update-check, update-prepare, update-apply, update-status, bulk-open, bulk-close.
 //	                              exec <abs path> [args]: after the drop, execve it as that uid / gid with PATH as the
@@ -229,6 +230,16 @@ func cDec(b []byte) (any, []byte, error) {
 	return nil, nil, errors.New("unsupported")
 }
 
+// sl3Line prints the SL-3 fields of a reply when it has them (a v1 helper's reply has none: no extra line).
+func sl3Line(verb string, r cmap) {
+	if op, ok := r.get(4).([]byte); ok {
+		fmt.Printf("RESULT %s sl3 op=%x reboot_in_s=%v expected_down_s=%v\n", verb, op, r.get(5), r.get(6))
+	}
+	if p, ok := r.get(7).(bool); ok {
+		fmt.Printf("RESULT %s sl3 persisted=%v\n", verb, p)
+	}
+}
+
 func (m cmap) get(k uint64) any {
 	for _, e := range m {
 		if e.k == k {
@@ -351,7 +362,8 @@ func isCoseSigStructure(msg []byte) bool {
 		return false
 	}
 	l, _ := a[2].([]byte)
-	return string(l) == labelNetcfg || string(l) == labelSecrets || string(l) == labelMembers
+	// + network/switch (#255 S5): its label was missing on 2026-12-02 the same way (47ee: "signer refused")
+	return string(l) == labelNetcfg || string(l) == labelSecrets || string(l) == labelMembers || string(l) == labelSwitch
 }
 
 // ---- node side ----------------------------------------------------------------------------------------------------
@@ -642,6 +654,9 @@ func cmdNode(args []string) {
 		pw, _ := r.get(3).(string)
 		savePw(pw)
 		fmt.Printf("RESULT claim.verify code=%d tag=%s adv=%s pw=%s\n", code, short(tag), short(adv), short([]byte(pw)))
+		if opv, ok := r.get(4).([]byte); ok { // SL-3 (#255): a claim that reboots: op, reboot_in_s, expected_down_s
+			fmt.Printf("RESULT claim.verify sl3 op=%x reboot_in_s=%v expected_down_s=%v\n", opv, r.get(5), r.get(6))
+		}
 	case "replay": // claim.replay with the STORED owner_pub (hex arg 1): one nonce gives both the CheckMac nonce and
 		// the owner-op's nonce_helper (a second `nonce` call would make the helper pick the newer node nonce)
 		ownerPub := hexArg(1)
@@ -663,6 +678,7 @@ func cmdNode(args []string) {
 		pw, _ := r.get(3).(string)
 		savePw(pw)
 		fmt.Printf("RESULT claim.replay code=%d tag=%s pw=%s\n", code, short(tag), short([]byte(pw)))
+		sl3Line("claim.replay", r)
 	case "ssh-keys":
 		var keys []any
 		for _, k := range args[1:] {
@@ -672,12 +688,14 @@ func cmdNode(args []string) {
 		code, r := cl.call("ssh_keys.set", cmap{{uint64(1), h}, {uint64(2), env}})
 		why, _ := r.get(1).(uint64) // 329-sshkeys-cut §3.4: reason 25 = not known to be persisted (0 = none)
 		fmt.Printf("RESULT ssh_keys.set code=%d reason=%d\n", code, why)
+		sl3Line("ssh_keys.set", r)
 	case "root-reset":
 		env := cl.ownerOp("root_password/reset", cmap{})
 		code, r := cl.call("root_password.reset", cmap{{uint64(1), h}, {uint64(2), env}})
 		pw, _ := r.get(1).(string)
 		savePw(pw)
 		fmt.Printf("RESULT root_password.reset code=%d pw=%s\n", code, short([]byte(pw)))
+		sl3Line("root_password.reset", r)
 	case "rename":
 		env := cl.ownerOp("settings/set", cmap{{"hostname", "x"}})
 		code, _ := cl.call("settings.set", cmap{{uint64(1), h}, {uint64(2), env}})

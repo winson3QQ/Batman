@@ -2,6 +2,7 @@ package provd
 
 import (
 	"bytes"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,10 +59,9 @@ func TestAdvIDBadAnswers(t *testing.T) {
 // the ctl poll goes on meanwhile
 func TestAdvIDHelperStall(t *testing.T) {
 	stall := make(chan struct{})
-	n := 0
+	var n atomic.Int32 // each ro connection answers on its own goroutine: the stalled first and the second race
 	s, f := advHelper(t, func() (int, cbor.Map) {
-		n++
-		if n == 1 {
+		if n.Add(1) == 1 {
 			<-stall
 		}
 		return 0, cbor.M(1, make([]byte, 6))

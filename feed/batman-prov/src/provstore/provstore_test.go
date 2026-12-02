@@ -98,18 +98,3 @@ func TestOverlayWriteLoad(t *testing.T) {
 		t.Fatal("absent overlay")
 	}
 }
-
-// PersistP5 hands config-save exactly the documented arguments and a clean environment.
-func TestPersistArgs(t *testing.T) {
-	d := t.TempDir()
-	fake := filepath.Join(d, "cs")
-	os.WriteFile(fake, []byte("#!/bin/sh\necho \"$@|$(env | sort | tr '\\n' ' ')\"\nexit 0\n"), 0o755)
-	t.Setenv("SECRET_SHOULD_NOT_PASS", "x")
-	rc, out := PersistP5(Paths{ConfigSave: fake}, "/r", "/m", "/i", "tok")
-	if rc != 0 || !strings.HasPrefix(out, "--prov-only --prov-file /r --prov-meta /m --prov-identity /i --txn tok|") {
-		t.Fatalf("rc=%d out=%q", rc, out)
-	}
-	if strings.Contains(out, "SECRET_SHOULD_NOT_PASS") {
-		t.Fatal("environment leaked into config-save")
-	}
-}

@@ -1,0 +1,188 @@
+package node
+
+// SL-3 (docs/design/255-sl3-write-side.md): on a #255 helper R is the state. The helper's record is the effective
+// state of R (rwrite: HEAD ⊕ unpersisted closes, C1), and a verb that changes it commits a generation through rwrite
+// instead of writing the v1 record (S3: claim.verify; S4: every other state-changing verb, sl3verbs.go). A verb not
+// on R is refused on an R helper (a v1 write would be undone by the next S11 — a change the owner was told happened).
+
+import (
+	"crypto/sha256"
+	"errors"
+	"time"
+
+	"batman-prov/cbor"
+	"batman-prov/provstore"
+	"batman-prov/rstore"
+	"batman-prov/rwrite"
+)
+
+// RSource wires R into the node (nil = the v1 path).
+type RSource struct {
+	Store *rwrite.Store
+	// Plan is C4: the boot plan S11 would make of the new generation (ckeys.Plan against the live uci).
+	Plan func(a *rstore.Auth, c *rstore.Cfg) error
+	// Seed gives what a claim puts in the first generation that no request carries: cfg (the non-member country and
+	// channel the node runs now, SL-3 §2) and the ssh keys (the rom's lab keys on a bench rom, none on a production
+	// rom — valid applies exactly R's keys).
+	Seed func() (*rstore.Cfg, []string, error)
+	// S4 runtime parts (§4, §7, I12); nil = none.
+	Access          func(root string, keys []string) error // root's shadow field and authorized_keys, exactly
+	EndRootSessions func() (int, error)                    // end every root dropbear session (pidfd)
+	RadioDown       func(all bool) error                   // all: every radio (silence); else the HaLow mesh radio (leave)
+	AfterReply      func(f func())                         // I12: f runs once the reply has left (nil: after 3 s)
+	// S6 (§10): batman-slot power-ok (nil: no check), uptime (s) and this boot's id for maintenance mode (nil: refused)
+	PowerOK func() error
+	Uptime  func() uint64
+	Boot    func() string
+}
+
+// SetR makes R the node's state (#255 helper). src.Store may be nil until R can be read (SetRStore): the R verbs are
+// refused meanwhile — the node never falls back to the v1 path.
+func (n *Node) SetR(src RSource) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.r = &src
+	n.gateR.Store(n.r)
+	n.gateStore.Store(src.Store)
+}
+
+// SetRStore gives the node its opened store.
+func (n *Node) SetRStore(st *rwrite.Store) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.r != nil {
+		n.r.Store = st
+		n.gateStore.Store(st)
+	}
+}
+
+// OTABusy: an OTA is being written or uploaded (C7's "OTA in progress").
+func (n *Node) OTABusy() bool { return n.otaBusy() }
+
+// expectedDown: §5 step 1 — the app shows the node as rebooting this long.
+const expectedDown = 150 * time.Second
+
+// state-changing verbs on R (S3 claim.verify, S4 the rest)
+var rVerbs = map[string]bool{"claim.verify": true, "claim.replay": true, "net.apply": true, "network.leave": true,
+	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true,
+	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true}
+
+// rRecord: the record of R's effective state; a factory HEAD is an unclaimed node.
+func (n *Node) rRecord() (*provstore.Record, *Error) {
+	a, _ := n.r.Store.Effective()
+	if a == nil {
+		return &provstore.Record{State: provstore.Unclaimed}, nil
+	}
+	rec, err := provstore.Decode(a.Record)
+	if err != nil {
+		return nil, fail(EUnsupported, "R record: %v", err)
+	}
+	return rec, nil
+}
+
+// dispatchR is dispatch on an R helper, after the trial and verdict gates.
+func (n *Node) dispatchR(verb string, a cbor.Map) (cbor.Map, *Error) {
+	if stateChanging[verb] && !rVerbs[verb] {
+		return nil, fail(EState, "#255: %s is not on R yet", verb)
+	}
+	if n.r.Store == nil { // R not readable yet (the helper retries): nothing that needs the record answers
+		if verb == "nonce" {
+			return n.newNonce(a)
+		}
+		return nil, fail(EStorage, "#255: R is not readable yet")
+	}
+	rec, e := n.rRecord()
+	if e != nil && verb != "nonce" {
+		return nil, e
+	}
+	switch verb {
+	case "info.counter":
+		if e := onlyKeys(a); e != nil {
+			return nil, e
+		}
+		return cbor.M(1, rec.ClaimedCounter), nil
+	case "nonce":
+		return n.newNonce(a)
+	case "sign.static", "sign.ecdh_proof", "sign.peer":
+		return n.sign(verb, a)
+	case "psks.get":
+		if e := onlyKeys(a); e != nil {
+			return nil, e
+		}
+		if !n.psksRate.take(n.now()) {
+			return nil, fail(ERate, "psks.get: 1/s")
+		}
+		return n.psks(rec), nil
+	case "claim.verify":
+		return n.claimVerifyR(rec, a)
+	case "claim.replay":
+		return n.claimReplayR(rec, a)
+	case "net.apply", "network.leave", "owner.add", "owner.remove", "settings.set", "root_password.reset",
+		"ssh_keys.set", "silence.enter", "silence.exit", "maint.enter", "maint.exit",
+		"diag.bundle", "update.prepare", "update.apply", "bulk.open", "bulk.close":
+		return n.ownerOpR(verb, rec, a)
+	}
+	return nil, fail(ESchema, "unknown verb %q", verb)
+}
+
+// rErr maps rwrite's refusals to the helper codes (C7 EBusy, C5 EStorage, C4 EState{plan}).
+func rErr(err error) *Error {
+	switch {
+	case errors.Is(err, rwrite.ErrBusy):
+		return fail(EBusy, "%v", err)
+	case errors.Is(err, rwrite.ErrStorage):
+		return fail(EStorage, "%v", err)
+	case errors.Is(err, rwrite.ErrPlan):
+		return fail(EState, "plan: %v", err)
+	}
+	return fail(EApply, "%v", err)
+}
+
+// claimVerifyR: §4 "開 / 改，要重開" — the first generation: the claimed record, root's hash of the password handed
+// out, the seed; C4 plan, commit with last_op {claim, pending}, reboot. S11 applies it at the next boot (the lock,
+// the password, the services); nothing is written at runtime.
+func (n *Node) claimVerifyR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error) {
+	ownerPub, encPub, e := n.claimCheck(rec, a)
+	if e != nil {
+		return nil, e
+	}
+	tag, adv, pw := rnd(32), rnd(32), genPassword()
+	hash, err := n.Sys.CryptPassword(pw)
+	if err != nil {
+		return nil, fail(EApply, "crypt: %v", err)
+	}
+	raw, err := cbor.Encode(a)
+	if err != nil {
+		return nil, fail(ESchema, "%v", err)
+	}
+	op := sha256.Sum256(raw)
+	rep, err := n.r.Store.Apply(rwrite.Change{
+		Kind: "claim", Op: op[:], Reboot: true, Plan: n.r.Plan, Identity: n.KS.DeviceID(),
+		Mutate: func(cur *rstore.Auth, _ *rstore.Cfg) (*rstore.Auth, *rstore.Cfg, error) {
+			if cur != nil {
+				return nil, nil, errors.New("R already holds a generation")
+			}
+			c, keys, err := n.r.Seed()
+			if err != nil {
+				return nil, nil, err
+			}
+			next := provstore.Record{State: provstore.Claimed, RadioManaged: true, ClaimedCounter: rec.ClaimedCounter + 1,
+				Owners: []provstore.Owner{{Pub: ownerPub, EncPub: encPub, TagKey: tag}}, AdvOwnerKey: adv}
+			enc, err := next.Encode()
+			if err != nil {
+				return nil, nil, err
+			}
+			return &rstore.Auth{Record: enc, Root: hash, SSHKeys: keys}, c, nil
+		},
+	})
+	if err != nil {
+		return nil, rErr(err)
+	}
+	n.Log("claim committed to R generation %d; rebooting in %s", rep.Gen, rep.RebootIn)
+	// baseline §9: p6 last_known_state follows the commit (stage 2's witness)
+	if err := n.Sys.SetLastKnown(string(provstore.Claimed)); err != nil {
+		n.Log("claim: p6 last_known_state not updated: %v", err)
+	}
+	return cbor.M(1, tag, 2, adv, 3, pw, 4, op[:], 5, uint64(rep.RebootIn/time.Second), 6,
+		uint64(expectedDown/time.Second)), nil
+}

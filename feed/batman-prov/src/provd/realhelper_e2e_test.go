@@ -96,6 +96,8 @@ func TestRealHelperClaimAuthReplay(t *testing.T) {
 	q.c.Close()
 	waitFor(t, "slot freed", func() bool { return s.Sessions() == 0 })
 
+	rebootHelper(t) // SL-3: the claim committed R and scheduled a reboot; claim/replay needs a valid boot
+
 	// psk_replay = HKDF(ECDH(owner_enc, node ecdh_pub)) -> re-acquire; one nonce pair for CheckMac and owner-op
 	r := dial(t, s)
 	ecv, _ := p.cert.Get(4)
@@ -173,6 +175,7 @@ func TestRealHelperOwnerOpRelayedToAnotherSession(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("claim/finish %d %v", code, b)
 	}
+	rebootHelper(t) // SL-3: owner-ops need the valid boot after the claim's reboot
 	tv, _ := b.Get(1)
 	p.c.Close()
 	waitFor(t, "claimed state + PSKs", func() bool { return s.stateIs("claimed") && s.Sessions() == 0 })

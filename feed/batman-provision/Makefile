@@ -43,9 +43,9 @@ define Package/batman-provision
 endef
 
 define Package/batman-provision/description
- First-boot hooks (95-batman-storage data partition, 96-batman-config-migrate p5
- config+identity restore, 99-halow-identity personalisation), config-survival saver
- (batman-config-save), and runtime observability services (joinwatch #127,
+ First-boot hooks (95-batman-storage data partition, 99-halow-identity
+ personalisation; #255: R on p5 is the state, applied by batconverge), and runtime
+ observability services (joinwatch #127,
  halow-status health roll-up, meshled, batpower #122, flightrec #105) plus the
  verdict-first /cgi-bin/status, #14 /cgi-bin/mesh and root landing page, plus
  batman-faketime (#174): offline monotonic wall-clock persistence (no RTC/NTP).
@@ -65,12 +65,10 @@ define Package/batman-provision/install
 	$(INSTALL_BIN) ./files/etc/uci-defaults/94-batman-baseline        $(1)/etc/uci-defaults/94-batman-baseline
 	$(INSTALL_BIN) ./files/etc/uci-defaults/92-batman-ramoops-fix        $(1)/etc/uci-defaults/92-batman-ramoops-fix
 	$(INSTALL_BIN) ./files/etc/uci-defaults/95-batman-storage        $(1)/etc/uci-defaults/95-batman-storage
-	$(INSTALL_BIN) ./files/etc/uci-defaults/96-batman-config-migrate $(1)/etc/uci-defaults/96-batman-config-migrate
 	$(INSTALL_BIN) ./files/etc/uci-defaults/97-batman-landing        $(1)/etc/uci-defaults/97-batman-landing
 	$(INSTALL_BIN) ./files/etc/uci-defaults/98-batman-sysupgrade      $(1)/etc/uci-defaults/98-batman-sysupgrade
 	$(INSTALL_BIN) ./files/etc/uci-defaults/99-halow-identity        $(1)/etc/uci-defaults/99-halow-identity
 	$(INSTALL_BIN) ./files/etc/uci-defaults/99-batman-chanfix        $(1)/etc/uci-defaults/99-batman-chanfix
-	$(INSTALL_BIN) ./files/etc/uci-defaults/99zz-batman-prov-state   $(1)/etc/uci-defaults/99zz-batman-prov-state
 	# services
 	$(INSTALL_BIN) ./files/etc/init.d/batconverge    $(1)/etc/init.d/batconverge
 	$(INSTALL_BIN) ./files/etc/init.d/batpower       $(1)/etc/init.d/batpower
@@ -84,7 +82,7 @@ define Package/batman-provision/install
 	# tools
 	$(INSTALL_BIN) ./files/usr/bin/batman-version     $(1)/usr/bin/batman-version
 	$(INSTALL_BIN) ./files/etc/uci-defaults/93-batman-version-banner $(1)/etc/uci-defaults/93-batman-version-banner
-	$(INSTALL_BIN) ./files/usr/bin/batman-config-save $(1)/usr/bin/batman-config-save
+	$(INSTALL_BIN) ./files/usr/sbin/chpasswd         $(1)/usr/sbin/chpasswd
 	$(INSTALL_BIN) ./files/usr/bin/halow-setkey       $(1)/usr/bin/halow-setkey
 	$(INSTALL_BIN) ./files/usr/bin/halow-status       $(1)/usr/bin/halow-status
 	$(INSTALL_BIN) ./files/usr/bin/joinwatch          $(1)/usr/bin/joinwatch

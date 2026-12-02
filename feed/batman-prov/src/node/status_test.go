@@ -2,6 +2,7 @@ package node
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -168,8 +169,10 @@ func TestStatusFirstRequestStale(t *testing.T) {
 	if d := time.Since(t0); d > 2500*time.Millisecond {
 		t.Fatalf("waited %v", d)
 	}
-	if len(m) != 2 {
-		t.Fatalf("stale reply %v", m)
+	for _, e := range m { // keys 12 / 13 are R's own (owner), not halow-status's
+		if k := fmt.Sprint(e.K); k != "1" && k != "15" && k != "12" && k != "13" {
+			t.Fatalf("stale reply %v", m)
+		}
 	}
 	v, _ := key(m, 15)
 	if s, _ := v.(cbor.Map).Get("stale"); s != true {

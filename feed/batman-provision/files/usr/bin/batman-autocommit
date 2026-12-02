@@ -424,23 +424,18 @@ else
 fi
 log "slot $SLOT is an uncommitted trial — gate until uptime ${DEADLINE}s (now $(up)s), revert=$REVERT"
 
-# 4) expected in a mesh? (N5: fail-closed) — p6 markers first; else p5 .seeded read-only
+# 4) expected in a mesh? p6 markers (joinwatch / a join wrote them; network/leave removes them). #255 SL-3 S7: no p5 read
+#    any more (v1.6 read p5's .seeded; R is the helper's) — this boot's prov-state below (from R) refines it
 expected_in_mesh(){
-	[ -f "$ST/mesh-joined" ] || [ -f "$ST/mesh-expected" ] && return 0
-	p5=/dev/mmcblk0p5; [ -b "$p5" ] || return 1
-	grep -q "^$p5 " /proc/mounts && return 0                     # being written by a save right now
-	[ "$(hexdump -s 1080 -n 2 -e '2/1 "%02x"' "$p5" 2>/dev/null)" = 53ef ] || return 0   # LUKS / not plain ext4
-	m=$(batman_tmp -d autocommit.p5) || return 0   # cannot look -> treat as expected (fail closed)
-	mount -t ext4 -o ro "$p5" "$m" 2>/dev/null || { rmdir "$m"; return 0; }   # unreadable -> expected
-	[ -f "$m/.seeded" ]; r=$?; umount "$m"; rmdir "$m"; return $r
+	[ -f "$ST/mesh-joined" ] || [ -f "$ST/mesh-expected" ]
 }
 NEED_MESH=0; expected_in_mesh && NEED_MESH=1
 # #254 §6.4: the provisioning state refines it. prov-state = "<boot_id> <writer> <last_known_state> <verdict>
-# <members_n> <mesh_expect>"; written this boot by 99zz (S10), then by batman-provhelper (S89) — prefer the helper's.
+# <members_n> <mesh_expect>"; written this boot by batman-provhelper (S89) from R (SL-3 S7; 99zz no longer writes it).
 PROV_V=""; PROV_ME=""; RADIO_REQ=0
 prov_read(){ awk -v b="$(cat /proc/sys/kernel/random/boot_id)" 'NR==1 && $1==b {print $2, $4, $6}' "$ST/prov-state" 2>/dev/null; }
 pr=$(prov_read); i=0
-while [ "${pr%% *}" = 99zz ] && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); pr=$(prov_read); done
+while { [ -z "$pr" ] || [ "${pr%% *}" = 99zz ]; } && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); pr=$(prov_read); done
 if [ -n "$pr" ]; then
 	PROV_V=$(echo "$pr" | cut -d' ' -f2); PROV_ME=$(echo "$pr" | cut -d' ' -f3)
 	case "$PROV_V:$PROV_ME" in

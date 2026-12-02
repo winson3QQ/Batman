@@ -21,14 +21,15 @@ func goodAuth() *Auth {
 		Root:     "$6$saltsaltsaltsalt$" + strings.Repeat("aB3./", 17) + "x",
 		SSHKeys:  []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner owner@phone"},
 		EMCON:    false,
-		Mesh:     &Mesh{Key: "0123456789abcdef0123", ID: "batmesh-7f3a"},
+		Mesh:     &Mesh{Key: "0123456789abcdef0123", ID: "batmesh-7f3a", Channel: "28"},
+		APKey:    "apkey-0123456789",
 		HostKeys: []HostKey{{Name: "dropbear_ed25519_host_key", Data: []byte{1, 2, 3}}},
 		Cont:     &Cont{Hostname: "manet-7f3a", IPAddr: "10.41.12.1", Proto: "static", DHCPConfigured: "1", ROIPConfigured: "0"},
 	}
 }
 
 func goodCfg() *Cfg {
-	return &Cfg{AP: &AP{SSID: "batman-7f3a", Key: "apkey-0123456789", Encryption: "psk2"}, Country: "US", TxPower: "", Channel: "42"}
+	return &Cfg{AP: &AP{SSID: "batman-7f3a", Encryption: "psk2"}, Country: "US", TxPower: "", Channel: "42"}
 }
 
 func TestAuthCfgRoundTrip(t *testing.T) {
@@ -113,14 +114,15 @@ func TestAuthRejectsInjection(t *testing.T) {
 func TestDecodeValidatesRawCBOR(t *testing.T) {
 	ok := goodAuth()
 	raw := func(root string, ssh []any, mesh any, hk []any, cont any) []byte {
-		b, err := cbor.Encode(cbor.M(1, uint64(1), 2, ok.Record, 3, root, 4, ssh, 5, false, 6, mesh, 7, hk, 8, cont))
+		b, err := cbor.Encode(cbor.M(1, uint64(2), 2, ok.Record, 3, root, 4, ssh, 5, false, 6, mesh, 7, hk, 8, cont,
+			9, "", 10, nil, 11, nil, 12, nil))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return b
 	}
 	good := func() (string, []any, any, []any, any) {
-		return ok.Root, []any{ok.SSHKeys[0]}, cbor.M(1, ok.Mesh.Key, 2, ok.Mesh.ID),
+		return ok.Root, []any{ok.SSHKeys[0]}, cbor.M(1, ok.Mesh.Key, 2, ok.Mesh.ID, 3, ok.Mesh.Channel),
 			[]any{cbor.M(1, "dropbear_ed25519_host_key", 2, []byte{1})},
 			cbor.M(1, "h", 2, "10.41.1.1", 3, "static", 4, "1", 5, "0")
 	}
@@ -132,7 +134,7 @@ func TestDecodeValidatesRawCBOR(t *testing.T) {
 	r, s, m, h, c = good()
 	bad["root newline"] = raw("$6$x$y\nevil::0:0", s, m, h, c)
 	bad["ssh newline"] = raw(r, []any{"ssh-ed25519 AAAA a\nssh-rsa BBBB evil"}, m, h, c)
-	bad["mesh placeholder"] = raw(r, s, cbor.M(1, Placeholder, 2, "id"), h, c)
+	bad["mesh placeholder"] = raw(r, s, cbor.M(1, Placeholder, 2, "id", 3, "28"), h, c)
 	bad["hostkey path"] = raw(r, s, m, []any{cbor.M(1, "../../etc/shadow", 2, []byte{1})}, c)
 	bad["ipaddr"] = raw(r, s, m, h, cbor.M(1, "h", 2, "1.2.3.4;x", 3, "static", 4, "1", 5, "0"))
 	for name, b := range bad {
@@ -140,15 +142,15 @@ func TestDecodeValidatesRawCBOR(t *testing.T) {
 			t.Errorf("raw %s accepted", name)
 		}
 	}
-	cb, err := cbor.Encode(cbor.M(1, uint64(1), 2, cbor.M(1, "ssid", 2, "short", 3, "psk2"), 3, "US", 4, "", 5, "42"))
+	cb, err := cbor.Encode(cbor.M(1, uint64(2), 2, cbor.M(1, "ssid", 2, "none"), 3, "US", 4, "", 5, "42"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := DecodeCfg(cb); err == nil {
-		t.Error("raw cfg with a 5-char AP key accepted")
+		t.Error("raw cfg with an unknown AP encryption accepted")
 	}
 	// an extra key is a schema error, not ignored
-	eb, _ := cbor.Encode(cbor.M(1, uint64(1), 2, nil, 3, "US", 4, "", 5, "42", 6, "x"))
+	eb, _ := cbor.Encode(cbor.M(1, uint64(2), 2, nil, 3, "US", 4, "", 5, "42", 6, "x"))
 	if _, err := DecodeCfg(eb); err == nil {
 		t.Error("cfg with an extra key accepted")
 	}
@@ -156,8 +158,6 @@ func TestDecodeValidatesRawCBOR(t *testing.T) {
 
 func TestCfgRejectsBadValues(t *testing.T) {
 	cases := map[string]func(c *Cfg){
-		"ap key short":    func(c *Cfg) { c.AP.Key = "1234567" },
-		"ap key newline":  func(c *Cfg) { c.AP.Key = "abcdefgh\nx" },
 		"ap ssid empty":   func(c *Cfg) { c.AP.SSID = "" },
 		"ap ssid long":    func(c *Cfg) { c.AP.SSID = strings.Repeat("s", 33) },
 		"ap enc unknown":  func(c *Cfg) { c.AP.Encryption = "none" },
@@ -165,7 +165,6 @@ func TestCfgRejectsBadValues(t *testing.T) {
 		"country long":    func(c *Cfg) { c.Country = "USA" },
 		"txpower letters": func(c *Cfg) { c.TxPower = "max" },
 		"channel letters": func(c *Cfg) { c.Channel = "auto;x" },
-		"ap placeholder":  func(c *Cfg) { c.AP.Key = "CHANGE-ME-NOW" },
 	}
 	for name, mut := range cases {
 		c := goodCfg()
@@ -204,14 +203,14 @@ func TestAuthRootFormsOfProvLock(t *testing.T) {
 
 func TestAuthVersionAndShape(t *testing.T) {
 	b, _ := goodAuth().Encode()
-	// bump the version byte: key 1 is the first entry, value 1 → 2 (map header a8, key 01, value 01)
-	if b[1] != 0x01 || b[2] != 0x01 {
+	// bump the version byte: key 1 is the first entry, value 2 → 3 (map header ac, key 01, value 02)
+	if b[1] != 0x01 || b[2] != 0x02 {
 		t.Fatalf("unexpected encoding head % x", b[:3])
 	}
 	nb := append([]byte(nil), b...)
-	nb[2] = 0x02
+	nb[2] = 0x03
 	if _, err := DecodeAuth(nb); !errors.Is(err, ErrSchemaTooNew) {
-		t.Fatalf("version 2: %v", err)
+		t.Fatalf("version 3: %v", err)
 	}
 	if _, err := DecodeAuth(b[:len(b)-1]); err == nil {
 		t.Fatal("truncated accepted")

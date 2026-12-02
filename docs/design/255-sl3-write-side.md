@@ -113,10 +113,11 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 `helper-root.sock` 在 root 0700 的 RUNDIR、不掛進容器；0600；SO_PEERCRED uid 0（拿不到 → 拒絕）；SEQPACKET ≤ 4 KiB、CBOR v1；未知訊息 → 斷線（N38）。
 | 訊息 | 呼叫者 | 回傳 | 寫 R |
 |---|---|---|---|
-| `get-verdict` | halow-status、batman-slot | verdict、OTA 試用、`last_op` 是否 pending；**不含維護模式**（halow-status 的輸出可經 `/cgi-bin/status` 匿名取得） | 否 |
+| ~~`get-verdict`~~ | — | **S6 實作時拿掉（2026-12-02，`s6-maint-study.md` G8）**：halow-status 與 batman-autocommit 已讀 converge 的 `$RUNDIR/verdict`（SL-2），OTA 試用有 `batman-slot is-trial`；剩下的「有 pending」正是 R46 的匿名外流。root 通道只有 `ota-gate`，其餘訊息斷線 | — |
 | `ota-gate` | batman-slot（node_checks、arm 前） | 准 / 不准 OTA 與原因：valid、在維護模式、沒有 pending 的 `last_op`、`batman-slot power-ok` 通過 | 否 |
 - 讀記憶體，不掛 p5、不拿 `n.mu`。uid 分不出呼叫者，所以兩則訊息的回傳本身就只含該給的資訊。helper 不在或 respawn 中 → batman-slot fail-closed（不准 OTA）；helper 當機迴圈 → 無法 OTA，只能換卡或重刷（運維手冊）。
 - `batman-slot` 加子命令 `power-ok`（包既有的 `power_ok()`，`batman-slot:301-326`），helper 與 `ota-gate` 都呼叫它。
+- S6 實作（2026-12-02）：batman-slot 的 `node_checks` 先問 `batman-provhelper --ota-gate`（rc 0 准；其他含 helper 不在一律 rc 19 → 理由 26），再跑 `power_ok`（rc 20 → 理由 27）；sysupgrade 的 stage 2（ramfs，沒有 helper）只讀 stage 1 寫的 `$RUNDIR/ota-gate.rc`（≤ 600 s）；`allow-no-maint` 只在 bench rom 有效（I8）。§11 的「OTA 閘門用 `ota-gate`」提前到 S6：v1 的 p5 新鮮度閘門在 R 上永遠判 stale（47ee 實測 rc 12），`node_checks` 不再呼叫它。
 - 拿掉 `setkey-persist`、`join-proof`、`ota-precheck`（`upgradeSave` 是 helper 程序內 v1.6 的 p5 補存，`main.go` 內部，不經 root 通道；SL-3 移除這條 p5 補存）。`halow-setkey --save` 在 #255 映像拒絕；提示字串改指向 app。
 
 ## 10. 維護模式
@@ -130,6 +131,15 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 
 ## 11. 外部寫入者改道
 照 `pr3-plan.md` B6，加上：`batman-config-save` 所有寫入模式移除；`upgradeSave` 的 v1.6 p5 補存移除；`halow-setkey --save` 拒絕；openmanetd 改密碼拒絕；batman-slot 的 OTA 閘門用 `ota-gate`。v1 `.txn`：#255 映像不回放、不再讓 OTA 閘門看它；T8 收尾一併刪除。rootfs lint：除 helper 外沒有檔案以讀寫掛載 p5（N39）；寫 shadow 的程式清單。
+
+**S7 實作（2026-12-02）**——照上面做完，另外實作時定下的（都在原設計範圍內，不是新機制）：
+- **檔案節點的身分放進 R**（設計 v7 §3「p5:/v2/identity/ 檔案節點：第一次開機寫一次」）：以前新槽的 overlay 身分只靠 v1 開機協調與 96 從 p5 根目錄的 v1 `identity/` 還原；這些拿掉後改成 R 的 `/v2/identity/file/`（keystore 的檔案與 sha256 清單，整個目錄一次 rename 寫入、寫一次、不覆蓋），helper 每次啟動先用 R 的那份蓋回 overlay 再載入。只有在新卡（HEAD factory、沒有 `node_id`、已提交的槽、不在恢復出廠中）才產生；R 只有 `node_id`（S7 以前的 R）時只接受 DeviceID 相同的 overlay 身分；其他情況不產生、helper 不服務。試用槽不寫 R（I-4）。
+- **唯讀動詞改讀 R**：`info.state` / `info.net` / `info.owners`、`adv.id` 與 `status.get` 經 store 的鎖讀 R 的有效紀錄（以前讀 v1 overlay 紀錄，R 認領後沒有人寫它）。R 還沒接上（helper 剛啟動）時，改變狀態的動詞一律 `EState`、要紀錄的唯讀動詞 `EStorage`，只有 `nonce` 回答。
+- **p6 `prov-state`**：99zz 拿掉後，第 4、6 欄（判定、mesh_expect）由 helper 依這次開機的 R 判定與 R 紀錄寫入；第 3 欄（第二段的見證）照舊保留、不新建。autocommit 等這次開機的那一行最多 60 秒。
+- **`halow-setkey`**：要求持久化的寫入（沒帶 `--no-persist`；P3 的 `--rollback` 模式一向會持久化）回 rc 2、什麼都不改；帶 `--no-persist` 的即時變更照舊，下次開機被 R 蓋回。
+- **openmanetd 改密碼**：映像帶 `/usr/sbin/chpasswd`，一律拒絕；openmanetd 先找 chpasswd，所以改密碼頁與設定精靈回 HTTP 500「failed to change password」。⚠️ 與上面寫的 `FailedPrecondition` 不同：改密碼是 openmanetd 的 HTTP handler（只會回 422 / 500），要改 openmanetd 本身才拿得到別的碼。LuCI 與 `passwd` 仍是 root 自己的工具（S-A）。
+- **batman-slot**：v1 新鮮度閘門與 #202 `.seeded` 互鎖整段拿掉——#255 新卡的 p5 只有 R、沒有 `.seeded`，OTA 會一律 rc 16。
+- **T8 的「刪 lkg / gen-* / v1 `.txn`」不在 S7**：T8（擁有者下令恢復出廠）排在 SL-6，尚未實作，這一條跟著它。
 
 ## 12. 擁有權
 | 資源 | 寫入者 | 讀者 |
@@ -192,7 +202,7 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 | `network.switch` | app → provd → helper | `batman/network-switch`，`{net_id, version, pending_hash}` | 先驗章；不符 → 拒絕 | pending 的管理員 |
 | `maint.enter/exit` | app（owner-op）→ helper | owner-op | 非 owner → `EForbidden`；`power-ok` 不過 → `EState{battery}` | 擁有者 |
 | 關的回覆 | helper → app | 原欄位＋`persisted` | — | helper |
-| `get-verdict` / `ota-gate` | helper → halow-status / batman-slot | §9 | helper 不在 → 呼叫者 fail-closed | uid 0 |
+| `ota-gate` | helper → batman-slot | §9（`{1: "ota-gate"}` → `{1: ok, 2: reason}`） | helper 不在 → batman-slot fail-closed（rc 19） | uid 0 |
 | `batman-slot power-ok` | batman-slot → helper | rc 0 / 非 0（既有規則） | — | root |
 | joinwatch RUNDIR 檔 | joinwatch → helper | 只信這次開機的 | 缺 → 未加入 | root |
 
@@ -237,7 +247,7 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 
 ## 12.7 安全
 - 擋得住：遠端與 BLE 陌生人（owner-op）、被入侵的 provd（只能轉送；重放被 C1、C2、C9 擋；偽造回覆與上傳不延長維護模式；偽造回報是殘餘 R60）、本機非 root 程式與租戶（root 通道、RUNDIR 0700、不依日誌行動、p6 / kmsg 稽核不含金鑰 id）、被移除的成員（AP 密碼與 mesh 金鑰不會回來；p5 唯讀時的撤銷也立即生效、helper respawn 不遺失）、我們自己的失誤（`setkey-persist`、`join-proof`、`ota-precheck`、p6 日誌輸入拿掉；openmanetd 改密碼擋掉；提交前試算）。
-- R-n 標註：R46（`get-verdict` 的「有 pending」經 `/cgi-bin/status` 可匿名得知 → 部分達成）、R92、R124（維護模式稽核在 R、無不可竄改鏈 → 部分達成）、R35、R60（未達）、R112（同 v1.6）。
+- R-n 標註：R46（S6 拿掉 `get-verdict` 後，「有 pending」不再經 root 通道進 halow-status → 不外流）、R92、R124（維護模式稽核在 R、無不可竄改鏈 → 部分達成）、R35、R60（未達）、R112（同 v1.6）。
 - 擋不住 / 殘餘：拿到卡或 root（S-A）；被移除的管理員搶先送分叉或預埋 pending（R35 未達，O-5；pending 可見）；provd 偽造回報（R60）；未持久的關在重開後回到 R（app 已告知）；開機才失敗的節點要重新佈建；OTA 試用中（基地、1–10 分鐘）不能靜默或撤銷；I-4 前半句「失敗回到之前的狀態」對開類不再成立（§14-4）；R112 在 v2.0 與 v1.6 相同（逐台）。
 - 沒有 fail-open（`unpersisted.cbor` 壞時往「全部已關」的方向）。
 - 負向測試：N52（唯讀 p5 的撤銷在 helper respawn 後仍生效）、N57（舊鏈重放）、N59（分叉取代 pending）、N61（未簽章 switch 拿不到 pending_hash）、N62（未授權重送）、N63（偽造日誌不導致 kill）、N64（openmanetd 改密碼）、N65（維護模式計時不被 provd 延長）、N72（helper 不在 → OTA fail-closed）；每項在 §13 寫明拿掉改動時如何失敗。

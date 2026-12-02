@@ -41,8 +41,9 @@ type Desired struct {
 	Wireless                  Wireless
 	Mesh                      *rstore.Mesh // FromR and member only
 	AP                        *rstore.AP   // FromR and claimed / member
+	APKey                     string       // the AP password (auth, SL-3 §2); with AP only
 	RadioOff                  bool         // operator radio off (EMCON)
-	Country, TxPower, Channel string       // FromR only
+	Country, TxPower, Channel string       // FromR only; Channel: a member's from auth.mesh, else cfg's (SL-3 §2)
 	// continuity (valid only; the overlay-bootstrap rule is the applier's)
 	Cont     *rstore.Cont
 	HostKeys []rstore.HostKey
@@ -81,12 +82,15 @@ func Compute(code string, a *rstore.Auth, c *rstore.Cfg, r Rom) (Desired, error)
 	d := Desired{
 		Root: a.Root, SSHKeys: append([]string(nil), a.SSHKeys...),
 		OMAuth: true, TTYLogin: true,
-		Wireless: FromR, AP: c.AP, RadioOff: a.EMCON,
+		Wireless: FromR, AP: c.AP, APKey: a.APKey, RadioOff: a.EMCON,
 		Country: c.Country, TxPower: c.TxPower, Channel: c.Channel,
 		Cont: a.Cont, HostKeys: a.HostKeys,
 	}
 	if rec.State == provstore.Member {
 		d.Mesh = a.Mesh
+		if a.Mesh != nil {
+			d.Channel = a.Mesh.Channel
+		}
 	}
 	return d, nil
 }

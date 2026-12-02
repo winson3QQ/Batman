@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -56,25 +57,29 @@ func (s *stubSys) ForgetMesh() error            { return errors.New("not in this
 func (s *stubSys) RadioState() (bool, bool, error) {
 	return false, false, errors.New("not in this test")
 }
-func (s *stubSys) SetMeshExpect(string) error              { return nil }
-func (s *stubSys) CheckRestorable(_, _, _ string) error    { return nil }
-func (s *stubSys) LiveMeshUp() bool                        { return false }
-func (s *stubSys) ApplyLock(string) error                  { return nil }
-func (s *stubSys) RestoreRoot(string) error                { return nil }
-func (s *stubSys) RootField() (string, error)              { return "!", nil }
-func (s *stubSys) MarkLockIncomplete()                     {}
-func (s *stubSys) SetLastKnown(string) error               { return nil }
-func (s *stubSys) CryptPassword(pw string) (string, error) { return "$6$x$" + pw, nil }
-func (s *stubSys) AuthorizedKeys() ([]string, error)       { return nil, nil }
-func (s *stubSys) SetAuthorizedKeys([]string) error        { return nil }
-func (s *stubSys) DevOpen() bool                           { return true }
-func (s *stubSys) WriteTxnMarker(string) error             { return nil }
-func (s *stubSys) ClearTxnMarker()                         {}
-func (s *stubSys) DiagBundle() ([]byte, error)             { return nil, errors.New("not in this test") }
-func (s *stubSys) RemoveMeshMarkers() error                { return nil }
-func (s *stubSys) SetCountry(string) int                   { return 2 }
-func (s *stubSys) SetAP(string, string) int                { return 2 }
-func (s *stubSys) Now() time.Time                          { return time.Now() }
+func (s *stubSys) SetMeshExpect(string) error           { return nil }
+func (s *stubSys) CheckRestorable(_, _, _ string) error { return nil }
+func (s *stubSys) LiveMeshUp() bool                     { return false }
+func (s *stubSys) ApplyLock(string) error               { return nil }
+func (s *stubSys) RestoreRoot(string) error             { return nil }
+func (s *stubSys) RootField() (string, error)           { return "!", nil }
+func (s *stubSys) MarkLockIncomplete()                  {}
+func (s *stubSys) SetLastKnown(string) error            { return nil }
+
+// a field R accepts (rstore: the prov-lock.sh rule, 86 characters after the salt)
+func (s *stubSys) CryptPassword(pw string) (string, error) {
+	return "$6$x$" + pw + strings.Repeat("a", 86-len(pw)), nil
+}
+func (s *stubSys) AuthorizedKeys() ([]string, error) { return nil, nil }
+func (s *stubSys) SetAuthorizedKeys([]string) error  { return nil }
+func (s *stubSys) DevOpen() bool                     { return true }
+func (s *stubSys) WriteTxnMarker(string) error       { return nil }
+func (s *stubSys) ClearTxnMarker()                   {}
+func (s *stubSys) DiagBundle() ([]byte, error)       { return nil, errors.New("not in this test") }
+func (s *stubSys) RemoveMeshMarkers() error          { return nil }
+func (s *stubSys) SetCountry(string) int             { return 2 }
+func (s *stubSys) SetAP(string, string) int          { return 2 }
+func (s *stubSys) Now() time.Time                    { return time.Now() }
 
 // realHelper serves node.Node on a SEQPACKET socket (one goroutine per connection, as sock.ServeConns)
 func realHelper(t *testing.T) (path string, claimSecret []byte) {
@@ -96,9 +101,9 @@ func realHelperSys(t *testing.T, mk func(root string) node.Sys) (path string, cl
 	if err != nil {
 		t.Fatal(err)
 	}
-	provstore.WriteOverlay(p, &provstore.Record{Generation: 1, State: provstore.Unclaimed})
-	n := node.New(p, ks, mk(root), t.Logf)
-	n.Verdict = provstore.Unclaimed
+	sys := mk(root)
+	n := node.New(p, ks, sys, t.Logf)
+	newRHelper(t, n, sys, root, p.RunDir) // SL-3 S7: the helper's state is R (a factory HEAD: a new card)
 	n.Health = func() string {
 		return "boot_id=b ts=1 bluetoothd=1 hci0_powered=1 privacy=1 sc=1 sc_file=1 bondable=0 num_instances=0\n"
 	}

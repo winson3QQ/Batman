@@ -68,8 +68,6 @@ feed/batman-provision/files/usr/sbin/batman-slot :: allowed :: allowed() { [ "$(
 feed/batman-provision/files/usr/sbin/batman-slot :: power_ok :: [ $(( 0x$t & 0x1 )) -eq 0 ] || { warn "under-voltage now (throttled=0x$t)"; return 1; }
 # `/etc/init.d/batpower running`: a foreground status query, starts nothing
 feed/batman-provision/files/usr/sbin/batman-slot :: power_ok :: if [ -r "$RUNDIR/batpower.state" ] && /etc/init.d/batpower running >/dev/null 2>&1; then
-# `&` inside a message
-feed/batman-provision/files/usr/sbin/batman-slot :: p5_freshness_gate :: case "$out" in *unpersistable*) die_c 12 "p5 (config) cannot hold the running config: $keys contains forbidden characters (backtick \$ ( ) ; | & < > ') — change that value; '--save' cannot fix this. A reflash now would boot the fresh slot without it." ;; esac
 # closes fd 3 (the caller's stdin copy), not the lock
 feed/batman-provision/files/usr/sbin/batman-slot :: cmd_write :: exec 3<&-
 # THE detached start while the lock is held: env (an external program) runs with fd 9 closed — run by s5-lock-release.sh

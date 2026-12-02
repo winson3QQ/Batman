@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"batman-prov/cbor"
-	"batman-prov/proto"
 	"batman-prov/release"
 )
 
@@ -899,23 +898,17 @@ func TestUpdateOwnerRemovedOthers(t *testing.T) {
 	}
 }
 
-// the real owner.remove verb drops the removed owner's pending and window (§3.8.2)
+// the real owner.remove verb (on R since SL-3 S4) drops the removed owner's pending and window (§3.8.2)
 func TestUpdateOwnerRemoveVerb(t *testing.T) {
-	r, _ := memberRig(t)
-	b, be := newKey(), newKey()
-	se, _ := proto.SignES256(b, append([]byte(proto.LabelOwnerEnc), pub(be)...))
-	if c, _ := r.call("owner.add", cbor.M(1, r.h, 2, r.envelope("owner/add", cbor.M(1, pub(b), 2, pub(be), 3, se), r.owner))); c != OK {
-		t.Fatalf("owner adds B: %d", c)
-	}
+	r, _ := rRigClaimed(t)
+	b := r.addOwner(t)
 	w := newWorkRig(t, defaultPayload())
 	r.n.SetUpdateSource(w.f, w.fs)
 	u := r.n.upd
 	kid := ownerID(pub(b))
 	u.pend = &pending{R: &release.Release{SumsSha: w.sumSha, Version: testRel}, Owner: kid, BootID: w.f.boot, Expiry: w.f.up + 600}
 	u.window = &window{Owner: kid, Expiry: w.f.up + 600}
-	if c, _ := r.call("owner.remove", cbor.M(1, r.h, 2, r.envelope("owner/remove", cbor.M(1, kid), r.owner))); c != OK {
-		t.Fatalf("owner removes B: %d", c)
-	}
+	r.removeOwner(t, b)
 	if u.pend != nil || u.window != nil {
 		t.Fatalf("B's pending / window survived its removal: %v %v", u.pend != nil, u.window != nil)
 	}

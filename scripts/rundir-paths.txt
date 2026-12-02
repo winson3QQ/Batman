@@ -86,6 +86,8 @@ cfgsave-lock.count
 cfgsave-writes
 # #202 C5: stage-1 p5 freshness verdict written by batman-slot precheck-node, read by stage 2; .dv = harness D2-4c scratch
 p5-check.rc
+# #255 SL-3 §10: batman-slot stage 1 writes the helper's ota-gate answer, stage 2 (sysupgrade ramfs) reads it
+ota-gate.rc
 p5-check.dv
 # (dv202.ap moved to p6 /opt/batdata/state: it must survive the 4b reboot)
 # test probe of scripts/node/tmp-trust-280.sh (nobody tries to create it; it must never exist)

@@ -107,7 +107,7 @@ OpenWrt 開了 `CONFIG_TARGET_PER_DEVICE_ROOTFS`,`build_dir/target-*/linux-bcm27
 | `usr/lib/batman/platform-ab.sh`(由 98 裝成 `/lib/upgrade/platform.sh`) | check_image:tar 清單、SHA256SUMS、試用中拒絕、`batman-slot precheck-node`、`/tmp` 容量、**SoC gate(fail-closed)**;do_upgrade:SoC gate(`-F` 下也擋)、rootfs 串流寫入、apply | `RAMFS_COPY_DATA` 白名單檔(只有 pi3 會讀) | — |
 | `etc/uci-defaults/95-batman-storage` | `$DISKN`、#201 長滿卡(step 1b / 3b) | hybrid MBR 備份、驗證、寫回;**已佈建的 pi3 卡不長**(D2) | — |
 | `usr/bin/batman-autocommit` | v2.2 全部:mesh 加入閘、獨立 watchdog revert、只在真 tryboot 才 revert、p6 逾時覆寫、hold-once、skip-once、`autocommit.log` | 預設逾時 900 s(bcm2837) | 預設逾時 600 s |
-| `usr/lib/batman/meshjoin.sh`、`usr/bin/joinwatch`、`usr/bin/batman-config-save`(mesh 標記)、`usr/bin/halow-status`(LAST OTA)、`usr/bin/batman-version` | 全部 | — | — |
+| `usr/lib/batman/meshjoin.sh`、`usr/bin/joinwatch`(mesh 標記)、`usr/bin/halow-status`(LAST OTA)、`usr/bin/batman-version` | 全部 | — | — |
 | feed `batman-payload-host` | docker 引擎、data-root、通用 firstload | — | 帶入 `batman-payload-ots`(`+TARGET_bcm27xx_bcm2711`) |
 | firmware fork:`package/kernel/bcm27xx-gpu-fw` | 版本 1.20250915 | `start*.elf` / `bootcode.bin` | `start4*.elf` / `fixup4*.dat`(**Pi 4 也換了**) |
 | firmware fork:`target/linux/bcm27xx/image/boards/ekh01/distroconfig.txt` | 同一個檔案 | `[pi3]` 段(gpu_mem、core_freq_min、ramoops) | `[pi4]` 段(ramoops-pi4)— 位元組重排過,生效設定不變 |
@@ -147,15 +147,13 @@ S5-D 觀察中(manet02,2026-10-02):1.5.0 的兩次開機各出現一次 HaLow SP
     - `usr/sbin/batman-slot`
     - `usr/lib/batman/platform-ab.sh`
     - `etc/uci-defaults/95-batman-storage`
-    - `etc/uci-defaults/96-batman-config-migrate`(設定跨 slot 靠它)
     - `etc/uci-defaults/98-batman-sysupgrade`
     - `usr/bin/batman-autocommit`
     - `etc/init.d/batman-autocommit`
     - `usr/lib/batman/meshjoin.sh`
-    - `usr/bin/joinwatch`
-    - `usr/bin/batman-config-save`(後兩者會寫入 commit 閘門要讀的 mesh 標記)
+    - `usr/bin/joinwatch`(寫入 commit 閘門要讀的 mesh 標記)
     - `usr/share/batman/firmware-allowlist-bcm2710.sha256`
-  - `deploy/provisioning/` 裡的複本:`uci-defaults/*`、`joinwatch`、`batman-config-save`
+  - `deploy/provisioning/` 裡的複本:`uci-defaults/*`、`joinwatch`
   - feed `batman-payload-host/`
   - 建卡與打包:`scripts/build-ab-payload.sh`、`scripts/build-gpt-ab-card.sh`、`scripts/build-ab-image.sh`、`scripts/lib/pi3-fwpart.sh`
 - §4 裡 `halow-status`、`batman-version` 也是兩板都會執行,但只負責顯示,不影響 OTA,所以不在這份清單上。firmware fork 的改動(gpu-fw、distroconfig 等)不在這個 CI 的管轄範圍,由 firmware fork 的 config lock 和 `build-board.sh` 把關。

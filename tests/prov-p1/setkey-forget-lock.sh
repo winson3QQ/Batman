@@ -100,17 +100,18 @@ out=$(run --forget-mesh --no-persist 2>&1); rc=$?
 if [ "$rc" = 0 ] && [ "$(tr -s ' ' '\n' < "$ST/mark" | grep -c '^radio1$')" = 1 ]; then ok "forget again: rc 0 ($rc), radio1 listed once in the mark"; else no "forget again: rc 0 ($rc), radio1 listed once in the mark"; fi
 # verification fails: netdev stays -> rc 3, no persist
 reset; touch "$ST/stuck" "$ST/p5"
-out=$(run --forget-mesh 2>&1); rc=$?
+out=$(run --forget-mesh --no-persist 2>&1); rc=$?
 if [ "$rc" = 3 ]; then ok "forget, netdev still present: rc 3 ($rc)"; else no "forget, netdev still present: rc 3 ($rc)"; fi
 if [ ! -s "$ST/cfgsave.log" ]; then ok "forget, netdev still present: persist not attempted"; else no "forget, netdev still present: persist not attempted"; fi
 if never_placeholder_enabled radio1; then ok "forget, netdev still present: still never placeholder+enabled"; else no "forget, netdev still present: still never placeholder+enabled"; fi
 reset; touch "$ST/stuck-ubus"
 out=$(run --forget-mesh --no-persist 2>&1); rc=$?
 if [ "$rc" = 3 ]; then ok "forget, netdev gone but netifd says disabled=false: rc 3 ($rc)"; else no "forget, netdev gone but netifd says disabled=false: rc 3 ($rc)"; fi
-# persist as the other modes: without --no-persist it runs batman-config-save --save
+# #255 SL-3 S7 (N74): nothing is persisted to p5 — a forget without --no-persist is refused before anything, config-save
+# never runs (it is not in the image)
 reset; touch "$ST/p5"
 out=$(run --forget-mesh 2>&1); rc=$?
-if [ "$rc" = 0 ] && [ "$(cat "$ST/cfgsave.log")" = --save ]; then ok "forget + persist: rc 0 ($rc), config-save --save ran"; else no "forget + persist: rc 0 ($rc), config-save --save ran"; fi
+if [ "$rc" = 2 ] && [ "$(commits)" = 0 ] && [ ! -s "$ST/cfgsave.log" ] && echo "$out" | grep -q 'keeps its settings in R'; then ok "forget asking to persist: rc 2 ($rc), refused, nothing committed, no config-save"; else no "forget asking to persist: rc 2 ($rc), refused, nothing committed, no config-save :: $(echo "$out" | tail -1 | cut -c1-100)"; fi
 # the morse radio is found, never hard-coded radio1
 reset radio7
 out=$(run --forget-mesh --no-persist 2>&1); rc=$?
@@ -179,13 +180,13 @@ d="19a read-back: netifd setup takes 2 s -> rc 0 ($rc) after >= 2 s (${dt}s), lo
 if [ "$rc" = 0 ] && [ "$dt" -ge 2 ] && grep -q "read-back: netifd up after [0-9]* s" "$ST/logger.log"; then ok "$d"; else no "$d"; fi
 # (a) stays pending past READBACK_WAIT -> rc 3 unverified, nothing persisted
 reset; echo 60 > "$ST/wifi.async"; touch "$ST/p5"
-t0=$(up); out=$(printf 'pendkey1234\n' | run --mesh - 2>&1); rc=$?; dt=$(( $(up) - t0 ))
+t0=$(up); out=$(printf 'pendkey1234\n' | run --mesh - --no-persist 2>&1); rc=$?; dt=$(( $(up) - t0 ))
 d="19a read-back: netifd never reports up -> rc 3 ($rc) at ~READBACK_WAIT (${dt}s), persist not attempted"
 if [ "$rc" = 3 ] && [ "$dt" -ge 4 ] && [ ! -s "$ST/cfgsave.log" ] && echo "$out" | grep -q "did not report"; then ok "$d"; else no "$d"; fi
 rm -f "$ST/pending"
 # (a) netifd ends down, not pending, no retry_setup_failed, the new config in place: NOT up -> rc 3 at the deadline
 reset; touch "$ST/stay-down"; touch "$ST/p5"
-t0=$(up); out=$(printf 'downkey1234\n' | run --mesh - 2>&1); rc=$?; dt=$(( $(up) - t0 ))
+t0=$(up); out=$(printf 'downkey1234\n' | run --mesh - --no-persist 2>&1); rc=$?; dt=$(( $(up) - t0 ))
 d="19a read-back: netifd settled with the radio down (config in place) -> rc 3 ($rc) at ~READBACK_WAIT (${dt}s), persist not attempted"
 if [ "$rc" = 3 ] && [ "$dt" -ge 4 ] && [ ! -s "$ST/cfgsave.log" ]; then ok "$d"; else no "$d"; fi
 # (a) the §19.1 ordering mutant: ubus keeps the PRE-reload view (up=true, old key) for 2 s -> not rc 0 before 2 s
@@ -233,7 +234,7 @@ if [ "$rc" = 0 ] && [ "$dt" -le 1 ]; then ok "$d"; else no "$d"; fi
 rm -f "$ST/pending"
 # (f) netifd gave up (retry_setup_failed) -> rc 3 at once
 reset; touch "$ST/rsf"; touch "$ST/p5"
-t0=$(up); out=$(printf 'rsfkey12345\n' | run --mesh - 2>&1); rc=$?; dt=$(( $(up) - t0 ))
+t0=$(up); out=$(printf 'rsfkey12345\n' | run --mesh - --no-persist 2>&1); rc=$?; dt=$(( $(up) - t0 ))
 d="19f retry_setup_failed: rc 3 ($rc) at once (${dt}s), 'gave up', persist not attempted"
 if [ "$rc" = 3 ] && [ "$dt" -le 1 ] && echo "$out" | grep -q "gave up" && [ ! -s "$ST/cfgsave.log" ]; then ok "$d"; else no "$d"; fi
 # (c) the orphan of §19.1: netifd reports the radio down+disabled after the forget, but a mesh netdev with a root s1g

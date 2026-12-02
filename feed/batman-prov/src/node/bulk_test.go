@@ -259,30 +259,6 @@ func TestBulkStatusBindFailed(t *testing.T) {
 	}
 }
 
-// the real owner-op path: bulk/open and bulk/close envelopes reach bulkOpen / bulkClose
-func TestBulkOwnerOpVerbs(t *testing.T) {
-	r := claimedRig(t)
-	w := newWorkRig(t, defaultPayload())
-	if ok, _, _, e := check(t, w.n, w.clk, w.mf, string(ownerID(w.owner))); e != nil || !ok {
-		t.Fatal("check")
-	}
-	rel := w.n.upd.pend.R
-	r.n.SetUpdateSource(w.f, w.fs)
-	r.n.SetBulkSource(okBulk())
-	u := r.n.upd
-	u.pend = &pending{R: rel, Owner: ownerID(pub(r.owner)), BootID: w.f.boot, Expiry: w.f.up + 600}
-	c, m := r.call("bulk.open", cbor.M(1, r.h, 2, r.envelope("bulk/open", bulkBody(rel.SumsSha), r.owner)))
-	if c != OK || u.window == nil {
-		t.Fatalf("bulk.open: %d %v", c, m)
-	}
-	if c, _ := r.call("bulk.close", cbor.M(1, r.h, 2, r.envelope("bulk/close", cbor.M(), r.owner))); c != OK || u.window != nil {
-		t.Fatalf("bulk.close: %d", c)
-	}
-	if c, _ := r.call("bulk.open", cbor.M(1, r.h, 2, r.envelope("bulk/close", bulkBody(rel.SumsSha), r.owner))); c == OK {
-		t.Fatal("a bulk/close envelope opened a window")
-	}
-}
-
 // §3.7.4 RAM budget: an upload tmpfs smaller than the payload = reason 8 at check (review r1 A-m5 / B-m4)
 func TestUpdateCheckTmpfsTooSmall(t *testing.T) {
 	w := newWorkRig(t, defaultPayload())

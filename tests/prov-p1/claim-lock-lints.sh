@@ -2,8 +2,7 @@
 # tests/prov-p1/claim-lock-lints.sh <repo root> — #254 claim-lock fix: the cross-file contracts a unit test cannot see.
 #  L1 the package installs /etc/init.d/batman-prov-lock AND enables it in postinst (no rc.d link = no boot-time lock,
 #     and the rollback gate refuses every slot built from it)
-#  L2 the helper's busy-retry match (node.go cfgSaveBusy) is a literal that batman-config-save really prints on rc 1:
-#     rewording one side silently turns the retry off
+#  L2 (retired #255 SL-3 S7, batman-config-save removed) -> L2-255: no batman-config-save is shipped
 #  L3 the two prov-lock.sh copies (feed / deploy) are identical
 # Negative control: main 92f091c (1.5.13) -> L1 and L2 FAIL.
 # #255 (docs/design/255-state-layout.md §6.1): a product with /etc/init.d/batconverge replaces batman-prov-lock and
@@ -31,8 +30,8 @@ else
 	c "L1 postinst enables batman-prov-lock" 'grep -E "^for s in .*[[:space:]]batman-prov-lock[[:space:];]" "$MK" | grep -q "; do"'
 	c "L1 the init exists and is START=13" '[ -f "$F/etc/init.d/batman-prov-lock" ] && grep -qx "START=13" "$F/etc/init.d/batman-prov-lock"'
 fi
-lit=$(sed -n 's/.*func cfgSaveBusy.*//; s/.*strings\.Contains(out, "\([^"]*\)").*/\1/p' "$R/feed/batman-prov/src/node/node.go" | head -1)
-c "L2 node.go cfgSaveBusy has a literal match (got: ${lit:-none})" '[ -n "$lit" ]'
-c "L2 batman-config-save prints it on an exit 1 path" '[ -n "$lit" ] && grep -F "$lit" "$F/usr/bin/batman-config-save" | grep -q "exit 1"'
+# L2 retired (#255 SL-3 S7): the helper no longer calls batman-config-save (removed), so there is no busy-retry
+# literal to tie; the lint instead checks the writer is gone.
+c "L2-255 no batman-config-save shipped (the v1 p5 writer, SL-3 S7)" '[ ! -e "$F/usr/bin/batman-config-save" ] && ! grep -q "batman-config-save" "$MK"'
 c "L3 feed and deploy prov-lock.sh identical" 'cmp -s "$F/usr/lib/batman/prov-lock.sh" "$R/deploy/provisioning/prov-lock.sh"'
 echo "CLAIM-LOCK-LINTS cases=$cases fails=$fails"; [ "$cases" -gt 0 ] && [ $fails = 0 ]

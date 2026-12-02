@@ -228,7 +228,7 @@ func wireless(p *uciPlan, d Desired) {
 			if haveAP {
 				delSecretsExcept(p, s, "key")
 				p.set(s+".ssid", d.AP.SSID)
-				p.set(s+".key", d.AP.Key)
+				p.set(s+".key", d.APKey)
 				p.set(s+".encryption", d.AP.Encryption)
 				p.del(s + ".disabled")
 			} else {

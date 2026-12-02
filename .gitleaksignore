@@ -44,3 +44,18 @@ e81efff2e770e0676f2683c609c91d20df7ac16b:feed/batman-prov/src/ckeys/desired_test
 e81efff2e770e0676f2683c609c91d20df7ac16b:feed/batman-prov/src/ckeys/desired_test.go:generic-api-key:45
 e81efff2e770e0676f2683c609c91d20df7ac16b:feed/batman-prov/src/rstore/authcfg_test.go:generic-api-key:24
 e81efff2e770e0676f2683c609c91d20df7ac16b:feed/batman-prov/src/rstore/authcfg_test.go:generic-api-key:31
+# #255 SL-3 Go tests: placeholder mesh / AP key literals in test fixtures (hex counters and fixed words), not secrets;
+# the last line is this comment's own earlier wording (it quoted those literals)
+4b9a74abae4f93556be3913f450454f9dc4ff929:.gitleaksignore:generic-api-key:47
+25bcfc98894f75e6372168a5432f1c94281b0c9c:feed/batman-prov/src/rstore/s5_test.go:generic-api-key:21
+25bcfc98894f75e6372168a5432f1c94281b0c9c:feed/batman-prov/src/rstore/sl3_test.go:generic-api-key:25
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/ckeys/desired_test.go:generic-api-key:38
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/ckeys/desired_test.go:generic-api-key:39
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/ckeys/uci_test.go:generic-api-key:137
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/ckeys/uci_test.go:generic-api-key:138
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/rstore/authcfg_test.go:generic-api-key:24
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/rstore/authcfg_test.go:generic-api-key:25
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/rstore/sl3_test.go:generic-api-key:22
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/rstore/sl3_test.go:generic-api-key:23
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/ckeys/sl3_test.go:generic-api-key:18
+4e5b8853f59f9ff32294c57b4939a83cd50a0546:feed/batman-prov/src/ckeys/sl3_test.go:generic-api-key:19

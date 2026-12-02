@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"batman-prov/cbor"
-	"batman-prov/provstore"
 )
 
 // reason codes (CDDL reason-code; 254-p3-impl §3.1-8)
@@ -42,25 +41,6 @@ func setkeyErr(rc int, what string) *Error {
 	return fail(EApply, "%s: halow-setkey rc %d (outcome unknown — re-read settings)", what, rc)
 }
 
-// setkeyResult: setkeyErr plus D-6 — rc 6 is CRIT, remembered for status (key 15 settings_restore) until a set succeeds
-func (n *Node) setkeyResult(rc int, what string) *Error {
-	switch rc {
-	case 0:
-		if what == "phone AP" { // 0 = the AP verified on the air with its values; a country set verifies nothing of it
-			n.settingsRestoreBad.Store(false)
-		}
-	case 2, 3, 4, 5:
-	case 6:
-		n.settingsRestoreBad.Store(true)
-		n.Log("CRIT settings.set %s: halow-setkey rc 6 — the restore did not verify, the radio state is unknown (status key 15 settings_restore)", what)
-		return failR(EApply, ReasonBadValue, "%s: halow-setkey rc 6 (restore not verified)", what)
-	default: // a timeout (124) or a crash: stopped part-way, the state is as unknown as after rc 6 (A r3 m7)
-		n.settingsRestoreBad.Store(true)
-		n.Log("CRIT settings.set %s: halow-setkey rc %d — stopped part-way, the radio state is unknown (status key 15 settings_restore)", what, rc)
-	}
-	return setkeyErr(rc, what)
-}
-
 // the phone AP's values, as halow-setkey checks them (§3.3 F46): ssid 1-32 of [A-Za-z0-9 ._~+=,:@%^*-] without a blank
 // at either end, passphrase 12-63 of the same set without the blank
 const apChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+=,:@%^*-"
@@ -84,25 +64,25 @@ func isCountryCode(s string) bool {
 	return len(s) == 2 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'A' && s[1] <= 'Z'
 }
 
-func (n *Node) settingsSet(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
-	var key uint64
+// settingsArg: settings/set's one setting, its value checked — key 2 the country, key 20 the phone AP {ssid, passphrase}.
+func settingsArg(body cbor.Map) (key uint64, cc, ssid, pass string, e *Error) {
 	var val any
 	count := 0
 	for _, en := range body {
 		k, ok := en.K.(uint64)
 		if !ok {
 			if sk, _ := en.K.(string); sk == "hostname" {
-				return nil, fail(EUnsupported, "rename-pending") // P1's answer to a rename by name, kept (P-U7)
+				return 0, "", "", "", fail(EUnsupported, "rename-pending") // P1's answer to a rename by name, kept (P-U7)
 			}
-			return nil, failR(EInput, ReasonBadValue, "settings.set: a text key")
+			return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: a text key")
 		}
 		switch {
 		case k == 31: // the owner-op
 			continue
 		case k == 1:
-			return nil, fail(EUnsupported, "rename-pending") // P-U7 / D8: no rename before U5
+			return 0, "", "", "", fail(EUnsupported, "rename-pending") // P-U7 / D8: no rename before U5
 		case k >= 10 && k <= 13:
-			return nil, failR(EUnsupported, ReasonNoCapability, "settings.set: key %d (the channel goes through network/update)", k)
+			return 0, "", "", "", failR(EUnsupported, ReasonNoCapability, "settings.set: key %d (the channel goes through network/update)", k)
 		case k == 2 || k == 20:
 			key, val = k, en.V
 			count++
@@ -111,58 +91,28 @@ func (n *Node) settingsSet(rec *provstore.Record, body cbor.Map) (cbor.Map, *Err
 		}
 	}
 	if count != 1 {
-		return nil, failR(EInput, ReasonBadValue, "settings.set: exactly one of keys 2 / 20 (got %d)", count)
+		return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: exactly one of keys 2 / 20 (got %d)", count)
 	}
-	if !rec.RadioManaged {
-		return nil, failR(EUnsupported, ReasonLegacy, "settings.set: a legacy node (radio not app-managed)")
+	if key == 2 {
+		s, ok := val.(string)
+		if !ok || !isCountryCode(s) {
+			return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: country must be two capital letters")
+		}
+		return key, s, "", "", nil
 	}
-	switch key {
-	case 2:
-		cc, ok := val.(string)
-		if !ok || !isCountryCode(cc) {
-			return nil, failR(EInput, ReasonBadValue, "settings.set: country must be two capital letters")
-		}
-		if rec.Net != nil {
-			return nil, failR(EReject, ReasonCountryJoin, "settings.set: the country changes only while not in a network")
-		}
-		rc := n.Sys.SetCountry(cc)
-		n.settingsReread()
-		if e := n.setkeyResult(rc, "country"); e != nil {
-			return nil, e
-		}
-	case 20:
-		m, ok := val.(cbor.Map)
-		if !ok {
-			return nil, failR(EInput, ReasonBadValue, "settings.set: key 20 must be {1: ssid, 2: passphrase}")
-		}
-		sv, _ := m.Get(1)
-		pv, _ := m.Get(2)
-		ssid, ok1 := sv.(string)
-		pass, ok2 := pv.(string)
-		if !ok1 || !ok2 {
-			return nil, failR(EInput, ReasonBadValue, "settings.set: key 20 must be {1: ssid, 2: passphrase}")
-		}
-		if !apSSIDOK(ssid) || !apPassOK(pass) {
-			return nil, failR(EInput, ReasonBadValue, "settings.set: the phone AP's ssid / passphrase outside the allowed set or length")
-		}
-		rc := n.Sys.SetAP(ssid, pass)
-		n.settingsReread()
-		if e := n.setkeyResult(rc, "phone AP"); e != nil {
-			return nil, e
-		}
+	m, ok := val.(cbor.Map)
+	if !ok {
+		return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: key 20 must be {1: ssid, 2: passphrase}")
 	}
-	return n.settingsAfterSet(), nil
-}
-
-// settingsAfterSet: the cache re-read now (the helper's own change is visible at once, §3.3), the applied settings back;
-// an unreadable cache is not an error — the change is done, the app re-reads with settings/get.
-func (n *Node) settingsAfterSet() cbor.Map {
-	if n.settings == nil {
-		return cbor.M()
+	sv, _ := m.Get(1)
+	pv, _ := m.Get(2)
+	s1, ok1 := sv.(string)
+	s2, ok2 := pv.(string)
+	if !ok1 || !ok2 {
+		return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: key 20 must be {1: ssid, 2: passphrase}")
 	}
-	m, e := n.settings.get() // fresh: settingsReread ran right after halow-setkey
-	if e != nil {
-		return cbor.M()
+	if !apSSIDOK(s1) || !apPassOK(s2) {
+		return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: the phone AP's ssid / passphrase outside the allowed set or length")
 	}
-	return m
+	return key, "", s1, s2, nil
 }
