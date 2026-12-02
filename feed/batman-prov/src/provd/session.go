@@ -62,7 +62,8 @@ var knownTypes = map[string]bool{"info": true, "claim/begin": true, "claim/finis
 	"network/update": true, "network/leave": true, "status": true, "peers/challenge": true, "diag/summary": true,
 	"diag/bundle": true, "update/check": true, "update/prepare": true, "update/apply": true, "update/status": true,
 	"bulk/open": true, "bulk/close": true, "reset": true, "claim/replay": true, "op/nonce": true, "ssh_keys/set": true,
-	"root_password/reset": true, "silence/enter": true, "silence/exit": true, "network/switch": true}
+	"root_password/reset": true, "silence/enter": true, "silence/exit": true, "network/switch": true,
+	"maint/enter": true, "maint/exit": true}
 
 // P3 types: E_UNSUPPORTED{capability: <type>} (254-p2-impl §4.3)
 var p3Types = map[string]bool{"owner/add": true, "owner/remove": true,
@@ -79,7 +80,7 @@ var allowed = map[Role]map[string]bool{
 		"ssh_keys/set": true, "root_password/reset": true, "status": true, "settings/get": true,
 		"settings/set": true, "update/check": true, "update/prepare": true, "update/apply": true,
 		"update/status": true, "bulk/open": true, "bulk/close": true, "silence/enter": true, "silence/exit": true,
-		"network/switch": true},
+		"network/switch": true, "maint/enter": true, "maint/exit": true},
 	RoleMember:    {"info": true, "network/update": true, "network/switch": true, "status": true},
 	RoleReacquire: {"info": true, "claim/begin": true, "op/nonce": true, "claim/replay": true},
 }
@@ -94,7 +95,9 @@ var forward = map[string]string{"network/join": "net.apply", "network/update": "
 	// SL-3 §3 C8: #255 helpers only (a v1 helper answers ESchema "unknown verb")
 	"silence/enter": "silence.enter", "silence/exit": "silence.exit",
 	// SL-3 §6 point 2: forwardable like network/update (the helper verifies the pending's admins' signature)
-	"network/switch": "net.apply"}
+	"network/switch": "net.apply",
+	// SL-3 §10: maintenance mode (owner-op; #255 helpers only)
+	"maint/enter": "maint.enter", "maint/exit": "maint.exit"}
 
 // MaxChunks / MaxReassembled: stage 1 limits of a chunked request (helper MaxRequest 65536 minus its wrapping).
 const (
@@ -712,7 +715,7 @@ func (ss *Session) route(id uint64, typ string, body cbor.Map, idem, raw []byte)
 	case "network/switch":
 		v, _ := r.Body.Get(1)
 		return okEnv(id, withSL3(cbor.M(1, v), r.Body))
-	case "root_password/reset", "update/prepare", "update/apply", "bulk/open":
+	case "root_password/reset", "update/prepare", "update/apply", "bulk/open", "maint/enter":
 		return okEnv(id, r.Body) // update-progress / bulk-open-resp (§3.1-3)
 	}
 	return okEnv(id, withSL3(nil, r.Body))

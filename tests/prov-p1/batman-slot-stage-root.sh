@@ -61,7 +61,10 @@ p5(){ mkfs.ext4 -q -F -L batconfig "${LOOP}p5" && mount "${LOOP}p5" "$T/p5" || r
 	esac; umount "$T/p5"; }
 # the stage-1 p5 verdict stage 2 reads (batman-slot p5_verdict_gate: $RUNDIR/p5-check.rc, "<verdict> <uptime>", root,
 # <= 600 s old) — written here as stage 1 would for that p5: skip:unseeded (L44 / override), fresh (seeded)
-verdict(){ { [ -d "$T/run/batman" ] || mkdir -m 700 "$T/run/batman"; } && ( umask 077; echo "$1 $(cut -d. -f1 /proc/uptime)" > "$T/run/batman/p5-check.rc" ); }
+# #255 SL-3 §10: and the stage-1 ota-gate answer ("ok": this test is about stage-root's stdout, not maintenance mode —
+# tests/sl3/ota-gate-255.sh owns that gate)
+verdict(){ { [ -d "$T/run/batman" ] || mkdir -m 700 "$T/run/batman"; } && ( umask 077; echo "$1 $(cut -d. -f1 /proc/uptime)" > "$T/run/batman/p5-check.rc"
+	echo "ok $(cut -d. -f1 /proc/uptime)" > "$T/run/batman/ota-gate.rc" ); }
 # run [ENV=v ...]: stage-root as root with a clean env; stdout / stderr / rc kept apart
 run(){ env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@" sh "$T/batman-slot" stage-root "$P" > "$T/out" 2> "$T/err"; RC=$?; }
 lines(){ grep -c '' "$T/out"; }

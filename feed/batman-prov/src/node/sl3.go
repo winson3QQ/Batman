@@ -30,6 +30,10 @@ type RSource struct {
 	EndRootSessions func() (int, error)                    // end every root dropbear session (pidfd)
 	RadioDown       func(all bool) error                   // all: every radio (silence); else the HaLow mesh radio (leave)
 	AfterReply      func(f func())                         // I12: f runs once the reply has left (nil: after 3 s)
+	// S6 (§10): batman-slot power-ok (nil: no check), uptime (s) and this boot's id for maintenance mode (nil: refused)
+	PowerOK func() error
+	Uptime  func() uint64
+	Boot    func() string
 }
 
 // SetR makes R the node's state (#255 helper). src.Store may be nil until R can be read (SetRStore): the R verbs are
@@ -38,6 +42,8 @@ func (n *Node) SetR(src RSource) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.r = &src
+	n.gateR.Store(n.r)
+	n.gateStore.Store(src.Store)
 }
 
 // SetRStore gives the node its opened store.
@@ -46,6 +52,7 @@ func (n *Node) SetRStore(st *rwrite.Store) {
 	defer n.mu.Unlock()
 	if n.r != nil {
 		n.r.Store = st
+		n.gateStore.Store(st)
 	}
 }
 
@@ -58,7 +65,7 @@ const expectedDown = 150 * time.Second
 // state-changing verbs on R (S3 claim.verify, S4 the rest)
 var rVerbs = map[string]bool{"claim.verify": true, "claim.replay": true, "net.apply": true, "network.leave": true,
 	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true,
-	"silence.enter": true, "silence.exit": true}
+	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true}
 
 // rRecord: the record of R's effective state; a factory HEAD is an unclaimed node.
 func (n *Node) rRecord() (*provstore.Record, *Error) {
@@ -111,7 +118,7 @@ func (n *Node) dispatchR(verb string, a cbor.Map) (cbor.Map, *Error) {
 	case "claim.replay":
 		return n.claimReplayR(rec, a)
 	case "net.apply", "network.leave", "owner.add", "owner.remove", "settings.set", "root_password.reset",
-		"ssh_keys.set", "silence.enter", "silence.exit",
+		"ssh_keys.set", "silence.enter", "silence.exit", "maint.enter", "maint.exit",
 		"diag.bundle", "update.prepare", "update.apply", "bulk.open", "bulk.close":
 		return n.ownerOpR(verb, rec, a)
 	}

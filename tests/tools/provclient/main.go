@@ -11,7 +11,7 @@
 //	provclient sign <keyfile>     on the WSL host: answers SIGN lines with an ES256 (low-s) signature.
 //	provclient keygen <keyfile>   a fresh P-256 owner key (0600) — one per run; prints the public key hex.
 //	                              node ops: info, claim, claim-attacker, claim-attacker-chal, replay, ssh-keys, root-reset, rename, verb,
-//	                              and (net.go) net-apply --first|--update, net-switch, leave, silence-enter, silence-exit,
+//	                              and (net.go) net-apply --first|--update, net-switch, leave, silence-enter, silence-exit, maint-enter, maint-exit,
 //	                              owner-add, owner-remove, diag;
 //	                              (p3.go) settings-get, settings-set, status-get, diag-summary, diag-bundle, diag-read,
 //	                              update-check, update-prepare, update-apply, update-status, bulk-open, bulk-close.

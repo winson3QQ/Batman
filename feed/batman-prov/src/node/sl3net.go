@@ -289,5 +289,8 @@ func (n *Node) sl3Status(full bool) cbor.Map {
 		}
 		out = append(out, cbor.Entry{K: uint64(11), V: v})
 	}
+	if full {
+		out = append(out, n.maintStatus(a)...) // S6: keys 12, 13 (§8, owner only)
+	}
 	return out
 }

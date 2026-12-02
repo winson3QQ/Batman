@@ -61,6 +61,10 @@ func slotReason(rc int) (reason uint64, busy bool) {
 		return release.ReasonBootCfg, false
 	case 16:
 		return 2, false
+	case 19: // #255 SL-3 §10: not in maintenance mode / ota-gate refused
+		return 26, false
+	case 20: // #255 SL-3 §10: batman-slot power-ok
+		return 27, false
 	}
 	return 21, false // 17 / 18 / 124 / 127 / killed / anything else: the node cannot write a slot now
 }

@@ -730,7 +730,7 @@ func (n *Node) updateApply(signer []byte, body cbor.Map) (cbor.Map, *Error) {
 	}
 	u.updMu.Unlock()
 	rc, out := u.sys.Slot(tArm, "arm", hex.EncodeToString(sha), k8)
-	if rc >= 10 && rc <= 18 {
+	if rc >= 10 && rc <= 20 { // 19 / 20 (#255 SL-3 §10: ota-gate, power-ok) refuse before the SET too
 		// batman-slot refused before the tryboot SET (its exit classes, §3.7.3): the flag is untouched — no disarm,
 		// which could cancel an operator's own arm of a moment ago (review r2 A-m5)
 		u.updMu.Lock()
@@ -755,6 +755,7 @@ func (n *Node) updateApply(signer []byte, body cbor.Map) (cbor.Map, *Error) {
 		return nil, fail(EStorage, "update-last: %v", err)
 	}
 	u.updMu.Unlock()
+	n.maintOTAReboot(ownerID(signer)) // SL-3 §10: last_maint {exit, ota-reboot} before the reboot
 	go func() {
 		time.Sleep(rebootDelay)
 		if err := u.fs.Reboot(); err != nil {

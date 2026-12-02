@@ -588,6 +588,8 @@ func main() {
 		mode = args[0]
 	}
 	switch mode {
+	case "--ota-gate": // SL-3 §9: batman-slot asks the running helper (rc 0 ok, 1 refused, 2 not reachable)
+		os.Exit(otaGateClient(p.RunDir, os.Stdout))
 	case "--converge":
 		os.Exit(runConverge(p.RunDir))
 	case "--stage1":
@@ -712,7 +714,7 @@ func daemon(p provstore.Paths) {
 	}()
 	go func() { // §3.7.4 the disarm rule + slot-info retries, §3.8.2 the upload deletion, §3.8.1 the HTTP firewall
 		// check: at start, then every 4 s
-		tick := func() { rb.check(); n.UpdateTick() }
+		tick := func() { rb.check(); n.UpdateTick(); n.MaintTick() } // + SL-3 §10: maintenance mode's 24 h
 		tick()
 		tk := time.NewTicker(4 * time.Second)
 		defer tk.Stop()
@@ -731,6 +733,9 @@ func daemon(p provstore.Paths) {
 	// #255: on a locked node finish itself refuses (node.wirelessCarried, read on every try).
 	if res.Unfinished && res.P5Read && !strings.HasPrefix(res.Verdict, "unknown") {
 		n.BootFinish(func() { waitRadioUp(120 * time.Second) }) // holds the mutex from here until it ends (§15.2)
+	}
+	if _, err := listenRoot(p.RunDir, n.RootHandler()); err != nil { // SL-3 §9: ota-gate (batman-slot fails closed without it)
+		logf("root channel: %v", err)
 	}
 	sw := &stableWriter{path: filepath.Join(p.RunDir, "provd-stable")}
 	srv := &sock.Server{Path: filepath.Join(sockDir, "helper.sock"), PeerUID: provdUID, GID: provdGID, Idle: 30 * time.Second, Log: logf,

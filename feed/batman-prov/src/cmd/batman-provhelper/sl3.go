@@ -375,6 +375,9 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 		Access:          ckeys.Node.ApplyAccess,
 		EndRootSessions: nodeProcs.endRootSessions,
 		RadioDown:       radioDown,
+		PowerOK:         powerOK, // S6 §10: batman-slot power-ok
+		Uptime:          func() uint64 { return uint64(uptime()) },
+		Boot:            bootID,
 	}) // no store yet: R verbs refused until it opens
 	var st *rwrite.Store
 	for {

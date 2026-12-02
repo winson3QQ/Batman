@@ -28,6 +28,7 @@ import (
 	"batman-prov/keystore"
 	"batman-prov/proto"
 	"batman-prov/provstore"
+	"batman-prov/rwrite"
 	"batman-prov/seam"
 )
 
@@ -159,6 +160,12 @@ type Node struct {
 	psksRate       bucket      // psks.get: 1/s
 	clock          func() time.Time
 	r              *RSource // SL-3: R is the state (SetR; nil = the v1 path)
+	// SL-3 S6: what ota-gate reads without n.mu (I7) — SetR / SetRStore keep them; and maintenance mode (maint.go)
+	gateR       atomic.Pointer[RSource]
+	gateStore   atomic.Pointer[rwrite.Store]
+	maintMu     sync.Mutex
+	maint       *maintState
+	maintLoaded bool
 }
 
 type nonce struct {
@@ -254,7 +261,7 @@ func (n *Node) handleQ(req cbor.Map, conn, statusConn *bucket) cbor.Map {
 
 var stateChanging = map[string]bool{"claim.verify": true, "claim.replay": true, "net.apply": true, "network.leave": true,
 	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true,
-	"silence.enter": true, "silence.exit": true}
+	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true}
 
 // commitOnly: state-changing verbs that only commit the record (no save, no wireless) — 254-wireless-txn §4.1
 var commitOnly = map[string]bool{"owner.add": true, "owner.remove": true}
@@ -800,7 +807,7 @@ var ownerOpType = map[string]string{"net.apply": "network/join", "network.leave"
 	"owner.remove": "owner/remove", "settings.set": "settings/set", "root_password.reset": "root_password/reset",
 	"diag.bundle": "diag/bundle", "ssh_keys.set": "ssh_keys/set", "update.prepare": "update/prepare",
 	"update.apply": "update/apply", "bulk.open": "bulk/open", "bulk.close": "bulk/close",
-	"silence.enter": "silence/enter", "silence.exit": "silence/exit"}
+	"silence.enter": "silence/enter", "silence.exit": "silence/exit", "maint.enter": "maint/enter", "maint.exit": "maint/exit"}
 
 var sshLine = regexp.MustCompile(`^ssh-ed25519 [A-Za-z0-9+/=]{1,200}( [ -~]{0,40})?$`)
 

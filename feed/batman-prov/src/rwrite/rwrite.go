@@ -547,3 +547,48 @@ func cloneCfg(c *rstore.Cfg) *rstore.Cfg {
 	}
 	return &n
 }
+
+// Audit commits the maintenance-mode audit (SL-3 §10, auth.last_maint) on top of the effective state. It is not an
+// open: S11 applies nothing of it, so an armed OTA (update.apply commits {exit, ota-reboot} after its arm) and a change
+// waiting for its reboot do not refuse it; an OTA trial does (I-4). The closes held unpersisted go in too (C2).
+func (s *Store) Audit(m *rstore.LastMaint) error {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if s.env.Trial() {
+		return ErrBusy
+	}
+	if s.a == nil {
+		return errors.New("rwrite: R holds no claimed generation")
+	}
+	un, err := s.env.MountRW()
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrStorage, err)
+	}
+	defer un()
+	a, c := s.effective(s.unp)
+	cp := *m
+	a.LastMaint = &cp
+	if _, err := s.commit(a, c); err != nil {
+		return err
+	}
+	s.clearUnpersisted()
+	return nil
+}
+
+// Facts is the root channel's read of R (ota-gate, SL-3 §9): a change waiting for its report (last_op pending, any
+// boot) and emcon, of the effective state, under the store's lock (never under the node's mutex, I7).
+func (s *Store) Facts() (pending, emcon bool, err error) {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return false, false, err
+	}
+	defer unlock()
+	a, _ := s.effective(s.unp)
+	if a == nil {
+		return false, false, errors.New("rwrite: R holds no claimed generation")
+	}
+	return a.LastOp != nil && a.LastOp.Result == "pending", a.EMCON, nil
+}

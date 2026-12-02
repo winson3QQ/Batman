@@ -332,9 +332,9 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 		code, r := cl.call("network.leave", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Printf("RESULT network.leave code=%d\n", code)
 		sl3Line("network.leave", r)
-	case "silence-enter", "silence-exit": // #255 helpers only (SL-3 §4): owner-op, no arguments
-		typ := map[string]string{"silence-enter": "silence/enter", "silence-exit": "silence/exit"}[op]
-		verb := map[string]string{"silence-enter": "silence.enter", "silence-exit": "silence.exit"}[op]
+	case "silence-enter", "silence-exit", "maint-enter", "maint-exit": // #255 helpers only (SL-3 §4, §10): owner-op, no arguments
+		typ := map[string]string{"silence-enter": "silence/enter", "silence-exit": "silence/exit", "maint-enter": "maint/enter", "maint-exit": "maint/exit"}[op]
+		verb := map[string]string{"silence-enter": "silence.enter", "silence-exit": "silence.exit", "maint-enter": "maint.enter", "maint-exit": "maint.exit"}[op]
 		env := cl.ownerOp(typ, cmap{})
 		code, r := cl.call(verb, cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Printf("RESULT %s code=%d\n", verb, code)

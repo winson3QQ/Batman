@@ -100,6 +100,9 @@ whole-request = (
  // 2 => "root_password/reset", 3 => op-only-req
  // 2 => "silence/enter",   3 => op-only-req      ; #255 nodes only (255-sl3-write-side §4): radios off, kept in R
  // 2 => "silence/exit",    3 => op-only-req      ; #255 nodes only: radios back at the next boot (a change that reboots)
+ // 2 => "maint/enter",     3 => op-only-req      ; #255 nodes only (255-sl3-write-side §10): maintenance mode on — OTA only
+ //                                               ;   while it is on; owner only; reply {1 => uint} idle_s (24 h)
+ // 2 => "maint/exit",      3 => op-only-req      ; #255 nodes only: maintenance mode off; reply empty
  // 2 => "update/check",    3 => update-check-req
  // 2 => "update/prepare",  3 => update-sha-req, ? 7 => bytes16
  // 2 => "update/apply",    3 => update-sha-req, ? 7 => bytes16
@@ -165,6 +168,10 @@ reason-code  = 1 ; update: trial slot active
              / 24 ; this image trusts no release root key: it cannot be updated through the app
              / 25 ; ssh_keys/set: not known to be persisted, may be partly applied — send the same set again
                   ; (329-sshkeys-cut §3.4; not the helper error code EInput = 25, a different namespace)
+             / 26 ; #255: not in maintenance mode — update/prepare, update/apply, bulk/open (and update/check's
+                  ; precheck) need it (255-sl3-write-side §10)
+             / 27 ; #255: the supply is not good enough (batman-slot power-ok): maint/enter, an OTA
+             / 28 ; #255: silenced (radios off): no maintenance mode / OTA — the trial could not join the mesh
 
 msg-type = "info" / "claim/begin" / "claim/finish" / "auth/owner"
          / "owner/add" / "owner/remove" / "settings/get" / "settings/set"
@@ -173,7 +180,7 @@ msg-type = "info" / "claim/begin" / "claim/finish" / "auth/owner"
          / "update/check" / "update/prepare" / "update/apply" / "update/status"
          / "bulk/open" / "bulk/close" / "reset"
          / "claim/replay" / "op/nonce" / "ssh_keys/set" / "root_password/reset"
-         / "silence/enter" / "silence/exit" / "network/switch"
+         / "silence/enter" / "silence/exit" / "network/switch" / "maint/enter" / "maint/exit"
 
 ; Message bodies accept (and ignore) unknown integer keys: "* uint => any".
 empty = { * uint => any }
@@ -290,6 +297,9 @@ status-resp = {
                              ; peer sample is <= 60 s old (absent = unknown). Owner and member alike.
   ? 10 => last-op-status,  ; #255 nodes (255-sl3-write-side §8): the last change that reboots and its report
   ? 11 => pending-status,  ; #255 nodes: a mesh key change stored, not switched (§6 point 6)
+  ? 12 => maint-status,    ; #255 nodes, owner only (§10): maintenance mode now
+  ? 13 => last-maint,      ; #255 nodes, owner only: the last maintenance-mode event in R; event "enter" with 12.1
+                           ; false = ended by a reboot (not recorded on its own)
   ? 15 => {* tstr => any},   ; #131 status fields not yet given integer keys; owner only. 254-p3-impl §3.4 / D-12 / D-6:
                              ; "stale": true (no current read), "age_s", "uci_staged": [* tstr] (packages with staged
                              ; uci changes: why settings/set answers E_BUSY), "ssid_unsaved": true (the phone AP ssid has a
@@ -567,3 +577,10 @@ settings-set-req = {
 status-public = status-public-open / status-public-closed
 status-public-open   = { 1 => proto-ver, 2 => [* tstr], 3 => (0 / 3), 4 => bool, 5 => tstr .size 4 }   ; 2: capabilities (open set, tstr)
 status-public-closed = { 1 => proto-ver, 2 => [* tstr], 3 => (1 / 2), 4 => bool }   ; 4: updating (trial slot)
+; #255 SL-3 S6 (255-sl3-write-side §10)
+maint-status = { 1 => bool,          ; on
+                 ? 2 => uint,        ; left_s: it ends this long from now unless an owner-signed OTA request comes
+                 ? 3 => sha256 }     ; signer_hash of the owner who opened it (2, 3 only while on)
+last-maint = { 1 => "enter" / "exit",
+               2 => "request" / "timeout" / "owner-removed" / "ota-reboot",
+               3 => sha256 / bstr .size 0 }   ; who: the opener / the one who ended it; empty for a timeout

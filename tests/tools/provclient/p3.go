@@ -334,6 +334,15 @@ func fmtStatus(r cmap) string {
 		sh, _ := p.get(2).([]byte)
 		s += fmt.Sprintf(" pending=v%v/signer%s/keys%d", p.get(1), short(sh), len(p))
 	}
+	// S6 §8 (owner only): 12 maintenance mode {1 on, 2 left_s, 3 signer_hash}, 13 last_maint {1 event, 2 how, 3 signer_hash}
+	if m, ok := r.get(12).(cmap); ok {
+		sh, _ := m.get(3).([]byte)
+		s += fmt.Sprintf(" maint=%v/left%v/signer%s", m.get(1), m.get(2), short(sh))
+	}
+	if m, ok := r.get(13).(cmap); ok {
+		sh, _ := m.get(3).([]byte)
+		s += fmt.Sprintf(" last_maint=%v/%v/signer%s", m.get(1), m.get(2), short(sh))
+	}
 	if m, ok := r.get(15).(cmap); ok {
 		var names []string
 		for _, e := range m {

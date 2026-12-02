@@ -149,6 +149,12 @@ func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Ma
 	}
 	sh := sha256.Sum256(signer)
 	switch verb {
+	case "update.prepare", "update.apply", "bulk.open": // §10: only in maintenance mode (G2)
+		if e := n.maintOTA(verb != "bulk.open"); e != nil {
+			return nil, e
+		}
+	}
+	switch verb {
 	case "net.apply":
 		return n.joinR(rec, body, sh[:])
 	case "network.leave":
@@ -156,7 +162,7 @@ func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Ma
 	case "owner.add":
 		return n.ownerAddR(body)
 	case "owner.remove":
-		return n.ownerRemoveR(rec, body)
+		return n.ownerRemoveR(rec, body, sh[:])
 	case "settings.set":
 		return n.settingsR(rec, body, sh[:])
 	case "root_password.reset":
@@ -171,6 +177,10 @@ func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Ma
 		return n.silenceEnterR()
 	case "silence.exit":
 		return n.silenceExitR(body, sh[:])
+	case "maint.enter":
+		return n.maintEnterR(body, sh[:])
+	case "maint.exit":
+		return n.maintExitR(body, sh[:])
 	case "diag.bundle":
 		b, err := n.Sys.DiagBundle()
 		if err != nil {
@@ -535,7 +545,7 @@ func (n *Node) leaveR(rec *provstore.Record) (cbor.Map, *Error) {
 	return cbor.M(7, persisted), nil
 }
 
-func (n *Node) ownerRemoveR(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
+func (n *Node) ownerRemoveR(rec *provstore.Record, body cbor.Map, signer []byte) (cbor.Map, *Error) {
 	kid, e := bytesArg(body, 1, 32)
 	if e != nil {
 		return nil, e
@@ -571,6 +581,7 @@ func (n *Node) ownerRemoveR(rec *provstore.Record, body cbor.Map) (cbor.Map, *Er
 		n.Log("owner.remove: root sessions: %v (R: persisted %v)", err, persisted)
 	}
 	n.updOwnerRemoved(kid)
+	n.maintOpenerRemoved(kid, signer)
 	return cbor.M(7, persisted), nil
 }
 
