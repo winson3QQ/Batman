@@ -7,6 +7,8 @@
 #   p5 unreadable (exits bypass / no-p5 / not-ext4 / mount-failed): LOCK when p6 last_known_state is claimed|member
 #   LOCK = lock-status LOCKED, dropbear PasswordAuth=off + RootPasswordAuth=off, ttylogin=1, an empty root password -> "!";
 #   dev-open does NOT exempt it. today's 4b on this base (no key, no root password) = UNPROVISIONED, or DEV-OPEN.
+#   #255 SL-2 (d409fb1): on a #255 image (batconverge in /rom or /etc of the sandbox) the dev-open marker opens nothing,
+#   so today's 4b is UNPROVISIONED with or without it.
 #   every exit writes /etc/.batman-prov-restore "<boot_id> <exit> prov=<copy> state=<s> lock=<word>"; bypass exits 1.
 # SBX_MUTANT (each must make this case FAIL, §5.1's negative controls):
 #   meta-bad-unlock   prov_lock_decision: a malformed meta no longer locks
@@ -17,6 +19,7 @@ DEV=/dev/mmcblk0p5; n=0; f=0; M=${SBX_MUTANT:--}
 ok(){ n=$((n + 1)); }; no(){ n=$((n + 1)); f=$((f + 1)); echo "FAIL $*"; }
 [ -b $DEV ] || { echo "FAIL no p5"; echo "CASE 96 cases=0 fails=1"; exit 1; }
 BOOT=$(cat /proc/sys/kernel/random/boot_id)
+IMG255=0; { [ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ]; } && IMG255=1
 # a mutated prov-lock.sh is bound over the product's for the whole case
 case "$M" in
 	meta-bad-unlock) cp /usr/lib/batman/prov-lock.sh /sbx/run/pl.sh && sed -i 's/bad:\*) echo LOCK; return ;;//' /sbx/run/pl.sh ;;
@@ -63,7 +66,7 @@ expect(){	# <exit> <prov> <lks> <devopen> -> E_LOCK (1|0) E_WORD E_PROV E_RC
 	E_LOCK=0
 	if [ $rd = 1 ]; then case "$2" in claimed|member|badfmt|badsha|toonew) E_LOCK=1 ;; esac
 	else case "$3" in claimed|member) E_LOCK=1 ;; esac; fi
-	if [ $E_LOCK = 1 ]; then E_WORD=LOCKED; elif [ "$4" = 1 ]; then E_WORD=DEV-OPEN; else E_WORD=UNPROVISIONED; fi
+	if [ $E_LOCK = 1 ]; then E_WORD=LOCKED; elif [ "$4" = 1 ] && [ $IMG255 = 0 ]; then E_WORD=DEV-OPEN; else E_WORD=UNPROVISIONED; fi
 	E_PROV=none
 	[ $rd = 1 ] && case "$2" in legacy|unclaimed|claimed|member) E_PROV=record ;; badfmt|badsha|toonew) E_PROV=bad ;; esac
 	E_RC=0; [ "$1" = bypass ] && E_RC=1
@@ -110,4 +113,5 @@ for dv in 0 1; do
 	for ex in bypass no-p5 not-ext4 mount-failed; do for lk in - legacy unclaimed claimed member; do one $ex claimed $lk $dv; done; done
 done
 grep -q ' /etc overlay ' /proc/mounts && umount /etc
+echo "image: $( [ $IMG255 = 1 ] && echo "#255 (dev-open ignored)" || echo "pre-#255")"
 echo "CASE 96 cases=$n fails=$f"

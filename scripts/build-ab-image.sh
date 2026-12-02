@@ -199,7 +199,13 @@ done
 
 # --- 5. config + data: ext4 (data stays small; grown on first boot by #201) --------------------
 say "mkfs.ext4 config + data (data ${P6_MB}M, first-boot grows to fill — #201)"
-mkfs.ext4 -q -F -b 4096 -L batconfig "${OLO}p5"
+# #255 §3: the authoritative partition never keeps writing on broken metadata; R starts at factory (T1):
+# a new card's first boot reads factory-pending, never "missing" (F5) — scripts/r-factory-head.sh
+mkfs.ext4 -q -F -b 4096 -O metadata_csum -e remount-ro -L batconfig "${OLO}p5"
+MP5=$(mktemp -d); mount "${OLO}p5" "$MP5"
+sh "$(dirname "$0")/r-factory-head.sh" "$MP5" || { umount "$MP5"; rmdir "$MP5"; echo "refusing: R factory HEAD not written"; exit 1; }
+echo "p5: R factory HEAD written ($(head -2 "$MP5/v2/HEAD" | tr '\n' ' '))"
+umount "$MP5"; rmdir "$MP5"
 mkfs.ext4 -q -F -b 4096 -L batdata   "${OLO}p6"
 if [ -n "${P6_PAYLOAD:-}" ]; then
   [ -d "$P6_PAYLOAD" ] || { echo "P6_PAYLOAD not found: $P6_PAYLOAD"; exit 1; }

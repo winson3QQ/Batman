@@ -16,6 +16,10 @@
 # (a few times, spaced) set the p5 channel + `wifi reload` until uci actually holds it, then exit.
 # The target channel is read from p5 (overrides.uci), NOT from uci — uci may already hold morse's 42.
 
+# #255 SL-2 (docs/design/255-state-layout.md §6.1): on an image with batconverge the channel is a carried key S11
+# writes from R before netifd starts, and 99_morse_radio_defaults no longer overwrites it: nothing to reassert here.
+[ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ] && exit 0
+
 DEV=/dev/mmcblk0p5
 [ -b "$DEV" ] || exit 0
 

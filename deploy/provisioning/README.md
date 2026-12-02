@@ -71,7 +71,8 @@ captured into the golden image (the same model Batman already uses for meshled/m
   mesh11sd trio, firewall zone, dnsmasq). Parameters: mesh id, key, channel (40 = 4 MHz), country.
   Addressing stays OpenMANET's two-stage scheme (bootstrap 10.41.254.x, openmanetd reserves the
   real IP on first boot and reboots once) — #11 decision; nodes are found by `<hostname>.local`.
-- **`halow-keyguard.init`** (#103) — S18 guard: while the mesh SAE key or an onboarding-AP key is
+- **`halow-keyguard.init`** (#103) — *removed in v2.0 (#255): its rule is part of batconverge's carried keys
+  (docs/design/255-state-layout.md §6.3); a v1.x rom still has it.* S18 guard: while the mesh SAE key or an onboarding-AP key is
   still the public placeholder `CHANGE-ME-NOW`, that radio/AP is kept disabled (committed) and
   meshled shows red; Ethernet is never touched. **`halow-setkey`** is the one door: sets/rotates
   the keys, releases exactly what the guard disabled, reloads wifi. Batch keys are normally baked

@@ -43,6 +43,12 @@ FAILCAP=3
 LOAD_TIMEOUT=600
 
 boot() {
+	# #255 §6.2: not a procd service, so rc.common's gate does not cover it — ask the gate first (the payload
+	# runs on valid / F7-trial verdicts only; gate.sh missing on a #255 image = refused). Older images: not gated.
+	if [ -e /etc/init.d/batconverge ]; then
+		( [ -r /usr/lib/batman/gate.sh ] && . /usr/lib/batman/gate.sh && batman_gate batman-ots-firstload ) || {
+			logger -t batman-ots-firstload "gate refused (#255): not loading"; return 1; }
+	fi
 	any=0
 	# #280: latch and stop flags live in the root-only run dir; without it nothing is loaded (fail closed)
 	# shellcheck source=/dev/null

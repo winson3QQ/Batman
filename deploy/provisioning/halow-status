@@ -115,12 +115,29 @@ done
 # #137 management-plane lockdown posture (96-batman-config-migrate writes this at provisioning).
 # NB: a NEVER-seeded node writes no marker (96 early-exits before the lockdown), and that node is the
 # WIDE-OPEN one — so "no marker" MUST warn (unless it's a build-time dev image).
+# #255 SL-2: on a #255 image (batconverge in /rom or /etc) the posture is converge's verdict for THIS boot and root's
+# shadow field, not the v1 lock-status marker (96 still writes that from the v1 rules). Unreadable shadow (not root):
+# no claim either way.
+IMG255=0; for m in /rom/etc/init.d/batconverge /etc/init.d/batconverge; do [ -e "$m" ] && IMG255=1; done
+SHADOW=/etc/shadow; BOOTID_F=/proc/sys/kernel/random/boot_id
+if [ "$IMG255" = 1 ]; then
+	rf='?'; [ -r "$SHADOW" ] && rf=$(awk -F: '$1=="root"{print $2; f=1} END{if(!f) print "?"}' "$SHADOW")
+	vf=; vb=; vc=; vr=; [ -f "$RUNDIR/verdict" ] && read -r vf vb vc vr < "$RUNDIR/verdict"
+	if [ -z "$rf" ]; then hc WARN provision "root has an EMPTY password — anyone reaching this node may get root (#255)"
+	elif [ "$vf" != v1 ] || [ "$vb" != "$(cat "$BOOTID_F" 2>/dev/null)" ]; then hc WARN provision "no #255 verdict for this boot — lock state unknown"
+	else case "$vc" in
+		valid) : ;;
+		f1|factory-pending|f5) hc INFO provision "locked (#255 $vc${vr:+ $vr}): no password login, SSH by key only, radios locked" ;;
+		*) hc WARN provision "unknown #255 verdict [$vc]" ;;
+	esac; fi
+else
 case "$(cat /opt/batdata/state/lock-status 2>/dev/null)" in
 	LOCKED)   : ;;
 	DEV-OPEN) hc INFO provision "DEV image — root left open by design (not for field)" ;;
 	*) if [ -f /etc/batman-dev-open ]; then hc INFO provision "DEV image — root left open by design (not for field)"
 	   else hc WARN provision "NOT locked down (UNPROVISIONED — no per-node key/password); anyone reaching this node may get root. Seed p5 identity + reboot (#137)."; fi ;;
 esac
+fi
 [ "$jstate" != JOINED ] && [ "${cyc:-0}" -ge 3 ] && hc WARN bootloop "$cyc boot(s) without joining — power-cycling won't help"
 echo "$last" | grep -q "^PANIC" && hc INFO boot "last boot recovered from a kernel panic"
 # #254 B-M4 (§13.8.2): openmanetd's address reservation is deferred inside an uncommitted trial; the decider is the

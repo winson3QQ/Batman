@@ -127,6 +127,9 @@ type Node struct {
 	Log     func(string, ...any)
 	// Verdict is this boot's --boot verdict; unknown(*) freezes every state-changing verb (round-6 B-M2)
 	Verdict string
+	// R2Verdict (#255, design §5.2 / §11) returns this boot's RUNDIR verdict code (converge.ReadVerdict); nil = not
+	// wired. factory-pending / f5 / anything unknown refuse every state change; f1 allows claim.verify only.
+	R2Verdict func() string
 	// 254-wireless-txn §15: an apply of this lifetime ended "changed, not verified"; the last verb-triggered Finish
 	// failure; the last commit-only resolve
 	lastFinishFail time.Time
@@ -254,9 +257,25 @@ var stateChanging = map[string]bool{"claim.verify": true, "claim.replay": true, 
 // commitOnly: state-changing verbs that only commit the record (no save, no wireless) — 254-wireless-txn §4.1
 var commitOnly = map[string]bool{"owner.add": true, "owner.remove": true}
 
+// wirelessVerbs: the v1 verbs that write the wireless (through halow-setkey). On a #255 helper they are refused in
+// every verdict (SL-2 re-freeze 2026-12-01, design §6.1): at runtime nothing writes the wireless; a change goes
+// through R and a reboot (SL-3).
+var wirelessVerbs = map[string]bool{"net.apply": true, "network.leave": true, "settings.set": true}
+
 func (n *Node) dispatch(verb string, a cbor.Map) (cbor.Map, *Error) {
 	if stateChanging[verb] && n.Sys.IsTrial() {
 		return nil, fail(EBusy, "trial slot (updating)")
+	}
+	if n.R2Verdict != nil && wirelessVerbs[verb] {
+		return nil, fail(EState, "#255: %s refused — wireless changes go through R and a reboot", verb)
+	}
+	if stateChanging[verb] && n.R2Verdict != nil {
+		switch code := n.R2Verdict(); {
+		case code == "valid":
+		case code == "f1" && verb == "claim.verify":
+		default:
+			return nil, fail(EState, "#255 verdict %q — %s refused", code, verb)
+		}
 	}
 	if stateChanging[verb] && (n.Verdict == "" || strings.HasPrefix(n.Verdict, "unknown")) {
 		return nil, fail(EState, "this boot's verdict is %q — state changes refused", n.Verdict)

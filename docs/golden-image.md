@@ -18,9 +18,11 @@ identity) is a separate decision (#13/#54) — see "Production" below.
   mesh-unique IP + 16-lease DHCP window via alfred gossip and **reboots once**. Address nodes by
   `<hostname>.local`, never by IP.
 - **Keys**: the deployment batch key is baked with `depersonalise.sh --mesh-key/--ap-key`. Without
-  it the public placeholder `CHANGE-ME-NOW` is baked and **`halow-keyguard`** (S18, #103) keeps the
-  HaLow radio and the onboarding AP **down** (meshled red) until `halow-setkey --mesh <key> [--ap
-  <key>]` is run over Ethernet (the M12 → RJ45 port on the V3 enclosure). Ethernet is never touched.
+  it the public placeholder `CHANGE-ME-NOW` is baked, and the node's own guard keeps the HaLow radio
+  and the onboarding AP **down** (meshled red) until `halow-setkey --mesh <key> [--ap <key>]` is run
+  over Ethernet (the M12 → RJ45 port on the V3 enclosure; Ethernet is never touched): `batconverge`
+  (#255 carried keys) on a v2.0 rom, or a `halow-keyguard` (#103) already on the node.
+  `depersonalise.sh` no longer installs a guard: on a node with neither it refuses the placeholder.
 - `/etc/uci-defaults/95-batman-storage` — first-boot storage provisioning (carves the SD free
   space into an expand-to-fill data partition + mount; #88). Runs once, self-deletes. It installs
   the `batdata-mount` init (S11), which also does the crash/reboot capture (#61): pstore records

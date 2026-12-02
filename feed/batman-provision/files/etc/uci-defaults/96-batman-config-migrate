@@ -87,7 +87,8 @@ lockdown_today() {
 	has_pw=0; case "$(grep '^root:' /etc/shadow 2>/dev/null | cut -d: -f2)" in \$*) has_pw=1 ;; esac
 	# a USABLE key line, not just a non-empty file (whitespace/comment-only would lock out with no key)
 	has_key=0; grep -Eq '^[[:space:]]*(ssh-(ed25519|rsa|dss)|ecdsa-sha2-|sk-)' /etc/dropbear/authorized_keys 2>/dev/null && has_key=1
-	if [ -f /etc/batman-dev-open ]; then
+	# #255 SL-2: a #255 image (batconverge in /rom or /etc) ignores the dev-open marker (bench access = lab keys)
+	if [ -f /etc/batman-dev-open ] && ! [ -e /rom/etc/init.d/batconverge ] && ! [ -e /etc/init.d/batconverge ]; then
 		echo DEV-OPEN > "$LOCK" 2>/dev/null; LOCKWORD=DEV-OPEN; log "lockdown: DEV-OPEN marker — node left open (dev, not for field)"
 	elif [ "$has_key" = 1 ] && [ "$has_pw" = 1 ]; then
 		uci set dropbear.@dropbear[0].PasswordAuth='off'

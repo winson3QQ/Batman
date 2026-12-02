@@ -1,6 +1,6 @@
 # #255 state layout：規格 → 測項 追溯表
 
-依據：`docs/design/255-state-layout.md`（凍結 2026-11-30）與生命週期狀態圖 v4.5。
+依據：`docs/design/255-state-layout.md`（凍結 2026-11-30；SL-2 部分修訂後再凍結 2026-12-01，§6.1）與生命週期狀態圖 v4.5。
 規則（使用者 2026-11-30）：設計凍結 → 拆成這張表 → 沒有測項的列先寫測項並記負向對照 → 才寫產品程式。對不到表上任何一列的測項不算涵蓋；設計一改，先改這張表。
 
 狀態：**H** 已在 harness（#450）；**M** 維護者保管的測項，修正出貨後公開；**現** 既有測項，v2.0 映像上要重跑；**新** 要新增；**缺** 這張表找到的缺口（N34 起）；**—** 不在 v2.0。
@@ -14,7 +14,7 @@
 | F3-li 上鎖未完成 | 既有 claim.replay 測項 | 現 |
 | F5 凍結 | N9 + §2 | 新 |
 | F6 恢復原廠中 | N7 | 新 |
-| F7 v1.6 轉換中 | N8 | 新 |
+| F7 v1.6 轉換中 | N8 | —（v2.0 不做：使用者 2026-12-01 拿掉 v1.6 轉換） |
 | F8 格式升級 | N17（提高 n、舊映像判太新） | 新（轉換程序等第一次改版） |
 | F2、FM、F9 | — | v2.3 / #13 |
 | 報廢 | app 流程 | — |
@@ -22,14 +22,14 @@
 ## 2. F5 的原因
 | 原因 | 測項 | 狀態 |
 |---|---|---|
-| 讀不到、不存在、壞掉、太新 | N3（離線映像）、N17 | 新 |
-| 身分不符 | N3；真機 **N34**（兩台交換卡片） | 新、缺 |
-| 身分讀不到 | N3 補案例 | 缺 |
+| 讀不到、不存在、壞掉、太新 | N3（離線映像）、N17；真機 build 46（47ee，2026-12-01）故障注入：p5 掛不起來 → `f5 unreadable`；R 的世代目錄不見 → `f5 broken`；世代檔換成 FIFO → `f5 unreadable`、開機沒卡住；三案 p5 都沒被改寫（md5 相同、寫入 0） | 新；真機 ✅ |
+| 身分不符 | N3；真機 **N34**（兩台交換卡片；只對晶片節點有意義：檔案節點的身分就是卡上的 node_id，換卡永遠相等） | 新、缺 |
+| 身分讀不到 | N3 `TestFileNodeIDUnreadableIsIdentityLost` | ✅（負向對照紀錄由維護者保管） |
 | 內部錯誤 | N9 | 新 |
 | 晶片沒回應、永久壞掉 | **N35**（I2C 故障注入） | 缺 |
-| v1.6 legacy | N8 | 新 |
-| bypass | **N4b** | 缺 |
-| 出廠不可信 | N21 | 新 |
+| v1.6 legacy | N8 | —（v2.0 不做：使用者 2026-12-01 拿掉 v1.6 轉換） |
+| bypass | **N4b** `TestBootBypass`；真機 build 46（47ee，2026-12-01）：`batman_bypass=1` → `f5 bypass`、converge 不讀 R、helper 不寫、p5 寫入 0 | ✅ |
+| 出廠不可信 | N21；真機 build 46（47ee，2026-12-01）：p5 只有 v1.6 紀錄、p6 見證 claimed → `f5 factory-untrusted`，p5 沒被改寫、見證第 3 欄不變 | 新；真機 ✅ |
 | p6 壞 | N27、**N36** | 新、缺 |
 | 轉換殘缺 | **N25b**（TF 在 mkfs 與 HEAD 之間斷電） | 缺 |
 
@@ -41,9 +41,9 @@
 | S-stage | N6、N13、N19 | 新 |
 | S-p6 | N20 | 新 |
 | S-chip | N35 | 缺 |
-| S-pwr | N6、N7、N8、N13 | 新 |
+| S-pwr | N6、N7、N13；P2' 真機 build 46（47ee，2026-12-01）：Shelly 真斷電 16/16，每次斷電時 R 正連續提交，開機一律 valid、世代不倒退、`e2fsck -n` 乾淨 | 新；P2' ✅ |
 | S-bench | N17、N4 | 新 |
-| S-bypass | N4b | 缺 |
+| S-bypass | N4b | ✅（見 §2） |
 | S-joinwatch（F1、F5 不重開） | **N37** | 缺 |
 | S-root（不防） | 不測；文件照實寫 | — |
 
@@ -66,7 +66,7 @@
 | TM0 維修 | 文件照實寫 | — |
 | TR 離線後回來 | 既有 net-update 系列 | 現 |
 | T15 OTA | N17、N23、N24、N29、N33 | 新 |
-| T16 v1.6 轉換 | N8 | 新 |
+| T16 v1.6 轉換 | N8 | —（v2.0 不做：使用者 2026-12-01 拿掉 v1.6 轉換） |
 | T23 擋舊槽 | N23 | 新 |
 | T18、T19 換晶片板、插別台卡 | N34 | 缺 |
 | T21、T22 報廢 | app 流程 | — |
@@ -74,21 +74,27 @@
 ## 5. 介面契約
 | 契約 | 測項 | 狀態 |
 |---|---|---|
-| RUNDIR `verdict`、`converged` | sl-verdict、N28 | H、新 |
+| RUNDIR `verdict`、`converged`、`wireless-verified`、`closed` | sl-verdict、N28、N40 | H、新 |
 | root 通道（權限、固定訊息集合） | N15（權限）、**N38**（未知訊息拒絕） | M、缺 |
-| `reset-progress`、`.t16-progress`、`lkg` | N7、N8、N11、N14 | 新、H（N14） |
+| `reset-progress`、`lkg` | N7、N11、N14 | 新、H（N14）：真機 build 46（47ee，2026-12-01） `bchk_sl_boot_nowrite_255` PASS（穩定 608 s，p5 寫入 0）；負向對照 v1.6 FAIL（440）。⚠️ PR 2 的 v1 開機協調在 p5 缺 v1.6 紀錄時仍寫 p5（真機重現 440），PR 3 移除 v1 開機協調時修，這次的重現當負向對照 |
 | p6 `prov-state` 寫入規則 | N21 | 新 |
 | `batman-storage.crit` | N36 | 缺 |
 | `release-min-version`（缺或變小 → build 失敗） | N23；建置檢查 | 新、缺 |
 | R 格式版本 n | N17 | 新 |
 | p1 標記 | N9 | 新 |
+| RUNDIR 在 S11 由 converge 建立（/tmp 每次開機是空的） | `TestBootCreatesMissingRunDir`；真機：已提交槽第二次開機（47ee build 40） | 新 |
+| 依判定行動的讀者讀「已定案」：verdict → 這次開機的 converged → 再讀 verdict 一致，否則 f5 not-converged（node、S89） | `TestReadSettled`、`TestReadSettledRace`、`TestNodeWiringReadsSettled`、`TestS89RetriesWhenNotConverged` | 新 |
+| p5 每個檔：一般檔、≤ 1 MiB、不跟隨 symlink、不阻塞；掛載 nosymfollow | `TestHostileFilesAreUnreadable`（symlink、FIFO、大檔）；nosymfollow 在真機掛載驗 | 新 |
+| 驗得過雜湊但解不開的世代 = f5 broken（不重試） | `TestStage1ChildUndecodableGenIsBroken` | 新 |
 
 ## 6. 擁有權
 | 規格 | 測項 | 狀態 |
 |---|---|---|
 | 只有 helper 掛 p5、寫 R | **N39** | 缺 |
-| converge 是承載鍵最終寫入者 | N5、N22 | H、新 |
-| helper 是 `prov-state` 唯一寫入者 | N18、N21 | 新 |
+| converge 是承載鍵最終寫入者 | N5、N22 | H、新；真機 build 46（47ee，2026-12-01） `bchk_sl_drift_255` 6/6；root 欄位被清空後重開寫回 `!` |
+| 上鎖節點的無線秘密只有 converge 寫 | 同上兩列；`TestUCILockedRemovesEverySecret` | 新 |
+| `prov-state` 第 3 欄只有 helper 在認領 / 提交後寫；99zz 的對帳照抄、沒有行不建立（f7 拿掉，2026-12-01） | `TestProvStateWitnessKeptByV1Writers`、`TestWriteProvStateFieldThreeOwner`、`tests/prov-p2/99zz-witness-255.sh`（#456）；真機 N21 | 新 |
+| v1 無線交易回放在每次回放前重讀已定案判定，上鎖時不回放（動詞、開機、開機重試） | `TestFinishRefusedOnLockedVerdict`、`TestBootRetryRereadsVerdict` | 新 |
 
 ## 7. 安全宣稱
 | 宣稱 | 測項 | 狀態 |
@@ -100,5 +106,101 @@
 | 一律 fail-closed | N9、N20、N21、N28 | 新 |
 | 防降版 | N23 | 新 |
 | 攻擊重現類 | N1、N2 | M |
+| 佔位金鑰永遠不上線：F7 沿用無線但套 keyguard 規則；depersonalise 在沒有守門的節點拒絕燒佔位金鑰 | `TestUCIF7PlaceholderKeyguard`；`tests/prov-p2/depersonalise-guard-255.sh`（#456）；真機 47ee build 40 | —（SL-2 修訂 2026-12-01 取代，見 §8） |
+| 上鎖逐項盡力：root 欄位先寫；一個 uci 設定檔或一個檔失敗不擋其他項，錯誤仍回報（→ f5 internal） | `TestUCILockBestEffortPerConfig`、`TestUCILockedSkipsBadSection`、`TestApplyFilesLockBestEffort` | 新 |
+| rpcd login 一律跟 root 的 shadow 欄位（`$p$root`） | `TestUCIRpcdLoginFollowsRoot` | 新 |
+| 閘門在 rc.common 的 `rc_procd`：init 自己寫 `boot()` 也繞不過；出貨 rootfs 的受閘 init 不自己開 procd service | firmware `test-rc-gate-255.sh`（含 witness-root lint）；真機：F5 開機 dockerd 不在跑 | 新 |
+| re-converge / 重試後無線先 reload（上鎖失敗時 down），服務再依閘門 start / stop | `TestServicesFollowReconverge`、`TestApplyServices`、`TestServicesToldWhenLockDownFails`、`TestWifiActionAfterLockDown`、`TestGateAllowsAsksTheGate` | —（SL-2 修訂 2026-12-01 取代，見 §8） |
+| 上鎖移除 mesh / AP 所有秘密選項；radio 解析不出來的介面本身關掉；uci 解析錯誤不當成不存在 | `TestUCILockedRemovesEverySecret`、`TestRealUCIParseErrorIsNotMissing` | 新 |
+| ttyd、tailscale、dpp-handler 只在 valid 起；tailscale 狀態檔 0600 | `tests/prov-p2/gate-255.sh`（類別表）、`TestTailscaleStateIsSecret`；firmware witness-root lint | 新 |
+| 閘門在 procd 拿到服務後再問一次，拒絕就 kill | firmware `test-rc-gate-255.sh`（先允許後拒絕案例）；真機 `chk_sl_verdict_255` 檢查映像的 rc.common（#456） | 新 |
+| 同一原因持續失敗的重試退避到 1 小時；前一次 p5 卸載不掉不再掛 | `TestS89BacksOffAPersistentFailure`、`TestNoSecondMountWhileOneIsLeft` | —（SL-2 修訂 2026-12-01 取代，見 §8） |
+| CopyGen 依 HEAD 的 MANIFEST sha 複製；檔案節點身分走 p5 安全讀取 | `TestCopyGenChecksManifestAgainstHead`、`TestFileNodeIDSafeRead` | 新 |
+
+## 8. SL-2 無線與 uci（設計 §6.1，2026-12-01）
+每一列的測項都先在實作前的程式上跑紅（負向對照紀錄由維護者保管），再寫產品程式。Go 測項在 `feed/batman-prov/src`；
+`tests/sl2/*` 在本 repo 的 CI；firmware 測項在 winson3QQ/firmware `feat/255-rom-lock` 的 `scripts/`，跑在原始碼與建好的
+rootfs 上。「真機」一欄要 build 43 上機。
+
+| 規格 | 測項 | 狀態 |
+|---|---|---|
+| uci 讀取：不存在＝rc 1 且 stderr 以 `": Entry not found"` 結尾（任何 argv[0] 前綴），其他是錯誤 | **N43** `TestRealUCIGetMatchesGolden`、`TestGoldenCoversNodeInvocation`（golden 由映像的 `/sbin/uci` 在 qemu 下錄：`tests/sl2/uci-contract-golden.sh`） | ✅ |
+| 暫存 > 0 byte 才算有暫存；讀不到 fail-closed | `TestUCIStagedInFailsClosedOnLookupError`、`TestUCIStagedInZeroByteIsNotStaged`、`TestUciStagedIn` | ✅ |
+| commit 後無暫存；`uci batch` 回傳碼不當成功依據 | 讀回前先查暫存（`verifyWithLog`）；讀回確認本身 | ✅ |
+| commit 前檢查 overlay 剩餘空間（不足或讀不到 → 不跑 batch） | `TestRealUCIBatchRefusesFullOverlay`、`TestNodeUCIChecksSpace` | ✅ |
+| 讀回確認＝同一計畫乾跑為空，才寫 `wireless-verified`；檔案在讀回期間變動 → 不寫 | `TestBootWritesWirelessVerifiedBeforeConverged`、`TestBootNoWirelessVerifiedWhenReadBackFails`、`TestBootHashChangedDuringReadBackNotVerified`、`TestVerifyPassesOnlyWhenNothingLeft`、`TestNodeVerifyIsDry`、`TestFilesDryReportsWithoutWriting` | ✅ |
+| 上鎖計畫是白名單；valid 的 mesh `encryption=sae`；R 沒指名的非 sta 介面關 | `TestUCILockedAllowlistNonStaOff`、`TestUCIValidMeshIsSAE`、`TestUCIValidUnnamedNonStaOff` | ✅ |
+| 依最終判定套用：非無線失敗 → f5 internal → 驗證上鎖計畫 | `TestBootFinalVerdictPlanIsVerified` | ✅ |
+| S11 暫時性失敗重來最多 2 次；持續性不重來 | `TestBootRetriesTransientStage1`、`TestBootTransientStage1Bounded`、`TestBootPersistentStage1NotRetried` | ✅ |
+| 運作中不 re-converge、不重試；判定只會變嚴、不寫承載鍵、不動 `wireless-verified` | `TestSetVerdictNoKeysKeepsWireless`、`TestSetVerdictOnlyStricter`、`TestS89NoRuntimeRetry`、`TestS89LoopFixedInterval`、`TestApplyServices` | ✅ |
+| 無線閘門：`/rom` 或 `/etc` 有 batconverge 才閘；verified 這次開機、暫存 ≤ 0 byte、雜湊相符才放行；不讀 converged / verdict | **N40** `tests/sl2/wireless-gate-255.sh`；firmware `test-wireless-gate-255.sh`（netifd setup 分派：拒絕、gate.sh 缺或沒函式都拒、teardown 不問）、`test-rc-gate-255.sh`（`/rom`）；真機 | ✅（腳本）＋✅ 真機 build 44：改檔後 `wifi up` → radio0 拒絕（retry_setup_failed）；改回 → 放行；重開後 S11 依 R 寫回、radio 恢復 |
+| netifd handler 都是 shell、source netifd-wireless.sh、走 `init_wireless_driver "$@"`（閘門接在 shell 分派） | firmware `test-wireless-handlers-255.sh`（建好的 rootfs；負向對照：ucode handler、自己分派的 handler） | ✅（build 44：mac80211.sh、morse.sh） |
+| root 為 `!` 時 LuCI、rpcd、openmanetd、ssh 都登不進去（A5，#439） | **`chk_sl_login_255`**（daily-validation tier A `sl-login-255`，root＋空密碼）；負向對照：v1.6 映像 `passwd -d root` 後 4 個 FAIL、還原後 5/5 PASS。真機 build 46（同一套探測）：F1 → openmanetd 401、LuCI / rpcd 沒在聽、ssh 只收公鑰；valid → 五個入口全拒（LuCI 403、rpcd `[6]`、openmanetd 401）；負向對照：`passwd -d root` 後 LuCI / rpcd / openmanetd 登入成功；重開後 converge 寫回 `!`、又全拒 | ✅ 真機 build 46（47ee，2026-12-01） |
+| 各狀態的對外埠（#439） | 真機 `netstat`：F1 = 22、openmanetd 8080/8081/8087；valid 加 80/443；F5 只量了程序（dropbear、hostapd、wpa_supplicant、meshled，沒有 uhttpd / rpcd / openmanetd），埠沒逐一記錄 | ✅ F1 / valid；⚠️ F5 只有程序清單；真機 build 46（47ee，2026-12-01） |
+| `/etc/batman-dev-open` 在 #255 映像上不開任何門 | `TestDevOpenIgnoredOn255`；真機：放了標記 `halow-status` 也沒有 DEV 行 | ✅ |
+| 「關」：closed → 刪 verified → down → 讀回 → 寫 R；respawn 不起 | SL-3 動詞落地時 | —（SL-3） |
+| 源頭拒絕：v1 無線動詞 EState、不回放 v1 交易；openmanetd 寫入回 FailedPrecondition；ACL 不給 wireless 寫入、不開放 `switch_wifi_driver` | **N41** `TestSL2WirelessVerbsRefused`、`TestFinishRefusedOnLockedVerdict`；openmanetd 套件 patch 的 `internal/batman255` 測項（handler 行為真機）；firmware `test-acl-wireless-255.sh` | ✅（單元／lint）；build 44 映像含 openmanetd 套件 patch（witness）；handler 的實際回應與 v1 動詞在真機上要簽章 / 登入，這次沒在節點上呼叫 |
+| dpp 不啟動、reset 短按不觸發；rfkill / wps 在 #255 不動作 | `tests/sl2/dpp-off-255.sh`；firmware `test-wireless-buttons-255.sh`、`test-rc-button.sh` | ✅ |
+| 映像內每個 wireless 寫入者都有處置（新寫入者 → build 失敗） | firmware `test-wireless-writers-255.sh` + `wireless-writers-255.txt`（第一次跑就抓到 `switch_wifi_driver`） | ✅ |
+| `99_morse_radio_defaults` 只在沒值時寫；chanfix 在 #255 不動作 | firmware `test-morse-defaults-255.sh`；`tests/sl2/chanfix-255.sh` | ✅ |
+| 新 overlay 第一次開機的頻道＝p5 / R 的值 | **N42** 真機 | ✅ 真機 build 44：p5 overrides 頻道設 40、新 overlay 第一次開機 uci 頻道 = 40（修補前會是 42） |
+| 執行期沒有其他 wireless 寫入（morse 真的起來時） | build 43：連續開機 N 次，閘門拒絕次數 = 0 | ⚠️ 部分：build 44 三次開機閘門沒有拒絕過任何未被改動的 radio；morse radio 在這幾次都依規則關著（f1 / 非成員 valid），起 morse 之後的情況要等成員紀錄（SL-3） |
+| joinwatch：closed → 不重開；f5 internal → 第一次判斷就重開；valid 被拒 → 重開（RDIS=0）；`/rom` 或 `/etc` | `tests/sl2/joinwatch-sl2-255.sh`、`tests/prov-p2/joinwatch-verdict-255.sh` | ✅ |
+| autocommit：#255 映像沒有 verified 或判定 f5 → 不健康 | `tests/sl2/autocommit-sl2-255.sh` | ✅ |
+| p5 只有 v1.6 紀錄、沒有 HEAD → factory-pending；全空 → F5 missing；殘留 `.t16-progress` 不讀 | `TestV16LayoutIsFactoryPending`、`TestNoHeadNoV16StaysMissing`、`TestStrayT16ProgressIsIgnored` | ✅ |
+| f7 / `Keep` 拿掉：寫著 f7 的 verdict 檔讀成 f5 malformed | `TestReadVerdict`、`gate-255.sh`（f7 malformed） | ✅ |
+| 開 / 改＝試用、健康才確認、未確認回舊的一份；撤銷不回 | SL-3 設計時定測項 | —（SL-3） |
+| meshled 的「無線被拒 / f5 internal」樣式 | `tests/sl2/meshled-sl2-255.sh`；真機 build 44 | ✅ 真機：f1 → LOCKED；valid 改檔被拒 → FAULT wireless-refused；valid 而 mesh radio 依設計關著（非成員、R 的關電台）→ LOCKED（真機上發現原本顯示 FAULT radio-disabled，已修，`meshled-sl2-255.sh` 加案例） |
+| 重開到 up、到加入 mesh、到 app 看得到的時間 | build 44 量測 | ⚠️ 部分：47ee 下 reboot 到 ssh 39 秒、converge 在 15.1 秒；加入 mesh 與 Pi4 RTO（含 OTS）未量 |
+| `/proc` 只給非 root 看自己的程序；halow-setkey 的金鑰經 stdin | `tests/sl2/hidepid-255.sh`、`tests/sl2/setkey-argv-255.sh`；真機 build 44 | ✅ 真機：nobody 看得到 4 個程序、pid 1 讀不到（v1.6 上 166 個、讀得到）；logd、ubusd、logread、ubus 正常 |
 
 既有 v1.6 測項（認領、入網、離網、改設定、網路更新、claim.replay）在 v2.0 映像上全部重跑：寫入路徑換成了新的提交方式。
+
+## 9. SL-3 寫入端（`255-sl3-write-side.md`，凍結 2026-12-01）
+規則同上：每列的測項先寫、記負向對照，再寫產品程式。I1–I13 是凍結時留給實作的 implementation detail，各自附測試（實作 PR 的 checklist）。
+
+| 規格（設計 §13 的路徑） | 測項 / 負向對照 | 狀態 |
+|---|---|---|
+| 第一次開機、認領：C4 試算、提交、重開、S89 回報 | N46 / 拿掉 S89 回報 → 永遠 pending | 新 |
+| 一般開機：沒有待回報 → 開機不寫 p5 | N14 | 新 |
+| 開 / 改 → 回報：§5（ok 需 converge 對 HEAD 世代成功） | N47 / AP 設成起不來 → `failed`、BLE 改回成功；AP 密碼輪替但 converge 失敗 → 不得報 ok | 新 |
+| 提交前試算：C4 | N66 / 成員但沒有 mesh 介面的 auth → `EState{plan}`、R 不變；拿掉試算 → 開機上鎖 | 新 |
+| 提交中斷電：提交點前 = 沒做；後 = §5 | N48 | 新 |
+| 套用後的開機斷電、當機、操作員 reboot：下次開機仍 pending → 重新監看 | N49（Shelly） | 新 |
+| 套用後開機上鎖：殘餘：重新佈建 | N67 / C4 試算擋下的 auth 不會被提交（見 N66） | 新 |
+| 套用後當機迴圈：殘餘：重新佈建 | 文件化（N28 已涵蓋 S11 失敗上鎖） | 新 |
+| 提交後、重開前 helper 掛掉：`commit_boot_id` → 補排定重開 | N50 / 拿掉 → 提交那次開機就回報 | 新 |
+| 排定重開失敗：`failed(reboot)`、不擋 | N68 / stub `batman-slot reboot` 失敗 → 之後的開 / 改不是 `EBusy` | 新 |
+| p5 唯讀 × 關、helper respawn：C3 `unpersisted.cbor` | N52 / 唯讀 p5 移除公鑰 → kill helper → 該公鑰仍登不進；拿掉 unpersisted → 登得進 | 新 |
+| p5 唯讀 × 開 / 改：`EStorage`、不留 pending | N69 / 拿掉先檢查 → pending 卡住 | 新 |
+| OTA 試用 × 關：`EBusy` | N53 / 試用中送 `silence.enter` → `EBusy`、電台不變；拿掉 → 試用退回後電台在靜默中發射 | 新 |
+| 入網 → 離網 → cfg：cfg 一直有非成員用的 country / channel | N70 / 認領 → 入網 → 離網 → 開機 valid；v4 規則下 `errCfg` | 新 |
+| 兩段式換金鑰：§6；一次到場 | N54 / 一段式在 #116 下會讓遠端錯過（協定測試） | 新 |
+| pending 被分叉取代：拒絕 | N59 / 以現用版本簽 v+1′ 送到已有合法 pending 的節點 → `EStaleVersion` | 新 |
+| 經過 pending 的鏈：接受 | N71 / pending v+1，送 v+1→v+2 鏈 → 接受；只送 v+2 → 拒絕 | 新 |
+| switch 驗章與順序：先驗章再比雜湊 | N61 / 未簽章的 switch 不得收到 `pending_hash` | 新 |
+| 舊鏈重放：C1 + C2 | N57 | 新 |
+| 重送（pending 中）：C9 | N62 / 未授權的重送不得拿到狀態；授權的只排一次重開 | 新 |
+| 重設密碼兩次：不去重 | N60 | 新 |
+| SSH 連線：全部 root 連線結束 | N63 / 非 root `logger` 偽造 → 該 pid 不被 kill | 新 |
+| openmanetd 改密碼：拒絕 | N64 | 新 |
+| 維護模式：§10 | N65 / 非維護模式 prepare → 拒絕；只有 provd 上傳、沒有擁有者請求 25 h → 結束；`power-ok` 不過 → 拒絕；移除開啟者 → 結束 | 新 |
+| `ota-gate` / helper 不在：fail-closed | N72 / 停 helper → batman-slot arm 拒絕 | 新 |
+| T8：刪 lkg、gen-*、v1 `.txn` | N7 擴充 | 新 |
+| 升級 / 回滾：只在維護模式；試用中不寫 R | N26 | 新 |
+| 降版到無 SL-3：舊映像讀 schema 2 → `ErrSchemaTooNew` → F5 太新 → 基準 §11（`tryboot-other`）；bench only | N17 | 新 |
+| 依賴重啟（helper、provd、joinwatch、batpower）：helper respawn：磁碟 HEAD ＋ `unpersisted.cbor` ＋ `last_op`；provd 只轉送；joinwatch 掛 → 不回報 isolated；batpower 依 `power-ok` | N19、N50、N52 | 新 |
+| 平台：Pi 4 / CM4；Pi 3 不支援 | — | 新 |
+| 實作細節 I1 疊加順序 | 實作 PR 內的測試 | 新 |
+| 實作細節 I2 ok 的世代依據（RUNDIR r/gen） | 實作 PR 內的測試 | 新 |
+| 實作細節 I3 試算加 DryUCI | 實作 PR 內的測試 | 新 |
+| 實作細節 I4 提交點後回錯的接續 | 實作 PR 內的測試 | 新 |
+| 實作細節 I5 第一段的冪等 | 實作 PR 內的測試 | 新 |
+| 實作細節 I6 降版 = F5 broken | 實作 PR 內的測試 | 新 |
+| 實作細節 I7 ota-gate 的鎖與順序 | 實作 PR 內的測試 | 新 |
+| 實作細節 I8 bench root sysupgrade | 實作 PR 內的測試 | 新 |
+| 實作細節 I9 unpersisted 格式 | 實作 PR 內的測試 | 新 |
+| 實作細節 I10 重開失敗的偵測 | 實作 PR 內的測試 | 新 |
+| 實作細節 I11 prov-state 第 3 欄 | 實作 PR 內的測試 | 新 |
+| 實作細節 I12 經 AP 的關先回覆 | 實作 PR 內的測試 | 新 |
+| 實作細節 I13 上機：openmanetd、BLE、mesh 重新加入時間、診斷包存取 | 實作 PR 內的測試 | 新 |

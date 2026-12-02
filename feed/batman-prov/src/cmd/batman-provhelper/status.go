@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"sort"
 	"strings"
@@ -93,8 +94,11 @@ var uciOwner uint32 = 0 // root; tests use their own uid
 
 func uciStagedIn(dir string) []string {
 	fi, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // uci makes the save dir on the first change: none = nothing staged
+	}
 	if err != nil {
-		return nil
+		return []string{"uci-savedir-untrusted"} // cannot look: fail-closed (SL-2 §6.1)
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !fi.IsDir() || fi.Mode().Perm() != 0o700 || !ok || st.Uid != uciOwner {
@@ -102,11 +106,16 @@ func uciStagedIn(dir string) []string {
 	}
 	es, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return []string{"uci-savedir-untrusted"}
 	}
 	var out []string
 	for _, e := range es {
-		if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() && fi.Size() > 0 {
+		fi, err := e.Info()
+		if err != nil {
+			return []string{"uci-savedir-untrusted"}
+		}
+		// uci commit truncates a delta to 0 bytes and leaves it (delta.c:341-342): 0 bytes = nothing staged
+		if fi.Mode().IsRegular() && fi.Size() > 0 {
 			out = append(out, e.Name())
 		}
 	}

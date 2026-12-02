@@ -4,6 +4,9 @@
 //
 //	batman-provhelper                  daemon (procd S89): --boot, then health + socket
 //	batman-provhelper --boot           reconcile overlay / p5 once and exit
+//	batman-provhelper --converge       S11 (init batconverge): stage-1 verdict from R, carried keys, RUNDIR verdict /
+//	                                   converged (#255, docs/design/255-state-layout.md §6)
+//	batman-provhelper --stage1 <root> <work>   the converge child: verdict line of the p5 mounted at root
 //	batman-provhelper --apply-state [--firstboot]   finish pending transitions (99zz passes --firstboot)
 //	batman-provhelper --persist-now    re-write the overlay record to p5 (P5_STALE_HINT)
 //	batman-provhelper qr               print the claim QR payload (legacy: dev-open or a real console only)
@@ -429,7 +432,25 @@ func keyLines() int {
 	k, _ := realSys{}.AuthorizedKeys()
 	return len(k)
 }
-func (s realSys) DevOpen() bool { _, err := os.Stat("/etc/batman-dev-open"); return err == nil }
+func (s realSys) DevOpen() bool { return devOpen() }
+
+// devOpenMarker / batconvergeMarkers: variables for the tests only.
+var (
+	devOpenMarker      = "/etc/batman-dev-open"
+	batconvergeMarkers = []string{"/rom/etc/init.d/batconverge", "/etc/init.d/batconverge"}
+)
+
+// devOpen: the v1.6 dev-open marker is honoured only on a pre-#255 image; a #255 image (batconverge in /rom or /etc)
+// ignores it — bench access is the bench rom's lab keys (#255 SL-2, 2026-12-01).
+func devOpen() bool {
+	for _, m := range batconvergeMarkers {
+		if _, err := os.Lstat(m); err == nil {
+			return false
+		}
+	}
+	_, err := os.Stat(devOpenMarker)
+	return err == nil
+}
 func (s realSys) WriteTxnMarker(token string) error {
 	return os.WriteFile(filepath.Join(s.p.RunDir, "prov-txn"), []byte(token), 0o600)
 }
@@ -483,6 +504,8 @@ func bootEnv(p provstore.Paths) boot.Env {
 		KeyLines: keyLines,
 		Generate: keystore.Generate,
 		Sleep:    time.Sleep,
+		// #255: the v1 writers never own prov-state field 3 (the v1.6 conversion, f7, is dropped: SL-2 2026-12-01)
+		OwnsLastKnown: func() bool { return false },
 	}
 }
 
@@ -514,10 +537,7 @@ func applyState(p provstore.Paths, firstboot bool) error {
 			run(nil, "uci", "commit", "wireless")
 			logf("unclaimed: AP keys set to the placeholder")
 		}
-		me := boot.MeshExpect(rec.State, bootEnv(p).MeshKey)
-		if fi, err := os.Stat(p.State); err == nil && fi.IsDir() {
-			os.WriteFile(filepath.Join(p.State, "prov-state"), []byte(fmt.Sprintf("%s 99zz %s %s - %s\n", bootID(), rec.State, rec.State, me)), 0o600)
-		}
+		firstbootProvState(p.State, bootID(), string(rec.State), boot.MeshExpect(rec.State, bootEnv(p).MeshKey))
 		return nil
 	}
 	if rec.State == provstore.Claimed || rec.State == provstore.Member {
@@ -568,6 +588,10 @@ func main() {
 		mode = args[0]
 	}
 	switch mode {
+	case "--converge":
+		os.Exit(runConverge(p.RunDir))
+	case "--stage1":
+		os.Exit(runStage1(args[1:]))
 	case "--boot":
 		if seam.Marker != "" {
 			logf("%s", seam.Marker)
@@ -589,7 +613,7 @@ func main() {
 		os.Exit(qr(p))
 	case "":
 	default:
-		fmt.Fprintln(os.Stderr, "usage: batman-provhelper [--boot | --apply-state [--firstboot] | --persist-now | qr | --version]")
+		fmt.Fprintln(os.Stderr, "usage: batman-provhelper [--converge | --stage1 <root> <work> | --boot | --apply-state [--firstboot] | --persist-now | qr | --version]")
 		os.Exit(2)
 	}
 	daemon(p)
@@ -607,7 +631,7 @@ func qr(p provstore.Paths) int {
 	case provstore.Legacy:
 		tty, _ := os.Readlink("/proc/self/fd/0")
 		real := tty == "/dev/console" || strings.HasPrefix(tty, "/dev/ttyAMA") || tty == "/dev/tty1"
-		if _, err := os.Stat("/etc/batman-dev-open"); err != nil && !real {
+		if !devOpen() && !real {
 			fmt.Fprintln(os.Stderr, "qr: legacy node — only with /etc/batman-dev-open or on a physical console")
 			return 1
 		}
@@ -628,6 +652,7 @@ func daemon(p provstore.Paths) {
 	}
 	seam.Arm(logf)                                 // the killpoint file is read once per daemon start (prov_test builds only)
 	os.Remove(filepath.Join(p.RunDir, "prov-txn")) // a marker of a helper that died cannot be live
+	go runS89(p.RunDir)                            // #255: stage 2, converge retry, guardian start — independent of the identity below
 	res := boot.Run(bootEnv(p))
 	ks, err := keystore.Load(p.Identity())
 	if err != nil {
@@ -640,6 +665,8 @@ func daemon(p provstore.Paths) {
 	stop := make(chan struct{})
 	trial := newTrialCache(5*time.Second, execIsTrial) // info.state key 5 + Committed() share it (254-p2-impl §1.3)
 	n := node.New(p, ks, realSys{p}, logf)
+	// #255 §5.2 / §11: state changes follow this boot's RUNDIR verdict (claim only on F1, none while pending / F5)
+	n.R2Verdict = settledCode(p.RunDir)
 	// §3.7 / §3.8: the update verbs (not on a card without A/B slots: E_UNSUPPORTED)
 	rb := &realBulk{netDir: sysClassNet}
 	if ru := newRealUpdate(p, trial.Trial); ru != nil {
@@ -699,6 +726,7 @@ func daemon(p provstore.Paths) {
 	// docs/design/254-wireless-txn.md §3: an unfinished wireless change is finished BEFORE serving — the previous state
 	// of the record p5 confirmed. Not on an unknown verdict or an unread p5 (then the first saving verb, or the next
 	// boot, finishes it). A network to rejoin waits for the radio (up to 120 s); a forget / blocked radio does not.
+	// #255: on a locked node finish itself refuses (node.wirelessCarried, read on every try).
 	if res.Unfinished && res.P5Read && !strings.HasPrefix(res.Verdict, "unknown") {
 		n.BootFinish(func() { waitRadioUp(120 * time.Second) }) // holds the mutex from here until it ends (§15.2)
 	}
@@ -760,4 +788,21 @@ func version(w io.Writer, stamp string) int {
 		fmt.Fprintln(w, seam.Marker)
 	}
 	return 0
+}
+
+// firstbootProvState: 99zz's line (S10, before #255 stage 1 has a verdict), so never field 3's owner (#255 design
+// §9): field 3 is kept, and with no usable line nothing is written. Fields 4 and 6 are for autocommit.
+func firstbootProvState(state, bootid, v, me string) {
+	if fi, err := os.Stat(state); err != nil || !fi.IsDir() {
+		return
+	}
+	path := filepath.Join(state, "prov-state")
+	lks, ok := boot.KeptLastKnown(path)
+	if !ok {
+		return
+	}
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, []byte(fmt.Sprintf("%s 99zz %s %s - %s\n", bootid, lks, v, me)), 0o600) == nil {
+		os.Rename(tmp, path)
+	}
 }

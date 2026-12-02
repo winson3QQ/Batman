@@ -40,6 +40,19 @@ commit)
 	n=$(grep -c '^--- commit' "$S/commits.log"); { echo "--- commit $((n + 1))"; cat "$S/committed"; } >> "$S/commits.log"
 	if [ -n "${STUB_LOCKFILE:-}" ] && flock -n "$STUB_LOCKFILE" true 2>/dev/null; then echo UNLOCKED >> "$S/commits.log"; fi ;;
 revert) cp "$S/committed" "$S/live" ;;
+batch)
+	# as the real uci batch (golden tests/sl2/uci-contract-golden.sh): one command per stdin line, a value in single
+	# quotes; an unknown line is skipped and the batch still exits 0 (cli.c:589-609)
+	while IFS= read -r line; do
+		set -- $line
+		c=$1; shift; a="$*"
+		case "$c" in
+		set) k=${a%%=*}; v=${a#*=}; v=${v#\'}; v=${v%\'}
+			awk -v k="$k" 'index($0, k "=") != 1' "$S/live" > "$S/live.n"; echo "$k=$v" >> "$S/live.n"; mv "$S/live.n" "$S/live" ;;
+		delete) awk -v k="$a" 'index($0, k "=") != 1' "$S/live" > "$S/live.n"; mv "$S/live.n" "$S/live" ;;
+		esac
+	done
+	exit 0 ;;
 *) exit 1 ;;
 esac
 EOF

@@ -22,11 +22,12 @@ helps(){ # $1 = verdict file content or -
 }
 ck "pre-#255 (no verdict): today's rule" "$(helps -)" yes
 ck "valid" "$(helps "v1 $BID valid\n")" yes
-ck "f7 (trial: last way back)" "$(helps "v1 $BID f7\n")" yes
+ck "f7 (dropped with the v1.6 conversion, SL-2 2026-12-01): locked" "$(helps "v1 $BID f7\n")" no
 ck "factory-pending" "$(helps "v1 $BID factory-pending\n")" no
 ck "f1" "$(helps "v1 $BID f1\n")" no
 ck "f5" "$(helps "v1 $BID f5 broken\n")" no
-ck "another boot's f1 (stale) counts as #255 node with no settled verdict: no" "$(helps "v1 other f1\n")" no
-ck "malformed verdict: no" "$(helps "garbage\n")" no
+# SL-2 code review #1: no settled verdict on a #255 node = S11 did not finish: one reboot can help
+ck "another boot's f1 (stale): S11 did not finish this boot -> yes" "$(helps "v1 other f1\n")" yes
+ck "malformed verdict: yes" "$(helps "garbage\n")" yes
 echo "joinwatch-verdict-255 tests: $pass ok, $bad bad"
 [ $bad = 0 ] && [ $pass -gt 0 ]

@@ -32,14 +32,14 @@ state(){ # <verdict line or -> <converged content or -> [bench]
 v(){ printf 'v1 %s %s\\n' "$BID" "$*"; }
 C="$BID\\n"
 # the table (production rom)
-for code in valid f7 f1 factory-pending "f5 broken"; do
+for code in valid f1 factory-pending "f5 broken"; do
 	state "$(v $code)" "$C"
 	for s in dropbear uhttpd rpcd openmanetd dockerd batman-ots-firstload batman-payload-ots network wpad mesh11sd batman-provd log; do
 		case "$s:${code%% *}" in
 		dropbear:valid|uhttpd:valid|rpcd:valid) want=allow ;;
 		dropbear:*|uhttpd:*|rpcd:*) want=deny ;;
 		openmanetd:f5) want=deny ;; openmanetd:*) want=allow ;;
-		dockerd:valid|dockerd:f7|batman-ots-firstload:valid|batman-ots-firstload:f7|batman-payload-ots:valid|batman-payload-ots:f7) want=allow ;;
+		dockerd:valid|batman-ots-firstload:valid|batman-payload-ots:valid) want=allow ;;
 		dockerd:*|batman-ots-firstload:*|batman-payload-ots:*) want=deny ;;
 		*) want=allow ;;   # not gated: network, wpad, mesh11sd, provd, the rest
 		esac
@@ -47,7 +47,7 @@ for code in valid f7 f1 factory-pending "f5 broken"; do
 	done
 done
 # bench rom: dropbear runs in every verdict (it accepts only the lab keys converge wrote); the rest unchanged
-for code in valid f7 f1 factory-pending "f5 broken"; do
+for code in valid f1 factory-pending "f5 broken"; do
 	state "$(v $code)" "$C" bench
 	ck "bench $code dropbear" "$(gate dropbear)" allow
 	ck "bench $code uhttpd" "$(gate uhttpd)" "$([ "$code" = valid ] && echo allow || echo deny)"
@@ -66,6 +66,8 @@ state "v1 $BID valid extra
 " "$C";                                              ck "verdict extra field" "$(gate uhttpd)" deny
 state "v1 $BID open
 " "$C";                                              ck "verdict unknown code" "$(gate uhttpd)" deny
+state "v1 $BID f7
+" "$C";                                                ck "f7 (dropped 2026-12-01) is malformed" "$(gate openmanetd)" deny
 state "v1 $BID f5
 " "$C";                                              ck "f5 without reason (openmanetd)" "$(gate openmanetd)" deny
 state "$(v valid)

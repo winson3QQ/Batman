@@ -94,8 +94,71 @@ verdict_code(){
 	elif [ "$BAT" -eq 0 ]; then echo 9
 	else echo 0; fi
 }
+# #255: an image with batconverge in /rom or /etc (an overlay deletion does not turn the rules off, SL-2 §6.1)
+jw_image255(){ [ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ]; }
+# jw_settled: "<code> <reason>" of THIS boot's verdict; rc 1 when missing, another boot's or malformed
+jw_settled(){
+	set -f
+	# shellcheck disable=SC2046
+	set -- $(head -n 1 "$RUNDIR/verdict" 2>/dev/null)
+	set +f
+	[ "${1:-}" = v1 ] && [ "${2:-}" = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" ] || return 1
+	echo "${3:-} ${4:-}"
+}
+# jw_closed: the radio was closed on purpose this boot (revoke / radio silence: RUNDIR/closed "<boot_id> <why>")
+jw_closed(){
+	set -f
+	# shellcheck disable=SC2046
+	set -- $(head -n 1 "$RUNDIR/closed" 2>/dev/null)
+	set +f
+	[ -n "${1:-}" ] && [ "$1" = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" ]
+}
+# jw_unverified: the wireless gate refuses the radio this boot — wireless-verified missing, another boot's, or the
+# wireless file changed since S11 verified it (SL-2 §6.1)
+jw_unverified(){
+	# a staged wireless delta is refused by the gate too (code review #6)
+	{ [ -L /tmp/.uci/wireless ] || [ -s /tmp/.uci/wireless ]; } && return 0
+	set -f
+	# shellcheck disable=SC2046
+	set -- $(head -n 1 "$RUNDIR/wireless-verified" 2>/dev/null)
+	set +f
+	[ "${1:-}" = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" ] || return 0
+	jw_h=$(sha256sum /etc/config/wireless 2>/dev/null | cut -d' ' -f1)
+	[ -n "$jw_h" ] && [ "$jw_h" = "${2:-}" ] && return 1
+	return 0
+}
+# jw_reboot_after: seconds unjoined before the reboot decision — at the first check (t_short) when S11 did not get
+# the node up (f5 internal, or no settled verdict on a #255 image: known at boot), after t_reboot otherwise (SL-2 §6.1)
+jw_reboot_after(){
+	if jw_image255 || [ -e "$RUNDIR/verdict" ]; then
+		jw_r=$(jw_settled) || { echo "$T_SHORT"; return; }
+		[ "$jw_r" = "f5 internal" ] && { echo "$T_SHORT"; return; }
+	fi
+	echo "$T_REBOOT"
+}
+# #255 N37: a node its verdict keeps locked (factory-pending / f1 / f5 — no mesh secret, radio down on purpose) is
+# not broken. On a #255 image anything but this boot's valid counts as locked, a missing or malformed verdict too; a
+# pre-#255 node (neither batconverge nor a verdict) keeps the old rule.
+verdict_locked(){
+	jw_image255 || [ -e "$RUNDIR/verdict" ] || return 1
+	jw_v=$(jw_settled) || return 0
+	case "$jw_v" in "valid ") return 1 ;; esac
+	return 0
+}
 reboot_helps(){ # a reboot can only fix a stuck driver/stack, never a missing key, a config
 	# choice or an empty site (a lone node — the first one switched on — is NOT a fault)
+	# SL-2 §6.1: a deliberate close is never undone by a reboot; S11 failing (f5 internal) or the wireless gate
+	# refusing a valid node's radio is what one bounded reboot can fix (S11 rewrites from R)
+	jw_closed && return 1
+	if jw_image255 || [ -e "$RUNDIR/verdict" ]; then   # the same #255 test verdict_locked uses
+		# no settled verdict this boot = S11 did not finish (code review #1): one reboot can help
+		jw_v=$(jw_settled) || return 0
+		case "$jw_v" in
+		"f5 internal") return 0 ;;
+		"valid ") [ "$RDIS" = 0 ] && jw_unverified && return 0 ;;
+		esac
+	fi
+	verdict_locked && return 1
 	[ "$GUARD" = none ] && [ "$KEY" = SET ] && [ "$RDIS" = 0 ] && [ "$M11" = 1 ] && { [ "$PLINK" -ge 1 ] || [ "$STA" -ge 1 ] || [ "$RUP" = down ] || [ "$RTYPE" != "mesh point" ]; }
 }
 diagline(){ # $1 = SHORT|FULL|JOINED; caller has run radio
@@ -168,7 +231,7 @@ run(){
 			echo "NOT_JOINED $u $(verdict)" > "$STATE"
 			if [ "$short" = 0 ] && [ "$d" -ge "$T_SHORT" ] && [ "$episodes" -lt "$MAX_EPISODES" ]; then write "$(diagline SHORT)"; short=1; episodes=$((episodes+1)); fi
 			if [ "$full" = 0 ] && [ "$d" -ge "$T_FULL" ] && [ "$short" = 1 ]; then write "$(diagline FULL)"; full=1; fi
-			if [ "$d" -ge "$T_REBOOT" ] && [ "$decided" = 0 ]; then
+			if [ "$d" -ge "$(jw_reboot_after)" ] && [ "$decided" = 0 ]; then
 				decided=1   # one decision per boot
 				ub=$(unjoined_boots); gap=$(boots_since_autoreboot)
 				if ! reboot_helps; then
