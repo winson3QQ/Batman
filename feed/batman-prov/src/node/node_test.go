@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -147,22 +146,6 @@ func (f *fakeSys) Save() (int, string) {
 	}
 	return r.rc, r.out
 }
-func (f *fakeSys) SetKeyNoPersist(k, id, ch string) error {
-	f.setkeys = append(f.setkeys, id+"/"+ch)
-	var err error
-	if len(f.setkeyErrs) > 0 {
-		err, f.setkeyErrs = f.setkeyErrs[0], f.setkeyErrs[1:]
-	}
-	if err != nil && f.setkeyLands != nil {
-		f.wl = *f.setkeyLands
-	} else if err == nil || f.setkeyHalf || setkeyRC(err) != 2 {
-		f.wl = [3]string{k, id, ch}
-		if f.inMark { // the keyguard unblocks a radio it blocked once a real key is set
-			f.radioOff, f.inMark = false, false
-		}
-	}
-	return err
-}
 func (f *fakeSys) CurrentWireless() (string, string, string, error) {
 	if f.wl[0] == "" {
 		return "oldkey123", "oldmesh", "28", nil
@@ -187,35 +170,7 @@ func (f *fakeSys) SaveTxn(tok string) (int, string) {
 	}
 	return 0, ""
 }
-func (f *fakeSys) ForgetMesh() error {
-	f.forgets++
-	if f.forgetErr != nil && setkeyRC(f.forgetErr) == 2 {
-		return f.forgetErr // nothing changed
-	}
-	f.wl = [3]string{placeholderKey, f.wl[1], f.wl[2]} // one commit: placeholder + blocked (rc 3 = committed, unverified)
-	if f.wl[1] == "" {
-		f.wl[1], f.wl[2] = "oldmesh", "28"
-	}
-	f.radioOff, f.inMark = true, true
-	return f.forgetErr
-}
-func (f *fakeSys) LiveMeshUp() bool { return !f.liveDown && !f.radioOff }
-func (f *fakeSys) CheckRestorable(k, id, ch string) error {
-	if f.restorableErr != nil {
-		return f.restorableErr
-	}
-	if f.encryption != "" && f.encryption != "sae" {
-		return &RestoreRefused{Why: "encryption not sae"}
-	}
-	// halow-setkey's validate(): length, forbidden characters, the placeholder itself (review 2 B m4)
-	if len(k) < 8 || k == placeholderKey || strings.ContainsAny(k, "`$();|&<>'") || strings.ContainsAny(id, "`$();|&<>'") {
-		return &RestoreRefused{Why: "halow-setkey would refuse it"}
-	}
-	if _, err := strconv.Atoi(ch); ch != "" && err != nil {
-		return &RestoreRefused{Why: "channel not an integer"}
-	}
-	return nil
-}
+func (f *fakeSys) LiveMeshUp() bool                { return !f.liveDown && !f.radioOff }
 func (f *fakeSys) RadioState() (bool, bool, error) { return f.radioOff, f.inMark, f.radioErr }
 func (f *fakeSys) SetMeshExpect(me string) error   { f.meshExpect = me; return nil }
 
@@ -274,6 +229,7 @@ type rig struct {
 	enc   *ecdsa.PrivateKey
 	h     []byte
 	id    atomic.Uint64 // calls may run concurrently (TestStatusSingleFlight)
+	s4    *s4Side       // claimedRig / rRigClaimed: the R side (setNet commits there)
 }
 
 func newRig(t testing.TB, state string) *rig {
@@ -293,7 +249,6 @@ func newRig(t testing.TB, state string) *rig {
 	o, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	e, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	n := New(p, ks, sys, func(string, ...any) {})
-	n.Verdict = state
 	return &rig{t: t, n: n, sys: sys, ks: ks, ksDir: p.Identity(), owner: o, enc: e, h: make32(7)}
 }
 
@@ -358,63 +313,8 @@ func (r *rig) envelope(typ string, body cbor.Map, signer *ecdsa.PrivateKey) []by
 	return raw
 }
 
-func TestClaimUnclaimed(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
-	c, res := r.claim()
-	if c != OK {
-		t.Fatalf("claim code %d", c)
-	}
-	pw, _ := res.Get(3)
-	if len(pw.(string)) != 24 || !strings.HasSuffix(r.sys.locked, pw.(string)) || r.sys.saves != 1 {
-		t.Fatal("lock / password")
-	}
-	rec, _, _ := provstore.LoadOverlay(r.n.P)
-	if rec.State != provstore.Claimed || rec.Generation != 2 || !rec.RadioManaged || len(r.sys.persisted) != 1 {
-		t.Fatalf("record %+v", rec)
-	}
-	// a second claim of a claimed node is refused
-	if c, _ := r.claim(); c != EForbidden {
-		t.Fatalf("re-claim code %d", c)
-	}
-}
-
-func TestClaimRejectsAnotherOwnerPub(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
-	nn, _ := r.nonce()
-	attacker, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	se, _ := proto.SignES256(attacker, append([]byte(proto.LabelOwnerEnc), pub(r.enc)...))
-	// the buyer's response (bound to the buyer's owner_pub) with the attacker's owner_pub
-	c, _ := r.call("claim.verify", cbor.M(1, r.h, 2, r.claimResp(nn, pub(r.owner)), 3, pub(attacker), 4, pub(r.enc), 5, se))
-	if c != EForbidden {
-		t.Fatalf("code %d", c)
-	}
-}
-
-func TestLegacyGateAfterCheckMac(t *testing.T) {
-	r := newRig(t, provstore.Legacy)
-	r.sys.keys = nil
-	if c, _ := r.claim(); c != EUnsupported {
-		t.Fatalf("no-ssh-key: code %d", c)
-	}
-	// without the claim secret (wrong response) the answer is E_FORBIDDEN, not the gate's (no probing, 219 §5.3)
-	nn, _ := r.nonce()
-	_ = nn
-	se, _ := proto.SignES256(r.owner, append([]byte(proto.LabelOwnerEnc), pub(r.enc)...))
-	if c, _ := r.call("claim.verify", cbor.M(1, r.h, 2, make32(1), 3, pub(r.owner), 4, pub(r.enc), 5, se)); c != EForbidden {
-		t.Fatalf("wrong response: code %d", c)
-	}
-	r.sys.devOpen = true
-	if c, res := r.claim(); c != OK {
-		t.Fatalf("dev-open claim: %d", c)
-	} else if rec, _, _ := provstore.LoadOverlay(r.n.P); rec.RadioManaged {
-		t.Fatal("legacy claim must keep radio_managed=0")
-	} else {
-		_ = res
-	}
-}
-
 func TestTrialBusy(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
+	r, _ := rRig(t)
 	r.sys.trial = true
 	if c, _ := r.claim(); c != EBusy {
 		t.Fatalf("code %d", c)
@@ -425,17 +325,11 @@ func TestTrialBusy(t *testing.T) {
 }
 
 func TestOwnerOpRules(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
-	if c, _ := r.claim(); c != OK {
-		t.Fatal("claim")
-	}
+	r := claimedRig(t) // SL-3 S7: claimed on R
 	keys := []any{"ssh-ed25519 AAAAC3Nz owner"}
 	// valid owner-op
 	if c, _ := r.call("ssh_keys.set", cbor.M(1, r.h, 2, r.envelope("ssh_keys/set", cbor.M(1, keys), r.owner))); c != OK {
 		t.Fatalf("ssh_keys.set %d", c)
-	}
-	if len(r.sys.keys) != 2 || r.sys.keys[0] != "ssh-ed25519 AAAAlab lab" {
-		t.Fatalf("lab key must stay: %v", r.sys.keys)
 	}
 	// signed by someone else
 	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -476,7 +370,7 @@ func TestOwnerOpRules(t *testing.T) {
 }
 
 func TestNoForbiddenVerbs(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
+	r, _ := rRig(t)
 	for _, v := range []string{"keystore.ecdh", "persist", "keystore.sign", "reset", "factory_reset"} {
 		if c, _ := r.call(v, cbor.M()); c != ESchema {
 			t.Fatalf("%s: code %d", v, c)
@@ -484,33 +378,6 @@ func TestNoForbiddenVerbs(t *testing.T) {
 	}
 	if c, _ := r.call("info.state", cbor.M(9, true)); c != ESchema {
 		t.Fatal("extra arg accepted")
-	}
-}
-
-func TestPersistFailureRollsBack(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
-	r.sys.persistRC = 1
-	if c, _ := r.claim(); c != EStorage {
-		t.Fatalf("code %d", c)
-	}
-	rec, _, _ := provstore.LoadOverlay(r.n.P)
-	if rec.State != provstore.Unclaimed || r.sys.locked != "" {
-		t.Fatal("overlay changed / locked although p5 was not written")
-	}
-}
-
-// round-6 B-M2: a node whose boot verdict is unknown(*) (e.g. identity-mismatch) refuses every state change
-func TestFrozenRefusesStateChanges(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
-	r.n.Verdict = "unknown(identity-mismatch)"
-	if c, _ := r.claim(); c != EState {
-		t.Fatalf("claim on a frozen node: code %d", c)
-	}
-	if c, _ := r.call("info.state", cbor.M()); c != OK {
-		t.Fatal("read-only verbs must still answer on a frozen node")
-	}
-	if rec, _, _ := provstore.LoadOverlay(r.n.P); rec.State != provstore.Unclaimed || len(r.sys.persisted) != 0 {
-		t.Fatal("a frozen node persisted something")
 	}
 }
 

@@ -62,42 +62,6 @@ func TestSettingsOldCacheIsReread(t *testing.T) {
 	}
 }
 
-// D-6: setkey rc 6 -> EApply reason 13, CRIT, status key 15 settings_restore until a later set succeeds
-func TestSettingsSetRestoreNotVerified(t *testing.T) {
-	f := &fakeStatus{js: hs04(t), p5: true, inline: true}
-	r, _ := statusRig(t, f)
-	var logs []string
-	r.n.Log = func(s string, a ...any) { logs = append(logs, s) }
-	r.sys.setRC = 6
-	c, b := r.settingsSet(cbor.M(2, "JP"))
-	if c != EApply || reasonOf(b) != ReasonBadValue {
-		t.Fatalf("rc 6: code %d reason %d, want EApply 13", c, reasonOf(b))
-	}
-	crit := false
-	for _, l := range logs {
-		if len(l) >= 4 && l[:4] == "CRIT" {
-			crit = true
-		}
-	}
-	if !crit {
-		t.Fatal("rc 6 without a CRIT log")
-	}
-	v, _ := key(statusCall(t, r, true), 15)
-	fm, _ := v.(cbor.Map)
-	if s, _ := fm.Get("settings_restore"); s != "not verified" {
-		t.Fatalf("status key 15 settings_restore = %v", s)
-	}
-	r.sys.setRC = 0 // a phone-AP set verifies the AP again (a country set does not: TestRestoreFlagClearedOnlyByAP)
-	if c, _ := r.settingsSet(cbor.M(20, cbor.M(1, "Team 1", 2, "Abcdefgh1234"))); c != OK {
-		t.Fatalf("set after: %d", c)
-	}
-	v, _ = key(statusCall(t, r, true), 15)
-	fm, _ = v.(cbor.Map)
-	if _, ok := fm.Get("settings_restore"); ok {
-		t.Fatal("settings_restore still reported after a successful set")
-	}
-}
-
 // D-12: key 15 carries uci_staged and ssid_unsaved when the source reports them
 func TestStatusStagedAndUnsavedSSID(t *testing.T) {
 	f := &fakeStatus{js: hs04(t), p5: true, inline: true}
@@ -138,18 +102,5 @@ func TestSettingsSetAPValuesCheckedFirst(t *testing.T) {
 	}
 	if len(r.sys.setAP) != 0 {
 		t.Fatalf("halow-setkey called with a refused value: %v", r.sys.setAP)
-	}
-}
-
-// review A m5: no settings.set while batman-slot writes the other slot
-func TestSettingsSetDuringOTA(t *testing.T) {
-	r := claimedRig(t)
-	release := holdSlotLock(t, r.n.P.RunDir)
-	defer release()
-	if c, _ := r.settingsSet(cbor.M(2, "JP")); c != EBusy {
-		t.Fatalf("settings.set during an OTA: %d (want EBusy)", c)
-	}
-	if len(r.sys.setCountry) != 0 {
-		t.Fatal("halow-setkey called during an OTA")
 	}
 }

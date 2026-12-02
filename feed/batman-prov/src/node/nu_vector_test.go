@@ -1,6 +1,7 @@
 package node
 
 import (
+	"batman-prov/rstore"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -17,7 +18,6 @@ import (
 
 	"batman-prov/cbor"
 	"batman-prov/keystore"
-	"batman-prov/provstore"
 )
 
 // The protocol vector (tests/vectors/219-protocol: Python, the reference) applied by the node (docs/design/
@@ -81,9 +81,11 @@ func vecItemOf(t *testing.T, h string) any {
 	return x
 }
 
+// The 219 protocol vector (tests/vectors/219-protocol, Python, the reference) applied by the node on R (SL-3 S7:
+// ported from the v1 live join / update): the vector's network/join becomes R's network after the reboot; its stale
+// network/update body is refused (E_BAD_OBJECT, R unchanged); body_v2 is stored as the pending network (S5) with the
+// vector's sae and net_root.
 func TestUpdateProtocolVector(t *testing.T) {
-	// tests/vectors is the validation set: the network_update vector lands through the harness PR first (#290);
-	// VECTORS points this test at another vectors.json (as keystore_test)
 	vp := os.Getenv("VECTORS")
 	if vp == "" {
 		vp = "../../../../tests/vectors/219-protocol/vectors.json"
@@ -97,7 +99,7 @@ func TestUpdateProtocolVector(t *testing.T) {
 		t.Fatal(err)
 	}
 	cose := v["cose"]
-	r := newRig(t, provstore.Unclaimed)
+	r, s := rRigClaimed(t)
 	dir := filepath.Join(t.TempDir(), "identity")
 	vecIdentity(t, dir)
 	ks, err := keystore.Load(dir)
@@ -107,39 +109,44 @@ func TestUpdateProtocolVector(t *testing.T) {
 	if hex.EncodeToString(ks.DACPub()) != v["keys"]["dac_pub"].(string) {
 		t.Fatal("the vector identity is not the vectors' DAC")
 	}
-	r.ks, r.ksDir = ks, dir
-	r.n = New(r.n.P, ks, r.sys, func(string, ...any) {})
-	r.n.Verdict = provstore.Unclaimed
-	if c, _ := r.claim(); c != OK {
-		t.Fatalf("claim %d", c)
-	}
+	r.ks, r.ksDir, r.n.KS = ks, dir, ks // the secrets are encrypted to the vectors' DAC
 	cfg1 := vecItemOf(t, cose["net_config"].(map[string]any)["sign1"].(string))
 	sec1 := vecItemOf(t, cose["net_secrets"].(map[string]any)["sign1"].(string))
-	if c, _ := r.call("net.apply", cbor.M(1, r.h, 2, r.envelope("network/join", cbor.M(1, cfg1, 3, sec1), r.owner))); c != OK {
+	if c, _ := r.op("net.apply", "network/join", cbor.M(1, cfg1, 3, sec1), r.owner); c != OK {
 		t.Fatalf("join v1 (vector objects): %d", c)
 	}
-	if r.wl() != "correct-horse-battery/batman-test/40" {
-		t.Fatalf("after join: %s", r.wl())
+	s.waitReboots(t, 1)
+	s.rebooted(t, r)
+	_, a, _, _ := s.head(t)
+	if a.Mesh == nil || *a.Mesh != (rstore.Mesh{Key: "correct-horse-battery", ID: "batman-test", Channel: "40"}) {
+		t.Fatalf("after the join: %+v", a.Mesh)
 	}
 	nu := v["network_update"]
 	if nu == nil {
 		t.Fatal("vectors.json has no network_update section (the harness PR adds it, #290)")
 	}
+	base, _, _, _ := s.head(t)
 	stale, _ := vecItem(t, v, "network_update", "stale_body_v2").(cbor.Map)
-	b := r.nuSnap()
-	r.refused(t, "vector stale_body_v2", r.applyUpdateBody(stale), EBadObject, b, "correct-horse-battery/batman-test/40")
+	if c, _ := r.fwd("network/update", stale); c != EBadObject {
+		t.Fatalf("vector stale_body_v2: %d (want E_BAD_OBJECT)", c)
+	}
+	if b, _, _, _ := s.head(t); b != base {
+		t.Fatal("a refused update committed")
+	}
 	body, ok := vecItem(t, v, "network_update", "body_v2").(cbor.Map)
 	if !ok {
 		t.Fatal("body_v2 is not a map")
 	}
-	if c := r.applyUpdateBody(body); c != OK {
-		t.Fatalf("vector body_v2: %d", c)
+	if c, res := r.fwd("network/update", body); c != OK {
+		t.Fatalf("vector body_v2: %d %v", c, res)
 	}
-	if want := nu["sae_v2"].(string) + "/batman-test/40"; r.wl() != want || r.rec().Net.Version != 2 {
-		t.Fatalf("after body_v2: %s version %d, want %s / 2", r.wl(), r.rec().Net.Version, want)
+	_, a, _, _ = s.head(t)
+	p := a.Pending
+	if p == nil || p.Version != 2 || p.Mesh == nil || p.Mesh.Key != nu["sae_v2"].(string) || p.Mesh.ID != "batman-test" {
+		t.Fatalf("pending after body_v2: %+v", p)
 	}
-	root := r.n.netRoot(r.rec())
-	if hex.EncodeToString(root) != nu["net_root_v2"].(string) {
-		t.Fatal("net_root after the update is not the vector's v2 root")
+	pt := r.n.openStoredSecrets(p.SecRaw)
+	if hex.EncodeToString(secretField(pt, 2)) != nu["net_root_v2"].(string) {
+		t.Fatal("the pending net_root is not the vector's v2 root")
 	}
 }

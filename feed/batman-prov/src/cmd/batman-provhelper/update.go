@@ -81,7 +81,6 @@ func (u *realUpdate) MemAvailable() (uint64, bool) { return memAvailable("/proc/
 func (u *realUpdate) Uptime() int                  { return uptime() }
 func (u *realUpdate) BootID() string               { return bootID() }
 func (u *realUpdate) ActiveSlot() string           { return u.active }
-func (u *realUpdate) PreSave()                     { upgradeSave(u.p, u.trial()) }
 
 // RootBytes: the slot's root partition (batman-slot's layout: A = p2, B = p4 of mmcblk0) from sysfs, 512 B sectors
 func (u *realUpdate) RootBytes(slot string) (int64, bool) { return rootBytesIn(sysBlock, slot) }

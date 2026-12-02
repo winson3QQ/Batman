@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"batman-prov/cbor"
-	"batman-prov/provstore"
 )
 
 const (
@@ -36,7 +35,7 @@ const (
 // StatusSource is what the caches are filled from; the daemon wires the real commands, tests inject.
 type StatusSource struct {
 	HalowStatus func() ([]byte, error) // `halow-status json`
-	P5Fresh     func() (bool, error)   // `batman-config-save --check` says "p5 fresh"
+	P5Fresh     func() (bool, error)   // v1 `batman-config-save --check` (nil on R, S7: status key 4 omitted)
 	// design D-12 / §5.1 (optional; nil = not reported): packages with staged uci changes (uci's save dir), the reason a
 	// settings.set answers E_BUSY (a directory listing, no child process); the phone AP ssid is not saved to p5 (it has
 	// a config-save UNSAFE character) — SetStatusSource wires it from the settings cache (A r2 MAJOR-1: the request
@@ -99,6 +98,10 @@ func (c *statusCache) refreshJS() chan struct{} {
 func (c *statusCache) refreshP5() {
 	c.mu.Lock()
 	if c.p5Busy {
+		c.mu.Unlock()
+		return
+	}
+	if c.src.P5Fresh == nil { // SL-3 S7: R has no "p5 saved" — key 4 is never reported
 		c.mu.Unlock()
 		return
 	}
@@ -297,15 +300,9 @@ func (n *Node) statusGet(a cbor.Map, now time.Time, conn *bucket) (cbor.Map, *Er
 	if !ok {
 		return nil, fail(ESchema, "status.get: key 1 (full) must be a bool")
 	}
-	var rec *provstore.Record
-	var err error
-	if n.r != nil && n.r.Store != nil { // R: the record is R's (SL-3 §8)
-		var e *Error
-		if rec, e = n.rRecord(); e != nil {
-			return nil, e
-		}
-	} else if rec, err = n.loadOverlayRO(); err != nil || rec == nil {
-		return nil, fail(EUnsupported, "no usable provisioning record (%v)", err)
+	rec, e := n.recordRO() // R's record (SL-3 §8; S7: nothing else)
+	if e != nil {
+		return nil, e
 	}
 	if full && n.settings != nil {
 		n.settings.touch()

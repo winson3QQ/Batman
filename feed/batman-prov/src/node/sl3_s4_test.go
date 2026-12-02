@@ -94,6 +94,7 @@ func rRigClaimed(t *testing.T) (*rig, *s4Side) {
 		AfterReply:      func(f func()) { s.later = append(s.later, f) },
 	})
 	s.reopen(t, r)
+	r.s4 = s
 	return r, s
 }
 

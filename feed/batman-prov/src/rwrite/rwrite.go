@@ -592,3 +592,16 @@ func (s *Store) Facts() (pending, emcon bool, err error) {
 	}
 	return a.LastOp != nil && a.LastOp.Result == "pending", a.EMCON, nil
 }
+
+// Snapshot is the read-only verbs' read of R (info.*, adv.id, status.get; SL-3 S7 — they read the v1 overlay record
+// before): the effective auth under the store's lock, never under the node's mutex. nil = no claimed generation
+// (a factory HEAD: an unclaimed node).
+func (s *Store) Snapshot() (*rstore.Auth, error) {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	a, _ := s.effective(s.unp)
+	return a, nil
+}

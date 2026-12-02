@@ -42,7 +42,6 @@ func TestNodeUsesIdentityInterface(t *testing.T) {
 		calls:    map[string]int{},
 	}
 	r.n = New(r.n.P, stub, r.sys, func(string, ...any) {})
-	r.n.Verdict = provstore.Unclaimed
 
 	c, res := r.call("info.cert", cbor.M())
 	if c != OK {

@@ -77,21 +77,26 @@ func (n *Node) trial() bool {
 	return n.Sys.IsTrial()
 }
 
-// loadOverlayRO reads the overlay without the mutex: a meta / record mismatch may be a write in progress -> re-read up
-// to 3 times; still inconsistent -> the error (provd keeps its cache, §4.3).
-func (n *Node) loadOverlayRO() (*provstore.Record, error) {
-	var rec *provstore.Record
-	var err error
-	for i := 0; i < 4; i++ {
-		if i > 0 {
-			time.Sleep(5 * time.Millisecond)
-		}
-		rec, _, err = provstore.LoadOverlay(n.P)
-		if err == nil {
-			return rec, nil
-		}
+// recordRO is the record the read-only verbs answer from: R's effective one (SL-3 S7 — the v1 overlay record they read
+// before is written by nobody on R), read through the gate snapshot and the store's lock, never n.mu. No store yet =
+// EStorage (provd keeps its cache, §4.3); a factory HEAD = an unclaimed node.
+func (n *Node) recordRO() (*provstore.Record, *Error) {
+	st := n.gateStore.Load()
+	if st == nil {
+		return nil, fail(EStorage, "#255: R is not readable yet")
 	}
-	return nil, err
+	a, err := st.Snapshot()
+	if err != nil {
+		return nil, fail(EStorage, "R: %v", err)
+	}
+	if a == nil {
+		return &provstore.Record{State: provstore.Unclaimed}, nil
+	}
+	rec, err := provstore.Decode(a.Record)
+	if err != nil {
+		return nil, fail(EUnsupported, "R record: %v", err)
+	}
+	return rec, nil
 }
 
 func (n *Node) readOnly(verb string, a cbor.Map, conn, statusConn *bucket) (cbor.Map, *Error) {
@@ -142,9 +147,9 @@ func (n *Node) readOnly(verb string, a cbor.Map, conn, statusConn *bucket) (cbor
 	case "info.boot_id":
 		return cbor.M(1, n.BootID), nil
 	}
-	rec, err := n.loadOverlayRO()
-	if err != nil || rec == nil {
-		return nil, fail(EUnsupported, "no usable provisioning record (%v)", err)
+	rec, e := n.recordRO()
+	if e != nil {
+		return nil, e
 	}
 	switch verb {
 	case "info.state":
@@ -158,7 +163,7 @@ func (n *Node) readOnly(verb string, a cbor.Map, conn, statusConn *bucket) (cbor
 		if rec.Net != nil {
 			nid, ver = rec.Net.NetID, rec.Net.Version
 		}
-		return cbor.M(1, nid, 2, ver, 3, rec.Left, 4, provstore.TxnPresent(n.P)), nil
+		return cbor.M(1, nid, 2, ver, 3, rec.Left, 4, false), nil // 4: no wireless transaction on R (S7)
 	case "info.owners": // provd verifies auth/owner with these (§1.3)
 		pubs := []any{}
 		for _, o := range rec.Owners {

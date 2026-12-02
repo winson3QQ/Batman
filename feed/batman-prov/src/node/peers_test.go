@@ -20,6 +20,7 @@ import (
 
 	"batman-prov/cbor"
 	"batman-prov/provstore"
+	"batman-prov/rstore"
 )
 
 const phy04 = "a8:dd:9f:4d:c6:10"
@@ -469,18 +470,30 @@ func TestPeersOwnAddressSelfCheck(t *testing.T) {
 // network id (16 x id).
 func setNet(t *testing.T, r *rig, state string, id byte) {
 	t.Helper()
-	rec, err := r.n.loadOverlayRO()
-	if err != nil || rec == nil {
-		t.Fatalf("record: %v", err)
+	s := r.s4
+	if s == nil {
+		t.Fatal("setNet needs a claimed R rig")
 	}
-	rec.Generation++
+	_, a, c, err := rstore.ReadHead(s.root)
+	if err != nil || a == nil {
+		t.Fatalf("R head: %v", err)
+	}
+	rec, err := provstore.Decode(a.Record)
+	if err != nil {
+		t.Fatal(err)
+	}
 	rec.State, rec.Net = state, nil
 	if state == provstore.Member {
 		rec.Net = &provstore.Net{Config: []byte{0xa0}, Secrets: []byte{0xa0}, Version: 1, NetID: bytes.Repeat([]byte{id}, 16)}
 	}
-	if _, _, err := provstore.WriteOverlay(r.n.P, rec); err != nil {
+	if a.Record, err = rec.Encode(); err != nil {
 		t.Fatal(err)
 	}
+	base, _ := rstore.HeadBase(s.root)
+	if _, err := rstore.Commit(s.root, base, a, c); err != nil {
+		t.Fatalf("R commit: %v", err)
+	}
+	s.reopen(t, r)
 }
 
 // T-N5: not in a network -> batctl is not needed and key 9 = []; in a network with batctl failing -> no key 9.
@@ -741,70 +754,6 @@ func newNetSample(t *testing.T) []byte {
 	return append(headerOnly(t), []byte("\n * a8:dd:9f:4d:c7:60 unreadable\n")...)
 }
 
-// T-N12 (design v2.4 R5-5 / R6-4): the helper empties the table when IT writes a record that changes whether the node
-// is in a network or which one — network/join to member, network/leave, a legacy claim — even when no status.get came
-// while the node was out of a network; a helper that starts already in a network keeps what it samples (the first
-// status.get has data). Negative controls: the clear on the transition removed -> the old network's peers show up in
-// the new one (or stay in the table) -> FAIL; a clear at start (keys() clearing when it has not seen a network yet)
-// -> the first read is empty -> FAIL.
-func TestPeersClearedWhenTheRecordChangesNetwork(t *testing.T) {
-	// started in a network: the first status.get lists what was sampled
-	s := newPeerRig(t, true, morse04())
-	s.tick(0)
-	if _, _, l, has9 := peersOf(t, statusCall(t, s.rig, true)); !has9 || len(l) != 2 {
-		t.Fatalf("helper started in a network: first key 9 = %v %+v, want the 2 sampled peers", has9, l)
-	}
-
-	// claimed (not in a network) but bat0 still meshed to some other mesh: samples fill the table, nobody asks
-	p := attachPeers(t, claimedRig(t))
-	p.tick(0)
-	if len(p.n.peers.m) != 2 {
-		t.Fatalf("setup: %d peers sampled while claimed", len(p.n.peers.m))
-	}
-	if c := p.applyJoin(p.v1Net()); c != OK {
-		t.Fatalf("network/join: code %d", c)
-	}
-	// code review A-m4: until the first sample of the new network key 9 is withheld, not an empty list shown as fresh
-	*p.now = p.now.Add(time.Second)
-	if _, _, l, has9 := peersOf(t, statusCall(t, p.rig, true)); has9 {
-		t.Fatalf("key 9 sent right after the join, before any sample of the new network: %+v", l)
-	}
-	p.run.bat = newNetSample(t) // the new network: nobody heard yet (one unreadable row: something to log)
-	p.tick(15 * time.Second)
-	if _, _, l, has9 := peersOf(t, statusCall(t, p.rig, true)); !has9 || len(l) != 0 {
-		t.Fatalf("the new network lists %v %+v: peers sampled before the join", has9, l)
-	}
-
-	// in the network, sampled, nobody asks; network/leave empties the table at once
-	p.run.bat = readFix(t, "batctl-originators-multihop.derived")
-	p.tick(15 * time.Second)
-	if len(p.n.peers.m) != 2 {
-		t.Fatalf("setup: %d peers sampled while a member", len(p.n.peers.m))
-	}
-	if c := p.leave(); c != OK {
-		t.Fatalf("network/leave: code %d", c)
-	}
-	if len(p.n.peers.m) != 0 {
-		t.Fatalf("network/leave kept %d peers", len(p.n.peers.m))
-	}
-
-	// a legacy node (in a network, no id) is claimed: out of its network -> emptied at the claim
-	q := newRig(t, provstore.Legacy)
-	q.sys.devOpen = true
-	l := attachPeers(t, q)
-	l.tick(0)
-	if len(l.n.peers.m) != 2 {
-		t.Fatalf("setup: %d peers sampled while legacy", len(l.n.peers.m))
-	}
-	if c, _ := l.claim(); c != OK {
-		t.Fatalf("legacy claim: code %d", c)
-	}
-	if len(l.n.peers.m) != 0 {
-		t.Fatalf("the legacy claim kept %d peers", len(l.n.peers.m))
-	}
-	noAddressLogged(t, p.logs.String()+l.logs.String()) // T-N10 over the new path (code review B-m2)
-}
-
 // noAddressLogged: T-N10 for a test's log — something was logged (a scan of nothing proves nothing) and none of the
 // fixture addresses, in any spelling.
 func noAddressLogged(t *testing.T, log string) {
@@ -838,37 +787,4 @@ func TestPeersSampleAcrossANetworkChangeDropped(t *testing.T) {
 	if len(p.n.peers.m) != 0 {
 		t.Fatalf("a sample begun before the network change added %d peers", len(p.n.peers.m))
 	}
-}
-
-// T-N12 (code review A-m3 / B-m1, after reviewer B's reproduction): a join whose commit was ambiguous — p5 written,
-// --prov-only rc != 0 and the read-back failing, so applyNet returns an error without clearing — is rolled forward
-// later by Finish / resolve, which rebuilds the overlay from p5; that rewrite changes the node's network too, and the
-// peers sampled before it must not show up in the new network. Negative control: no peersRecordWritten in resolve's
-// p5 branch -> FAIL.
-func TestPeersClearedWhenAnAmbiguousJoinIsFinished(t *testing.T) {
-	p := attachPeers(t, claimedRig(t))
-	p.tick(0)
-	if len(p.n.peers.m) != 2 {
-		t.Fatalf("setup: %d peers sampled while claimed", len(p.n.peers.m))
-	}
-	p.sys.persistLateRC, p.sys.p5rc = 5, 5 // p5 gets the member record, the rc and the read-back fail
-	if c := p.applyJoin(p.v1Net()); c == OK {
-		t.Fatal("setup: the join was not ambiguous")
-	}
-	if len(p.n.peers.m) != 2 {
-		t.Fatalf("setup: the failed join already cleared the table (%d peers)", len(p.n.peers.m))
-	}
-	p.sys.persistLateRC, p.sys.p5rc = 0, 0
-	p.n.mu.Lock()
-	p.n.finish("the next trigger")
-	p.n.mu.Unlock()
-	if rec, e := p.n.resolve(); e != nil || rec.State != provstore.Member {
-		t.Fatalf("setup: the join was not rolled forward (%v, %+v)", e, rec)
-	}
-	p.run.bat = newNetSample(t) // the new network: nobody heard yet (one unreadable row: something to log)
-	p.tick(15 * time.Second)
-	if _, _, l, has9 := peersOf(t, statusCall(t, p.rig, true)); !has9 || len(l) != 0 {
-		t.Fatalf("the new network lists %v %+v: peers sampled before the join", has9, l)
-	}
-	noAddressLogged(t, p.logs.String())
 }

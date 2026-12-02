@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"batman-prov/cbor"
 )
@@ -328,15 +327,14 @@ func ParseMeta(b []byte) (*Meta, error) {
 
 // Paths are the helper's files; Default() is the node layout, tests build their own.
 type Paths struct {
-	Dir        string // /etc/batman-prov (overlay, root 0700)
-	ConfigSave string // /usr/bin/batman-config-save
-	RunDir     string // /tmp/run/batman (root-only, #280)
-	State      string // /opt/batdata/state
+	Dir    string // /etc/batman-prov (overlay, root 0700)
+	RunDir string // /tmp/run/batman (root-only, #280)
+	State  string // /opt/batdata/state
 }
 
 // Default returns the node layout.
 func Default() Paths {
-	return Paths{Dir: "/etc/batman-prov", ConfigSave: "/usr/bin/batman-config-save", RunDir: "/tmp/run/batman", State: "/opt/batdata/state"}
+	return Paths{Dir: "/etc/batman-prov", RunDir: "/tmp/run/batman", State: "/opt/batdata/state"}
 }
 
 func (p Paths) Record() string   { return filepath.Join(p.Dir, "prov.cbor") }
@@ -432,35 +430,4 @@ func atomicWrite(path string, b []byte, mode os.FileMode) error {
 	}
 	defer d.Close()
 	return d.Sync()
-}
-
-// ---- p5, through batman-config-save ----------------------------------------------------------------------------
-
-// cleanEnv is the environment the helper hands config-save: nothing inherited (254-p1-impl §4.1).
-var cleanEnv = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}
-
-// PersistP5 = batman-config-save --prov-only. identityDir may be "" (record only). Returns config-save's rc.
-func PersistP5(p Paths, recordFile, metaFile, identityDir, txn string) (int, string) {
-	args := []string{"--prov-only", "--prov-file", recordFile, "--prov-meta", metaFile}
-	if identityDir != "" {
-		args = append(args, "--prov-identity", identityDir)
-	}
-	if txn != "" {
-		args = append(args, "--txn", txn)
-	}
-	return run(p.ConfigSave, args...)
-}
-
-// GetP5 = batman-config-save --prov-get <dir>; dir must not exist. Returns the rc of 254-stage1-impl §4.2.
-func GetP5(p Paths, dir string) (int, string) { return run(p.ConfigSave, "--prov-get", dir) }
-
-// ConfigSaveTimeout bounds one batman-config-save call (a p5 mount + write; 254-wireless-txn §3).
-const ConfigSaveTimeout = 300 * time.Second
-
-func run(bin string, args ...string) (int, string) {
-	rc, out := Exec(ConfigSaveTimeout, cleanEnv, nil, bin, args...)
-	if rc == 127 {
-		rc = 1 // could not start: as before, "p5 unreadable" for --prov-get, a failed persist for --prov-only
-	}
-	return rc, out
 }

@@ -9,12 +9,11 @@ import (
 	"testing"
 
 	"batman-prov/cbor"
-	"batman-prov/provstore"
 )
 
 func TestR2PendingAndF5RefuseClaim(t *testing.T) {
 	for _, code := range []string{"factory-pending", "f5", "", "garbage"} {
-		r := newRig(t, provstore.Unclaimed)
+		r, rs := rRig(t)
 		r.n.R2Verdict = func() string { return code }
 		if c, _ := r.claim(); c != EState {
 			t.Fatalf("%q: claim code %d (want EState)", code, c)
@@ -22,31 +21,8 @@ func TestR2PendingAndF5RefuseClaim(t *testing.T) {
 		if c, _ := r.call("info.state", cbor.M()); c != OK {
 			t.Fatalf("%q: read-only verb refused", code)
 		}
-		if rec, _, _ := provstore.LoadOverlay(r.n.P); rec.State != provstore.Unclaimed || len(r.sys.persisted) != 0 {
-			t.Fatalf("%q: something was persisted", code)
+		if h, _, _ := rs.head(t); h != "factory 0" {
+			t.Fatalf("%q: R written (HEAD %q)", code, h)
 		}
-	}
-}
-
-func TestR2F1AllowsClaimOnly(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
-	r.n.R2Verdict = func() string { return "f1" }
-	if c, _ := r.claim(); c != OK {
-		t.Fatalf("claim on F1: code %d", c)
-	}
-	// after the claim the node is not re-converged yet (still F1 this boot): no other state change
-	if c := r.sshSet(); c != EState {
-		t.Fatalf("ssh_keys.set on F1: code %d (want EState)", c)
-	}
-	r.n.R2Verdict = func() string { return "valid" }
-	if c := r.sshSet(); c != OK {
-		t.Fatalf("ssh_keys.set on valid: code %d", c)
-	}
-}
-
-func TestR2NilKeepsOldBehaviour(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
-	if c, _ := r.claim(); c != OK {
-		t.Fatalf("claim without R2Verdict: code %d", c)
 	}
 }

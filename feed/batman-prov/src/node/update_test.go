@@ -121,8 +121,8 @@ func TestUpdateCheckAccepts(t *testing.T) {
 		t.Fatalf("ram %d, want payload + boot total", ram)
 	}
 	// §3.7.4: check runs precheck-node, then re-reads the target slot (B) — with or without key 8 (review r1 A-m8)
-	if f.presave != 1 || len(f.calls) != 2 || f.calls[0] != "precheck-node" || f.calls[1] != "bootinfo B" {
-		t.Fatalf("calls %v presave %d", f.calls, f.presave)
+	if len(f.calls) != 2 || f.calls[0] != "precheck-node" || f.calls[1] != "bootinfo B" {
+		t.Fatalf("calls %v", f.calls)
 	}
 	if p := n.upd.validPending(); p == nil || p.R.Version != "1.5.14-wsl.30+abcdef1.fw0123456" || p.Expiry != 100+pendingTTL {
 		t.Fatalf("pending %+v", p)

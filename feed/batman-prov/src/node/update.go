@@ -26,7 +26,6 @@ type UpdateSys interface {
 	Uptime() int                                              // s
 	BootID() string                                           // /proc/sys/kernel/random/boot_id
 	ActiveSlot() string                                       // "A" | "B"
-	PreSave()                                                 // §3.3 F63: a p5 stale only in P3's new keys is saved once
 	Slot(timeout time.Duration, args ...string) (int, string) // batman-slot (write/arm/disarm/bootinfo/precheck-node in a private mount namespace)
 	RootBytes(slot string) (int64, bool)                      // that slot's root partition size (the payload's rootfs may not exceed it)
 }
@@ -309,8 +308,6 @@ func (n *Node) updateCheck(a cbor.Map) (cbor.Map, *Error) {
 		u.updMu.Unlock()
 	}
 	ram = r.Size + r.BootTotal
-	// 2. P3's new PRESERVE keys may leave p5 stale on a node upgraded by ssh: save once (§3.3 F63)
-	u.sys.PreSave()
 	// 3. + 4. node checks (every call — they change: .txn, p5, trial) and the target's boot config, inside slotMu
 	ver, board := u.sys.Build()
 	if r.Board != board {

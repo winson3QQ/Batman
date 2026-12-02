@@ -389,6 +389,23 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 	}
 	n.SetRStore(st)
 	logf("sl3: R open (HEAD generation %d)", st.HeadGen())
+	// S7 D3: p6 prov-state fields 4 / 6 from R (boot.Run and 99zz wrote them from the v1 record)
+	state := ""
+	if a, _ := st.Effective(); a != nil {
+		if rec, err := provstore.Decode(a.Record); err == nil {
+			state = rec.State
+		}
+	}
+	code, _ := converge.ReadSettled(rundir, bootID())
+	v, me := provStateOf(code, state, func() string {
+		if i := meshIface(); i != "" {
+			return uciGet("wireless." + i + ".key")
+		}
+		return ""
+	})
+	if err := writeProvState(provstore.Default().State, bootID(), v, me); err != nil {
+		logf("sl3: %v", err)
+	}
 	if st.Degraded() { // I9: unpersisted.cbor was broken — this boot only silences
 		if err := radioDown(true); err != nil {
 			logf("sl3: silence after a broken unpersisted.cbor: %v", err)

@@ -34,16 +34,13 @@ func envelopeOver(hSig, nh []byte, typ string, body cbor.Map, signer *ecdsa.Priv
 // TestFailedOwnerOpOfAnotherSessionKeepsThisNonce. With the input built from the nonce's h as well, case 3 is
 // accepted too. Case 1 has no mutant of its own here: it is refused by the signature check itself.
 func TestOwnerOpSignedOverAnotherSessionsH(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
-	if c, _ := r.claim(); c != OK {
-		t.Fatal("claim")
-	}
+	r := claimedRig(t) // SL-3 S7: claimed on R
 	hPhone := bytes.Repeat([]byte{0xa5}, len(r.h))
 	if bytes.Equal(hPhone, r.h) {
 		t.Fatal("the two h must differ")
 	}
 	keys := []any{"ssh-ed25519 AAAAC3Nz owner"}
-	before := append([]string(nil), r.sys.keys...)
+	before := append([]string(nil), r.rKeys()...)
 	nonceFor := func(h []byte) []byte {
 		c, res := r.call("nonce", cbor.M(1, h))
 		if c != OK {
@@ -64,8 +61,8 @@ func TestOwnerOpSignedOverAnotherSessionsH(t *testing.T) {
 		if code, _ := r.call("ssh_keys.set", cbor.M(1, r.h, 2, env)); code != EForbidden {
 			t.Errorf("%s: code %d, want E_FORBIDDEN", c.what, code)
 		}
-		if !slices.Equal(r.sys.keys, before) {
-			t.Fatalf("%s: a refused owner-op changed the keys: %v -> %v", c.what, before, r.sys.keys)
+		if !slices.Equal(r.rKeys(), before) {
+			t.Fatalf("%s: a refused owner-op changed the keys: %v -> %v", c.what, before, r.rKeys())
 		}
 	}
 	// the same owner, the same body, over this session's h with its nonce: accepted (the refusals are about h), and
@@ -73,8 +70,8 @@ func TestOwnerOpSignedOverAnotherSessionsH(t *testing.T) {
 	if c, _ := r.call("ssh_keys.set", cbor.M(1, r.h, 2, envelopeOver(r.h, nonceFor(r.h), "ssh_keys/set", cbor.M(1, keys), r.owner))); c != OK {
 		t.Fatalf("owner-op over this session's h: code %d", c)
 	}
-	if slices.Equal(r.sys.keys, before) || !slices.Contains(r.sys.keys, keys[0].(string)) {
-		t.Fatalf("the accepted owner-op did not set the keys: %v -> %v", before, r.sys.keys)
+	if slices.Equal(r.rKeys(), before) || !slices.Contains(r.rKeys(), keys[0].(string)) {
+		t.Fatalf("the accepted owner-op did not set the keys: %v -> %v", before, r.rKeys())
 	}
 }
 
@@ -87,10 +84,7 @@ func TestOwnerOpSignedOverAnotherSessionsH(t *testing.T) {
 // takeHelperNonce's own h check (M2) is an equivalent mutant here: its only caller already filters on h; the white-box
 // TestTakeHelperNonceOtherH below pins that check on its own.
 func TestFailedOwnerOpOfAnotherSessionKeepsThisNonce(t *testing.T) {
-	r := newRig(t, provstore.Unclaimed)
-	if c, _ := r.claim(); c != OK {
-		t.Fatal("claim")
-	}
+	r := claimedRig(t) // SL-3 S7: claimed on R
 	hB := bytes.Repeat([]byte{0xa5}, len(r.h))
 	nonceFor := func(h []byte) []byte {
 		c, res := r.call("nonce", cbor.M(1, h))
@@ -101,7 +95,7 @@ func TestFailedOwnerOpOfAnotherSessionKeepsThisNonce(t *testing.T) {
 		return x.([]byte)
 	}
 	keys := []any{"ssh-ed25519 AAAAC3Nz owner"}
-	before := append([]string(nil), r.sys.keys...)
+	before := append([]string(nil), r.rKeys()...)
 	nA := nonceFor(r.h) // session A asks for its nonce first ...
 	nB := nonceFor(hB)  // ... then session B asks for its own
 	// B's op fails: signed over B's h, but over a nonce that was never issued (a stale one)
@@ -112,15 +106,15 @@ func TestFailedOwnerOpOfAnotherSessionKeepsThisNonce(t *testing.T) {
 	if code, _ := r.call("ssh_keys.set", cbor.M(1, hB, 2, envelopeOver(hB, stale, "ssh_keys/set", cbor.M(1, keys), r.owner))); code != EForbidden {
 		t.Fatalf("session B's op over a stale nonce: code %d, want E_FORBIDDEN", code)
 	}
-	if !slices.Equal(r.sys.keys, before) {
-		t.Fatalf("a refused owner-op changed the keys: %v -> %v", before, r.sys.keys)
+	if !slices.Equal(r.rKeys(), before) {
+		t.Fatalf("a refused owner-op changed the keys: %v -> %v", before, r.rKeys())
 	}
 	// A's op with its own nonce, over its own h: accepted
 	if code, _ := r.call("ssh_keys.set", cbor.M(1, r.h, 2, envelopeOver(r.h, nA, "ssh_keys/set", cbor.M(1, keys), r.owner))); code != OK {
 		t.Fatalf("session A's op with its own nonce after session B's failure: code %d, want OK (B burnt A's nonce)", code)
 	}
-	if !slices.Contains(r.sys.keys, keys[0].(string)) {
-		t.Fatalf("the accepted owner-op did not set the keys: %v -> %v", before, r.sys.keys)
+	if !slices.Contains(r.rKeys(), keys[0].(string)) {
+		t.Fatalf("the accepted owner-op did not set the keys: %v -> %v", before, r.rKeys())
 	}
 }
 

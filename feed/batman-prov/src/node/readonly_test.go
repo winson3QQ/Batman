@@ -1,12 +1,10 @@
 package node
 
 import (
-	"os"
 	"testing"
 	"time"
 
 	"batman-prov/cbor"
-	"batman-prov/provstore"
 )
 
 func callConn(t *testing.T, h func(cbor.Map) cbor.Map, verb string, id uint64) int {
@@ -63,7 +61,7 @@ func TestReadOnlyListClosed(t *testing.T) {
 }
 
 func TestInfoStateTrialAndInfoNetUnfinished(t *testing.T) {
-	r := newRig(t, "unclaimed")
+	r, _ := rRig(t)
 	r.sys.trial = true
 	c, res := r.call("info.state", cbor.M())
 	if v, _ := res.Get(5); c != OK || v != true {
@@ -77,11 +75,6 @@ func TestInfoStateTrialAndInfoNetUnfinished(t *testing.T) {
 	_, res = r.call("info.net", cbor.M())
 	if v, _ := res.Get(4); v != false {
 		t.Fatalf("unfinished without .txn: %v", res)
-	}
-	provstore.WriteTxn(r.n.P, "00", 1, 2, "network/join", "k", "id", "1", false)
-	_, res = r.call("info.net", cbor.M())
-	if v, _ := res.Get(4); v != true {
-		t.Fatalf("unfinished with .txn: %v", res)
 	}
 }
 
@@ -101,20 +94,20 @@ func TestInfoOwnersAndHealthGet(t *testing.T) {
 	if v, _ := res.Get(1); c != OK || v != "boot_id=x num_instances=0\n" {
 		t.Fatalf("health.get %d %v", c, res)
 	}
-	// no record: health.get still answers (dispatch's no-record list), info.owners does not
-	os.Remove(r.n.P.Meta())
+	// R not readable yet (no store): health.get still answers, info.owners does not (SL-3 S7: R is the record)
+	r.n.gateStore.Store(nil)
 	if c, _ := r.call("health.get", cbor.M()); c != OK {
-		t.Fatalf("health.get without a record: %d", c)
+		t.Fatalf("health.get without R: %d", c)
 	}
-	if c, _ := r.call("info.owners", cbor.M()); c != EUnsupported {
-		t.Fatalf("info.owners without a record: %d", c)
+	if c, _ := r.call("info.owners", cbor.M()); c != EStorage {
+		t.Fatalf("info.owners without R: %d", c)
 	}
 }
 
 // helper-wide 10/s burst 40 + per connection 5/s burst 20 (254-p2-impl §4.3). Churn: 50 connections x 20 requests in
 // well under a second -> the helper-wide bucket refuses. Mutant: drop the helper-wide bucket -> all 1000 OK -> FAIL.
 func TestReadOnlyQuotaChurn(t *testing.T) {
-	r := newRig(t, "unclaimed")
+	r, _ := rRig(t)
 	now := time.Unix(5000, 0)
 	r.n.clock = func() time.Time { return now }
 	ok, rate := 0, 0
@@ -148,7 +141,7 @@ func TestReadOnlyQuotaChurn(t *testing.T) {
 
 // one connection: 20 burst then 5/s; ERate does not close anything (the handler keeps answering)
 func TestReadOnlyQuotaPerConnection(t *testing.T) {
-	r := newRig(t, "unclaimed")
+	r, _ := rRig(t)
 	now := time.Unix(5000, 0)
 	r.n.clock = func() time.Time { return now }
 	h := r.n.NewConn()
@@ -196,27 +189,5 @@ func TestPsksGetNoAdvKeysAndRate(t *testing.T) {
 	now = now.Add(time.Second)
 	if c, _ := r.call("psks.get", cbor.M()); c != OK {
 		t.Fatalf("psks.get after 1 s: %d", c)
-	}
-}
-
-// F-P25: a reader between WriteOverlay's two renames sees a new record with the old meta -> re-read. A meta that stays
-// inconsistent -> EUnsupported (provd keeps its cache). Mutant: no re-read -> the first call fails -> FAIL.
-func TestReadOnlyTornOverlayReread(t *testing.T) {
-	r := newRig(t, "unclaimed")
-	rec, _, _ := provstore.LoadOverlay(r.n.P)
-	oldMeta, _ := os.ReadFile(r.n.P.Meta())
-	next := *rec
-	next.Generation = 2
-	provstore.WriteOverlay(r.n.P, &next)
-	newMeta, _ := os.ReadFile(r.n.P.Meta())
-	os.WriteFile(r.n.P.Meta(), oldMeta, 0o600) // torn: new record, old meta
-	go func() { time.Sleep(7 * time.Millisecond); os.WriteFile(r.n.P.Meta(), newMeta, 0o600) }()
-	c, res := r.call("info.state", cbor.M())
-	if g, _ := res.Get(2); c != OK || g != uint64(2) {
-		t.Fatalf("torn read not re-read: %d %v", c, res)
-	}
-	os.WriteFile(r.n.P.Meta(), oldMeta, 0o600) // stays torn
-	if c, _ := r.call("info.state", cbor.M()); c != EUnsupported {
-		t.Fatalf("persistently torn overlay: %d", c)
 	}
 }

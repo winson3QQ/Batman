@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"batman-prov/cbor"
-	"batman-prov/provstore"
 )
 
 // reason codes (CDDL reason-code; 254-p3-impl §3.1-8)
@@ -40,25 +39,6 @@ func setkeyErr(rc int, what string) *Error {
 		return fail(EBusy, "%s: halow-setkey rc 5 (busy)", what)
 	}
 	return fail(EApply, "%s: halow-setkey rc %d (outcome unknown — re-read settings)", what, rc)
-}
-
-// setkeyResult: setkeyErr plus D-6 — rc 6 is CRIT, remembered for status (key 15 settings_restore) until a set succeeds
-func (n *Node) setkeyResult(rc int, what string) *Error {
-	switch rc {
-	case 0:
-		if what == "phone AP" { // 0 = the AP verified on the air with its values; a country set verifies nothing of it
-			n.settingsRestoreBad.Store(false)
-		}
-	case 2, 3, 4, 5:
-	case 6:
-		n.settingsRestoreBad.Store(true)
-		n.Log("CRIT settings.set %s: halow-setkey rc 6 — the restore did not verify, the radio state is unknown (status key 15 settings_restore)", what)
-		return failR(EApply, ReasonBadValue, "%s: halow-setkey rc 6 (restore not verified)", what)
-	default: // a timeout (124) or a crash: stopped part-way, the state is as unknown as after rc 6 (A r3 m7)
-		n.settingsRestoreBad.Store(true)
-		n.Log("CRIT settings.set %s: halow-setkey rc %d — stopped part-way, the radio state is unknown (status key 15 settings_restore)", what, rc)
-	}
-	return setkeyErr(rc, what)
 }
 
 // the phone AP's values, as halow-setkey checks them (§3.3 F46): ssid 1-32 of [A-Za-z0-9 ._~+=,:@%^*-] without a blank
@@ -135,45 +115,4 @@ func settingsArg(body cbor.Map) (key uint64, cc, ssid, pass string, e *Error) {
 		return 0, "", "", "", failR(EInput, ReasonBadValue, "settings.set: the phone AP's ssid / passphrase outside the allowed set or length")
 	}
 	return key, "", s1, s2, nil
-}
-
-func (n *Node) settingsSet(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
-	key, cc, ssid, pass, e := settingsArg(body)
-	if e != nil {
-		return nil, e
-	}
-	if !rec.RadioManaged {
-		return nil, failR(EUnsupported, ReasonLegacy, "settings.set: a legacy node (radio not app-managed)")
-	}
-	switch key {
-	case 2:
-		if rec.Net != nil {
-			return nil, failR(EReject, ReasonCountryJoin, "settings.set: the country changes only while not in a network")
-		}
-		rc := n.Sys.SetCountry(cc)
-		n.settingsReread()
-		if e := n.setkeyResult(rc, "country"); e != nil {
-			return nil, e
-		}
-	case 20:
-		rc := n.Sys.SetAP(ssid, pass)
-		n.settingsReread()
-		if e := n.setkeyResult(rc, "phone AP"); e != nil {
-			return nil, e
-		}
-	}
-	return n.settingsAfterSet(), nil
-}
-
-// settingsAfterSet: the cache re-read now (the helper's own change is visible at once, §3.3), the applied settings back;
-// an unreadable cache is not an error — the change is done, the app re-reads with settings/get.
-func (n *Node) settingsAfterSet() cbor.Map {
-	if n.settings == nil {
-		return cbor.M()
-	}
-	m, e := n.settings.get() // fresh: settingsReread ran right after halow-setkey
-	if e != nil {
-		return cbor.M()
-	}
-	return m
 }

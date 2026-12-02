@@ -2,7 +2,6 @@ package node
 
 import (
 	"testing"
-	"time"
 
 	"batman-prov/cbor"
 )
@@ -39,27 +38,5 @@ func TestStatusSSIDUnsavedFromSettingsCache(t *testing.T) {
 	v, _ = key(statusCall(t, r, true), 15)
 	if s, _ := v.(cbor.Map).Get("ssid_unsaved"); s != true {
 		t.Fatalf("ssid_unsaved after reading \"Tom's AP\": %v", s)
-	}
-}
-
-// A r2 m3: a country set returning 0 does not clear the D-6 flag of a failed AP restore; an AP set does
-func TestRestoreFlagClearedOnlyByAP(t *testing.T) {
-	f := &fakeStatus{js: hs04(t), p5: true, inline: true}
-	r, now := statusRig(t, f)
-	flag := func() bool {
-		v, _ := key(statusCall(t, r, true), 15)
-		s, _ := v.(cbor.Map).Get("settings_restore")
-		return s == "not verified"
-	}
-	r.sys.setRC = 6
-	r.settingsSet(cbor.M(20, cbor.M(1, "Team 1", 2, "Abcdefgh1234")))
-	r.sys.setRC = 0
-	*now = now.Add(2 * time.Second)
-	if c, _ := r.settingsSet(cbor.M(2, "JP")); c != OK || !flag() {
-		t.Fatalf("country set %d cleared the AP restore flag (flag %v)", c, flag())
-	}
-	*now = now.Add(2 * time.Second)
-	if c, _ := r.settingsSet(cbor.M(20, cbor.M(1, "Team 1", 2, "Abcdefgh1234"))); c != OK || flag() {
-		t.Fatalf("AP set %d did not clear the flag", c)
 	}
 }
