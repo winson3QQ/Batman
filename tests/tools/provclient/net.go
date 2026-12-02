@@ -230,8 +230,9 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 			rand.Read(netID)
 			cfg, sec := cl.netObjects(in, ownerPub, netID, 1, nil)
 			env := cl.ownerOp("network/join", cmap{{uint64(1), rawCBOR(cfg)}, {uint64(3), rawCBOR(sec)}})
-			code, _ := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+			code, r := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 			fmt.Printf("RESULT net.apply code=%d version=1 net_id=%x %s\n", code, netID, meshField(in.meshID))
+			sl3Line("net.apply", r)
 			printNetcfg(cfg) // not secret: the signed config (no keys); withheld under PROVCLIENT_NET_QUIET
 		case "--first-noop": // the same join WITHOUT the owner-op (key 31): a release helper must refuse it (E_FORBIDDEN);
 			// helper-nojoinop accepts it (the prov-netjoin-254 negative control)

@@ -19,24 +19,76 @@ import (
 	"batman-prov/rwrite"
 )
 
+// S4 (found on 47ee, build 50: silence.exit reported failed(unchecked) on a boot whose radios came back) — §5's ok
+// condition per kind: join / silence-exit of a member = the HaLow radio up on the configured mesh (meshjoin_radio_up),
+// neighbours (joinwatch JOINED this boot) only decide ok or isolated; silence-exit of a non-member and settings =
+// every radio R enables is up. An unknown kind is never ok.
 func TestSL3Judge(t *testing.T) {
+	all := bootFacts{servicesOK: true, meshUp: true, joined: true, radiosUp: true}
 	for _, c := range []struct {
 		name, kind, code string
 		work, head       uint64
 		workErr          error
-		svc              bool
+		f                func(f *bootFacts)
 		want             string
 	}{
-		{"applied", "claim", "valid", 3, 3, nil, true, "ok"},
-		{"converge failed: locked down", "claim", "f5", 3, 3, nil, true, "failed(converge)"},
-		{"older generation applied", "claim", "valid", 2, 3, nil, true, "failed(converge)"},
-		{"no working copy", "claim", "valid", 0, 3, errors.New("no r/gen"), true, "failed(converge)"},
-		{"services down", "claim", "valid", 3, 3, nil, false, "failed(services)"},
-		{"a kind S3 has no rule for", "join", "valid", 3, 3, nil, true, "failed(unchecked)"},
+		{"applied", "claim", "valid", 3, 3, nil, nil, "ok"},
+		{"converge failed: locked down", "claim", "f5", 3, 3, nil, nil, "failed(converge)"},
+		{"older generation applied", "claim", "valid", 2, 3, nil, nil, "failed(converge)"},
+		{"no working copy", "claim", "valid", 0, 3, errors.New("no r/gen"), nil, "failed(converge)"},
+		{"services down", "claim", "valid", 3, 3, nil, func(f *bootFacts) { f.servicesOK = false }, "failed(services)"},
+		{"join: in the mesh", "join", "valid", 3, 3, nil, func(f *bootFacts) { f.member = true }, "ok"},
+		{"join: radio up, no neighbour", "join", "valid", 3, 3, nil, func(f *bootFacts) { f.member, f.joined = true, false }, "isolated"},
+		{"join: radio not on the mesh", "join", "valid", 3, 3, nil, func(f *bootFacts) { f.member, f.meshUp = true, false }, "failed(radio)"},
+		{"join: converge failed", "join", "f5", 3, 3, nil, func(f *bootFacts) { f.member = true }, "failed(converge)"},
+		{"silence-exit, member, isolated", "silence-exit", "valid", 3, 3, nil, func(f *bootFacts) { f.member, f.joined = true, false }, "isolated"},
+		{"silence-exit, not a member, radios up", "silence-exit", "valid", 3, 3, nil, func(f *bootFacts) { f.meshUp = false }, "ok"},
+		{"silence-exit, not a member, a radio down", "silence-exit", "valid", 3, 3, nil, func(f *bootFacts) { f.radiosUp = false }, "failed(radio)"},
+		{"settings: radios up", "settings", "valid", 3, 3, nil, nil, "ok"},
+		{"settings: a radio down", "settings", "valid", 3, 3, nil, func(f *bootFacts) { f.radiosUp = false }, "failed(radio)"},
+		{"a kind with no rule", "switch", "valid", 3, 3, nil, nil, "failed(unchecked)"},
 	} {
-		if got := sl3Judge(c.kind, c.code, c.work, c.head, c.workErr, c.svc); got != c.want {
+		f := all
+		if c.f != nil {
+			c.f(&f)
+		}
+		if got := sl3Judge(c.kind, c.code, c.work, c.head, c.workErr, f); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// radiosUp reads `ubus call network.wireless status`: every radio not disabled must be up; nothing enabled = up
+// (silenced, or a non-member whose only radio is the mesh one); an answer that cannot be parsed is not up.
+func TestRadiosUp(t *testing.T) {
+	for _, c := range []struct {
+		js   string
+		want bool
+	}{
+		{`{"radio0":{"up":true,"disabled":false},"radio1":{"up":false,"disabled":true}}`, true},
+		{`{"radio0":{"up":false,"disabled":false},"radio1":{"up":false,"disabled":true}}`, false},
+		{`{"radio0":{"up":false,"disabled":true},"radio1":{"up":false,"disabled":true}}`, true},
+		{`not json`, false},
+		{``, false},
+	} {
+		if got := radiosUp([]byte(c.js)); got != c.want {
+			t.Errorf("%s: %v", c.js, got)
+		}
+	}
+}
+
+func TestJoinwatchJoined(t *testing.T) {
+	d := t.TempDir()
+	if joinwatchJoined(d) {
+		t.Fatal("no state file read as joined")
+	}
+	os.WriteFile(filepath.Join(d, "joinwatch.state"), []byte("NOT_JOINED 60 radio-up\n"), 0o600)
+	if joinwatchJoined(d) {
+		t.Fatal("NOT_JOINED read as joined")
+	}
+	os.WriteFile(filepath.Join(d, "joinwatch.state"), []byte("JOINED 75 plinks=1 batman=1\n"), 0o600)
+	if !joinwatchJoined(d) {
+		t.Fatal("JOINED not read")
 	}
 }
 

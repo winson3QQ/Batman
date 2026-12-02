@@ -20,6 +20,7 @@ import (
 	"batman-prov/ckeys"
 	"batman-prov/converge"
 	"batman-prov/node"
+	"batman-prov/provstore"
 	"batman-prov/rstore"
 	"batman-prov/rwrite"
 )
@@ -31,20 +32,77 @@ const (
 	reportPoll  = 5 * time.Second
 )
 
+// bootFacts: what §5's ok condition reads of this boot.
+type bootFacts struct {
+	servicesOK bool // claim: the gated services the gate allows run
+	member     bool // HEAD's record is a member
+	meshUp     bool // meshjoin_radio_up: the HaLow mesh interface up on the configured mesh id
+	joined     bool // joinwatch: JOINED this boot (RUNDIR is this boot's)
+	radiosUp   bool // every radio R enables is up
+}
+
 // sl3Judge is §5's ok condition. I2: the generation this boot applied is RUNDIR r/gen (written by stage 1 on valid),
-// not `converged` (a boot id). Only the conditions of the kinds that exist are known; any other kind is not ok.
-func sl3Judge(kind, settled string, work, head uint64, workErr error, servicesOK bool) string {
+// not `converged` (a boot id). Neighbours only decide ok or isolated. A kind without a rule is never ok.
+func sl3Judge(kind, settled string, work, head uint64, workErr error, f bootFacts) string {
 	if settled != rstore.Valid || workErr != nil || work != head {
 		return "failed(converge)"
 	}
-	switch kind {
-	case "claim":
-		if !servicesOK {
-			return "failed(services)"
+	mesh := func() string {
+		switch {
+		case !f.meshUp:
+			return "failed(radio)"
+		case !f.joined:
+			return "isolated"
 		}
 		return "ok"
 	}
+	radios := func() string {
+		if !f.radiosUp {
+			return "failed(radio)"
+		}
+		return "ok"
+	}
+	switch kind {
+	case "claim":
+		if !f.servicesOK {
+			return "failed(services)"
+		}
+		return "ok"
+	case "join":
+		return mesh()
+	case "silence-exit":
+		if f.member {
+			return mesh()
+		}
+		return radios()
+	case "settings":
+		return radios()
+	}
 	return "failed(unchecked)"
+}
+
+// radiosUp: `ubus call network.wireless status` — every radio not disabled is up (none enabled = up); an answer
+// that cannot be read is not up.
+func radiosUp(js []byte) bool {
+	var st map[string]struct {
+		Up       bool `json:"up"`
+		Disabled bool `json:"disabled"`
+	}
+	if json.Unmarshal(js, &st) != nil || st == nil {
+		return false
+	}
+	for _, r := range st {
+		if !r.Disabled && !r.Up {
+			return false
+		}
+	}
+	return true
+}
+
+// joinwatchJoined: joinwatch's RUNDIR state says JOINED (RUNDIR is tmpfs: this boot's only).
+func joinwatchJoined(rundir string) bool {
+	b, err := os.ReadFile(filepath.Join(rundir, "joinwatch.state"))
+	return err == nil && strings.HasPrefix(string(b), "JOINED ")
 }
 
 // workGen reads RUNDIR/r/gen.
@@ -322,6 +380,20 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 		judge: func(lo *rstore.LastOp) string {
 			code, _ := converge.ReadSettled(rundir, bootID())
 			wg, werr := workGen(rundir)
-			return sl3Judge(lo.Kind, code, wg, st.HeadGen(), werr, servicesUp())
+			f := bootFacts{joined: joinwatchJoined(rundir)}
+			switch lo.Kind {
+			case "claim":
+				f.servicesOK = servicesUp()
+			default:
+				if a, _ := st.Effective(); a != nil {
+					if rec, err := provstore.Decode(a.Record); err == nil {
+						f.member = rec.State == provstore.Member
+					}
+				}
+				f.meshUp = exec.Command("sh", "-c", ". /usr/lib/batman/meshjoin.sh && meshjoin_radio_up").Run() == nil
+				out, err := exec.Command("/bin/ubus", "call", "network.wireless", "status").Output()
+				f.radiosUp = err == nil && radiosUp(out)
+			}
+			return sl3Judge(lo.Kind, code, wg, st.HeadGen(), werr, f)
 		}})
 }
