@@ -31,7 +31,8 @@ type ccDeps struct {
 	uptime   func() time.Duration
 	verdict  func() string // the settled verdict of this boot
 	trial    func() bool
-	maint    func() bool // maintenance mode is on
+	maint    func() bool     // maintenance mode is on
+	staged   func() []string // uci packages with uncommitted changes in /tmp/.uci (or "uci-savedir-untrusted")
 	read     func() (ckeys.Source, error)
 	cur      func() (*rstore.Cont, bool) // what R holds; false = no claimed generation / not readable
 	carry    func(*rstore.Cont) (bool, error)
@@ -63,6 +64,15 @@ func ccRound(d *ccDeps) bool {
 	}
 	if d.verdict() != rstore.Valid || d.trial() || d.maint() {
 		return false
+	}
+	// `uci get` lays /tmp/.uci's uncommitted changes over the files: a value that is only staged (or a save dir
+	// that is not root's 0700 directory) is not what the node runs and must not reach R (S8 code review L1)
+	for _, p := range d.staged() {
+		switch p {
+		case "system", "network", "dhcp", "openmanetd", "uci-savedir-untrusted":
+			d.once("staged:"+p, "carried: uncommitted uci changes (%s): not taken this round", p)
+			return false
+		}
 	}
 	s1, err := d.read()
 	if err != nil {
@@ -180,6 +190,7 @@ func nodeCC(rundir string, st *rwrite.Store, trial, maint func() bool) *ccDeps {
 		verdict: settledCode(rundir),
 		trial:   trial,
 		maint:   maint,
+		staged:  uciStaged,
 		read:    func() (ckeys.Source, error) { return ckeys.ReadSource(ckeys.NodeUCI) },
 		cur: func() (*rstore.Cont, bool) {
 			a, err := st.Snapshot()
@@ -188,7 +199,7 @@ func nodeCC(rundir string, st *rwrite.Store, trial, maint func() bool) *ccDeps {
 			}
 			return a.Cont, true
 		},
-		carry:    st.Carry,
+		carry:    func(c *rstore.Cont) (bool, error) { return st.Carry(c, maint) },
 		done:     ccDone(rundir, bootID()),
 		markDone: ccMarkDone(rundir, bootID()),
 		sleep:    time.Sleep,

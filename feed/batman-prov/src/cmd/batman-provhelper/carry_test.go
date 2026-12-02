@@ -33,6 +33,7 @@ type ccRig struct {
 	slept    []time.Duration
 	lines    []string
 	onSleep  func(time.Duration)
+	staged   []string
 }
 
 func reserved() ckeys.Source {
@@ -50,6 +51,7 @@ func (c *ccRig) deps() *ccDeps {
 		verdict: func() string { return c.verdict },
 		trial:   func() bool { return c.trial },
 		maint:   func() bool { return c.maint },
+		staged:  func() []string { return c.staged },
 		read: func() (ckeys.Source, error) {
 			if c.readErr != nil {
 				return ckeys.Source{}, c.readErr
@@ -293,5 +295,27 @@ func TestS8CCDoneFile(t *testing.T) {
 	}
 	if ccDone(dir, "")() {
 		t.Fatal("an empty boot id counted")
+	}
+}
+
+// S8 code review L1: `uci get` shows uncommitted changes of /tmp/.uci too. A source config with staged changes, or a
+// save dir that is not root's, skips the round; a staged change of another config does not.
+func TestS8CCStagedUCISkips(t *testing.T) {
+	for _, p := range []string{"system", "network", "dhcp", "openmanetd", "uci-savedir-untrusted"} {
+		c := newCC()
+		c.staged = []string{"firewall", p}
+		d := c.deps()
+		if ccRound(d) || c.carries != 0 || c.done {
+			t.Errorf("%s staged: carried", p)
+		}
+		c.staged = nil
+		if !ccRound(d) || c.writes != 1 {
+			t.Errorf("%s: not carried once nothing was staged", p)
+		}
+	}
+	c := newCC()
+	c.staged = []string{"firewall", "mesh11sd", "wireless"}
+	if !ccRound(c.deps()) || c.writes != 1 {
+		t.Fatal("a staged change of a config that is no source stopped the carry")
 	}
 }

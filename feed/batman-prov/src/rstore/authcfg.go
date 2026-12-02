@@ -323,8 +323,9 @@ func (a *Auth) Encode() ([]byte, error) {
 	if m := a.LastMaint; m != nil {
 		lm = cbor.M(1, m.Event, 2, m.How, 3, hb(m.SignerHash))
 	}
-	return cbor.Encode(cbor.M(1, uint64(Schema), 2, a.Record, 3, a.Root, 4, ssh, 5, a.EMCON, 6, mesh, 7, hk, 8, cont,
+	enc, err := cbor.Encode(cbor.M(1, uint64(Schema), 2, a.Record, 3, a.Root, 4, ssh, 5, a.EMCON, 6, mesh, 7, hk, 8, cont,
 		9, a.APKey, 10, pend, 11, lop, 12, lm))
+	return sized(enc, err, errAuth)
 }
 
 func (c *Cfg) Encode() ([]byte, error) {
@@ -335,7 +336,21 @@ func (c *Cfg) Encode() ([]byte, error) {
 	if c.AP != nil {
 		ap = cbor.M(1, c.AP.SSID, 2, c.AP.Encryption)
 	}
-	return cbor.Encode(cbor.M(1, uint64(Schema), 2, ap, 3, c.Country, 4, c.TxPower, 5, c.Channel))
+	enc, err := cbor.Encode(cbor.M(1, uint64(Schema), 2, ap, 3, c.Country, 4, c.TxPower, 5, c.Channel))
+	return sized(enc, err, errCfg)
+}
+
+// sized: a file the decoder would refuse for its size (maxGenFile) is refused when it is made — a commit must never
+// write a generation the next boot reads as broken (S8 code review: the carried commit is not owner-signed and
+// could be the write that crosses the limit).
+func sized(b []byte, err error, bad error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxGenFile {
+		return nil, bad
+	}
+	return b, nil
 }
 
 // top decodes b as a map of exactly n keys 1..n with a schema this image reads in key 1.

@@ -5,6 +5,7 @@ package rstore
 // Written before the code (TDD, owner 2026-11-30).
 
 import (
+	"bytes"
 	"errors"
 
 	"batman-prov/cbor"
@@ -458,5 +459,34 @@ func TestS8ContShape(t *testing.T) {
 		t.Fatalf("an out-of-range address is a structural error: %v", err)
 	} else if _, err := DecodeAuth(b); err != nil {
 		t.Fatalf("an out-of-range address makes auth broken: %v", err)
+	}
+}
+
+// S8 code review L2: an auth that would encode past the size the decoder reads is refused at Encode, so no commit
+// (the carried one is not owner-signed) can write a generation the next boot calls broken. Before: Encode returned
+// it and DecodeAuth refused the same bytes.
+func TestS8EncodeRefusesOversize(t *testing.T) {
+	a := goodAuth()
+	a.HostKeys = nil
+	for _, n := range []string{"dropbear_ed25519_host_key", "dropbear_rsa_host_key", "dropbear_ecdsa_host_key"} {
+		a.HostKeys = append(a.HostKeys, HostKey{Name: n, Data: bytes.Repeat([]byte{7}, 8192)})
+	}
+	a.SSHKeys = nil
+	for i := 0; i < 5; i++ {
+		a.SSHKeys = append(a.SSHKeys, "ssh-rsa "+strings.Repeat("A", 8100)+" k")
+	}
+	b, err := a.Encode()
+	if err != nil {
+		t.Fatalf("a large but readable auth was refused: %v", err)
+	}
+	if len(b) > maxGenFile {
+		t.Fatalf("the control is already too large (%d)", len(b))
+	}
+	if _, err := DecodeAuth(b); err != nil {
+		t.Fatalf("control does not decode: %v", err)
+	}
+	a.Record = bytes.Repeat([]byte{0xa0}, maxGenFile-len(b)+16) // push it past the limit
+	if b2, err := a.Encode(); err == nil {
+		t.Fatalf("an auth of %d bytes was encoded (the decoder reads at most %d)", len(b2), maxGenFile)
 	}
 }

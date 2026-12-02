@@ -29,7 +29,7 @@ func TestS8CarryChangesOnlyCont(t *testing.T) {
 	s := mustOpen(t, r)
 	before, _ := s.Effective()
 	g0 := s.HeadGen()
-	w, err := s.Carry(contA())
+	w, err := s.Carry(contA(), nil)
 	if err != nil || !w {
 		t.Fatalf("carry: %v %v", w, err)
 	}
@@ -51,17 +51,17 @@ func TestS8CarryChangesOnlyCont(t *testing.T) {
 	}
 	// the same value again: no p5 mount, no generation
 	rw := r.rw.Load()
-	if w, err := s.Carry(contA()); err != nil || w || r.rw.Load() != rw || s.HeadGen() != g0+1 {
+	if w, err := s.Carry(contA(), nil); err != nil || w || r.rw.Load() != rw || s.HeadGen() != g0+1 {
 		t.Fatalf("an equal value wrote: %v %v", w, err)
 	}
 	// a group that is not carried any more is removed from R; nothing carried -> null
-	if w, err := s.Carry(&rstore.Cont{Hostname: "team_a"}); err != nil || !w {
+	if w, err := s.Carry(&rstore.Cont{Hostname: "team_a"}, nil); err != nil || !w {
 		t.Fatal(err)
 	}
 	if a, _ := s.Effective(); a.Cont == nil || a.Cont.Addr != nil || a.Cont.Hostname != "team_a" {
 		t.Fatalf("address group not removed: %+v", a.Cont)
 	}
-	if w, err := s.Carry(nil); err != nil || !w {
+	if w, err := s.Carry(nil, nil); err != nil || !w {
 		t.Fatal(err)
 	}
 	if a, _ := s.Effective(); a.Cont != nil {
@@ -69,7 +69,7 @@ func TestS8CarryChangesOnlyCont(t *testing.T) {
 	}
 	// the caller's Cont is not kept by reference
 	c := contA()
-	s.Carry(c)
+	s.Carry(c, nil)
 	c.Addr.IPAddr = "10.41.1.1"
 	if a, _ := s.Effective(); a.Cont.Addr.IPAddr != "10.41.134.15" {
 		t.Fatal("the store kept the caller's pointer")
@@ -83,14 +83,14 @@ func TestS8CarryRefusals(t *testing.T) {
 		r.seed(keyOwner)
 		s := mustOpen(t, r)
 		set(r)
-		if w, err := s.Carry(contA()); !errors.Is(err, ErrBusy) || w || r.rw.Load() != 0 {
+		if w, err := s.Carry(contA(), nil); !errors.Is(err, ErrBusy) || w || r.rw.Load() != 0 {
 			t.Errorf("%s: %v %v (rw mounts %d)", name, w, err, r.rw.Load())
 		}
 	}
 	// a factory HEAD (never claimed, or a reset committed): nothing to do, no error, no mount
 	r := newRig(t)
 	s := mustOpen(t, r)
-	if w, err := s.Carry(contA()); err != nil || w || r.rw.Load() != 0 {
+	if w, err := s.Carry(contA(), nil); err != nil || w || r.rw.Load() != 0 {
 		t.Fatalf("factory HEAD: %v %v", w, err)
 	}
 	// a change waiting for its report (last_op pending, this boot or an earlier one)
@@ -101,12 +101,12 @@ func TestS8CarryRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := s.HeadGen()
-	if w, err := s.Carry(contA()); !errors.Is(err, ErrBusy) || w || s.HeadGen() != g {
+	if w, err := s.Carry(contA(), nil); !errors.Is(err, ErrBusy) || w || s.HeadGen() != g {
 		t.Fatalf("pending last_op, this boot: %v %v", w, err)
 	}
 	r.boot = bootB // the next boot, before the report
 	s2 := mustOpen(t, r)
-	if w, err := s2.Carry(contA()); !errors.Is(err, ErrBusy) || w || s2.HeadGen() != g {
+	if w, err := s2.Carry(contA(), nil); !errors.Is(err, ErrBusy) || w || s2.HeadGen() != g {
 		t.Fatalf("pending last_op, an earlier boot: %v %v", w, err)
 	}
 	// closes held unpersisted (read-only p5)
@@ -119,7 +119,7 @@ func TestS8CarryRefusals(t *testing.T) {
 	}
 	r.ro = false
 	g = s.HeadGen()
-	if w, err := s.Carry(contA()); !errors.Is(err, ErrBusy) || w || s.HeadGen() != g {
+	if w, err := s.Carry(contA(), nil); !errors.Is(err, ErrBusy) || w || s.HeadGen() != g {
 		t.Fatalf("unpersisted closes: %v %v", w, err)
 	}
 	// p5 cannot be written: a storage error, R unchanged
@@ -127,7 +127,7 @@ func TestS8CarryRefusals(t *testing.T) {
 	r.seed(keyOwner)
 	s = mustOpen(t, r)
 	r.ro = true
-	if w, err := s.Carry(contA()); !errors.Is(err, ErrStorage) || w {
+	if w, err := s.Carry(contA(), nil); !errors.Is(err, ErrStorage) || w {
 		t.Fatalf("read-only p5: %v %v", w, err)
 	}
 	if a, _ := s.Effective(); a.Cont != nil {
@@ -156,7 +156,22 @@ func TestS8CarryJudgesUnderTheLock(t *testing.T) {
 	t.Cleanup(s.Stop)
 	g := s.HeadGen()
 	arm = true
-	if w, err := s.Carry(contA()); !errors.Is(err, ErrBusy) || w || s.HeadGen() != g {
+	if w, err := s.Carry(contA(), nil); !errors.Is(err, ErrBusy) || w || s.HeadGen() != g {
 		t.Fatalf("an OTA armed while taking the lock was not seen: %v %v", w, err)
+	}
+}
+
+// The caller's hold (maintenance mode) is asked under the lock: entered after the caller's own check, it still stops
+// the commit (S8 code review L3).
+func TestS8CarryHold(t *testing.T) {
+	r := newRig(t)
+	r.seed(keyOwner)
+	s := mustOpen(t, r)
+	g := s.HeadGen()
+	if w, err := s.Carry(contA(), func() bool { return true }); !errors.Is(err, ErrBusy) || w || s.HeadGen() != g || r.rw.Load() != 0 {
+		t.Fatalf("held: %v %v", w, err)
+	}
+	if w, err := s.Carry(contA(), func() bool { return false }); err != nil || !w {
+		t.Fatalf("not held: %v %v", w, err)
 	}
 }
