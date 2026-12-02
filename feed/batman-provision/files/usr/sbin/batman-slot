@@ -613,9 +613,10 @@ p5_freshness_gate() {
 # ---- #255 SL-3 §9 / §10: an OTA only in maintenance mode (ota-gate on the helper's root channel) ----
 # stage 1 (the live system: batman-provhelper there) asks the running helper — `batman-provhelper --ota-gate`, rc 0 =
 # ok; anything else refuses, the helper not running too (N72) — and records the answer in $RUNDIR/ota-gate.rc as
-# "<ok|refused> <uptime>"; stage 2 (sysupgrade's ramfs: no helper) passes only on a stage-1 "ok" <= 600 s old (G1).
-# Bench rom only (/rom/etc/batman-build BATMAN_BENCH_TRUST=T): `allowed NO_MAINT` passes a refusal with a warning — the
-# harness's own root sysupgrade, no app (I8). A production rom ignores it. rc 19: no OTA now (reason 26).
+# "<ok|override|refused> <uptime>"; stage 2 (sysupgrade's ramfs: no helper) passes only on a stage-1 "ok" or
+# "override" <= 600 s old (G1). Bench rom only (/rom/etc/batman-build BATMAN_BENCH_TRUST=T): `allowed NO_MAINT` passes a
+# refusal with a warning — the harness's own root sysupgrade, no app (I8); stage 1 records it as "override" because the
+# ramfs has no /rom to check the rom again (RAMFS_COPY_DATA). A production rom ignores it. rc 19: no OTA now (reason 26).
 OTAGATE=$RUNDIR/ota-gate.rc
 OTAGATE_MAX_AGE=600
 bench_rom() { grep -qx 'BATMAN_BENCH_TRUST=T' /rom/etc/batman-build 2>/dev/null; }
@@ -636,14 +637,15 @@ ota_gate() {
 		out=$(batman-provhelper --ota-gate 2>&1); rc=$?
 		if [ "$rc" = 0 ]; then ota_gate_write ok; return 0; fi
 		ota_gate_write refused
-		ota_gate_refused "${out#ota-gate: refused: }"
+		ota_gate_refused "${out#ota-gate: refused: }"   # dies unless the bench override
+		ota_gate_write override
 		return 0
 	fi
 	v=""; t=""; now=$(cut -d. -f1 /proc/uptime)
 	if [ -f "$OTAGATE" ] && [ ! -L "$OTAGATE" ] && [ -O "$OTAGATE" ]; then read -r v t < "$OTAGATE" 2>/dev/null; fi
 	case "$t" in ''|*[!0-9]*) ota_gate_refused "no stage-1 ota-gate answer (sysupgrade without -F runs stage 1)"; return 0 ;; esac
 	if [ $((now - t)) -gt "$OTAGATE_MAX_AGE" ]; then ota_gate_refused "the stage-1 ota-gate answer is $((now - t)) s old"; return 0; fi
-	[ "$v" = ok ] || ota_gate_refused "stage 1 refused it"
+	case "$v" in ok|override) ;; *) ota_gate_refused "stage 1 refused it" ;; esac
 	return 0
 }
 
