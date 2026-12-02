@@ -389,6 +389,7 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 	}
 	n.SetRStore(st)
 	logf("sl3: R open (HEAD generation %d)", st.HeadGen())
+	go runCC(nodeCC(rundir, st, trial, n.InMaint)) // S8: the carried commit, once per boot
 	// S7 D3: p6 prov-state fields 4 / 6 from R (boot.Run and 99zz wrote them from the v1 record)
 	state := ""
 	if a, _ := st.Effective(); a != nil {

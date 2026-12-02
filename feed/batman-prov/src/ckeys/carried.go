@@ -123,14 +123,3 @@ func Accept(s Source) (c *rstore.Cont, nameWhy, addrWhy string) {
 	}
 	return c, nameWhy, addrWhy
 }
-
-// ContEqual: the same carried settings.
-func ContEqual(a, b *rstore.Cont) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	if a.Hostname != b.Hostname || (a.Addr == nil) != (b.Addr == nil) {
-		return false
-	}
-	return a.Addr == nil || *a.Addr == *b.Addr
-}

@@ -78,6 +78,30 @@ type Cont struct {
 	Addr     *Addr
 }
 
+// Equal: the same carried settings (nil = nothing carried).
+func (c *Cont) Equal(o *Cont) bool {
+	if c == nil || o == nil {
+		return c == o
+	}
+	if c.Hostname != o.Hostname || (c.Addr == nil) != (o.Addr == nil) {
+		return false
+	}
+	return c.Addr == nil || *c.Addr == *o.Addr
+}
+
+// Clone: a copy that shares nothing with c.
+func (c *Cont) Clone() *Cont {
+	if c == nil {
+		return nil
+	}
+	n := &Cont{Hostname: c.Hostname}
+	if c.Addr != nil {
+		a := *c.Addr
+		n.Addr = &a
+	}
+	return n
+}
+
 // Pending is the first half of a mesh key change (SL-3 §6): stored, not applied.
 type Pending struct {
 	NetCfg, SecRaw      []byte
