@@ -692,7 +692,10 @@ node_checks() {
 			fi
 		fi
 	fi
-	p5_freshness_gate
+	# #255 SL-3 §11 (brought forward from S7: an OTA on R needs it): R is the state, on p5 for both slots, applied by
+	# converge at every boot — the v1 freshness gate (batman-config-save --check against the v1 record and the live
+	# wireless) judges a #255 node stale for good (47ee 2026-12-02: rc 12 on the radio keys). ota-gate above replaces
+	# it; p5_freshness_gate itself goes with the other v1 writers in S7.
 
 	A=$(active_slot); T=$(other_slot "$A")
 	TROOT=$(slot_rootdev "$T"); TBOOT=$(slot_bootdev "$T"); TGUID=$(slot_rootguid "$T")

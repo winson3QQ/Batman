@@ -337,7 +337,11 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 		verb := map[string]string{"silence-enter": "silence.enter", "silence-exit": "silence.exit", "maint-enter": "maint.enter", "maint-exit": "maint.exit"}[op]
 		env := cl.ownerOp(typ, cmap{})
 		code, r := cl.call(verb, cmap{{uint64(1), cl.h}, {uint64(2), env}})
-		fmt.Printf("RESULT %s code=%d\n", verb, code)
+		extra := "" // a refusal's reason (maint/enter: 26-28); maint/enter's idle_s
+		if code == 0 && op == "maint-enter" {
+			extra = fmt.Sprintf(" left=%v", r.get(1))
+		}
+		fmt.Println(resultLine(verb, code, r, extra))
 		sl3Line(verb, r)
 	case "owner-add": // owner-add <pub> <enc_pub> <sig_enc>: sig_enc made by the NEW owner's key on the host
 		env := cl.ownerOp("owner/add", cmap{{uint64(1), hexArg(1)}, {uint64(2), hexArg(2)}, {uint64(3), hexArg(3)}})

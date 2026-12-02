@@ -21,9 +21,11 @@ echo "$fns" | sed -e "s#/rom/etc/batman-build#$T/build#g" -e "s#/proc/uptime#$T/
 nc=$(awk '/^node_checks\(\) \{/,/^\}/' "$BS")
 g=$(echo "$nc" | grep -n '^[[:space:]]*ota_gate' | head -1 | cut -d: -f1)
 pw=$(echo "$nc" | grep -n 'power_ok ota || die_c 20' | head -1 | cut -d: -f1)
-p5=$(echo "$nc" | grep -n 'p5_freshness_gate' | head -1 | cut -d: -f1)
-cases=$((cases+1)); [ -n "$g" ] && [ -n "$pw" ] && [ -n "$p5" ] && [ "$g" -lt "$p5" ] && [ "$pw" -lt "$p5" ] \
-	&& ok "node_checks runs ota_gate and power_ok before anything else is checked" || no "node_checks: ota_gate=${g:-none} power_ok=${pw:-none} p5=${p5:-none}"
+p5=$(echo "$nc" | grep -n '^[[:space:]]*p5_freshness_gate' | head -1 | cut -d: -f1)
+cases=$((cases+1)); [ -n "$g" ] && [ -n "$pw" ] && [ "$g" -lt "$pw" ] \
+	&& ok "node_checks runs ota_gate, then power_ok" || no "node_checks: ota_gate=${g:-none} power_ok=${pw:-none}"
+# SL-3 §11: the v1 p5 freshness gate judges a #255 node (R on p5) stale for good — node_checks must not call it
+cases=$((cases+1)); [ -z "$p5" ] && ok "node_checks does not run the v1 p5 freshness gate" || no "node_checks still calls p5_freshness_gate (line $p5)"
 cases=$((cases+1)); grep -q '^	power-ok)   power_ok ota || exit 1' "$BS" && ok "power-ok subcommand" || no "no power-ok subcommand"
 cases=$((cases+1)); grep -q 'precheck-node|write|arm|disarm|bootinfo|power-ok) detect_layout' "$BS" && ok "power-ok detects the layout" || no "power-ok without detect_layout"
 mkdir -p "$T/bin" "$T/run"
