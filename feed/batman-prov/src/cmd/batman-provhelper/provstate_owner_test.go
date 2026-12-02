@@ -48,6 +48,12 @@ func TestProvStateWitnessKeptByTheBootWriter(t *testing.T) {
 		if _, ok := keptLastKnown(filepath.Join(empty, "prov-state")); ok {
 			t.Fatalf("keptLastKnown accepted %q", bad)
 		}
+		if err := writeProvState(empty, "thisboot", "unclaimed", "0"); err == nil {
+			t.Fatalf("writeProvState accepted the malformed line %q", bad)
+		}
+		if b, _ := os.ReadFile(filepath.Join(empty, "prov-state")); string(b) != bad {
+			t.Fatalf("malformed line %q rewritten to %q: it must be left as it is", bad, b)
+		}
 	}
 }
 

@@ -2,7 +2,7 @@ package main
 
 // SL-3 S6 (§9, N38, N72): the root channel end to end over a real SEQPACKET socket — the client's answers (ok /
 // refused / not reachable → rc 0 / 1 / 2), an unknown message closes the connection, a peer of another uid gets
-// nothing (the test cannot be uid 0, so a server that admits only uid 0 stands for the non-root caller). Written
+// nothing (a server that admits only a uid other than the test's stands for the caller of another uid). Written
 // before the code.
 
 import (
@@ -92,13 +92,17 @@ func TestRootChannelUnknownCloses(t *testing.T) {
 	}
 }
 
+// The server admits one uid that is not the test's own: uid 0 when the test is not root, 65534 (nobody) when it
+// is (CI runs this package as root with -tags prov_test and fails on any skip) — either way the caller is "another
+// uid" and must get nothing.
 func TestRootChannelOtherUID(t *testing.T) {
+	admit := 0
 	if os.Geteuid() == 0 {
-		t.Skip("needs a non-root test user")
+		admit = 65534
 	}
 	d := t.TempDir()
 	p := filepath.Join(d, rootSockName)
-	srv := &sock.Server{Path: p, PeerUID: 0, GID: -1, Mode: 0o600, Idle: time.Second, Log: func(string, ...any) {}}
+	srv := &sock.Server{Path: p, PeerUID: admit, GID: -1, Mode: 0o600, Idle: time.Second, Log: func(string, ...any) {}}
 	if err := srv.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +110,7 @@ func TestRootChannelOtherUID(t *testing.T) {
 	go srv.Serve(func(cbor.Map) cbor.Map { return cbor.M(1, true, 2, "ok") })
 	var out bytes.Buffer
 	if rc := otaGateClient(d, &out); rc == 0 {
-		t.Fatalf("a non-root caller was answered: %q", out.String())
+		t.Fatalf("a caller of another uid was answered: %q", out.String())
 	}
 }
 
