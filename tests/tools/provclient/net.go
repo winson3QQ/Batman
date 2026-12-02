@@ -33,6 +33,7 @@ const (
 	labelNetcfg  = "batman-netcfg-v1"
 	labelSecrets = "batman-secrets-v1"
 	labelMembers = "batman-members-v1"
+	labelSwitch  = "batman-network-switch-v1"
 )
 
 // netInput: the values read from fd 3 (before the drop)
@@ -289,6 +290,43 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 		default:
 			die("net-apply: --first, --first-noop, --update, --update-stale-secrets or --join")
 		}
+	case "net-switch": // net-switch <owner_pub> <pending net_config hex> [wrong-hash|wrong-version] — SL-3 §6 point 2:
+		// COSE batman/network-switch {1 net_id, 2 version, 3 pending_hash} signed by this owner (the test net's admin),
+		// forwarded without an owner-op like provd does
+		if len(args) < 3 {
+			die("usage: net-switch <owner_pub> <pending-net_config-hex> [wrong-hash|wrong-version]")
+		}
+		hexArg(1)
+		cfg := hexArg(2)
+		x, _, err := cDec(cfg)
+		if err != nil {
+			die("net_config: %v", err)
+		}
+		pl, _ := x.(ctag).v.([]any)[2].([]byte)
+		pm, _, _ := cDec(pl)
+		netID, _ := pm.(cmap).get(1).([]byte)
+		ver, _ := pm.(cmap).get(2).(uint64)
+		h := objectHash(cfg)
+		mode := ""
+		if len(args) > 3 {
+			mode = args[3]
+		}
+		switch mode {
+		case "":
+		case "wrong-hash":
+			h = sha([]byte("not the pending"))
+		case "wrong-version":
+			ver++
+		default:
+			die("net-switch: wrong-hash or wrong-version")
+		}
+		sw := cl.sign1("batman/network-switch", labelSwitch, cEnc(cmap{{uint64(1), netID}, {uint64(2), ver}, {uint64(3), h}}))
+		env := cEnc(cmap{{uint64(0), []any{uint64(1), uint64(0)}}, {uint64(1), uint64(1)}, {uint64(2), "network/switch"},
+			{uint64(3), cmap{{uint64(1), rawCBOR(sw)}}}})
+		code, r := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+		fmt.Println(resultLine("net.apply(switch"+map[bool]string{true: "", false: " " + mode}[mode == ""]+")", code, r,
+			fmt.Sprintf(" version=%v op=%s", r.get(1), short(objectHash(sw)))))
+		sl3Line("net.apply(switch)", r)
 	case "leave":
 		env := cl.ownerOp("network/leave", cmap{})
 		code, r := cl.call("network.leave", cmap{{uint64(1), cl.h}, {uint64(2), env}})

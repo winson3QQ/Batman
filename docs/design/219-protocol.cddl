@@ -89,6 +89,8 @@ whole-request = (
  // 2 => "settings/set",    3 => settings-set-req, ? 7 => bytes16
  // 2 => "network/join",    3 => network-join-req, ? 7 => bytes16
  // 2 => "network/update",  3 => network-update-req, ? 7 => bytes16
+ // 2 => "network/switch",  3 => network-switch-req ; #255 nodes only (255-sl3-write-side §6): owner or member,
+ //                                                 ; no owner-op (the node checks the pending's admins' signature)
  // 2 => "network/leave",   3 => op-only-req, ? 7 => bytes16
  // 2 => "status",          3 => status-req
  // 2 => "peers/challenge", 3 => peers-challenge-req
@@ -111,6 +113,7 @@ whole-request = (
 ;   claim/replay -> claim-finish-resp, op/nonce -> op-nonce-resp, root_password/reset -> root-password-resp,
 ;   auth/owner -> auth-owner-resp, owner/add -> owner-add-resp, settings/* -> settings,
 ;   network/join -> network-join-resp, network/update -> network-update-resp,
+;   network/switch -> network-update-resp (the version switched to) + sl3-reboot,
 ;   status -> status-resp, peers/challenge -> peers-challenge-resp,
 ;   diag/summary -> diag-summary-resp, diag/bundle -> diag-bundle-resp (chunked),
 ;   update/check -> update-check-resp, update/prepare|apply|status -> update-progress,
@@ -170,7 +173,7 @@ msg-type = "info" / "claim/begin" / "claim/finish" / "auth/owner"
          / "update/check" / "update/prepare" / "update/apply" / "update/status"
          / "bulk/open" / "bulk/close" / "reset"
          / "claim/replay" / "op/nonce" / "ssh_keys/set" / "root_password/reset"
-         / "silence/enter" / "silence/exit"
+         / "silence/enter" / "silence/exit" / "network/switch"
 
 ; Message bodies accept (and ignore) unknown integer keys: "* uint => any".
 empty = { * uint => any }
@@ -259,6 +262,17 @@ update-step = {
   * uint => any,           ; unknown keys ignored (§5.1)
 }
 network-update-resp = { 1 => net-version, * uint => any }
+; #255 nodes (255-sl3-write-side §6): network/update stores the chain's last version as the PENDING one (nothing
+; live changes, no reboot); with a pending only an extension of it is taken (a chain through it, or one whose first
+; step follows it) — a fork from the live version is E_STALE_VERSION. network/switch makes the pending the network
+; at the next boot (20 s after the response); no pending / not the pending -> E_STATE, bad signature -> E_BAD_OBJECT.
+network-switch-req = { 1 => switch-sign1, * uint => any }
+switch-sign1 = sign1<"batman/network-switch", network-switch>   ; signed by an admin of the PENDING version
+network-switch = {
+  1 => bytes16,   ; net_id
+  2 => net-version, ; the pending version
+  3 => sha256,    ; OBJECT_HASH of the pending net_config
+}
 
 status-req  = { 1 => status-scope, * uint => any }
 status-scope = 0 ; self
@@ -274,6 +288,8 @@ status-resp = {
   ? 8 => bytes6,             ; this node's mesh address: the permanent MAC of its HaLow phy (254-app-team-status §4.1)
   ? 9 => [* peer-entry],     ; mesh nodes this node has seen since its helper started, at most 32; only while the last
                              ; peer sample is <= 60 s old (absent = unknown). Owner and member alike.
+  ? 10 => last-op-status,  ; #255 nodes (255-sl3-write-side §8): the last change that reboots and its report
+  ? 11 => pending-status,  ; #255 nodes: a mesh key change stored, not switched (§6 point 6)
   ? 15 => {* tstr => any},   ; #131 status fields not yet given integer keys; owner only. 254-p3-impl §3.4 / D-12 / D-6:
                              ; "stale": true (no current read), "age_s", "uci_staged": [* tstr] (packages with staged
                              ; uci changes: why settings/set answers E_BUSY), "ssid_unsaved": true (the phone AP ssid has a
@@ -283,6 +299,12 @@ status-resp = {
                              ; "none" = not updatable through the app), "http_bind_failed": true
   * uint => any,           ; unknown keys ignored (§5.1)
 }
+; the owner gets every key; a member only 1 of last-op-status and an empty pending-status (a pending exists)
+last-op-status = { 1 => tstr,     ; result: "pending" / "ok" / "ok(silent)" / "isolated" / "superseded" / "storage-ro" / "failed(<why>)"
+                   ? 2 => tstr,   ; kind: "claim" / "join" / "switch" / "settings" / "silence-exit" / ...
+                   ? 3 => uint,   ; the R generation it was committed in
+                   ? 4 => bstr }  ; SHA-256 of the signer's key (empty when none)
+pending-status = { ? 1 => net-version, ? 2 => sha256 }   ; version, SHA-256 of the key that signed it
 verdict = 0 ; ok
         / 1 ; degraded
         / 2 ; down

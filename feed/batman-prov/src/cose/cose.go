@@ -21,6 +21,7 @@ const (
 	CTNetcfg  = "batman/netcfg"
 	CTMembers = "batman/members"
 	CTSecrets = "batman/secrets"
+	CTSwitch  = "batman/network-switch" // SL-3 §6 point 2: {1 net_id, 2 version, 3 pending_hash}
 )
 
 var errBad = errors.New("cose: bad object") // never says which check failed (§5.2 E_BAD_OBJECT)

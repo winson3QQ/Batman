@@ -325,6 +325,15 @@ func fmtStatus(r cmap) string {
 	if jf, ok := r.get(5).(cmap); ok {
 		s += fmt.Sprintf(" join_failure=%v", jf.get(1))
 	}
+	// #255 SL-3 §6 point 6, §8: 10 last_op (owner {1 result, 2 kind, 3 gen, 4 signer_hash}; member {1 result}),
+	// 11 pending (owner {1 version, 2 signer_hash}; member {})
+	if lo, ok := r.get(10).(cmap); ok {
+		s += fmt.Sprintf(" last_op=%v/%v/gen%v", lo.get(1), lo.get(2), lo.get(3))
+	}
+	if p, ok := r.get(11).(cmap); ok {
+		sh, _ := p.get(2).([]byte)
+		s += fmt.Sprintf(" pending=v%v/signer%s/keys%d", p.get(1), short(sh), len(p))
+	}
 	if m, ok := r.get(15).(cmap); ok {
 		var names []string
 		for _, e := range m {

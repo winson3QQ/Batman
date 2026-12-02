@@ -46,7 +46,14 @@ func TestSL3Judge(t *testing.T) {
 		{"silence-exit, not a member, a radio down", "silence-exit", "valid", 3, 3, nil, func(f *bootFacts) { f.radiosUp = false }, "failed(radio)"},
 		{"settings: radios up", "settings", "valid", 3, 3, nil, nil, "ok"},
 		{"settings: a radio down", "settings", "valid", 3, 3, nil, func(f *bootFacts) { f.radiosUp = false }, "failed(radio)"},
-		{"a kind with no rule", "switch", "valid", 3, 3, nil, nil, "failed(unchecked)"},
+		{"switch: in the mesh", "switch", "valid", 3, 3, nil, func(f *bootFacts) { f.member = true }, "ok"},
+		{"switch: no neighbour on the new key", "switch", "valid", 3, 3, nil, func(f *bootFacts) { f.member, f.joined = true, false }, "isolated"},
+		{"switch: radio not on the mesh", "switch", "valid", 3, 3, nil, func(f *bootFacts) { f.member, f.meshUp = true, false }, "failed(radio)"},
+		{"switch while silenced", "switch", "valid", 3, 3, nil, func(f *bootFacts) {
+			f.member, f.silent, f.meshUp, f.joined, f.radiosUp = true, true, false, false, false
+		}, "ok(silent)"},
+		{"switch while silenced, converge failed", "switch", "f5", 3, 3, nil, func(f *bootFacts) { f.member, f.silent = true, true }, "failed(converge)"},
+		{"a kind with no rule", "owner", "valid", 3, 3, nil, nil, "failed(unchecked)"},
 	} {
 		f := all
 		if c.f != nil {

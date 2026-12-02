@@ -31,6 +31,7 @@ const (
 	LabelNetcfg     = "batman-netcfg-v1"
 	LabelMembers    = "batman-members-v1"
 	LabelSecrets    = "batman-secrets-v1"
+	LabelSwitch     = "batman-network-switch-v1"
 	LabelOwnerEnc   = "batman-owner-enc-v1"
 )
 

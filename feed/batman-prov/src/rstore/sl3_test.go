@@ -22,7 +22,7 @@ func sl3Auth() *Auth {
 	a.Mesh = &Mesh{Key: "0123456789abcdef0123", ID: "batmesh-7f3a", Channel: "28"}
 	a.APKey = "apkey-0123456789"
 	a.Pending = &Pending{NetCfg: []byte{0xa1, 1, 2}, SecRaw: []byte{0xa1, 1, 3}, Version: 4, NetID: []byte("net-1"),
-		ObjHash: h32(1), SignerHash: h32(2)}
+		ObjHash: h32(1), SignerHash: h32(2), Mesh: &Mesh{Key: "fedcba9876543210fedc", ID: "batmesh-7f3b", Channel: "36"}}
 	a.LastOp = &LastOp{Op: h32(3), Kind: "join", Result: "pending", Gen: 7, SignerHash: h32(4),
 		CommitBootID: "0b6c1c9e-1f3a-4c55-9d8e-2a7b3c4d5e6f"}
 	a.LastMaint = &LastMaint{Event: "enter", How: "ble", SignerHash: h32(5)}

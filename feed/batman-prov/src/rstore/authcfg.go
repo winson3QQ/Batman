@@ -67,6 +67,9 @@ type Pending struct {
 	Version             uint64
 	NetID               []byte
 	ObjHash, SignerHash []byte
+	// Mesh: the pending version's mesh key / id / channel, opened from its net_secrets when it was stored (the
+	// switch makes it auth.mesh; the secrets' signers are not kept)
+	Mesh *Mesh
 }
 
 // LastOp is the one change that waits for (or got) its report after the reboot (SL-3 §5).
@@ -158,7 +161,8 @@ func hashOK(b []byte, optional bool) bool { return len(b) == 32 || optional && l
 
 func (p *Pending) valid() bool {
 	return len(p.NetCfg) > 0 && len(p.NetCfg) <= 16384 && len(p.SecRaw) > 0 && len(p.SecRaw) <= 16384 &&
-		p.Version > 0 && len(p.NetID) > 0 && len(p.NetID) <= 64 && hashOK(p.ObjHash, false) && hashOK(p.SignerHash, false)
+		p.Version > 0 && len(p.NetID) > 0 && len(p.NetID) <= 64 && hashOK(p.ObjHash, false) && hashOK(p.SignerHash, false) &&
+		p.Mesh != nil && keyOK(p.Mesh.Key) && reMeshID.MatchString(p.Mesh.ID) && reChannel.MatchString(p.Mesh.Channel)
 }
 
 func (o *LastOp) valid() bool {
@@ -253,7 +257,11 @@ func (a *Auth) Encode() ([]byte, error) {
 	}
 	var pend, lop, lm any
 	if p := a.Pending; p != nil {
-		pend = cbor.M(1, p.NetCfg, 2, p.SecRaw, 3, p.Version, 4, p.NetID, 5, p.ObjHash, 6, p.SignerHash)
+		var m any
+		if p.Mesh != nil {
+			m = cbor.M(1, p.Mesh.Key, 2, p.Mesh.ID, 3, p.Mesh.Channel)
+		}
+		pend = cbor.M(1, p.NetCfg, 2, p.SecRaw, 3, p.Version, 4, p.NetID, 5, p.ObjHash, 6, p.SignerHash, 7, m)
 	}
 	if o := a.LastOp; o != nil {
 		lop = cbor.M(1, o.Op, 2, o.Kind, 3, o.Result, 4, o.Gen, 5, hb(o.SignerHash), 6, o.CommitBootID)
@@ -340,11 +348,16 @@ func sub(x any, n int) ([]string, bool) {
 }
 
 func decodePending(x any) (*Pending, bool) {
-	get, ok := subMap(x, 6)
+	get, ok := subMap(x, 7)
 	if !ok {
 		return nil, false
 	}
 	p := &Pending{}
+	m, okm := sub(get(7), 3)
+	if !okm {
+		return nil, false
+	}
+	p.Mesh = &Mesh{Key: m[0], ID: m[1], Channel: m[2]}
 	var ok1, ok2, ok3, ok4, ok5, ok6 bool
 	p.NetCfg, ok1 = get(1).([]byte)
 	p.SecRaw, ok2 = get(2).([]byte)

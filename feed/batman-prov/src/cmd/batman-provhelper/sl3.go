@@ -39,6 +39,7 @@ type bootFacts struct {
 	meshUp     bool // meshjoin_radio_up: the HaLow mesh interface up on the configured mesh id
 	joined     bool // joinwatch: JOINED this boot (RUNDIR is this boot's)
 	radiosUp   bool // every radio R enables is up
+	silent     bool // auth.emcon: silenced (the radios stay down by design)
 }
 
 // sl3Judge is §5's ok condition. I2: the generation this boot applied is RUNDIR r/gen (written by stage 1 on valid),
@@ -77,6 +78,11 @@ func sl3Judge(kind, settled string, work, head uint64, workErr error, f bootFact
 		return radios()
 	case "settings":
 		return radios()
+	case "switch": // §6 point 5: a switch while silenced keeps emcon — the new key is in place, no radio to check
+		if f.silent {
+			return "ok(silent)"
+		}
+		return mesh()
 	}
 	return "failed(unchecked)"
 }
@@ -397,6 +403,7 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 				if a, _ := st.Effective(); a != nil {
 					if rec, err := provstore.Decode(a.Record); err == nil {
 						f.member = rec.State == provstore.Member
+						f.silent = a.EMCON
 					}
 				}
 				f.meshUp = exec.Command("sh", "-c", ". /usr/lib/batman/meshjoin.sh && meshjoin_radio_up").Run() == nil

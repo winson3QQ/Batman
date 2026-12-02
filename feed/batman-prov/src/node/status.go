@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"batman-prov/cbor"
+	"batman-prov/provstore"
 )
 
 const (
@@ -296,14 +297,23 @@ func (n *Node) statusGet(a cbor.Map, now time.Time, conn *bucket) (cbor.Map, *Er
 	if !ok {
 		return nil, fail(ESchema, "status.get: key 1 (full) must be a bool")
 	}
-	rec, err := n.loadOverlayRO()
-	if err != nil || rec == nil {
+	var rec *provstore.Record
+	var err error
+	if n.r != nil && n.r.Store != nil { // R: the record is R's (SL-3 §8)
+		var e *Error
+		if rec, e = n.rRecord(); e != nil {
+			return nil, e
+		}
+	} else if rec, err = n.loadOverlayRO(); err != nil || rec == nil {
 		return nil, fail(EUnsupported, "no usable provisioning record (%v)", err)
 	}
 	if full && n.settings != nil {
 		n.settings.touch()
 	}
 	m := n.status.get(rec.State, full)
+	if n.r != nil && n.r.Store != nil {
+		m = append(m, n.sl3Status(full)...)
+	}
 	if n.peers != nil { // 254-app-team-status §4.1: keys 8 / 9 for the owner and a member alike
 		inNet, netID := recNet(rec)
 		m = append(m, n.peers.keys(n.now(), inNet, netID)...)

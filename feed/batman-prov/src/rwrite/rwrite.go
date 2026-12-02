@@ -69,6 +69,7 @@ type Change struct {
 	Mutate     func(a *rstore.Auth, c *rstore.Cfg) (*rstore.Auth, *rstore.Cfg, error) // on copies of the effective state
 	Plan       func(a *rstore.Auth, c *rstore.Cfg) error                              // C4 (nil: none)
 	Identity   string                                                                 // the claim: /v2/identity/node_id when absent
+	Delay      time.Duration                                                          // the reboot's delay (0: Env.RebootDelay); network.switch: 20 s
 }
 
 // Reply of a committed change.
@@ -116,7 +117,7 @@ func Open(env Env) (*Store, error) {
 	s.readUnpersisted()
 	if s.waitingReboot() {
 		env.Logf("rwrite: this boot committed a change that has not rebooted yet: rebooting again")
-		s.schedule(s.a.LastOp.Op)
+		s.schedule(s.a.LastOp.Op, env.RebootDelay) // the reply left long ago: the store delay, not the change own
 	}
 	return s, nil
 }
@@ -248,12 +249,16 @@ func (s *Store) Apply(ch Change) (Reply, error) {
 		return Reply{}, err
 	}
 	s.clearUnpersisted() // C2: their closes are in this generation
+	delay := s.env.RebootDelay
+	if ch.Delay > 0 {
+		delay = ch.Delay
+	}
 	if ch.Reboot {
-		s.schedule(ch.Op)
+		s.schedule(ch.Op, delay)
 	}
 	rep := Reply{Gen: g, Reboot: ch.Reboot}
 	if ch.Reboot {
-		rep.RebootIn = s.env.RebootDelay
+		rep.RebootIn = delay
 	}
 	return rep, nil
 }
@@ -364,13 +369,13 @@ func (s *Store) Close(cl Close, runtime func() error) (bool, error) {
 // schedule: C6 — reboot; on an error retry once after 10 s; a reboot that returns but leaves us running for 60 s
 // failed too (I10). A failure is last_op failed(reboot) and clears the wait (the change is in R; any later boot
 // applies it).
-func (s *Store) schedule(op []byte) {
+func (s *Store) schedule(op []byte, delay time.Duration) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		if s.env.RebootDelay > 0 {
+		if delay > 0 {
 			select {
-			case <-s.env.After(s.env.RebootDelay):
+			case <-s.env.After(delay):
 			case <-s.stop:
 				return
 			}

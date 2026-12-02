@@ -132,7 +132,10 @@ func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Ma
 		return nil, e
 	}
 	if verb == "net.apply" && typ == "network/update" {
-		return nil, fail(EState, "#255: network/update goes through the two-step key change (not on R yet)")
+		return n.netUpdateR(rec, body) // version chain, no owner-op: stores a pending (§6 point 1)
+	}
+	if verb == "net.apply" && typ == "network/switch" {
+		return n.netSwitchR(rec, body) // signed by the pending's admins (§6 point 2)
 	}
 	if typ != ownerOpType[verb] {
 		return nil, fail(EForbidden, "envelope type %q for %s", typ, verb)
@@ -196,6 +199,12 @@ func openReply(op []byte, rep rwrite.Reply, kv ...any) cbor.Map {
 // reboot commits an open that takes effect at the next boot (§5 step 1); C9 first.
 func (n *Node) reboot(kind string, op, signer []byte, check func() *Error,
 	mut func(a *rstore.Auth, c *rstore.Cfg, rec *provstore.Record) error) (rwrite.Reply, *Error) {
+	return n.rebootAfter(kind, op, signer, 0, check, mut)
+}
+
+// rebootAfter: reboot with the change's own delay (0: the store's).
+func (n *Node) rebootAfter(kind string, op, signer []byte, delay time.Duration, check func() *Error,
+	mut func(a *rstore.Auth, c *rstore.Cfg, rec *provstore.Record) error) (rwrite.Reply, *Error) {
 	if rep, ok := n.r.Store.Dup(kind, op); ok {
 		n.Log("%s: the same request already waits for its reboot (C9)", kind)
 		return rep, nil
@@ -207,7 +216,7 @@ func (n *Node) reboot(kind string, op, signer []byte, check func() *Error,
 		return rwrite.Reply{}, e
 	}
 	rep, err := n.r.Store.Apply(rwrite.Change{Kind: kind, Op: op, SignerHash: signer, Reboot: true, Plan: n.r.Plan,
-		Mutate: recMutate(mut)})
+		Delay: delay, Mutate: recMutate(mut)})
 	if err != nil {
 		return rwrite.Reply{}, rErr(err)
 	}

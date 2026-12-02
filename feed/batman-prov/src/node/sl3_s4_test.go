@@ -263,8 +263,8 @@ func TestS4JoinWhileMemberAndUpdateNotYet(t *testing.T) {
 	if c, _ := r.op("net.apply", "network/join", joinBody(r.v1Net()), r.owner); c != EStaleVersion {
 		t.Fatalf("join while a member: %d", c)
 	}
-	if c := r.applyUpdateBody(cbor.M(1, []any{})); c != EState { // S5
-		t.Fatalf("network/update on R before S5: %d", c)
+	if c := r.applyUpdateBody(cbor.M(1, []any{})); c != EBadObject { // S5: network/update is on R (an empty chain)
+		t.Fatalf("network/update on R, empty chain: %d", c)
 	}
 	noV1S4(t, r)
 }
