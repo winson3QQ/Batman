@@ -276,6 +276,44 @@ func (s *Store) Dup(kind string, op []byte) (Reply, bool) {
 	return Reply{}, false
 }
 
+// Pending: closes are held in unpersisted.cbor (C3) — not in R yet.
+func (s *Store) Pending() bool {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return false
+	}
+	defer unlock()
+	return len(s.unp) > 0
+}
+
+// Flush is C2 for a retried close that has nothing new to do: the closes held unpersisted are committed now when p5
+// can be written. It reports whether R has them (true when nothing was held).
+func (s *Store) Flush() (bool, error) {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	if s.env.Trial() {
+		return false, ErrBusy
+	}
+	if len(s.unp) == 0 || s.a == nil {
+		return true, nil
+	}
+	un, err := s.env.MountRW()
+	if err != nil {
+		return false, nil
+	}
+	defer un()
+	a, c := s.effective(s.unp)
+	if _, err := s.commit(a, c); err != nil {
+		s.env.Logf("rwrite: unpersisted closes not committed (%v)", err)
+		return false, nil
+	}
+	s.clearUnpersisted()
+	return true, nil
+}
+
 // Busy is C7 for an open: an OTA trial, OTA armed, or a change waiting for its reboot — asked before the caller's own
 // state checks, so a request that only has to wait is told to retry rather than refused for a state not yet applied.
 func (s *Store) Busy() bool {

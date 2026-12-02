@@ -550,9 +550,13 @@ func TestS4Owners(t *testing.T) {
 	}
 	s.ro = false
 	s.reopen(t, r)
+	// the retry (after a respawn, p5 writable): writes the held removal (found on 47ee: it used to be refused)
 	c, res = r.op("owner.remove", "owner/remove", cbor.M(1, kid[:]), r.owner)
-	if c != EForbidden { // already removed (effective state)
-		t.Fatalf("second removal of the same owner: %d %v", c, res)
+	if c != OK || val(res, 7) != true {
+		t.Fatalf("retried removal of the same owner: %d %v", c, res)
+	}
+	if _, _, _, rec := s.head(t); len(rec.Owners) != 1 {
+		t.Fatalf("R after the retry: %d owners", len(rec.Owners))
 	}
 	// with p5 writable: add again, remove → committed, advertising key rotated, root sessions ended
 	se, _ = proto.SignES256(k2, append([]byte(proto.LabelOwnerEnc), pub(e2)...))

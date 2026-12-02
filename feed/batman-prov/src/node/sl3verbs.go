@@ -390,6 +390,9 @@ func (n *Node) sshKeysR(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error)
 			added = append(added, l)
 		}
 	}
+	if len(removed) == 0 && len(added) == 0 { // nothing new: a retry after persisted=false writes the held closes
+		return n.flushR()
+	}
 	persisted := true
 	if len(removed) > 0 {
 		arg, err := cbor.Encode(removed)
@@ -501,6 +504,9 @@ func (n *Node) claimReplayR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error
 
 func (n *Node) leaveR(rec *provstore.Record) (cbor.Map, *Error) {
 	if rec.State != provstore.Member {
+		if n.r.Store.Pending() { // left already, not in R yet (C3): the retry writes it
+			return n.flushR()
+		}
 		return nil, fail(EForbidden, "not a member")
 	}
 	persisted, err := n.closeR(rwrite.Close{Kind: "leave"}, false)
@@ -532,6 +538,9 @@ func (n *Node) ownerRemoveR(rec *provstore.Record, body cbor.Map) (cbor.Map, *Er
 		}
 	}
 	if !found {
+		if n.r.Store.Pending() { // removed already, not in R yet (C3): the retry writes it
+			return n.flushR()
+		}
 		return nil, fail(EForbidden, "no such owner")
 	}
 	if len(rec.Owners) == 1 {
@@ -579,6 +588,16 @@ func (n *Node) silenceEnterR() (cbor.Map, *Error) {
 		time.AfterFunc(silenceAfterReply, down)
 	}
 	return cbor.M(7, persisted), nil
+}
+
+// flushR: a retried close with nothing new to do (found on 47ee, build 52: it answered persisted=true while R still
+// held the removed key) — the held closes are committed now if p5 can be written; the reply says whether R has them.
+func (n *Node) flushR() (cbor.Map, *Error) {
+	p, err := n.r.Store.Flush()
+	if err != nil {
+		return nil, rErr(err)
+	}
+	return cbor.M(7, p), nil
 }
 
 // lastKnown: baseline §9 — p6 last_known_state follows R.
