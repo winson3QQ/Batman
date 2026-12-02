@@ -90,7 +90,7 @@
 ## 6. 擁有權
 | 規格 | 測項 | 狀態 |
 |---|---|---|
-| 只有 helper 掛 p5、寫 R | **N39** | 缺 |
+| 只有 helper 掛 p5、寫 R | **N39** | 離線 ✅ `tests/sl3/rootfs-lint-255.sh`（只有 helper 以讀寫掛 p5；唯讀掛 p5 只限 95 / chanfix 的 v1.6 分支；沒有 batman-config-save；Go 的 Mount 只在 helper 的 R 掛載與 converge 的唯讀掛載；寫 shadow 的程式清單），負向對照 0469e4f FAIL；真機見 §9 S7 列 |
 | converge 是承載鍵最終寫入者 | N5、N22 | H、新；真機 build 46（47ee，2026-12-01） `bchk_sl_drift_255` 6/6；root 欄位被清空後重開寫回 `!` |
 | 上鎖節點的無線秘密只有 converge 寫 | 同上兩列；`TestUCILockedRemovesEverySecret` | 新 |
 | `prov-state` 第 3 欄只有 helper 在認領 / 提交後寫；99zz 的對帳照抄、沒有行不建立（f7 拿掉，2026-12-01） | `TestProvStateWitnessKeptByV1Writers`、`TestWriteProvStateFieldThreeOwner`、`tests/prov-p2/99zz-witness-255.sh`（#456）；真機 N21 | 新 |
@@ -183,14 +183,21 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 重送（pending 中）：C9 | N62 / 未授權的重送不得拿到狀態；授權的只排一次重開 | 離線 ✅ `TestS4JoinResendC9`、`TestC9DedupePendingChange`；⚠️ 真機做不到：測試工具每次重新加密 net_secrets，同一請求的 body 不同 |
 | 重設密碼兩次：不去重 | N60 | 離線 ✅ `TestS4RootResetTwice`；✅ 真機 47ee build 53：兩次 → R gen +2，shadow 都等於最新密碼的雜湊 |
 | SSH 連線：全部 root 連線結束 | N63 / 非 root `logger` 偽造 → 該 pid 不被 kill | 離線 ✅ `TestEndRootSessions`；✅ 真機 47ee build 53：重設密碼 / 移除公鑰結束開著的 root 連線，dropbear 主程序不動；uid 471 寫的假登入日誌不結束任何連線 |
-| openmanetd 改密碼：拒絕 | N64 | 新 |
+| openmanetd 改密碼：拒絕 | N64 | 離線 ✅ rootfs lint L4（`/usr/sbin/chpasswd` 存在且拒絕），負向對照 0469e4f FAIL（沒有 chpasswd → openmanetd 改用 `passwd`）；⚠️ 回的是 HTTP 500，不是設計寫的 FailedPrecondition（`255-sl3-write-side.md` §11 S7）；真機需要 openmanetd 登入，見 S9 |
 | 維護模式：§10 | N65 / 非維護模式 prepare → 拒絕；只有 provd 上傳、沒有擁有者請求 25 h → 結束；`power-ok` 不過 → 拒絕；移除開啟者 → 結束 | 離線 ✅ `TestS6Enter`、`TestS6EnterRefused`、`TestS6OTAVerbsOnlyInMaintenance`、`TestS6Timer`、`TestS6OpenerRemoved`、`TestS6EndStopsTheUpdate`、`TestS6RundirFile`、`TestS6Status`、`TestSL3MaintForwarded`（突變 29 個全抓到）；✅ 真機 47ee（S6 映像 7924c44）：非維護模式 prepare / apply / bulk.open → 24/26、update.check → 理由 26；`/tmp/batman-fault.undervolt` → enter 24/27；enter → left 86400、RUNDIR maint 0600、helper 重啟仍在；靜默中 → enter 24/28、ota-gate 拒；寫槽 50% 時 exit → worker 取消（rc 125）、B 標 bad、未 arm、slot lock 釋放；120 s 測試版 helper（換檔）：bulk.open 不重設、prepare 重設、到期 → last_maint exit/timeout、precheck-node rc 19。⚠️ 移除開啟者只有離線（真機只有一把擁有者金鑰） |
 | `ota-gate` / helper 不在：fail-closed | N72 / 停 helper → batman-slot arm 拒絕 | 離線 ✅ `TestRootChannelClient`（rc 2）、`tests/sl3/ota-gate-255.sh`；✅ 真機（換檔）：停 helper → precheck-node rc 19「the helper is not reachable」；root socket 0600、uid 471 讀不到 RUNDIR |
-| T8：刪 lkg、gen-*、v1 `.txn` | N7 擴充 | 新 |
+| T8：刪 lkg、gen-*、v1 `.txn` | N7 擴充 | 移到 SL-6（T8 尚未實作；S7 決定 D2） |
 | 升級 / 回滾：只在維護模式；試用中不寫 R | N26 | 離線 ✅ `TestS6ApplyAuditsTheOTAReboot`、`TestS6SlotRefusals`；✅ 真機 47ee（S6 映像 7924c44）：維護模式中 check → bulk.open → provd 上傳 → prepare（35 s 寫完）→ apply → last_maint exit/ota-reboot → B 試用：維護模式已關、enter / silence.enter → 7、prepare → 26、precheck-node rc 10、R 不變；A 試用同（root sysupgrade 安裝） |
 | 降版到無 SL-3：舊映像讀 schema 2 → `ErrSchemaTooNew` → F5 太新 → 基準 §11（`tryboot-other`）；bench only | N17 | 新 |
 | 依賴重啟（helper、provd、joinwatch、batpower）：helper respawn：磁碟 HEAD ＋ `unpersisted.cbor` ＋ `last_op`；provd 只轉送；joinwatch 掛 → 不回報 isolated；batpower 依 `power-ok` | N19、N50、N52 | 新 |
 | 平台：Pi 4 / CM4；Pi 3 不支援 | — | 新 |
+| S7 沒有 R 時不改狀態（v1 路徑拿掉） | N73 | 離線 ✅ `TestS7NoRNoStateChange`；負向對照 0469e4f：v1 dispatch 把節點認領掉（code 0） |
+| S7 halow-setkey 要求持久化的寫入拒絕；`--no-persist` 只即時 | N74 | 離線 ✅ `tests/prov-p1/setkey-checkonly-txn.sh`、`setkey-forget-lock.sh`；負向對照 0469e4f FAIL（persist: saved） |
+| S7 新卡（p5 只有 R、沒有 `.seeded`）的 OTA 不被 v1 檢查擋 | N75 | 離線 ✅ `tests/sl3/slot-no-seeded-255.sh`（root）、`batman-slot-stage-root.sh` 真卡 24 例；負向對照 0469e4f rc 16 |
+| S7 autocommit 等這次開機的 helper prov-state（99zz 不再先寫） | I11 / S7 | 離線 ✅ `autocommit-mesh-arm.sh` S7 兩例；負向對照 0469e4f 不等（sleeps=0） |
+| S7 檔案節點身分在 R：新卡寫一次、overlay 每次由 R 蓋回、OTA 新槽同一身分、試用槽不寫 R、R 只有 node_id 時只收相同身分 | N78 | 離線 ✅ `TestS7Identity*`（9 例）、`TestFileIdentity*`（6 例） |
+| S7 唯讀動詞讀 R（不讀 v1 overlay 紀錄） | N79 | 離線 ✅ `TestInfoOwnersAndHealthGet`、`TestReadOnlyQuota*`、provd 對真 helper 的端到端（`TestRealHelperClaimAuthReplay`：認領 → 重開 → psk_owner → auth/owner → 重新取得） |
+| S7 219 協定向量在 R 上 | — | 離線 ✅ `TestUpdateProtocolVector`（join 進 R、stale body 拒絕、body_v2 成為 pending，sae / net_root 等於向量） |
 | 實作細節 I1 疊加順序 | 實作 PR 內的測試 | 離線 ✅ `TestOverlayOrderI1`、`TestS4SSHKeys`；✅ 真機（見 N52 列；`silence.enter` 的提交也帶進了未持久的移除） |
 | 實作細節 I2 ok 的世代依據（RUNDIR r/gen） | 實作 PR 內的測試 | 新 |
 | 實作細節 I3 試算加 DryUCI | 實作 PR 內的測試 | 新 |
@@ -201,6 +208,6 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 實作細節 I8 bench root sysupgrade | 實作 PR 內的測試 | 離線 ✅ `tests/sl3/ota-gate-255.sh`（stage 2 讀 stage 1 的 ok / override，≤ 600 s）；✅ 真機：無維護模式、無 override → sysupgrade rc 1「REFUSING … not in maintenance mode」；bench override → stage 1 寫 override、stage 2 照過（f1d121c 修：ramfs 沒有 /rom）。⚠️ 正式 rom 只離線（47ee 是 bench rom） |
 | 實作細節 I9 unpersisted 格式 | 實作 PR 內的測試 | 新 |
 | 實作細節 I10 重開失敗的偵測 | 實作 PR 內的測試 | 新 |
-| 實作細節 I11 prov-state 第 3 欄 | 實作 PR 內的測試 | 新 |
+| 實作細節 I11 prov-state 第 3 欄 | 實作 PR 內的測試 | 離線 ✅ `TestProvStateWitnessKeptByTheBootWriter`（S7：開機寫入者只剩 helper 依 R 寫第 4、6 欄，第 3 欄保留、不新建）、`TestProvStateFromR` |
 | 實作細節 I12 經 AP 的關先回覆 | 實作 PR 內的測試 | 離線 ✅ `TestS4SilenceEnter`；✅ 真機 helper socket 路徑：回覆先到、約 3 s 後電台關、60 s 後仍關、重開後 S11 維持關、`silence.exit` → 重開 → 電台回來、回報 ok；❌ 手機經本機 AP 送出未測（需手機） |
 | 實作細節 I13 上機：openmanetd、BLE、mesh 重新加入時間、診斷包存取 | 實作 PR 內的測試 | 新 |

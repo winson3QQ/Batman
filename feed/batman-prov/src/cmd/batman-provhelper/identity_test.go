@@ -243,6 +243,15 @@ func TestS7IdentityIncompleteSetRefused(t *testing.T) {
 	if err := ensureIdentity(r.deps()); err == nil || r.generated != 1 {
 		t.Fatalf("incomplete set: err %v, generated %d", err, r.generated)
 	}
+	// an incomplete set on a factory HEAD without node_id (a cut write of a new card's first boot cannot leave this:
+	// the set is one rename) is not "a new card": nothing is generated, nothing written
+	r2 := newIDRig(t)
+	r2.head("factory 0")
+	os.MkdirAll(filepath.Join(r2.root, "v2", "identity", "file"), 0o700)
+	os.WriteFile(filepath.Join(r2.root, "v2", "identity", "file", "node.key"), []byte("x"), 0o600)
+	if err := ensureIdentity(r2.deps()); err == nil || r2.generated != 0 || r2.rwMounts != 0 {
+		t.Fatalf("incomplete set, no node_id: err %v, generated %d, rw %d", err, r2.generated, r2.rwMounts)
+	}
 }
 
 // the whole thing runs under helper.flock

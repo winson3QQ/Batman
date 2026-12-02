@@ -5,13 +5,14 @@
 # its fixed paths are pointed at a sandbox — DISK -> the loop device, /boot -> the card's p1, /proc/cmdline and
 # /proc/device-tree -> sandbox files (active slot A, SoC bcm2711), /usr/lib/batman, /opt/batdata and the run dir
 # /tmp/run/batman -> sandbox
-# copies. Nothing is stubbed: vcmailbox / vcgencmd / batman-config-save are absent on this host, and batman-slot
-# itself takes its stage-2 path there: the tryboot disarm warns and returns, and the freshness gate reads the stage-1
-# verdict, which this test writes as stage 1 would (skip:unseeded / fresh) — the --check itself is NOT exercised here
-# (chain 1 7.2 on a node covers them). dd / mount / sysfs act on the loop device only.
-# Branches: L44 (unseeded + unclaimed record), seeded, allow-unseeded override, claimed + unseeded (must die); then
-# prov-unit-gate's matrix (18 cases). Negative controls: tests/prov-p1/gate-negatives.sh.
-# Negative control: a batman-slot whose L44 note goes to stdout (4ebfd6f / 1.5.14-wsl.2) FAILs the L44 branch.
+# copies. Nothing is stubbed: vcmailbox / vcgencmd are absent on this host, and batman-slot itself takes its stage-2
+# path there: the tryboot disarm warns and returns, and ota-gate reads the stage-1 answer this test writes ("ok").
+# dd / mount / sysfs act on the loop device only.
+# #255 SL-3 S7 (N75): batman-slot no longer judges p5 at all — the #202 .seeded interlock, its L44 exception and the v1
+# freshness gate are gone (a #255 card's p5 holds only R, so they refused every OTA on a new card; ota-gate is the
+# gate). So every p5 below is ALLOWED and stdout is exactly the target device: a p5 with only R (the #255 card), the
+# v1.6 contents (seeded / unseeded + unclaimed / unseeded + claimed), and the former prov-unit-gate matrix (18 cases).
+# Negative control: 0469e4f's batman-slot refuses the R-only p5 (rc 16 "not seeded") and the unseeded matrix cases.
 # Root (losetup, mkfs, mount); needs gdisk, dosfstools, squashfs-tools, parted, e2fsprogs. Zero cases -> FAIL.
 set -u
 BS=$(readlink -f "${1:?usage: $0 <batman-slot> <prov-lock.sh>}"); LIB=$(readlink -f "${2:?}")
@@ -52,9 +53,10 @@ P=$T/payload; mkdir -p "$P/boot"; for f in start4.elf fixup4.dat kernel8.img bcm
 ( cd "$P" && sha256sum boot/* > SHA256SUMS && echo "$(sha256sum < "$T/src/p2-rootfs-squashfs.img" | cut -c1-64)  root.squashfs" >> SHA256SUMS )
 printf 'board=ekh-bcm2711\nversion=test\nsize=%s\n' "$(wc -c < "$T/src/p2-rootfs-squashfs.img")" > "$P/metadata"
 
-# p5 <unseeded-unclaimed|seeded|empty|unseeded-claimed>
+# p5 <r-only|unseeded-unclaimed|seeded|empty|unseeded-claimed>
 p5(){ mkfs.ext4 -q -F -L batconfig "${LOOP}p5" && mount "${LOOP}p5" "$T/p5" || return 1
 	case "$1" in
+		r-only) mkdir -p "$T/p5/v2"; printf 'batman-r 1\nfactory 0\nsum 0000000000000000\n' > "$T/p5/v2/HEAD" ;;
 		seeded) : > "$T/p5/.seeded" ;;
 		unseeded-unclaimed|unseeded-claimed) s=${1#unseeded-}; printf 'cbor-%s' "$s" > "$T/p5/prov.cbor"
 			echo "v=1 state=$s gen=2 sha=$(sha256sum < "$T/p5/prov.cbor" | cut -c1-64)" > "$T/p5/prov.meta" ;;
@@ -72,17 +74,15 @@ expect(){ cases=$((cases + 1)); if eval "$2"; then ok "$1"; else no "$1 — rc=$
 # shellcheck disable=SC2034  # read inside the eval'd conditions
 TGT=${LOOP}p4   # active A -> target B's root
 
-p5 unseeded-unclaimed || { echo "FAIL p5 setup"; exit 1; }; verdict skip:unseeded; run
-expect "L44 (unseeded + unclaimed): rc 0, stdout is exactly the target device" '[ "$RC" = 0 ] && [ "$(lines)" = 1 ] && [ "$(cat "$T/out")" = "$TGT" ]'
-expect "L44: the note is on stderr" 'grep -q "holds an unclaimed provisioning record — allowed (#254 L44)" "$T/err"'
-p5 seeded; verdict fresh; run
-expect "seeded p5: rc 0, stdout is exactly the target device, no L44 note" '[ "$RC" = 0 ] && [ "$(lines)" = 1 ] && [ "$(cat "$T/out")" = "$TGT" ] && ! grep -q "L44" "$T/err"'
-p5 empty; verdict skip:unseeded; run BATMAN_ALLOW_UNSEEDED=1
-expect "allow-unseeded override: rc 0, stdout is exactly the target device" '[ "$RC" = 0 ] && [ "$(lines)" = 1 ] && [ "$(cat "$T/out")" = "$TGT" ]'
-p5 unseeded-claimed; verdict skip:unseeded; run
-expect "claimed + unseeded: refused (rc != 0), nothing on stdout, 'not seeded' on stderr" '[ "$RC" != 0 ] && [ "$(lines)" = 0 ] && grep -q "is not seeded" "$T/err"'
-# ---- prov-unit-gate (254-p1-impl §5.1): .seeded {0,1} x prov.meta {valid, malformed, sha wrong} x state {unclaimed,
-# claimed, member}. Allowed iff seeded, or the record is valid AND unclaimed (L44); every other unseeded p5 is refused.
+p5 r-only || { echo "FAIL p5 setup"; exit 1; }; verdict -; run
+expect "N75 a #255 p5 (only R, no .seeded): rc 0, stdout is exactly the target device" '[ "$RC" = 0 ] && [ "$(lines)" = 1 ] && [ "$(cat "$T/out")" = "$TGT" ]'
+expect "N75 no p5 judgement on stderr (not seeded / stale / L44)" '! grep -qE "not seeded|STALE|L44|freshness" "$T/err"'
+for c in unseeded-unclaimed seeded empty unseeded-claimed; do
+	p5 $c || { no "p5 setup $c"; continue; }; verdict -; run
+	expect "v1.6 p5 ($c): rc 0, stdout is exactly the target device" '[ "$RC" = 0 ] && [ "$(lines)" = 1 ] && [ "$(cat "$T/out")" = "$TGT" ]'
+done
+# ---- the former prov-unit-gate matrix (254-p1-impl §5.1): .seeded {0,1} x prov.meta {valid, malformed, sha wrong} x
+# state {unclaimed, claimed, member} — #255 S7: every one allowed (batman-slot does not read p5)
 pm(){	# <seeded 0|1> <ok|bad|badsha> <state>
 	mkfs.ext4 -q -F -L batconfig "${LOOP}p5" && mount "${LOOP}p5" "$T/p5" || return 1
 	[ "$1" = 1 ] && : > "$T/p5/.seeded"
@@ -91,11 +91,7 @@ pm(){	# <seeded 0|1> <ok|bad|badsha> <state>
 	umount "$T/p5"; }
 for sd in 0 1; do for mk in ok bad badsha; do for st in unclaimed claimed member; do
 	pm $sd $mk $st || { no "gate p5 setup"; continue; }
-	if [ $sd = 1 ]; then verdict fresh; else verdict skip:unseeded; fi; run
-	if [ $sd = 1 ] || { [ $mk = ok ] && [ $st = unclaimed ]; }; then
-		expect "gate seeded=$sd meta=$mk state=$st: allowed" '[ "$RC" = 0 ] && [ "$(lines)" = 1 ] && [ "$(cat "$T/out")" = "$TGT" ]'
-	else
-		expect "gate seeded=$sd meta=$mk state=$st: refused" '[ "$RC" != 0 ] && [ "$(lines)" = 0 ] && grep -q "is not seeded" "$T/err"'
-	fi
+	verdict -; run
+	expect "gate seeded=$sd meta=$mk state=$st: allowed" '[ "$RC" = 0 ] && [ "$(lines)" = 1 ] && [ "$(cat "$T/out")" = "$TGT" ]'
 done; done; done
 echo "BATMAN-SLOT-STAGE-ROOT cases=$cases fails=$fails"; [ "$cases" -gt 0 ] && [ "$fails" = 0 ]

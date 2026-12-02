@@ -32,7 +32,7 @@ mkcopy() {   # $1 = uid the copy sees, $2 = output
 	sed -e "s#/usr/lib/batman/rundir.sh#$ST/rundir.sh#g" -e "s#^MARK=/etc/halow-keyguard.blocked#MARK=$ST/mark#" \
 		-e "s#^WSETTLE=/usr/lib/batman/wireless-settle.sh#WSETTLE=$WS#" -e "s#^IEEE80211=/sys/class/ieee80211; NETCLASS=/sys/class/net; PROC=/proc; S1G_EXE=/usr/sbin/wpa_supplicant_s1g; S1G_UID=0#IEEE80211=$ST/sys/ieee80211; NETCLASS=$ST/sys/net; PROC=/proc; S1G_EXE=$SLEEPX; S1G_UID=$(id -u)#" \
 		-e "s#^SETTLE_WAIT=30#SETTLE_WAIT=3#" -e "s#^READBACK_WAIT=60#READBACK_WAIT=4#" \
-		-e "s#^REGDB=/usr/share/morse-regdb/channels.csv#REGDB=$ST/channels.csv#" -e "s#^PROVTXN=/etc/batman-prov/.txn#PROVTXN=$TXNF#" \
+		-e "s#^REGDB=/usr/share/morse-regdb/channels.csv#REGDB=$ST/channels.csv#" \
 		-e "s#^LOCKWAIT=90#LOCKWAIT=2#" -e "s#^FORGET_WAIT=30#FORGET_WAIT=2#" -e "s/\$(id -u)/\$(echo $1)/g" \
 		-e "s#-b /dev/mmcblk0p5#-e $ST/p5#" "$SK" > "$2"
 }
@@ -103,48 +103,30 @@ for a in "--forget-mesh" "--status" "--no-persist --mesh-id x1" "--ap apkey12345
 	if [ "$rc" = 2 ] && untouched && ! echo "$out" | grep -q 'would be accepted'; then ok "$d"; else no "$d"; fi
 done
 
-# ---- an operator's write while .txn exists -----------------------------------------------------------------------------
-reset; printf 'abc 1 2 network/join\nprev - - -\n' > "$TXNF"; touch "$ST/p5"
+# ---- #255 SL-3 S7 (N74): nothing is persisted to p5 — a write that asks to be persisted is refused --------------------
+# (v1.6's .txn refusal went with the wireless transaction: there is no .txn on R)
+reset; touch "$ST/p5"
 out=$(printf 'operkey123\n' | run --mesh - 2>&1); rc=$?
-d=".txn + operator --mesh: rc 2 ($rc), says 'unfinished network change', nothing changed :: $(echo "$out" | tail -1 | cut -c1-90)"
-if [ "$rc" = 2 ] && echo "$out" | grep -q 'an unfinished network change — let the helper finish it' && untouched; then ok "$d"; else no "$d"; fi
+d="operator --mesh (persist asked): rc 2 ($rc), says the settings live in R, nothing changed, no config-save :: $(echo "$out" | tail -1 | cut -c1-90)"
+if [ "$rc" = 2 ] && echo "$out" | grep -q 'keeps its settings in R' && untouched && [ ! -s "$ST/cfgsave.log" ]; then ok "$d"; else no "$d"; fi
 out=$(run --forget-mesh 2>&1); rc=$?
-d=".txn + operator --forget-mesh: rc 2 ($rc), nothing changed"
-if [ "$rc" = 2 ] && untouched; then ok "$d"; else no "$d"; fi
-rm -f "$TXNF"; ln -s "$ST/nowhere" "$TXNF"
-out=$(printf 'operkey123\n' | run --mesh - 2>&1); rc=$?
-d=".txn as a dangling symlink + operator: rc 2 ($rc), nothing changed"
+d="operator --forget-mesh (persist asked): rc 2 ($rc), nothing changed"
 if [ "$rc" = 2 ] && untouched; then ok "$d"; else no "$d"; fi
 out=$(run --status 2>&1); rc=$?
-d=".txn + --status: rc 0 ($rc)"
+d="--status: rc 0 ($rc)"
 if [ "$rc" = 0 ]; then ok "$d"; else no "$d"; fi
 out=$(printf 'operkey123\n' | run --check-only --mesh - 2>&1); rc=$?
-d=".txn + --check-only: rc 0 ($rc)"
+d="--check-only: rc 0 ($rc)"
 if [ "$rc" = 0 ]; then ok "$d"; else no "$d"; fi
-out=$(printf 'helperkey12\n' | run --mesh - --no-persist 2>&1); rc=$?
-d=".txn + the helper (--no-persist): rc 0 ($rc), one commit"
-if [ "$rc" = 0 ] && [ "$(commits)" = 1 ] && [ "$(committed_get wireless.default_radio1.key)" = helperkey12 ]; then ok "$d"; else no "$d"; fi
-reset; touch "$ST/p5"
-out=$(printf 'operkey123\n' | run --mesh - 2>&1); rc=$?
-d="control: no .txn + operator --mesh: rc 0 ($rc), persisted"
-if [ "$rc" = 0 ] && [ "$(cat "$ST/cfgsave.log")" = --save ]; then ok "$d"; else no "$d"; fi
-
-# code review 2 (B m8): the .txn check runs while HOLDING the lock — a helper change that starts while the operator's
-# setkey waits for the lock is seen (HEAD checked before the lock -> committed over it)
-reset; touch "$ST/p5"
-flock -o "$LOCKF" sleep 1.2 & hp=$!; sleep 0.2
-( printf 'operkey123\n' | run --mesh - > "$T/w.out" 2>&1; echo $? > "$T/w.rc" ) & wp=$!
-sleep 0.4; printf 'abc 1 2 network/join\nprev - - -\n' > "$TXNF"
-wait "$wp"; wait "$hp" 2>/dev/null
-d=".txn created while the operator waited for the lock: rc 2 ($(cat "$T/w.rc")), nothing changed :: $(tail -1 "$T/w.out" | cut -c1-80)"
-if [ "$(cat "$T/w.rc")" = 2 ] && grep -q 'an unfinished network change' "$T/w.out" && untouched; then ok "$d"; else no "$d"; fi
-rm -f "$TXNF"
+out=$(printf 'livekey1234\n' | run --mesh - --no-persist 2>&1); rc=$?
+d="--no-persist (live only): rc 0 ($rc), one commit, 'persist: skipped', no config-save"
+if [ "$rc" = 0 ] && [ "$(commits)" = 1 ] && [ "$(committed_get wireless.default_radio1.key)" = livekey1234 ] && echo "$out" | grep -q 'persist: skipped' && [ ! -s "$ST/cfgsave.log" ]; then ok "$d"; else no "$d"; fi
 
 # code review 2 (B m6): the lock fd 9 is not inherited by the verify loops' / persist's external commands
-reset; touch "$ST/p5"; : > "$ST/fd9.log"
-out=$(run --forget-mesh 2>&1); rc=$?
-d="forget + persist: rc 0 ($rc); iw / ubus / jsonfilter / config-save ran without fd 9 [$(sort -u "$ST/fd9.log" | tr '\n' ' ')]"
-if [ "$rc" = 0 ] && grep -q '^iw ' "$ST/fd9.log" && grep -q '^ubus ' "$ST/fd9.log" && grep -q '^batman-config-save ' "$ST/fd9.log" && ! grep -q 'fd9=open' "$ST/fd9.log"; then ok "$d"; else no "$d"; fi
+reset; : > "$ST/fd9.log"
+out=$(run --forget-mesh --no-persist 2>&1); rc=$?
+d="forget: rc 0 ($rc); iw / ubus ran without fd 9 [$(sort -u "$ST/fd9.log" | tr '\n' ' ')]"
+if [ "$rc" = 0 ] && grep -q '^iw ' "$ST/fd9.log" && grep -q '^ubus ' "$ST/fd9.log" && ! grep -q 'fd9=open' "$ST/fd9.log"; then ok "$d"; else no "$d"; fi
 reset; : > "$ST/fd9.log"; echo 922000 > "$ST/morse.khz"
 out=$(printf 'chankey123\n' | run --mesh - --channel 40 --no-persist 2>&1); rc=$?
 d="--channel: rc 0 ($rc); morse_cli / iw ran without fd 9 [$(sort -u "$ST/fd9.log" | tr '\n' ' ')]"

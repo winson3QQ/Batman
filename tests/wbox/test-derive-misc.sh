@@ -82,7 +82,7 @@ want "an output with a CR byte" "CR byte" derive_misc "$BASE" "$T/fx/crlf.patch"
 mkdir -p "$T/wt" && git -C "$T/wt" init -q
 want "a work dir inside a git work tree" "inside a git work tree" env TMPDIR="$T/wt" bash -c '. "$1"; derive_misc "$2" "$3" "$4"' _ "$R/scripts/lib/wbox-derive.sh" "$BASE" "$R/tests/wbox/misc-l38.patch" "$T/fx/o2"
 # (3) a patch that does not fit (an older V: the L38 wait loop reads differently)
-sed 's/^while \[ "\${pr%% \*}" = 99zz \] && \[ "\$i" -lt 60 \]/while [ "${pr%% *}" = 99zz ] \&\& [ "$i" -lt 30 ]/' "$BASE" > "$T/fx/old-ac"
+sed 's/ \&\& \[ "\$i" -lt 60 \]; do sleep 1; i=/ \&\& [ "$i" -lt 30 ]; do sleep 1; i=/' "$BASE" > "$T/fx/old-ac"
 cmp -s "$BASE" "$T/fx/old-ac" && tbad "fixture: old-ac equals the base"
 want "a patch that does not fit the base" "apply --check rc" derive_misc "$T/fx/old-ac" "$R/tests/wbox/misc-l38.patch" "$T/fx/o3"
 # (4) zero misc rows

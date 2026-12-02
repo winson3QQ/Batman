@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: busybox for the ash runs, squashfs-tools for card-wbox
         run: sudo apt-get update -qq && sudo apt-get install -y -qq busybox squashfs-tools
-      - name: "#254 P1 stub tests (no root): decider / init hook, autocommit prov case, 99zz mesh_expect, batman-slot release"
+      - name: "#254 P1 stub tests (no root): decider / init hook, autocommit prov case, batman-slot release"
         run: |
           F=feed/batman-provision/files
           # harness lands first (#290): on a checkout whose product is pre-P1 this job is RED on purpose (P-U9: red, KNOWN #254)
@@ -140,32 +140,18 @@ jobs:
           bash tests/wbox/test-derive-misc.sh $F/usr/bin/batman-autocommit   # #254 g4 §2: host-derived misc-* mutants, each FAILs its named case
           bash tests/prov-p1/autocommit-dry.sh $F/usr/bin/batman-autocommit $F/usr/lib/batman   # #254 L96
           AD_SH="busybox sh" bash tests/prov-p1/autocommit-dry.sh $F/usr/bin/batman-autocommit $F/usr/lib/batman   # the node's shell
-          bash tests/prov-p1/99zz-mesh-expect.sh $F/etc/uci-defaults/99zz-batman-prov-state
           bash tests/prov-p1/batman-slot-addr-defer.sh $F/usr/sbin/batman-slot
           # P1b's product gate (#254 security review F1) lands after the harness (#290): red on purpose until then
           grep -q '^wbox_gate_self() {' $F/usr/sbin/batman-slot || { echo "::error::product in this checkout is pre-P1b (no wbox_gate_self in batman-slot): expected red until feat/254-p1b-seams lands (#254)"; exit 1; }
           bash tests/prov-p1/wbox-gate.sh $F/usr/sbin/batman-slot $F/usr/bin/batman-autocommit
           bash tests/prov-p1/card-wbox.sh .
-      - name: "#254 P1 loop-device tests (root): config-save identity freeze / frozen no-remount / prov-get rc 10, prov-base compare rules"
+      - name: "#254 P1 loop-device tests (root): prov-base compare rules (#255 SL-3 S7: the batman-config-save tests went with it)"
         run: |
           F=feed/batman-provision/files
-          sudo PROV_SRC=$PWD/$F bash tests/prov-p1/cfgsave-identity-freeze.sh $F/usr/bin/batman-config-save
-          sudo PROV_SRC=$PWD/$F bash tests/prov-p1/cfgsave-frozen-nomount.sh $F/usr/bin/batman-config-save
-          sudo PROV_SRC=$PWD/$F bash tests/prov-p1/cfgsave-provget-rc10.sh $F/usr/bin/batman-config-save
           sudo bash tests/prov-p1/prov-base-statecmp.sh scripts/node/prov-base-254.sh
           sudo bash tests/prov-p1/prov-base-mask.sh scripts/node/prov-base-254.sh
           sudo bash tests/prov-p1/prov-base-stateset.sh scripts/node/prov-base-254.sh
           bash tests/prov-p1/prov-base-names.sh scripts/node/prov-base-254.sh
-      # docs/design/cfgsave-stage-enospc.md: a failed write, fsync or an aborted journal is never "saved". Its own step
-      # (!cancelled()) so a runner without dm-flakey fails HERE without skipping the loop-device tests above (review B-r2
-      # MINOR-1). CFGSAVE_REQUIRE_DM=1: no dm / dm-flakey = FAIL, not a skip.
-      - name: "cfgsave stage ENOSPC / EROFS / EIO (root, loop + device-mapper incl. dm-flakey)"
-        if: ${{ !cancelled() }}
-        run: |
-          F=feed/batman-provision/files
-          sudo modprobe dm_flakey || { sudo apt-get update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" && sudo modprobe dm_flakey; } || echo "::warning::dm_flakey not loadable on $(uname -r): the test FAILs below (CFGSAVE_REQUIRE_DM=1)"
-          sudo dmsetup targets
-          sudo CFGSAVE_REQUIRE_DM=1 PROV_SRC=$PWD/$F bash tests/prov-p1/cfgsave-stage-enospc.sh $F/usr/bin/batman-config-save
       - name: "#254 P1 Go unit tests (batman-prov helper)"
         uses: actions/setup-go@v5
         with:
@@ -231,6 +217,8 @@ jobs:
             bash tests/sl2/hidepid-255.sh                 # SL-2 §9: /proc shows a user only its own processes
             bash tests/sl2/halow-status-posture-255.sh feed/batman-provision/files/usr/bin/halow-status   # SL-2 #137: posture from the #255 verdict
             bash tests/sl3/ota-gate-255.sh $F/usr/sbin/batman-slot   # SL-3 §9 / §10: an OTA only in maintenance mode (ota-gate)
+            bash tests/sl3/rootfs-lint-255.sh                        # SL-3 S7 N39 / N64: only the helper writes p5; chpasswd refuses
+            sudo bash tests/sl3/slot-no-seeded-255.sh $F/usr/sbin/batman-slot   # SL-3 S7 N75: no v1 p5 check refuses an OTA
           else
             echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
           fi
@@ -247,14 +235,6 @@ jobs:
           bash tests/prov-p1/halow-status-txn.sh $F/usr/bin/halow-status
           grep -q -- '--check-only' $F/usr/bin/halow-setkey || { echo "::error::product in this checkout predates wireless-txn v8 (no halow-setkey --check-only): expected red until feat/254-p1b-seams lands (#254)"; exit 1; }
           bash tests/prov-p1/setkey-checkonly-txn.sh $F/usr/bin/halow-setkey $F/usr/lib/batman/rundir.sh
-          grep -q 'unfinished network change' $F/usr/sbin/batman-slot || { echo "::error::batman-slot in this checkout predates wireless-txn v8 §15.3: expected red until feat/254-p1b-seams lands (#254)"; exit 1; }
-          bash tests/prov-p1/slot-p5gate-txn.sh $F/usr/sbin/batman-slot
-      - name: "#254 wireless-txn loop-device test (root): config-save --save --txn, the txn sequence re-check / none-none rule, --check rc 5 while .txn"
-        if: ${{ !cancelled() }}
-        run: |
-          F=feed/batman-provision/files
-          grep -q -- '--save \[--promote-lkg\] \[--txn' $F/usr/bin/batman-config-save || { echo "::error::batman-config-save in this checkout has no --save --txn: expected red until feat/254-p1b-seams lands (#254)"; exit 1; }
-          sudo PROV_SRC=$PWD/$F bash tests/prov-p1/cfgsave-txn-save.sh $F/usr/bin/batman-config-save
       # #254 S5 (254-p3-impl §3.7–3.8) lands harness-first (#290): on a product before S5 this step is RED on purpose
       # (KNOWN #254). `!cancelled()` so an earlier red step never hides its result, and each sub-test runs whatever the
       # one before it did (rc is accumulated) so every failure shows, not only the first.
@@ -282,9 +262,7 @@ jobs:
         run: |
           F=feed/batman-provision/files
           rc=0
-          bash tests/prov-p3/setkey-settings.sh $F/usr/bin/halow-setkey $F/usr/lib/batman/rundir.sh || rc=1
           bash tests/prov-p3/joinwatch-code.sh $F/usr/bin/joinwatch || rc=1
-          sudo PROV_SRC=$PWD/$F bash tests/prov-p3/cfgsave-ssid.sh $F/usr/bin/batman-config-save || rc=1
           # scripts/dv/prov-254.sh pr_cddl_nu keys on the helper's "update shape" text: a product rename fails here, not silently
           # as three network/update units INVALID on every image (harness review r2 A m5 / B m8)
           bash tests/prov-p1/p3-update-shape-string.sh . || rc=1
@@ -306,15 +284,11 @@ jobs:
         run: ./tests/ab-card-invariants.sh
       - name: A/B card invariants, Pi 3 / bcm2710 (#209) — p7 firmware partition + hybrid MBR
         run: SOC=bcm2710 ./tests/ab-card-invariants.sh
-      - name: "#254 claim-lock fix v9.1 §5.6 + prov-unit-gate — stage-root stdout is exactly the target device; .seeded x meta x state matrix (real card, 23 cases)"
+      - name: "#254 claim-lock fix v9.1 §5.6 — stage-root stdout is exactly the target device; #255 SL-3 S7 N75: no p5 content refuses it (real card, 24 cases)"
         run: |
           F=feed/batman-provision/files
           # harness lands first (#290): on a product without the fix the L44 branch FAILs — red on purpose (KNOWN #254)
           sudo bash tests/prov-p1/batman-slot-stage-root.sh $F/usr/sbin/batman-slot $F/usr/lib/batman/prov-lock.sh
-      - name: "#254 prov-unit-gate negative controls — the allow-claimed mutant and the 1.5.12-wsl.9 batman-slot each FAIL in exactly their cases"
-        run: |
-          F=feed/batman-provision/files
-          sudo bash tests/prov-p1/gate-negatives.sh $F/usr/sbin/batman-slot $F/usr/lib/batman/prov-lock.sh
 
   dv-sbx:
     # 254-h23 §4.4 / p1-impl §4.10, §5.1: the provisioning sandbox — root on a native arm64 runner (unshare + capsh +
@@ -330,10 +304,10 @@ jobs:
           go-version: '1.26'
       - name: deps
         run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools libcap2-bin e2fsprogs
-      - name: "dv-sbx: escape negatives, prov-unit-96 (104 cases) + 4 mutants, prov-unit-cfgsave (36 cases) + 3 mutants"
-        run: sudo env PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS="$GITHUB_ACTIONS" GOCACHE=/tmp/gocache-root bash scripts/dv-sbx.sh --go "$(command -v go)" escape 96 96:meta-bad-unlock 96:p6-unlock 96:devopen-exempt 96:skip-decision cfgsave cfgsave:meta-first cfgsave:onjoin-prov cfgsave:check-late armmesh armmesh:no-joined helper helper:rc9-gen helper:rc10-gen helper:gen-first
-      - name: "dv-sbx prov-unit-bcm2710 (SMOKE): escape, 96, cfgsave on the bcm2710 payload rootfs"
-        run: sudo env PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS="$GITHUB_ACTIONS" GOCACHE=/tmp/gocache-root bash scripts/dv-sbx.sh --soc bcm2710 --go "$(command -v go)" escape 96 cfgsave helper
+      - name: "dv-sbx: escape negatives, armmesh (#255 SL-3 S7: the 96 / cfgsave / helper --boot units went with that code)"
+        run: sudo env PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS="$GITHUB_ACTIONS" GOCACHE=/tmp/gocache-root bash scripts/dv-sbx.sh --go "$(command -v go)" escape armmesh armmesh:no-joined
+      - name: "dv-sbx prov-unit-bcm2710 (SMOKE): escape, armmesh on the bcm2710 payload rootfs"
+        run: sudo env PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS="$GITHUB_ACTIONS" GOCACHE=/tmp/gocache-root bash scripts/dv-sbx.sh --soc bcm2710 --go "$(command -v go)" escape armmesh
 
   security:
     runs-on: ubuntu-latest

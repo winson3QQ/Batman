@@ -132,6 +132,15 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 ## 11. 外部寫入者改道
 照 `pr3-plan.md` B6，加上：`batman-config-save` 所有寫入模式移除；`upgradeSave` 的 v1.6 p5 補存移除；`halow-setkey --save` 拒絕；openmanetd 改密碼拒絕；batman-slot 的 OTA 閘門用 `ota-gate`。v1 `.txn`：#255 映像不回放、不再讓 OTA 閘門看它；T8 收尾一併刪除。rootfs lint：除 helper 外沒有檔案以讀寫掛載 p5（N39）；寫 shadow 的程式清單。
 
+**S7 實作（2026-12-02）**——照上面做完，另外實作時定下的（都在原設計範圍內，不是新機制）：
+- **檔案節點的身分放進 R**（設計 v7 §3「p5:/v2/identity/ 檔案節點：第一次開機寫一次」）：以前新槽的 overlay 身分只靠 v1 開機協調與 96 從 p5 根目錄的 v1 `identity/` 還原；這些拿掉後改成 R 的 `/v2/identity/file/`（keystore 的檔案與 sha256 清單，整個目錄一次 rename 寫入、寫一次、不覆蓋），helper 每次啟動先用 R 的那份蓋回 overlay 再載入。只有在新卡（HEAD factory、沒有 `node_id`、已提交的槽、不在恢復出廠中）才產生；R 只有 `node_id`（S7 以前的 R）時只接受 DeviceID 相同的 overlay 身分；其他情況不產生、helper 不服務。試用槽不寫 R（I-4）。
+- **唯讀動詞改讀 R**：`info.state` / `info.net` / `info.owners`、`adv.id` 與 `status.get` 經 store 的鎖讀 R 的有效紀錄（以前讀 v1 overlay 紀錄，R 認領後沒有人寫它）。R 還沒接上（helper 剛啟動）時，改變狀態的動詞一律 `EState`、要紀錄的唯讀動詞 `EStorage`，只有 `nonce` 回答。
+- **p6 `prov-state`**：99zz 拿掉後，第 4、6 欄（判定、mesh_expect）由 helper 依這次開機的 R 判定與 R 紀錄寫入；第 3 欄（第二段的見證）照舊保留、不新建。autocommit 等這次開機的那一行最多 60 秒。
+- **`halow-setkey`**：要求持久化的寫入（沒帶 `--no-persist`；P3 的 `--rollback` 模式一向會持久化）回 rc 2、什麼都不改；帶 `--no-persist` 的即時變更照舊，下次開機被 R 蓋回。
+- **openmanetd 改密碼**：映像帶 `/usr/sbin/chpasswd`，一律拒絕；openmanetd 先找 chpasswd，所以改密碼頁與設定精靈回 HTTP 500「failed to change password」。⚠️ 與上面寫的 `FailedPrecondition` 不同：改密碼是 openmanetd 的 HTTP handler（只會回 422 / 500），要改 openmanetd 本身才拿得到別的碼。LuCI 與 `passwd` 仍是 root 自己的工具（S-A）。
+- **batman-slot**：v1 新鮮度閘門與 #202 `.seeded` 互鎖整段拿掉——#255 新卡的 p5 只有 R、沒有 `.seeded`，OTA 會一律 rc 16。
+- **T8 的「刪 lkg / gen-* / v1 `.txn`」不在 S7**：T8（擁有者下令恢復出廠）排在 SL-6，尚未實作，這一條跟著它。
+
 ## 12. 擁有權
 | 資源 | 寫入者 | 讀者 |
 |---|---|---|

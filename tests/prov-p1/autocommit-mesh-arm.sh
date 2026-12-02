@@ -2,8 +2,8 @@
 # tests/prov-p1/autocommit-mesh-arm.sh <batman-autocommit> — #254 L38 / L42 / L43 / L51 (docs/design/254-stage1-impl.md
 # :368,372,373,379; 254-h23 §17): the judgement half of each, on the REAL block of autocommit (from `PROV_V=""` to the
 # `mesh join required` line), with its fixed paths pointed at fixtures and `sleep` stubbed (no 60 s wait):
-#   L38  writer=99zz -> wait (<= 60 polls) for the helper's line; adopt it when it comes; else keep 99zz's; another
-#        boot's line -> no prov (today's rule)
+#   L38  writer=99zz, or no line of this boot (SL-3 S7) -> wait (<= 60 polls) for the helper's line; adopt it when it
+#        comes; else keep 99zz's; another boot's line -> no prov (today's rule)
 #   L42  member without ota-armed.mesh -> neighbours required (fail-closed)
 #   L43  an arm file of another boot -> ignored (neighbours required); the arm boot's -> radio-only
 #   L51  an arm file saying joined -> neighbours required
@@ -33,6 +33,9 @@ run "$BOOT 99zz - unclaimed - 0" - 5;  expect "L38 helper comes at poll 5 -> its
 run "$BOOT 99zz - unclaimed - 0" -;    expect "L38 helper never comes -> 60 polls, then 99zz's unclaimed" "NEED_MESH=0 sleeps=60"
 run "$BOOT 99zz - unclaimed - 0" -;    expect "L38 helper never comes -> prov=unclaimed logged" "prov=unclaimed"
 run "deadbeef-0000 helper - member - radio" -; expect "L38 another boot's line -> no prov (today's rule, NEED_MESH kept)" "prov=none" "member: "
+# SL-3 S7: 99zz no longer writes a line first — no line of this boot yet -> wait for the helper's, adopt it when it comes
+run - - 5; expect "S7 no line yet, helper's at poll 5 -> its member/radio is used" "NEED_MESH=1 sleeps=5" "prov=none"
+run - -;   expect "S7 no line ever -> 60 polls, then no prov (today's rule)" "NEED_MESH=1 sleeps=60"
 # L42
 run "$BOOT helper - member - radio" -; expect "L42 member without an arm file -> neighbours required (fail-closed)" "NEED_MESH=1" "armed in radio-only"
 run "$BOOT helper - member - radio" -; expect "L42 the fail-closed log line" "no usable ota-armed.mesh — neighbours required"

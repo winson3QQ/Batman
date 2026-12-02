@@ -547,7 +547,7 @@ ota_gate() {
 		return 0
 	fi
 	v=""; t=""; now=$(cut -d. -f1 /proc/uptime)
-	if [ -f "$OTAGATE" ] && [ ! -L "$OTAGATE" ] && [ -O "$OTAGATE" ]; then read -r v t < "$OTAGATE" 2>/dev/null; fi
+	if [ -f "$OTAGATE" ] && [ ! -L "$OTAGATE" ] && [ -O "$OTAGATE" ]; then { read -r v t < "$OTAGATE"; } 2>/dev/null; fi
 	case "$t" in ''|*[!0-9]*) ota_gate_refused "no stage-1 ota-gate answer (sysupgrade without -F runs stage 1)"; return 0 ;; esac
 	if [ $((now - t)) -gt "$OTAGATE_MAX_AGE" ]; then ota_gate_refused "the stage-1 ota-gate answer is $((now - t)) s old"; return 0; fi
 	case "$v" in ok|override) ;; *) ota_gate_refused "stage 1 refused it" ;; esac
