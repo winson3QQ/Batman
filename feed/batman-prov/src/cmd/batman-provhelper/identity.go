@@ -42,6 +42,10 @@ func ensureIdentity(d idDeps) error {
 		return fmt.Errorf("identity: helper.flock: %v", err)
 	}
 	defer unlock()
+	// a new overlay has no /etc/batman-prov at all (found on 02, a freshly flashed card; boot.Run used to make it)
+	if err := os.MkdirAll(filepath.Dir(d.overlay), 0o700); err != nil {
+		return fmt.Errorf("identity: %v", err)
+	}
 	rel, err := d.mountRO()
 	if err != nil {
 		if _, lerr := keystore.Load(d.overlay); lerr == nil {

@@ -254,6 +254,25 @@ func TestS7IdentityIncompleteSetRefused(t *testing.T) {
 	}
 }
 
+// found on 02 (a freshly flashed S7 card, a6e3c8b): a new overlay has no /etc/batman-prov at all — boot.Run made it;
+// ensureIdentity must too, for the generation and for the copy from R (an OTA's new slot)
+func TestS7IdentityOverlayParentMissing(t *testing.T) {
+	r := newIDRig(t)
+	r.head("factory 0")
+	os.RemoveAll(filepath.Dir(r.overlay))
+	if err := ensureIdentity(r.deps()); err != nil {
+		t.Fatalf("new card, no overlay dir: %v", err)
+	}
+	id := overlayID(t, r.overlay)
+	if st, err := os.Stat(filepath.Dir(r.overlay)); err != nil || st.Mode().Perm() != 0o700 {
+		t.Fatalf("overlay dir: %v %v", st, err)
+	}
+	os.RemoveAll(filepath.Dir(r.overlay)) // the next slot's new overlay: R's identity copied in
+	if err := ensureIdentity(r.deps()); err != nil || overlayID(t, r.overlay) != id {
+		t.Fatalf("new slot, no overlay dir: %v", err)
+	}
+}
+
 // the whole thing runs under helper.flock
 func TestS7IdentityUnderHelperLock(t *testing.T) {
 	r := newIDRig(t)

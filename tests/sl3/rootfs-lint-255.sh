@@ -16,8 +16,10 @@ fail=0; bad() { echo "FAIL $*"; fail=1; }
 # read-only p5 mounts allowed (and why): 95 decides a one-way p6 grow from p5's .seeded (fail-open);
 # 99-batman-chanfix mounts p5 only on a v1.6 image (no batconverge; tests/sl2/chanfix-255.sh)
 RO_OK=" etc/uci-defaults/95-batman-storage etc/uci-defaults/99-batman-chanfix "
-# /etc/shadow writers besides the helper and converge (Go, L3's files): none in the shell tree
-SHADOW_OK=" "
+# /etc/shadow writers besides the helper and converge (Go, L3's files): none in our package; in the image, OpenWrt's
+# base merges / migrates shadow before S11 (preinit mount_root, uci-defaults 10_migrate-shadow at S10), and converge
+# writes root's field from R at S11 of every boot after them (found on the built rootfs, a6e3c8b)
+SHADOW_OK=" lib/preinit/80_mount_root etc/uci-defaults/10_migrate-shadow "
 
 # text files only (an unpacked rootfs has binaries; busybox applets are symlinks)
 files=$(cd "$T" && find . -type f ! -name '*.ko' -size -2M -exec grep -Il . {} + 2>/dev/null | sed 's|^\./||' | sort)
