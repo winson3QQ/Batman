@@ -175,11 +175,11 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | p5 唯讀 × 開 / 改：`EStorage`、不留 pending | N69 / 拿掉先檢查 → pending 卡住 | 新 |
 | OTA 試用 × 關：`EBusy` | N53 / 試用中送 `silence.enter` → `EBusy`、電台不變；拿掉 → 試用退回後電台在靜默中發射 | 離線 ✅ `TestTrialRefusesEverything`、`TestS4SilenceEnter`；✅ 真機 47ee build 53：試用中 `silence.enter` → code 7，電台與 R 不變 |
 | 入網 → 離網 → cfg：cfg 一直有非成員用的 country / channel | N70 / 認領 → 入網 → 離網 → 開機 valid；v4 規則下 `errCfg` | 離線 ✅ `TestS4LeaveKeepsCfgN70`；✅ 真機 47ee build 53：入網（測試網路、無鄰居）→ 重開 → valid、mesh 介面在 s4test 上、回報 isolated → 離網（mesh 電台即刻關）→ 重開 → valid、非成員、HaLow 電台關、cfg 頻道 42 / US 不變 |
-| 兩段式換金鑰：§6；一次到場 | N54 / 一段式在 #116 下會讓遠端錯過（協定測試） | 新 |
-| pending 被分叉取代：拒絕 | N59 / 以現用版本簽 v+1′ 送到已有合法 pending 的節點 → `EStaleVersion` | 新 |
-| 經過 pending 的鏈：接受 | N71 / pending v+1，送 v+1→v+2 鏈 → 接受；只送 v+2 → 拒絕 | 新 |
-| switch 驗章與順序：先驗章再比雜湊 | N61 / 未簽章的 switch 不得收到 `pending_hash` | 新 |
-| 舊鏈重放：C1 + C2 | N57 | 新 |
+| 兩段式換金鑰：§6；一次到場 | N54 / 一段式在 #116 下會讓遠端錯過（協定測試） | 離線 ✅ `TestS5UpdateStoresPendingN54`（存 pending、現用網路與 last_op 不變、不重開、同物件冪等）；✅ 真機 47ee（S5 映像 89e7967）：update v2 → R gen +1、mesh 仍是 v1、uptime 不斷；switch → 20 s 後重開、新 mesh、回報 isolated（無鄰居）；靜默中 switch → 電台保持關閉、回報 ok(silent)。⚠️ 經 mesh 分發（#116）不在 v2.0 |
+| pending 被分叉取代：拒絕 | N59 / 以現用版本簽 v+1′ 送到已有合法 pending 的節點 → `EStaleVersion` | 離線 ✅ `TestS5ForkRefusedN59`（v2′、v2′→v3′、v3′ 單獨）；✅ 真機 47ee：pending v2 時另一個從 v1 簽的 v2 → code 5，HEAD 不變 |
+| 經過 pending 的鏈：接受 | N71 / pending v+1，送 v+1→v+2 鏈 → 接受；只送 v+2 → 拒絕 | 離線 ✅ `TestS5ChainThroughPendingN71`；✅ 真機 47ee：pending v2 時送接在它後面的 v3 → code 0。⚠️ 實作細節：§6 第 1 點收「接在 pending 後」的物件，本列寫「只送 v+2 → 拒絕」，兩者衝突；實作照 §6（v+2 接在 pending v+1 後 → 接受），沒有 pending 時只送 v+2（跳號）→ `EStaleVersion` |
+| switch 驗章與順序：先驗章再比雜湊 | N61 / 未簽章的 switch 不得收到 `pending_hash` | 離線 ✅ `TestS5SwitchVerifiesFirstN61`（現用管理員、陌生人、陌生人＋錯雜湊、錯 content type → `EBadObject` 且無內容；簽對但錯雜湊 / 版本 / net_id → `EState`）；✅ 真機 47ee：錯雜湊、錯版本 → code 22，HEAD 不變。⚠️ 簽錯人的 switch 在真機上測不到（測試工具只有 owner 金鑰）。⚠️ 實作細節：不符時回 `EState`，不帶 `pending_hash`；pending 的版本與簽署者由 owner 從 status 鍵 11 讀 |
+| 舊鏈重放：C1 + C2 | N57 | 離線 ✅ `TestS5SwitchResendAndReplayN57`（等重開時同一 switch → C9 回原答、其他 update → `EBusy`；重開後舊鏈 → `EStaleVersion`、舊 switch → `EState`）；✅ 真機 47ee：切到 v3 後舊鏈 v1→v2 → code 5、舊 switch → code 22，HEAD 不變 |
 | 重送（pending 中）：C9 | N62 / 未授權的重送不得拿到狀態；授權的只排一次重開 | 離線 ✅ `TestS4JoinResendC9`、`TestC9DedupePendingChange`；⚠️ 真機做不到：測試工具每次重新加密 net_secrets，同一請求的 body 不同 |
 | 重設密碼兩次：不去重 | N60 | 離線 ✅ `TestS4RootResetTwice`；✅ 真機 47ee build 53：兩次 → R gen +2，shadow 都等於最新密碼的雜湊 |
 | SSH 連線：全部 root 連線結束 | N63 / 非 root `logger` 偽造 → 該 pid 不被 kill | 離線 ✅ `TestEndRootSessions`；✅ 真機 47ee build 53：重設密碼 / 移除公鑰結束開著的 root 連線，dropbear 主程序不動；uid 471 寫的假登入日誌不結束任何連線 |
