@@ -362,7 +362,8 @@ func isCoseSigStructure(msg []byte) bool {
 		return false
 	}
 	l, _ := a[2].([]byte)
-	return string(l) == labelNetcfg || string(l) == labelSecrets || string(l) == labelMembers
+	// + network/switch (#255 S5): its label was missing on 2026-12-02 the same way (47ee: "signer refused")
+	return string(l) == labelNetcfg || string(l) == labelSecrets || string(l) == labelMembers || string(l) == labelSwitch
 }
 
 // ---- node side ----------------------------------------------------------------------------------------------------
