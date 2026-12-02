@@ -325,7 +325,7 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 			{uint64(3), cmap{{uint64(1), rawCBOR(sw)}}}})
 		code, r := cl.call("net.apply", cmap{{uint64(1), cl.h}, {uint64(2), env}})
 		fmt.Println(resultLine("net.apply(switch"+map[bool]string{true: "", false: " " + mode}[mode == ""]+")", code, r,
-			fmt.Sprintf(" version=%v op=%s", r.get(1), short(objectHash(sw)))))
+			fmt.Sprintf(" version=%v", r.get(1))))
 		sl3Line("net.apply(switch)", r)
 	case "leave":
 		env := cl.ownerOp("network/leave", cmap{})
