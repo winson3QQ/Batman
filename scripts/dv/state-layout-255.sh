@@ -4,7 +4,9 @@
 # returns non-zero on any FAIL (or on no PASS).
 #   tier A (read-only):
 #     chk_sl_verdict_255 <node...>   RUNDIR verdict + converged exist, this boot_id, a known code; a claimed /
-#                                    member node is `valid`; a claimed / member node has dropbear PasswordAuth off
+#                                    member node is `valid`; a claimed / member node has dropbear PasswordAuth off;
+#                                    /etc/rc.common asks the gate in rc_procd before and after procd has the service
+#                                    (security re-review r3 A m6: the gate is in another repo, the image must carry it)
 #     chk_sl_login_255 <node...>   A5 (#439): root with an EMPTY password is refused by every login surface the node
 #                                    exposes in its state (openmanetd 8087 / 8080, LuCI, rpcd /ubus, ssh); a surface that
 #                                    is not listening counts as closed. Only failed logins are attempted: no state change.
@@ -40,6 +42,10 @@ chk_sl_verdict_255() {
 			[ "$2" = "$b" ] && echo "PASS verdict is this boot" || echo "FAIL verdict boot_id [$2] is not this boot"
 			case "$3" in valid|factory-pending|f1|f5) echo "PASS verdict code $3${4:+ ($4)}" ;; *) echo "FAIL unknown verdict code [$3]" ;; esac
 			c=$(cat $R/converged 2>/dev/null); [ "$c" = "$b" ] && echo "PASS converged this boot" || echo "FAIL converged [$c] is not this boot"
+			g=$(sed -n "/^[[:space:]]*rc_procd() {/,/^[[:space:]]*}/p" /etc/rc.common)
+			echo "$g" | grep -q "_batman_gate || return 1" && echo "$g" | grep -q "_batman_gate || { procd_kill" &&
+				echo "PASS rc.common: the gate is asked in rc_procd, before and after procd has the service" ||
+				echo "FAIL rc.common: rc_procd does not ask the gate before and after (an image built without the firmware gate)"
 			# p6 prov-state: field 3 = last known state (exact word; "unclaimed" must not match "claimed")
 			st=$(cut -d" " -f3 /opt/batdata/state/prov-state 2>/dev/null)
 			case "$st" in
