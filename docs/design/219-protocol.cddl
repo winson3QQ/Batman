@@ -90,7 +90,7 @@ whole-request = (
  // 2 => "network/join",    3 => network-join-req, ? 7 => bytes16
  // 2 => "network/update",  3 => network-update-req, ? 7 => bytes16
  // 2 => "network/switch",  3 => network-switch-req ; #255 nodes only (255-sl3-write-side §6): owner or member,
- //                                                 ; no owner-op (the node checks the pending's admins' signature)
+                                                     ; no owner-op (the node checks the pending's admins' signature)
  // 2 => "network/leave",   3 => op-only-req, ? 7 => bytes16
  // 2 => "status",          3 => status-req
  // 2 => "peers/challenge", 3 => peers-challenge-req
@@ -101,7 +101,7 @@ whole-request = (
  // 2 => "silence/enter",   3 => op-only-req      ; #255 nodes only (255-sl3-write-side §4): radios off, kept in R
  // 2 => "silence/exit",    3 => op-only-req      ; #255 nodes only: radios back at the next boot (a change that reboots)
  // 2 => "maint/enter",     3 => op-only-req      ; #255 nodes only (255-sl3-write-side §10): maintenance mode on — OTA only
- //                                               ;   while it is on; owner only; reply {1 => uint} idle_s (24 h)
+                                                   ;   while it is on; owner only; reply {1 => uint} idle_s (24 h)
  // 2 => "maint/exit",      3 => op-only-req      ; #255 nodes only: maintenance mode off; reply empty
  // 2 => "update/check",    3 => update-check-req
  // 2 => "update/prepare",  3 => update-sha-req, ? 7 => bytes16
