@@ -161,7 +161,7 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 | auth.ssh | 否 | 否 | 否 | `ssh_keys.set` |
 | auth.ap_key | 是 | 否 | 否 | `settings.set` AP |
 | auth.hostkeys | 是 | 否 | 否 | `claim.verify` |
-| auth.cont | 否 | 否 | 否 | B7 延續類（每次開機、限 valid、非 OTA 試用） |
+| auth.cont | 否 | 否 | 否 | B7 延續類（每次開機、限 valid、非 OTA 試用）。**S8 修訂（2026-12-02）**：形狀、寫入條件與檔內 schema 3 見 `255-s8-carried.md` §2、§4 |
 | auth.last_op | 否 | 否 | 否 | helper |
 | auth.last_maint | 否 | 否 | 否 | helper（`maint.enter/exit`、`update.apply` 重開前、結束原因） |
 | cfg.ap（ssid、encryption） | 否 | 否 | 否 | `settings.set` AP |

@@ -64,7 +64,7 @@
 - 依判定行動的讀者（node 的狀態變更、S89、OTA 閘門）讀「已定案」：verdict → 這次開機的 `converged` → 再讀 verdict 一致；否則當 `f5 not-converged`（S89 視同沒收斂，重試）。
 - **承載鍵**：存取類（shadow root 行、authorized_keys、dropbear 密碼登入、openmanetd 的 auth / terminal / setup 鍵、rpcd login）；無線類；延續類（IP、hostname、主機金鑰）；rom 常數（`ttylogin=1`、`login.sh`、shadow `root:!`）。走 uci API 加鎖；非 uci 檔相同不寫、不同 tmp → fsync → rename。
 - **秘密檔權限**：converge 每次開機強制 wireless、shadow、authorized_keys、主機金鑰、openmanetd 設定、tailscale 狀態檔（tailnet 身分）為 root 0600；執行期 `/var/run` 的 hostapd / wpa_supplicant 設定檔改 `root:network 0640`。
-- **延續類**：主機金鑰 R 為準；IP 類 overlay 是開機預設值才用 R 蓋，openmanetd 保留過的值保留並提交；認領提交時一併帶上（主機金鑰在認領時由 helper 產生）。
+- **延續類**：主機金鑰 R 為準；IP 類 overlay 是開機預設值才用 R 蓋，openmanetd 保留過的值保留並提交；認領提交時一併帶上（主機金鑰在認領時由 helper 產生）。**S8 修訂（2026-12-02，`255-s8-carried.md` §9）**：用 R 蓋的是位址保留的完整結果，分兩步；R 的值不合條件時當作沒有；認領提交只帶主機金鑰，延續類由認領後的延續類提交帶；換到舊槽後以正在跑的 overlay 為準。
 - dpp-handler：#255 映像不啟動（reset 鍵短按不再觸發 dpp）。
 
 ### 6.1 無線與 uci：開機套用、確認前不開、運作中只准關（SL-2 修訂，2026-12-01）
