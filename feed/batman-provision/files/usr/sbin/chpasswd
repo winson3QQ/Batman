@@ -1,0 +1,8 @@
+#!/bin/sh
+# /usr/sbin/chpasswd — #255 SL-3 S7 (docs/design/255-sl3-write-side.md §7 / §11, trace N64). On a #255 node root's
+# password is R's: the app sets it (root_password.reset) and S11 writes it again at every boot, so a change made here
+# would be overwritten at the next boot — refused. openmanetd's change-password page and its setup wizard look for
+# chpasswd first (internal/auth/password.go) and get this refusal (HTTP 500 "failed to change password"); the busybox
+# applet is not in the image. LuCI and passwd(1) are root's own tools (S-A) and are not affected.
+echo "chpasswd: refused — this node's root password is managed by the app (it is set again at every boot)" >&2
+exit 1

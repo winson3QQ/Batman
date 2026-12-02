@@ -22,10 +22,10 @@
 #   batman-slot disarm                 -> clear the one-shot tryboot flag
 #   batman-slot bootinfo A|B           -> read-only: verified= / bad= / bootcfg= / -- / distroconfig.txt
 #
-# Exit codes (254-p3-impl §3.7.3; callers that only test rc != 0 are unaffected): 0 ok, 10 trial running, 11 an
-# unfinished network change (.txn), 12 p5 stale, 13 payload / read-back / BATMAN-VERIFIED mismatch or a name not
-# allowed, 14 busy (another batman-slot holds the lock, config-save running, target boot partition mounted elsewhere),
-# 15 boot config not allowed, 16 p5 not seeded, 17 the firmware booted the wrong slot, 18 card / layout / mount /
+# Exit codes (254-p3-impl §3.7.3; callers that only test rc != 0 are unaffected): 0 ok, 10 trial running, 11 / 12 / 16
+# (v1.6's .txn / p5 stale / p5 not seeded: not raised since #255 SL-3 S7), 13 payload / read-back / BATMAN-VERIFIED mismatch or a name not
+# allowed, 14 busy (another batman-slot holds the lock, target boot partition mounted elsewhere),
+# 15 boot config not allowed, 17 the firmware booted the wrong slot, 18 card / layout / mount /
 # run dir / tool not sane, anything else (1) internal.
 #
 # Two card layouts, same GPT p1..p6 (bootA rootA bootB rootB config data):
@@ -515,101 +515,6 @@ sum_of() { awk -v f="$2" '$2==f{print $1; exit}' "$1/SHA256SUMS"; }
 # services are killed and with a visible error — instead of in stage 2 followed by a silent reboot.
 # (Under `sysupgrade -F` stage 1 failures are ignored; stage 2 runs every check again via precheck.)
 # Sets A T TROOT TBOOT TGUID.
-# ---- #202 C5: p5 must be FRESH (equal to the running per-node config) before a slot is written ----
-# A p5 that lags the live config (a key/hostname/channel changed and not yet persisted — the node is
-# not joined, or a raw `uci set`) would hand the fresh slot the OLD settings; on a mesh-only node an
-# old mesh key is unrecoverable. Two stages:
-#   stage 1 (live system, `precheck-node` from platform_check_image — also called a second time by
-#     procd, without the caller's env): run `batman-config-save --check` and ALWAYS write the effective
-#     verdict to $RUNDIR/p5-check.rc as "<verdict> <uptime>" (verdict: fresh | stale:<keys> |
-#     stale-allowed | skip:<why> | error:<why>). Refuse on stale / lock-busy / an evidenced mount failure.
-#   stage 2 (sysupgrade ramfs: no batman-config-save, no uci; `-F` skipped stage 1's refusal): read the
-#     verdict through p5_verdict_gate and refuse on stale, or when there is no verdict younger than
-#     600 s (= someone bypassed stage 1). A direct `batman-slot apply` on the live system runs stage 1.
-# Override (deliberate out-of-sync reflash): BATMAN_ALLOW_STALE_P5=1 (direct call only — stage 2 and
-# procd do not see the env) or a root-owned /tmp/batman-slot.allow-stale-p5 (sysupgrade).
-P5VERDICT=$RUNDIR/p5-check.rc
-P5VERDICT_MAX_AGE=600
-p5_verdict_write() {   # $1 verdict token (no spaces)
-	[ "$RDOK" = 1 ] || return 0
-	( umask 077; echo "$1 $(cut -d. -f1 /proc/uptime)" > "$P5VERDICT" ) 2>/dev/null
-	return 0
-}
-# pure: $1 verdict file (must be inside the run dir), $2 now (uptime s). rc 0 pass, 1 stale, 2 no fresh verdict.
-# Prints one word for the caller's message: fresh|stale:<keys>|stale-allowed|skip:*|error:*|none|expired.
-p5_verdict_gate() {
-	f=$1; now=$2; v=""; t=""
-	case "$f" in "$RUNDIR"/*) ;; *) echo "error:path-outside-rundir"; return 2 ;; esac
-	[ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] && { read -r v t < "$f"; } 2>/dev/null || { echo none; return 2; }
-	case "$t" in ''|*[!0-9]*) echo "error:bad-stamp"; return 2 ;; esac
-	[ $((now - t)) -le "$P5VERDICT_MAX_AGE" ] || { echo "expired:age=$((now - t))s"; return 2; }
-	echo "$v"
-	case "$v" in stale:*) return 1 ;; *) return 0 ;; esac
-}
-P5_STALE_HINT="Run 'batman-config-save --save' (or halow-setkey) to persist the running config, or wait for the mesh join to do it; deliberate override: touch /tmp/batman-slot.allow-stale-p5 (as root) for sysupgrade, BATMAN_ALLOW_STALE_P5=1 for a direct batman-slot call."
-# #254 review 3 (A m7 / B m2): what to do after the override depends on the change that was dropped — a re-push of the
-# same network is refused (EStaleVersion) and a retried leave too (not a member). The flag is not removed by anyone
-# (as allow-stale-p5): it passes every later OTA of this boot, so the warning says to remove it.
-P5_TXN_OVERRIDE_HINT="touch /tmp/batman-slot.allow-unfinished-txn (as root) for sysupgrade, BATMAN_ALLOW_UNFINISHED_TXN=1 for a direct batman-slot call — the change is then dropped; check the node in the app after the OTA."
-P5_TXN_DROP_WARN="OVERRIDE allow-unfinished-txn: the unfinished network change (.txn) is DROPPED in the new slot. After the OTA check the node in the app: shows the new network but does not join -> network/leave, then network/join again; shows 'left' but still on the old mesh -> halow-setkey --forget-mesh, then rm /opt/batdata/state/mesh-expected /opt/batdata/state/mesh-joined (else autocommit still expects a mesh). Remove /tmp/batman-slot.allow-unfinished-txn."
-p5_freshness_gate() {
-	now=$(cut -d. -f1 /proc/uptime)
-	if command -v batman-config-save >/dev/null 2>&1 && [ -r /etc/config/wireless ]; then
-		# stage 1 (live system): compute, record, decide
-		out=$(batman-config-save --check 2>&1); rc=$?
-		keys=$(echo "$out" | sed -n 's/^batman-config-save: p5 stale: \([^ ]*\).*/\1/p' | head -1)
-		case "$rc" in
-			0) p5_verdict_write fresh ;;
-			5) # #254 wireless-txn §15.3: an unfinished network change (.txn, per slot) must be finished in THIS slot — an OTA
-			   # would drop it (the new slot has no .txn, so nothing would ever reconcile its wireless with the record).
-			   # Not fixed by --save (which refuses while .txn exists) and NOT passed by allow-stale-p5. Its own deliberate
-			   # override (a dead HaLow whose fix may be this OTA, code review 2): allowed UNFINISHED_TXN.
-			   case "$out" in *"p5 stale: an unfinished network change"*)
-				if allowed UNFINISHED_TXN; then p5_verdict_write txn-allowed; warn "$P5_TXN_DROP_WARN"; return 0; fi
-				p5_verdict_write stale:txn
-				die_c 11 "an unfinished network change (.txn) — batman-provhelper finishes it (any app action, or a reboot); an OTA now would leave it unfinished for good. allow-stale-p5 does not pass it; for a node whose HaLow is dead: $P5_TXN_OVERRIDE_HINT" ;; esac
-			   if allowed STALE_P5; then p5_verdict_write stale-allowed; warn "p5 is STALE vs the running config ($keys) — override honoured"
-			   else p5_verdict_write "stale:${keys:-?}"
-				# #254: the provisioning record is written by batman-provhelper, not by --save
-				case "$out" in *"p5 stale: prov-identity"*) die_c 12 "p5 and this slot hold DIFFERENT node identities — refusing an OTA. This needs the owner (app) or a reflash; it is not fixed by --save or --persist-now (#254 identity-mismatch)." ;; esac
-				case "$out" in *"p5 stale: prov"*) die_c 12 "p5's provisioning record lags this slot's — batman-provhelper rewrites it at the next boot; if it stays stale, run 'batman-provhelper --persist-now' (as root)." ;; esac
-				# cfgsave-stage-enospc (review A-r2 F6): "unverifiable" = --check could not build its comparison (the run dir /tmp
-				# full) or p5 does not mount after a failed save; '--save' is not the remedy, so P5_STALE_HINT is not shown
-				case "$out" in *"p5 stale: unverifiable"*) why=$(echo "$out" | sed -n 's/.*p5 stale: unverifiable (\(.*\))$/\1/p' | head -1)
-					die_c 12 "p5 (config) freshness cannot be verified (${why:-?}) — refusing an OTA; '--save' does not fix this. If the run dir's filesystem is full (a sysupgrade image in it?), free space and retry; if p5 does not mount, the card needs attention. Deliberate override: touch /tmp/batman-slot.allow-stale-p5 (as root) for sysupgrade, BATMAN_ALLOW_STALE_P5=1 for a direct batman-slot call." ;; esac
-				case "$out" in *unpersistable*) die_c 12 "p5 (config) cannot hold the running config: $keys contains forbidden characters (backtick \$ ( ) ; | & < > ') — change that value; '--save' cannot fix this. A reflash now would boot the fresh slot without it." ;; esac
-				die_c 12 "p5 (config) is STALE vs the running config ($keys) — a reflash now would boot the fresh slot with the OLD settings. $P5_STALE_HINT" ; fi ;;
-			8) p5_verdict_write error:lock-busy; die_c 14 "a batman-config-save is still running (${out#*lock-busy }) — p5 may be out of date; wait for it or investigate before an OTA." ;;
-			7) p5_verdict_write skip:unseeded ;;             # only reachable under allow-unseeded (the block above died otherwise)
-			3) p5_verdict_write "skip:$(echo "$out" | sed -n 's/^batman-config-save: p5 SKIP \([^ ]*\).*/\1/p' | head -1)" ;;
-			*) # cannot read p5 now: refuse only with evidence that saves are failing this boot
-			   if [ -f "$RUNDIR/cfgsave-mount.failed" ] || [ -f "$RUNDIR/cfgsave-lock.busy" ]; then
-				p5_verdict_write error:mount
-				why=$(cat "$RUNDIR/cfgsave-mount.failed" 2>/dev/null | cut -d' ' -f2-); [ -n "$why" ] || why="save blocked by a stuck batman-config-save"
-				case "$why" in *usy*|*lock*|*stuck*) die_c 18 "p5 (config) saves are failing this boot ($why) — fix that before an OTA. $P5_STALE_HINT" ;; esac
-				die_c 18 "p5 (config) could not be mounted rw this boot ($why) — fix p5 before an OTA: if it is really broken, 'batman-config-save --seed --reformat' re-creates it from this slot's running config. $P5_STALE_HINT"
-			   else p5_verdict_write "skip:error"; warn "p5 freshness not checkable now ($out) — not blocking"; fi ;;
-		esac
-	else
-		# stage 2 (ramfs) or a system without the tool: the stage-1 verdict decides, fail-closed
-		v=$(p5_verdict_gate "$P5VERDICT" "$now"); rc=$?
-		case "$rc" in
-			0) ;;
-			1) if [ "$v" = stale:txn ]; then   # the unfinished network change: never passed by allow-stale-p5 (as stage 1)
-				allowed UNFINISHED_TXN && { warn "$P5_TXN_DROP_WARN"; return 0; }
-				otalog_k S2 REFUSE why=unfinished-txn verdict="$v"
-				die_c 11 "an unfinished network change (.txn) — refusing to write a slot (stage-1 verdict); allow-stale-p5 does not pass it. For a node whose HaLow is dead: $P5_TXN_OVERRIDE_HINT"
-			   fi
-			   allowed STALE_P5 && { warn "p5 STALE ($v) — override honoured"; return 0; }
-			   otalog_k S2 REFUSE why=p5-stale verdict="$v"
-			   die_c 12 "p5 (config) is STALE vs the running config ($v) — refusing to write a slot (stage-1 verdict). $P5_STALE_HINT" ;;
-			*) otalog_k S2 REFUSE why=p5-no-verdict verdict="$v"
-			   die_c 12 "no fresh stage-1 p5 verdict ($v) — run sysupgrade without -F, or 'batman-slot apply' from the live system (the freshness check needs batman-config-save and uci)." ;;
-		esac
-	fi
-	return 0
-}
-
 # ---- #255 SL-3 §9 / §10: an OTA only in maintenance mode (ota-gate on the helper's root channel) ----
 # stage 1 (the live system: batman-provhelper there) asks the running helper — `batman-provhelper --ota-gate`, rc 0 =
 # ok; anything else refuses, the helper not running too (N72) — and records the answer in $RUNDIR/ota-gate.rc as
@@ -666,41 +571,9 @@ node_checks() {
 	# (47ee 2026-12-02, f1d121c: three installs lost; flip test without the line: validation rc 0 in 17 s). The
 	# supply is checked where §10 puts it: before the apply (cmd_arm) and at maint.enter.
 
-	# #202 interlock: refuse to write a slot if the config partition p5 is a plain-ext4 partition
-	# that has never been seeded — a fresh slot would then boot UNPROVISIONED (no mesh key), and on
-	# a mesh-only node (no ethernet) that strands it unrecoverably. Only checkable on a plain-ext4
-	# p5: a Secure-tier LUKS p5 (part_fstype != ext4) or an opaque one is SKIPPED, never blocked
-	# (its seed lives on the opened mapper, #111). Deliberate pre-provision reflash: override with
-	# BATMAN_ALLOW_UNSEEDED=1 (direct call) or a root-owned /tmp/batman-slot.allow-unseeded (sysupgrade).
-	if ! allowed UNSEEDED; then
-		P5="${DISK}p5"
-		if [ -b "$P5" ] && [ "$(part_fstype "$P5")" = ext4 ]; then
-			m="/mnt/p5seed.$$"; mkdir -p "$m"
-			# a concurrent batman-config-save (rw) makes this ro mount EBUSY for a moment (#202 T11): retry
-			_i=0; _ok=0
-			while [ "$_i" -lt 3 ]; do mount -t ext4 -o ro,noload "$P5" "$m" 2>/dev/null && { _ok=1; break; }; _i=$((_i + 1)); sleep 1; done
-			if [ "$_ok" = 1 ]; then
-				seeded=1; [ -f "$m/.seeded" ] || seeded=0
-				# #254 L44: an UNCLAIMED node (new card / reflashed) has a valid provisioning record but no per-node
-				# config yet — it has no mesh to strand from. Only a well-formed, sha-matching record with
-				# state=unclaimed counts; claimed / member without .seeded is still refused (its --save failed).
-				if [ "$seeded" = 0 ] && [ -r /usr/lib/batman/prov-lock.sh ] && ( . /usr/lib/batman/prov-lock.sh; [ "$(prov_meta_status "$m/prov.meta" "$m/prov.cbor")" = "ok unclaimed" ] ); then
-					# stderr: stage-root's stdout is the target device and nothing else (claim-lock fix v9 §5.6 — this note on
-					# stdout made platform-ab's `troot=$(batman-slot stage-root …)` a sentence, so every such OTA failed)
-					seeded=1; echo "batman-slot: p5 not seeded but holds an unclaimed provisioning record — allowed (#254 L44)" >&2
-					st L44-ALLOW state=unclaimed
-				fi
-				umount "$m" 2>/dev/null; rmdir "$m" 2>/dev/null
-				[ "$seeded" = 1 ] || die_c 16 "p5 (config) is not seeded — a reflash now would boot the fresh slot UNPROVISIONED and, on a mesh-only node, strand it. Seed p5 first (join the mesh so joinwatch saves it, or run 'batman-config-save --on-join'), or override: touch /tmp/batman-slot.allow-unseeded (as root) for sysupgrade, BATMAN_ALLOW_UNSEEDED=1 for a direct batman-slot call."
-			else
-				rmdir "$m" 2>/dev/null   # cannot mount -> cannot verify -> do not block
-			fi
-		fi
-	fi
-	# #255 SL-3 §11 (brought forward from S7: an OTA on R needs it): R is the state, on p5 for both slots, applied by
-	# converge at every boot — the v1 freshness gate (batman-config-save --check against the v1 record and the live
-	# wireless) judges a #255 node stale for good (47ee 2026-12-02: rc 12 on the radio keys). ota-gate above replaces
-	# it; p5_freshness_gate itself goes with the other v1 writers in S7.
+	# #255 SL-3 S7: no v1 p5 check here any more — the #202 .seeded interlock and the v1 freshness gate (batman-config-save
+	# --check) judged the v1 record, which a #255 card does not have (a new card has only R: every OTA refused, rc 16 /
+	# 12). ota-gate above is the gate: R valid, maintenance mode, nothing pending (SL-3 §9 / §10).
 
 	A=$(active_slot); T=$(other_slot "$A")
 	TROOT=$(slot_rootdev "$T"); TBOOT=$(slot_bootdev "$T"); TGUID=$(slot_rootguid "$T")
@@ -1141,11 +1014,5 @@ case "${1:-}" in
 	# #255 SL-3 §9 / §10: the supply rules of power_ok (no slot lock): maintenance mode's enter, every OTA (node_checks)
 	power-ok)   power_ok ota || exit 1; echo "batman-slot: power ok" ;;
 	bootinfo)   case "${2:-}" in A|B) cmd_bootinfo "$2" ;; *) die "usage: bootinfo A|B" ;; esac ;;
-	# test entry (#202 C5, harness D2-4c): the pure stage-2 verdict function on a file inside the run dir.
-	# Never touches the real verdict file, never consults fault seams. rc 0 pass / 1 stale / 2 no verdict.
-	verdict-gate) [ -n "${2:-}" ] || die "usage: verdict-gate <file-in-run-dir>"
-	              v=$(p5_verdict_gate "$2" "$(cut -d. -f1 /proc/uptime)"); rc=$?
-	              case "$rc" in 0) echo "batman-slot: verdict-gate pass ($v)" ;; 1) echo "batman-slot: verdict-gate STALE ($v)" >&2 ;; *) echo "batman-slot: verdict-gate no fresh stage-1 verdict ($v)" >&2 ;; esac
-	              exit "$rc" ;;
-	*) echo "usage: batman-slot active|target|layout|fw-part A|B|stage-root <dir>|apply <dir>|commit|rollback|is-trial|verify|precheck-node|write <dir>|arm <sha> <key8-file>|disarm|bootinfo A|B|power-ok|verdict-gate <file>|reboot committed [reason]" >&2; exit 2 ;;
+	*) echo "usage: batman-slot active|target|layout|fw-part A|B|stage-root <dir>|apply <dir>|commit|rollback|is-trial|verify|precheck-node|write <dir>|arm <sha> <key8-file>|disarm|bootinfo A|B|power-ok|reboot committed [reason]" >&2; exit 2 ;;
 esac

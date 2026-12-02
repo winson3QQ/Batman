@@ -16,7 +16,6 @@ F="$ROOT/feed/batman-provision/files"
 # deploy-path : feed-path  (feed path = the image destination the Makefile / depersonalise.sh install to)
 PAIRS="
 halow-status:usr/bin/halow-status
-batman-config-save:usr/bin/batman-config-save
 halow-setkey:usr/bin/halow-setkey
 batpower:usr/bin/batpower
 batpower.init:etc/init.d/batpower
@@ -29,8 +28,6 @@ wireless-settle.sh:usr/lib/batman/wireless-settle.sh
 joinwatch.init:etc/init.d/joinwatch
 halow-keyguard.init:etc/init.d/halow-keyguard
 uci-defaults/95-batman-storage:etc/uci-defaults/95-batman-storage
-uci-defaults/96-batman-config-migrate:etc/uci-defaults/96-batman-config-migrate
-uci-defaults/99zz-batman-prov-state:etc/uci-defaults/99zz-batman-prov-state
 www/status:www/cgi-bin/status
 www/bundle:www/cgi-bin/bundle
 www/mesh:www/cgi-bin/mesh
