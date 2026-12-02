@@ -345,6 +345,8 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 	if err != nil {
 		logf("sl3: rom: %v", err)
 	}
+	cleanHostKeyTmp(rundir, logf) // S8: a claim interrupted by a helper death leaves no private key behind
+	hkGen := hostKeyGen{bin: dropbearkeyBin, rundir: rundir, types: hostKeyTypes, timeout: hostKeyTimeout, log: logf}
 	env := rwrite.Env{
 		Root: mnt.dir, RunDir: rundir, Lock: lk.lock,
 		MountRO:    func() (func(), error) { return mnt.mount(false) },
@@ -372,6 +374,7 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 			}
 			return c, keys, nil
 		},
+		HostKeys:        hkGen.generate,
 		Access:          ckeys.Node.ApplyAccess,
 		EndRootSessions: nodeProcs.endRootSessions,
 		RadioDown:       radioDown,

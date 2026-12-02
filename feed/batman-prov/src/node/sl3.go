@@ -25,6 +25,9 @@ type RSource struct {
 	// channel the node runs now, SL-3 §2) and the ssh keys (the rom's lab keys on a bench rom, none on a production
 	// rom — valid applies exactly R's keys).
 	Seed func() (*rstore.Cfg, []string, error)
+	// HostKeys makes the node's SSH host keys for a claim (S8 §3): all of them or an error. nil = not wired: the
+	// claim is refused (never a claimed node without keys).
+	HostKeys func() ([]rstore.HostKey, error)
 	// S4 runtime parts (§4, §7, I12); nil = none.
 	Access          func(root string, keys []string) error // root's shadow field and authorized_keys, exactly
 	EndRootSessions func() (int, error)                    // end every root dropbear session (pidfd)
@@ -166,13 +169,25 @@ func (n *Node) claimVerifyR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error
 			if err != nil {
 				return nil, nil, err
 			}
+			// S8 §3: the host keys, made now — after every check of the request and the store's own refusals
+			// (trial, busy, read-only p5), inside the commit they belong to
+			if n.r.HostKeys == nil {
+				return nil, nil, errors.New("host keys: no generator wired")
+			}
+			hk, err := n.r.HostKeys()
+			if err != nil {
+				return nil, nil, err
+			}
+			if len(hk) == 0 {
+				return nil, nil, errors.New("host keys: none made")
+			}
 			next := provstore.Record{State: provstore.Claimed, RadioManaged: true, ClaimedCounter: rec.ClaimedCounter + 1,
 				Owners: []provstore.Owner{{Pub: ownerPub, EncPub: encPub, TagKey: tag}}, AdvOwnerKey: adv}
 			enc, err := next.Encode()
 			if err != nil {
 				return nil, nil, err
 			}
-			return &rstore.Auth{Record: enc, Root: hash, SSHKeys: keys}, c, nil
+			return &rstore.Auth{Record: enc, Root: hash, SSHKeys: keys, HostKeys: hk}, c, nil
 		},
 	})
 	if err != nil {

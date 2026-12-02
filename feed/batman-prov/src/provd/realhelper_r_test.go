@@ -43,6 +43,9 @@ func newRHelper(t *testing.T, n *node.Node, sys node.Sys, dir, rundir string) *r
 	h.code.Store("f1")
 	n.R2Verdict = func() string { return h.code.Load().(string) }
 	n.SetR(node.RSource{
+		HostKeys: func() ([]rstore.HostKey, error) { // S8: the claim makes the node's host keys
+			return []rstore.HostKey{{Name: "dropbear_ed25519_host_key", Data: []byte("test-host-key")}}, nil
+		},
 		Plan: func(*rstore.Auth, *rstore.Cfg) error { return nil },
 		Seed: func() (*rstore.Cfg, []string, error) { return &rstore.Cfg{Country: "US", Channel: "28"}, nil, nil },
 		Access: func(_ string, keys []string) error {
