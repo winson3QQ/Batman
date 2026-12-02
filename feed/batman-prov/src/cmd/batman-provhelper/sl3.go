@@ -205,6 +205,8 @@ type p5Mount struct {
 const (
 	unmountTries = 20
 	unmountPause = 50 * time.Millisecond
+	mountTries   = 50 // a busy read-write mount: retried for about 5 s
+	mountPause   = 100 * time.Millisecond
 )
 
 func newP5Mount(dev, dir string, log func(string, ...any)) *p5Mount {
@@ -235,7 +237,14 @@ func (m *p5Mount) mount(rw bool) (func(), error) {
 	if err := os.Mkdir(m.dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
-	if err := m.doMount(m.dir, rw); err != nil {
+	var err error
+	for i := 0; i < mountTries; i++ { // another reader holding p5 read-only for a moment: EBUSY (found on 47ee)
+		if err = m.doMount(m.dir, rw); err == nil || !errors.Is(err, syscall.EBUSY) {
+			break
+		}
+		m.sleep(mountPause)
+	}
+	if err != nil {
 		return nil, err
 	}
 	m.depth, m.rw = 1, rw

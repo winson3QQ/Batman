@@ -111,3 +111,46 @@ func TestP5MountBusyRelease(t *testing.T) {
 		t.Fatalf("stale mount not cleared: %v (mounts %d)", err, f.mounts)
 	}
 }
+
+// Found on 47ee (build 51, SL-3 S4): another reader holding p5 read-only for a moment (the v1 boot reconciliation's
+// `batman-config-save` ro,noload mount at ~22 s; batman-slot during an OTA) makes the kernel refuse a read-write mount
+// with EBUSY ("would change RO state"): a settings report went to storage-ro on a healthy boot, an ssh key addition
+// got EStorage. A busy mount is retried for a few seconds; a p5 that really cannot be written (EROFS, EACCES) fails at
+// once; a mount still busy after the retries fails (C5 / C3 as before).
+func TestP5MountBusyMount(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		errs  []error // doMount results in order, then nil
+		ok    bool
+		calls int
+	}{
+		{"a reader for a moment", []error{syscall.EBUSY, syscall.EBUSY, syscall.EBUSY}, true, 4},
+		{"really read-only", []error{syscall.EROFS}, false, 1},
+		{"write-protected", []error{syscall.EACCES}, false, 1},
+		{"busy for good", nil, false, mountTries},
+	} {
+		calls := 0
+		errs := append([]error(nil), c.errs...)
+		m := &p5Mount{dir: t.TempDir() + "/p5w", log: func(string, ...any) {}, sleep: func(time.Duration) {},
+			doMount: func(string, bool) error {
+				calls++
+				if c.name == "busy for good" {
+					return syscall.EBUSY
+				}
+				if len(errs) > 0 {
+					e := errs[0]
+					errs = errs[1:]
+					return e
+				}
+				return nil
+			},
+			doUnmount: func(string, int) error { return nil }}
+		un, err := m.mount(true)
+		if (err == nil) != c.ok || calls != c.calls {
+			t.Errorf("%s: err %v calls %d (want ok %v, %d calls)", c.name, err, calls, c.ok, c.calls)
+		}
+		if err == nil {
+			un()
+		}
+	}
+}
