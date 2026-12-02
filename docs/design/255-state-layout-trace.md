@@ -184,10 +184,10 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 重設密碼兩次：不去重 | N60 | 離線 ✅ `TestS4RootResetTwice`；✅ 真機 47ee build 53：兩次 → R gen +2，shadow 都等於最新密碼的雜湊 |
 | SSH 連線：全部 root 連線結束 | N63 / 非 root `logger` 偽造 → 該 pid 不被 kill | 離線 ✅ `TestEndRootSessions`；✅ 真機 47ee build 53：重設密碼 / 移除公鑰結束開著的 root 連線，dropbear 主程序不動；uid 471 寫的假登入日誌不結束任何連線 |
 | openmanetd 改密碼：拒絕 | N64 | 新 |
-| 維護模式：§10 | N65 / 非維護模式 prepare → 拒絕；只有 provd 上傳、沒有擁有者請求 25 h → 結束；`power-ok` 不過 → 拒絕；移除開啟者 → 結束 | 新 |
-| `ota-gate` / helper 不在：fail-closed | N72 / 停 helper → batman-slot arm 拒絕 | 新 |
+| 維護模式：§10 | N65 / 非維護模式 prepare → 拒絕；只有 provd 上傳、沒有擁有者請求 25 h → 結束；`power-ok` 不過 → 拒絕；移除開啟者 → 結束 | 離線 ✅ `TestS6Enter`、`TestS6EnterRefused`、`TestS6OTAVerbsOnlyInMaintenance`、`TestS6Timer`、`TestS6OpenerRemoved`、`TestS6EndStopsTheUpdate`、`TestS6RundirFile`、`TestS6Status`、`TestSL3MaintForwarded`（突變 29 個全抓到）；✅ 真機 47ee（S6 映像 7924c44）：非維護模式 prepare / apply / bulk.open → 24/26、update.check → 理由 26；`/tmp/batman-fault.undervolt` → enter 24/27；enter → left 86400、RUNDIR maint 0600、helper 重啟仍在；靜默中 → enter 24/28、ota-gate 拒；寫槽 50% 時 exit → worker 取消（rc 125）、B 標 bad、未 arm、slot lock 釋放；120 s 測試版 helper（換檔）：bulk.open 不重設、prepare 重設、到期 → last_maint exit/timeout、precheck-node rc 19。⚠️ 移除開啟者只有離線（真機只有一把擁有者金鑰） |
+| `ota-gate` / helper 不在：fail-closed | N72 / 停 helper → batman-slot arm 拒絕 | 離線 ✅ `TestRootChannelClient`（rc 2）、`tests/sl3/ota-gate-255.sh`；✅ 真機（換檔）：停 helper → precheck-node rc 19「the helper is not reachable」；root socket 0600、uid 471 讀不到 RUNDIR |
 | T8：刪 lkg、gen-*、v1 `.txn` | N7 擴充 | 新 |
-| 升級 / 回滾：只在維護模式；試用中不寫 R | N26 | 新 |
+| 升級 / 回滾：只在維護模式；試用中不寫 R | N26 | 離線 ✅ `TestS6ApplyAuditsTheOTAReboot`、`TestS6SlotRefusals`；✅ 真機 47ee（S6 映像 7924c44）：維護模式中 check → bulk.open → provd 上傳 → prepare（35 s 寫完）→ apply → last_maint exit/ota-reboot → B 試用：維護模式已關、enter / silence.enter → 7、prepare → 26、precheck-node rc 10、R 不變；A 試用同（root sysupgrade 安裝） |
 | 降版到無 SL-3：舊映像讀 schema 2 → `ErrSchemaTooNew` → F5 太新 → 基準 §11（`tryboot-other`）；bench only | N17 | 新 |
 | 依賴重啟（helper、provd、joinwatch、batpower）：helper respawn：磁碟 HEAD ＋ `unpersisted.cbor` ＋ `last_op`；provd 只轉送；joinwatch 掛 → 不回報 isolated；batpower 依 `power-ok` | N19、N50、N52 | 新 |
 | 平台：Pi 4 / CM4；Pi 3 不支援 | — | 新 |
@@ -197,8 +197,8 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 實作細節 I4 提交點後回錯的接續 | 實作 PR 內的測試 | 新 |
 | 實作細節 I5 第一段的冪等 | 實作 PR 內的測試 | 新 |
 | 實作細節 I6 降版 = F5 broken | 實作 PR 內的測試 | 新 |
-| 實作細節 I7 ota-gate 的鎖與順序 | 實作 PR 內的測試 | 新 |
-| 實作細節 I8 bench root sysupgrade | 實作 PR 內的測試 | 新 |
+| 實作細節 I7 ota-gate 的鎖與順序 | 實作 PR 內的測試 | 離線 ✅ `TestS6OTAGateNeverWaitsOnTheNodeMutex`；✅ 真機：N26 的 apply（arm 回呼 ota-gate）不逾時。另抓到：procd 驗映像時 node_checks 的 power_ok 經 ubus 問 procd → 互等、看門狗重開（三次安裝失敗；翻轉：拿掉該行 → 17 s rc 0）→ power_ok 移到 cmd_arm（7924c44），測試斷言 node_checks 不呼叫 power_ok |
+| 實作細節 I8 bench root sysupgrade | 實作 PR 內的測試 | 離線 ✅ `tests/sl3/ota-gate-255.sh`（stage 2 讀 stage 1 的 ok / override，≤ 600 s）；✅ 真機：無維護模式、無 override → sysupgrade rc 1「REFUSING … not in maintenance mode」；bench override → stage 1 寫 override、stage 2 照過（f1d121c 修：ramfs 沒有 /rom）。⚠️ 正式 rom 只離線（47ee 是 bench rom） |
 | 實作細節 I9 unpersisted 格式 | 實作 PR 內的測試 | 新 |
 | 實作細節 I10 重開失敗的偵測 | 實作 PR 內的測試 | 新 |
 | 實作細節 I11 prov-state 第 3 欄 | 實作 PR 內的測試 | 新 |
