@@ -1,24 +1,27 @@
 package rstore
 
-// gen-N/auth.cbor and gen-N/cfg.cbor (design §3 "auth / cfg 分界"; SL-3 §2 data placement, file schema 2). Written
+// gen-N/auth.cbor and gen-N/cfg.cbor (design §3 "auth / cfg 分界"; SL-3 §2 data placement; file schema 3 since S8,
+// docs/design/255-s8-carried.md §2). Written
 // only by the helper's commit; read by converge through the RUNDIR working copy. The decoder is strict (core
 // deterministic CBOR, exact key set, exact types) and validates every value that converge later writes as root into
 // /etc/shadow, authorized_keys, the dropbear host key files or uci: nothing in here may add a line, a field or a path.
 //
-//	auth.cbor  {1: 2 (schema), 2: record (bytes, prov.cbor as today), 3: root shadow field, 4: [ssh line...],
+//	auth.cbor  {1: 3 (schema), 2: record (bytes, prov.cbor as today), 3: root shadow field, 4: [ssh line...],
 //	            5: emcon (bool), 6: mesh {1: key, 2: mesh_id, 3: channel} | null (derived from the record by the
 //	            helper; member only), 7: [{1: name, 2: data}...] host keys,
-//	            8: cont {1: hostname, 2: ipaddr, 3: proto, 4: dhcpconfigured, 5: roipconfigured} | null,
+//	            8: cont {1: hostname | null, 2: addr {1: ipaddr, 2: dhcp_start} | null} | null (S8: the two groups
+//	            are carried independently; never both null inside a cont),
 //	            9: AP password | "" (none), 10: pending | null, 11: last_op | null, 12: last_maint | null}
 //	pending    {1: net_config, 2: net_secrets (sealed, as received), 3: version, 4: net_id, 5: obj_hash, 6: signer_hash}
 //	last_op    {1: op, 2: kind, 3: result, 4: gen, 5: signer_hash | h'', 6: commit_boot_id | ""}
 //	last_maint {1: event, 2: how, 3: signer_hash | h''}
-//	cfg.cbor   {1: 2 (schema), 2: ap {1: ssid, 2: encryption} | null, 3: country, 4: txpower, 5: channel}
+//	cfg.cbor   {1: 3 (schema), 2: ap {1: ssid, 2: encryption} | null, 3: country, 4: txpower, 5: channel}
 //
 // cfg's country / channel are what the node uses while it is NOT a member (always present; joining and leaving do
 // not write cfg); a member's channel is auth.mesh's (from its record), its country stays cfg's (the country changes
 // only while not in a network, settingsset.go). The schema number is per file: 1 (bench images before SL-3) is
-// broken here; above 2 is ErrSchemaTooNew.
+// broken here; 2 (SL-3 S1-S7) is read — no image ever wrote a cont under it, so a non-null cont in a schema-2 file
+// is broken; 3 is what this image writes; above 3 is ErrSchemaTooNew.
 
 import (
 	"errors"
@@ -36,8 +39,11 @@ import (
 // Placeholder is the public key of the golden image: never a real key (halow-keyguard rule, merged into converge).
 const Placeholder = "CHANGE-ME-NOW"
 
-// Schema is the file schema of auth.cbor and cfg.cbor this image writes and reads.
-const Schema = 2
+// Schema is the file schema of auth.cbor and cfg.cbor this image writes; it reads MinSchema..Schema.
+const (
+	Schema    = 3
+	MinSchema = 2
+)
 
 const maxGenFile = 65536
 
@@ -59,7 +65,18 @@ type HostKey struct {
 	Data []byte
 }
 
-type Cont struct{ Hostname, IPAddr, Proto, DHCPConfigured, ROIPConfigured string }
+// Addr is the carried address group: the ahwlan address and the start of the DHCP range openmanetd reserved.
+type Addr struct {
+	IPAddr    string
+	DHCPStart uint64
+}
+
+// Cont is the carried settings (S8): Hostname "" and Addr nil are "this group is not carried"; a Cont with
+// neither is not valid (the whole Cont is nil then).
+type Cont struct {
+	Hostname string
+	Addr     *Addr
+}
 
 // Pending is the first half of a mesh key change (SL-3 §6): stored, not applied.
 type Pending struct {
@@ -125,11 +142,12 @@ var (
 	reRoot = regexp.MustCompile(`^(!|\$1\$[^$:\n]{0,8}\$[./0-9A-Za-z]{22}|` +
 		`\$5\$(rounds=[1-9][0-9]{3,6}\$)?[^$:\n]{0,16}\$[./0-9A-Za-z]{43}|` +
 		`\$6\$(rounds=[1-9][0-9]{3,6}\$)?[^$:\n]{0,16}\$[./0-9A-Za-z]{86})$`)
-	reSSH      = regexp.MustCompile(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521) [A-Za-z0-9+/=]+( [\x21-\x7e]+)?$`)
-	reHostKey  = regexp.MustCompile(`^dropbear_(ed25519|rsa|ecdsa)_host_key$`)
-	reKey      = regexp.MustCompile(`^[\x21-\x26\x28-\x7e]{8,63}$`) // printable, no space, no single quote
-	reMeshID   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
-	reHostname = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+	reSSH     = regexp.MustCompile(`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521) [A-Za-z0-9+/=]+( [\x21-\x7e]+)?$`)
+	reHostKey = regexp.MustCompile(`^dropbear_(ed25519|rsa|ecdsa)_host_key$`)
+	reKey     = regexp.MustCompile(`^[\x21-\x26\x28-\x7e]{8,63}$`) // printable, no space, no single quote
+	reMeshID  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
+	// what openmanetd's own rename accepts (its frontend: ^[a-zA-Z0-9_-]+$), bounded to a DNS label's length
+	reHostname = regexp.MustCompile(`^[A-Za-z0-9_-]{1,63}$`)
 	reSSID     = regexp.MustCompile(`^[\x20-\x26\x28-\x7e]{1,32}$`)
 	reCountry  = regexp.MustCompile(`^[A-Z]{2}$`)
 	// txpower normalised (SL-3 §2): no leading zero, so two equal settings are equal bytes; "" = the driver default
@@ -194,12 +212,17 @@ func (a *Auth) valid() bool {
 		seen[h.Name] = true
 	}
 	if c := a.Cont; c != nil {
-		if !reHostname.MatchString(c.Hostname) || (c.Proto != "static" && c.Proto != "dhcp") ||
-			!bit(c.DHCPConfigured) || !bit(c.ROIPConfigured) {
+		if c.Hostname == "" && c.Addr == nil {
 			return false
 		}
-		if _, err := netip.ParseAddr(c.IPAddr); err != nil || !netip.MustParseAddr(c.IPAddr).Is4() {
+		if c.Hostname != "" && !reHostname.MatchString(c.Hostname) {
 			return false
+		}
+		if ad := c.Addr; ad != nil {
+			ip, err := netip.ParseAddr(ad.IPAddr)
+			if err != nil || !ip.Is4() || ip.String() != ad.IPAddr || ad.DHCPStart < 1 || ad.DHCPStart > 65535 {
+				return false
+			}
 		}
 	}
 	if a.APKey != "" && !keyOK(a.APKey) {
@@ -253,7 +276,14 @@ func (a *Auth) Encode() ([]byte, error) {
 	}
 	var cont any
 	if c := a.Cont; c != nil {
-		cont = cbor.M(1, c.Hostname, 2, c.IPAddr, 3, c.Proto, 4, c.DHCPConfigured, 5, c.ROIPConfigured)
+		var hn, ad any
+		if c.Hostname != "" {
+			hn = c.Hostname
+		}
+		if c.Addr != nil {
+			ad = cbor.M(1, c.Addr.IPAddr, 2, c.Addr.DHCPStart)
+		}
+		cont = cbor.M(1, hn, 2, ad)
 	}
 	var pend, lop, lm any
 	if p := a.Pending; p != nil {
@@ -284,7 +314,7 @@ func (c *Cfg) Encode() ([]byte, error) {
 	return cbor.Encode(cbor.M(1, uint64(Schema), 2, ap, 3, c.Country, 4, c.TxPower, 5, c.Channel))
 }
 
-// top decodes b as a map of exactly n keys 1..n with schema Schema in key 1.
+// top decodes b as a map of exactly n keys 1..n with a schema this image reads in key 1.
 func top(b []byte, n int, bad error) (func(int) any, error) {
 	if len(b) > maxGenFile {
 		return nil, bad
@@ -312,7 +342,7 @@ func top(b []byte, n int, bad error) (func(int) any, error) {
 		}
 	}
 	get := func(k int) any { v, _ := m.Get(k); return v }
-	if v, ok := get(1).(uint64); !ok || v != Schema {
+	if v, ok := get(1).(uint64); !ok || v < MinSchema || v > Schema {
 		return nil, bad
 	}
 	return get, nil
@@ -456,11 +486,33 @@ func DecodeAuth(b []byte) (*Auth, error) {
 		a.HostKeys = append(a.HostKeys, HostKey{Name: name, Data: data})
 	}
 	if x := get(8); x != nil {
-		s, ok := sub(x, 5)
+		// a schema-2 file never carried a cont (nothing wrote one): its old 5-key shape is broken, not converted
+		if sch, _ := get(1).(uint64); sch < 3 {
+			return nil, errAuth
+		}
+		cg, ok := subMap(x, 2)
 		if !ok {
 			return nil, errAuth
 		}
-		a.Cont = &Cont{Hostname: s[0], IPAddr: s[1], Proto: s[2], DHCPConfigured: s[3], ROIPConfigured: s[4]}
+		c := &Cont{}
+		if h := cg(1); h != nil {
+			if c.Hostname, ok = h.(string); !ok || c.Hostname == "" {
+				return nil, errAuth
+			}
+		}
+		if ad := cg(2); ad != nil {
+			ag, ok := subMap(ad, 2)
+			if !ok {
+				return nil, errAuth
+			}
+			ip, ok1 := ag(1).(string)
+			st, ok2 := ag(2).(uint64)
+			if !ok1 || !ok2 {
+				return nil, errAuth
+			}
+			c.Addr = &Addr{IPAddr: ip, DHCPStart: st}
+		}
+		a.Cont = c
 	}
 	if a.APKey, ok = get(9).(string); !ok {
 		return nil, errAuth
@@ -611,13 +663,14 @@ func readGen(root string, g uint64, sha string) (map[string][]byte, *Auth, *Cfg,
 		}
 		bodies[name] = b
 	}
+	// %w twice: a file schema above ours stays visible as ErrSchemaTooNew (stage 1 answers f5 too-new, S8)
 	a, err := DecodeAuth(bodies["auth.cbor"])
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%w: %v", ErrGenBroken, err)
+		return nil, nil, nil, fmt.Errorf("%w: %w", ErrGenBroken, err)
 	}
 	c, err := DecodeCfg(bodies["cfg.cbor"])
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%w: %v", ErrGenBroken, err)
+		return nil, nil, nil, fmt.Errorf("%w: %w", ErrGenBroken, err)
 	}
 	if err := Pair(a, c); err != nil {
 		return nil, nil, nil, fmt.Errorf("%w: %v", ErrGenBroken, err)

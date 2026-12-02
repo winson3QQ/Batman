@@ -14,6 +14,9 @@ type PlanUCI struct{ Inner UCI }
 func (p PlanUCI) Get(k string) (string, bool, error) { return p.Inner.Get(k) }
 func (p PlanUCI) Batch(string) error                 { return nil }
 
+// planOnly: nothing is written, so the carried address' step 2 (a read-back of step 1) is not part of a plan.
+func (p PlanUCI) planOnly() {}
+
 // Plan is SL-3 C4 (with I3): the boot plan S11 would make of the generation (a, c) — Compute, then the uci plan
 // against u, without writing. An error = S11 would lock down on it; the change is not committed.
 func Plan(a *rstore.Auth, c *rstore.Cfg, r Rom, u UCI) error {
