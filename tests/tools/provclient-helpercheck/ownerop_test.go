@@ -17,14 +17,17 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,13 +35,14 @@ import (
 	"batman-prov/keystore"
 	"batman-prov/node"
 	"batman-prov/provstore"
+	"batman-prov/rstore"
+	"batman-prov/rwrite"
 )
 
 type nodeSys struct{ node.Sys } // only the methods the owner-op path calls are implemented; anything else panics
 
-func (nodeSys) GetP5(string) (int, string) { return 1, "no p5 in this test" } // resolve: the overlay is used
-func (nodeSys) Now() time.Time             { return time.Now() }
-func (nodeSys) IsTrial() bool              { return false }
+func (nodeSys) Now() time.Time { return time.Now() }
+func (nodeSys) IsTrial() bool  { return false }
 
 func provclientBin(t *testing.T) string {
 	t.Helper()
@@ -67,7 +71,8 @@ func keyFile(t *testing.T) (string, []byte) {
 	return p, pub
 }
 
-// claimed: a node on a claimed record whose only owner is ownerPub
+// claimed: a #255 node whose R holds a claimed generation whose only owner is ownerPub, verdict valid (SL-3 S7: R
+// is the only state; the v1 overlay record is gone from the helper)
 func claimed(t *testing.T, ownerPub []byte) *node.Node {
 	t.Helper()
 	root := t.TempDir()
@@ -81,13 +86,46 @@ func claimed(t *testing.T, ownerPub []byte) *node.Node {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := provstore.WriteOverlay(p, &provstore.Record{Generation: 1, State: provstore.Claimed,
-		Owners: []provstore.Owner{{Pub: ownerPub, EncPub: ownerPub, TagKey: make([]byte, 32)}}, AdvOwnerKey: make([]byte, 32),
-		Admins: [][]byte{}, SSHKeysAdded: []string{}}); err != nil {
+	rroot := filepath.Join(root, "p5")
+	os.MkdirAll(filepath.Join(rroot, "v2", "identity"), 0o700)
+	body := "batman-r 1\nfactory 0\n"
+	sum := sha256.Sum256([]byte(body))
+	os.WriteFile(filepath.Join(rroot, "v2", "HEAD"), []byte(body+"sum "+hex.EncodeToString(sum[:])[:16]+"\n"), 0o600)
+	rec := provstore.Record{State: provstore.Claimed, RadioManaged: true, ClaimedCounter: 1, AdvOwnerKey: make([]byte, 32),
+		Owners: []provstore.Owner{{Pub: ownerPub, EncPub: ownerPub, TagKey: make([]byte, 32)}}}
+	enc, err := rec.Encode()
+	if err != nil {
 		t.Fatal(err)
 	}
+	base, _ := rstore.HeadBase(rroot)
+	if _, err := rstore.Commit(rroot, base, &rstore.Auth{Record: enc, Root: "!"}, &rstore.Cfg{Country: "US", Channel: "28"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rstore.EnsureIdentity(rroot, ks.DeviceID()); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	never := make(chan time.Time)
+	st, err := rwrite.Open(rwrite.Env{
+		Root: rroot, RunDir: p.RunDir,
+		Lock:       func() (func(), error) { mu.Lock(); return mu.Unlock, nil },
+		MountRW:    func() (func(), error) { return func() {}, nil },
+		BootID:     func() string { return "11111111-2222-3333-4444-555555555555" },
+		Trial:      func() bool { return false },
+		OTAArmed:   func() bool { return false },
+		ApplyClose: node.ApplyClose,
+		Reboot:     func() error { return nil },
+		After:      func(time.Duration) <-chan time.Time { return never },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Stop)
 	n := node.New(p, ks, nodeSys{}, func(f string, a ...any) { t.Logf("helper: "+f, a...) })
-	n.Verdict = provstore.Claimed
+	n.R2Verdict = func() string { return "valid" }
+	n.SetR(node.RSource{Store: st,
+		Plan: func(*rstore.Auth, *rstore.Cfg) error { return nil },
+		Seed: func() (*rstore.Cfg, []string, error) { return nil, nil, errors.New("no seed after the claim") }})
 	n.SetUpdateSource(&fakeUpd{}, nil)
 	return n
 }
