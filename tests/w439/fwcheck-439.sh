@@ -64,7 +64,7 @@ echo "/dev/mmcblk0p6 $T/bat ext4 rw,nosuid,nodev,relatime 0 0" > "$T/mounts"
 hs(){ PATH="$T/bin:$PATH" RUNDIR="$T/run" busybox sh "$T/hs" 2>/dev/null; }
 both; ck "H1 halow-status, tables loaded: no firewall line" "$(hs | grep -c '\] firewall:')" 0
 rm "$T/tables/batman_input"
-ck "H1 halow-status, input table missing: the owner is told" "$(hs | grep -c 'WARN\] firewall: firewall: the input filter (batman_input) is not loaded')" 1
+ck "H1 halow-status, input table missing: the owner is told" "$(hs | grep -c 'WARN\] firewall: the input filter (batman_input) is not loaded')" 1
 echo "p6 layout: x" > "$T/run/batman-storage.crit"
 ck "H1 with another WARN present, the firewall is the WARN that comes first" "$(hs | grep -E '^ *\[WARN\]' | head -n 1 | grep -c 'firewall')" 1
 rm -f "$T/run/batman-storage.crit"

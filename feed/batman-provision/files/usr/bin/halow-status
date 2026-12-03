@@ -72,7 +72,7 @@ thrbit(){ printf '%d' $(( ${thr:-0} & $1 )) 2>/dev/null || echo 0; }
 # one the verdict line names among WARNs (a missing filter is what the owner must hear about first).
 if [ -r /usr/lib/batman/fwcheck.sh ]; then
 	. /usr/lib/batman/fwcheck.sh
-	fwwhy=$(batman_fw_ok) || hc WARN firewall "$fwwhy — services of this node may be reachable from the network; reboot, and re-flash if it stays"
+	fwwhy=$(batman_fw_ok) || hc WARN firewall "${fwwhy#firewall: } — services of this node may be reachable from the network; reboot, and re-flash if it stays"
 fi
 if [ "$guard" != none ]; then hc CRIT mesh "on-air blocked by keyguard — set the mesh/AP key (run halow-setkey)"
 elif [ "$key" != SET ]; then hc CRIT mesh "mesh key $key — set it (run halow-setkey)"

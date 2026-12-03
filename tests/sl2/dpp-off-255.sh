@@ -30,6 +30,6 @@ done
 # the other web services still follow the table (valid only)
 rm -rf "$T/run/batman"; mkdir -m 700 "$T/run/batman"; : > "$T/rom/etc/batman-build"
 printf 'v1 %s valid\n' "$BID" > "$T/run/batman/verdict"; printf '%s\n' "$BID" > "$T/run/batman/converged"
-ck "prod valid: uhttpd still allowed" "$(gate uhttpd)" allow
+ck "prod valid: rpcd still allowed" "$(gate rpcd)" allow
 echo "dpp-off-255 tests: $pass ok, $bad bad"
 [ $bad = 0 ] && [ $pass -gt 0 ]
