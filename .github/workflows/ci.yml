@@ -127,7 +127,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: busybox for the ash runs, squashfs-tools for card-wbox
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq busybox squashfs-tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq busybox squashfs-tools gdisk
       - name: "#254 P1 stub tests (no root): decider / init hook, autocommit prov case, batman-slot release"
         run: |
           F=feed/batman-provision/files
@@ -224,6 +224,8 @@ jobs:
             bash tests/sl3/rootfs-lint-255.sh                        # SL-3 S7 N39 / N64: only the helper writes p5; chpasswd refuses
             bash tests/sl3/rootfs-lint-dropbearkey.sh                 # SL-3 S8: the lint fails an image without dropbearkey (the claim needs it)
             sudo bash tests/sl3/slot-no-seeded-255.sh $F/usr/sbin/batman-slot   # SL-3 S7 N75: no v1 p5 check refuses an OTA
+            bash tests/sl4/p6-status-255.sh                          # SL-4 T14 T15 T20 T21: who is told the data partition is unusable / was repaired
+            sudo bash tests/sl4/p6-255.sh                            # SL-4 T1-T19 (N36): p6 mount options, 0700 dirs, repair, crit every boot, never mkfs (loop devices)
           else
             echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
           fi

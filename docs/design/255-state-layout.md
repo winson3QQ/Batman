@@ -97,9 +97,9 @@
 ## 9. 擁有權
 | 資源 | 寫入者 | 讀者 |
 |---|---|---|
-| R（`/v2/*`） | helper | helper |
+| R（`/v2/*`） | helper | helper；另外 95-batman-storage 在槽的第一次開機唯讀看 `/v2/HEAD` 第 2 行（只決定 Pi 3 卡要不要擴充 p6，SL-4 §4.3） |
 | RUNDIR `verdict`、`converged`、工作副本 | helper | 閘門、batman-slot、autocommit、halow-status |
-| RUNDIR `batman-storage.crit` | batdata-mount | helper |
+| RUNDIR `batman-storage.crit` | batdata-mount（95 與它產生的 init，經 `/usr/lib/batman/p6.sh`；每次開機重判，SL-4：`255-sl4-p6-crit.md`） | helper、autocommit、halow-status、meshled |
 | 承載鍵 | converge（S11）；執行期的無線寫入者與處置見 §6.1 | 系統服務、無線閘門 |
 | p6 `state/prov-state` 第 3 欄（last_known_state，第二段判定的旁證） | helper：認領提交、SL-3 起 R 提交之後 | 第二段判定 |
 | p6 `state/prov-state` 其他欄 | 99zz（S10）與 helper 的對帳：第 3 欄照抄，沒有格式正確的行就不寫 | autocommit |

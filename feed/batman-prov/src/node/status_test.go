@@ -324,3 +324,54 @@ func TestStatusNoSource(t *testing.T) {
 		t.Fatalf("code %d", c)
 	}
 }
+
+// #255 SL-4 §4.4 (T22): the owner's answer carries halow-status's verdict line in key 15 "health" (why the level is
+// what it is — e.g. the data partition cannot be used); a member's answer has key 1 only.
+func TestStatusHealthLine(t *testing.T) {
+	js := []byte(`{"node":"n","image":"i","uptime_s":5,"health":{"level":"CRIT","verdict":"NOT WORKING — data partition unavailable: p6 layout: /opt/batdata/log is not owned by root (no firmware update, no logs kept)","checks":[{"level":"CRIT","id":"mesh","msg":"not joined"},{"level":"WARN","id":"storage","msg":"data partition was repaired at this boot (12 s): the card may be failing or power was cut"}]},"join":{"state":"JOINED","batman_neighbours":1}}`)
+	now := time.Unix(1000, 0)
+	c := newStatusCache((&fakeStatus{js: js}).src(), func() time.Time { return now })
+	c.runAsync = func(f func()) { f() }
+	full := c.get("claimed", true)
+	var f cbor.Map
+	for _, e := range full {
+		if k, ok := e.K.(uint64); ok && k == 15 {
+			f, _ = e.V.(cbor.Map)
+		}
+	}
+	var got, sto string
+	for _, e := range f {
+		if k, ok := e.K.(string); ok && k == "health" {
+			got, _ = e.V.(string)
+		}
+		if k, ok := e.K.(string); ok && k == "storage" {
+			sto, _ = e.V.(string)
+		}
+	}
+	if !strings.Contains(sto, "repaired at this boot (12 s)") {
+		t.Fatalf("key 15 storage = %q, want the storage check's own line (the verdict names the worst check only)", sto)
+	}
+	if !strings.Contains(got, "data partition unavailable: p6 layout") {
+		t.Fatalf("key 15 health = %q, want halow-status's verdict line", got)
+	}
+	if len(got) > statusHealthMax {
+		t.Fatalf("health line is %d bytes, limit %d", len(got), statusHealthMax)
+	}
+	for _, e := range c.get("member", false) {
+		if k, ok := e.K.(uint64); ok && k == 15 {
+			t.Fatalf("a member's answer carries key 15: %v", e.V)
+		}
+	}
+	long := []byte(`{"health":{"level":"WARN","verdict":"` + strings.Repeat("x", 500) + `"},"join":{"state":"JOINED"}}`)
+	c2 := newStatusCache((&fakeStatus{js: long}).src(), func() time.Time { return now })
+	c2.runAsync = func(f func()) { f() }
+	for _, e := range c2.get("claimed", true) {
+		if k, ok := e.K.(uint64); ok && k == 15 {
+			for _, fe := range e.V.(cbor.Map) {
+				if fk, ok := fe.K.(string); ok && fk == "health" && len(fe.V.(string)) != statusHealthMax {
+					t.Fatalf("long verdict passed on as %d bytes, want %d", len(fe.V.(string)), statusHealthMax)
+				}
+			}
+		}
+	}
+}

@@ -24,6 +24,7 @@ flightrec.init:etc/init.d/flightrec
 joinwatch:usr/bin/joinwatch
 meshjoin.sh:usr/lib/batman/meshjoin.sh
 rundir.sh:usr/lib/batman/rundir.sh
+p6.sh:usr/lib/batman/p6.sh
 wireless-settle.sh:usr/lib/batman/wireless-settle.sh
 joinwatch.init:etc/init.d/joinwatch
 halow-keyguard.init:etc/init.d/halow-keyguard

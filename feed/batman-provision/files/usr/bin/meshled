@@ -99,6 +99,8 @@ check_system() {
 	fi
 	_yr=$(date +%Y)
 	[ "$_yr" -ge 2020 ] || fail clock
+	# #255 SL-4 §4.4: batdata-mount's verdict "the data partition cannot be used" (p6.sh) is a system fault
+	{ [ -e "$MLDIR/batman-storage.crit" ] || [ -L "$MLDIR/batman-storage.crit" ]; } && fail storage
 
 	# --- network ------------------------------------------------------
 	case "$(ip -4 addr show br-ahwlan 2>/dev/null)" in *"inet "*) ;; *) fail no-ip ;; esac   # #286: no pipe (same hazard)

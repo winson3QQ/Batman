@@ -13,7 +13,10 @@
 #                                                        B MINOR-4 / A m1)
 #   off       dpp-handler                                never (its wizard writes the wireless at runtime; SL-2 §6.1)
 #   om        openmanetd                                 valid f1 factory-pending (address reservation)
-#   payload   dockerd batman-ots-firstload batman-payload-*   valid
+#   payload   dockerd batman-ots-firstload batman-payload-*   valid, and the data partition usable (#255 SL-4:
+#                                                        /opt/batdata mounted and no batman-storage.crit — dockerd's
+#                                                        data-root is on it; started without it, dockerd built a
+#                                                        new data-root on the overlay)
 #
 # `batman_wireless_gate <radio>` (SL-2 §6.1): asked by the rom netifd-wireless.sh setup dispatch before a radio comes
 # up (teardown never asks). rc 0 when the image has no batconverge (/rom or /etc: a v1.6 image is not gated), or
@@ -69,13 +72,24 @@ _bg_code() {
 	esac
 }
 
+# _bg_data_ok: /opt/batdata is mounted and batdata-mount left no verdict against it this boot (p6.sh). The run dir
+# was already checked by _bg_code. Fail closed: anything at the crit path counts, a symlink included.
+_bg_data_ok() {
+	[ -e "$RUNDIR/batman-storage.crit" ] || [ -L "$RUNDIR/batman-storage.crit" ] && return 1
+	awk '$2=="/opt/batdata"{f=1} END{exit !f}' /proc/mounts 2>/dev/null
+}
+
 batman_gate() {
 	local cls code
 	cls=$(_bg_class "$1")
 	[ "$cls" = none ] && return 0
 	code=$(_bg_code)
 	case "$cls:$code" in
-	ssh:valid | web:valid | om:valid | om:f1 | om:factory-pending | payload:valid) return 0 ;;
+	payload:valid)
+		_bg_data_ok && return 0
+		logger -t batman-gate "$1 refused: the data partition is not usable (see halow-status)" 2>/dev/null
+		return 1 ;;
+	ssh:valid | web:valid | om:valid | om:f1 | om:factory-pending) return 0 ;;
 	ssh:deny:*) ;;
 	ssh:*) _bg_bench && return 0 ;;
 	esac

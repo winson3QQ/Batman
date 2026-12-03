@@ -238,6 +238,12 @@ fi
 echo
 echo "== data-partition identification =="
 STORAGE=$REPO/feed/batman-provision/files/etc/uci-defaults/95-batman-storage
+# #255 SL-4: 95 loads /usr/lib/batman/p6.sh (mount / repair / the "cannot be used" verdict) and refuses to run without
+# it. The copy under test is pointed at the repo's libraries (test-only edit: the library directory).
+SLIB=$WORK/sl4lib; mkdir -p "$SLIB"
+cp "$REPO/feed/batman-provision/files/usr/lib/batman/p6.sh" "$REPO/feed/batman-provision/files/usr/lib/batman/rundir.sh" "$SLIB/"
+sed -i "s#/usr/lib/batman/#$SLIB/#g" "$SLIB/p6.sh"
+sed "s#/usr/lib/batman/#$SLIB/#g" "$STORAGE" > "$WORK/95-under-test"; STORAGE=$WORK/95-under-test
 # The script logs to stdout as well, so take only a device path: a refusal then yields "".
 # `|| true`: a refusal prints no device, so grep exits 1 — under `set -euo pipefail` that would
 # abort the whole suite silently at the very case (b) is meant to assert.
@@ -289,6 +295,18 @@ seed_p5() {   # $1 = yes|no
   if [ "$1" = yes ]; then sudo touch "$WORK/p5/.seeded"; else sudo rm -f "$WORK/p5/.seeded"; fi
   sudo umount "$WORK/p5"
 }
+# #255 SL-4: a #255 card says "provisioned" in R's head (line 2 of /v2/HEAD: "factory <n>" before the first claim,
+# "gen <N> <sha>" after it), not in the v1 .seeded file. $1 = factory | gen | none | broken
+head_p5() {
+  sudo mkdir -p "$WORK/p5"; sudo mount "${LOOP}p5" "$WORK/p5"; sudo rm -f "$WORK/p5/.seeded"; sudo mkdir -p "$WORK/p5/v2"
+  case "$1" in
+    factory) printf 'v2\nfactory 0\n' | sudo tee "$WORK/p5/v2/HEAD" >/dev/null ;;
+    gen)     printf 'v2\ngen 3 0123456789abcdef\n' | sudo tee "$WORK/p5/v2/HEAD" >/dev/null ;;
+    broken)  printf 'garbage\n' | sudo tee "$WORK/p5/v2/HEAD" >/dev/null ;;
+    none)    sudo rm -f "$WORK/p5/v2/HEAD" ;;
+  esac
+  sudo umount "$WORK/p5"
+}
 run95() { sudo env DISK="$LOOP" BATMAN_STORAGE_STOP_AFTER_GROW=1 "$@" sh "$STORAGE" 2>&1 | tail -6 > "$WORK/95.log" || true; }
 SMALL=$((200 * 2048))
 
@@ -307,6 +325,16 @@ if [ "$SOC" = bcm2710 ]; then
   check "SEEDED Pi 3 card: p6 left alone (no MBR rewrite after provisioning)" "$(psize)" "$SMALL"
   [ "$(sudo dd if="$LOOP" bs=512 count=1 2>/dev/null | md5sum)" = "$before" ] && ok "sector 0 untouched on the seeded card" || bad "sector 0 changed on a seeded Pi 3 card"
   grep -q "NOT rewriting the boot-critical MBR" "$WORK/95.log" && ok "95 logged why it skipped the grow" || bad "no skip reason logged: $(tail -1 "$WORK/95.log")"
+
+  # #255 SL-4: the same rule read from R's head
+  shrink_p6; head_p5 factory; run95
+  [ "$(psize)" -gt "$SMALL" ] && ok "#255 card, factory HEAD (never claimed): p6 grown" || { bad "#255 factory card: p6 not grown ($(psize))"; cat "$WORK/95.log"; }
+  for h in gen broken; do
+    shrink_p6; head_p5 $h; before=$(sudo dd if="$LOOP" bs=512 count=1 2>/dev/null | md5sum); run95
+    check "#255 card, HEAD $h: p6 left alone (no MBR rewrite after provisioning)" "$(psize)" "$SMALL"
+    [ "$(sudo dd if="$LOOP" bs=512 count=1 2>/dev/null | md5sum)" = "$before" ] && ok "#255 card, HEAD $h: sector 0 untouched" || bad "#255 card, HEAD $h: sector 0 changed"
+  done
+  head_p5 none
 else
   shrink_p6; seed_p5 yes; run95
   [ "$(psize)" -gt "$SMALL" ] && ok "Pi 4: seeded card still grows (behaviour unchanged)" || bad "Pi 4: seeded card no longer grows ($(psize))"

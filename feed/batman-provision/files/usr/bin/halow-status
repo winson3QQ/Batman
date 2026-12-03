@@ -85,7 +85,22 @@ elif [ "$(thrbit 65536)" != 0 ]; then hc INFO power "undervoltage happened earli
 [ "$(thrbit 4)" != 0 ] && hc WARN thermal "CPU throttled now"
 case "$batstate" in CRIT) hc CRIT battery "battery critical ($bat)";; WARN) hc WARN battery "battery low ($bat)";; esac
 if [ -n "$temp" ]; then [ "$temp" -ge 80 ] && hc CRIT thermal "SoC ${temp}C (critical)"; [ "$temp" -ge 70 ] && [ "$temp" -lt 80 ] && hc WARN thermal "SoC ${temp}C (hot)"; fi
-[ -n "$sdfull" ] && [ "$sdfull" -ge 90 ] && hc WARN storage "data partition ${sdfull}% full"
+# #255 SL-4 §4.4: the data partition's state is the owner's to see. crit = batdata-mount found it unusable this boot
+# (p6.sh); repaired = it had to be repaired this boot. Not mounted: df would answer for the root filesystem.
+p6m=0; grep -q " $BAT " /proc/mounts 2>/dev/null && p6m=1
+p6why=$(head -n 1 "$RUNDIR/batman-storage.crit" 2>/dev/null | tr -d '"|\\' | cut -c1-160)
+if [ -e "$RUNDIR/batman-storage.crit" ] || [ -L "$RUNDIR/batman-storage.crit" ]; then
+	hc WARN storage "data partition unavailable: ${p6why:-no reason recorded} (no firmware update, no logs kept)"
+elif [ "$p6m" = 0 ]; then
+	hc WARN storage "data partition not mounted (no firmware update, no logs kept)"
+else
+	[ -n "$sdfull" ] && [ "$sdfull" -ge 90 ] && hc WARN storage "data partition ${sdfull}% full"
+	if [ -e "$RUNDIR/batdata-mount.repaired" ]; then
+		p6s=$(head -n 1 "$RUNDIR/batdata-mount.repaired" 2>/dev/null | cut -d' ' -f1)
+		case "$p6s" in ''|*[!0-9]*) p6s="" ;; esac
+		hc WARN storage "data partition was repaired at this boot${p6s:+ (${p6s} s)}: the card may be failing or power was cut"
+	fi
+fi
 # (2) software / boot
 for s in mesh11sd openmanetd wpad; do running "$s" || hc CRIT svc "$s not running"; done
 running dnsmasq || hc WARN svc "dnsmasq not running"

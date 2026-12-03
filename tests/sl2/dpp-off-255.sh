@@ -13,7 +13,8 @@ BID=0b2c3d4e-1111-2222-3333-444455556666
 echo "$BID" > "$T/boot_id"
 sed "s#^RUNDIR=.*#RUNDIR=$T/run/batman#" "$RD" > "$T/lib/rundir.sh"
 sed -e "s#/usr/lib/batman/rundir.sh#$T/lib/rundir.sh#g" -e "s#/proc/sys/kernel/random/boot_id#$T/boot_id#g" \
-	-e "s#/rom/etc/batman-build#$T/rom/etc/batman-build#g" "$G" > "$T/lib/gate.sh"
+	-e "s#/rom/etc/batman-build#$T/rom/etc/batman-build#g" -e "s#/proc/mounts#$T/mounts#g" "$G" > "$T/lib/gate.sh"
+echo "/dev/mmcblk0p6 /opt/batdata ext4 rw,nosuid,nodev,relatime 0 0" > "$T/mounts"   # #255 SL-4: the data partition is mounted
 printf '#!/bin/sh\n:\n' > "$T/bin/logger"; chmod +x "$T/bin/logger"
 pass=0; bad=0
 ck(){ if [ "$2" = "$3" ]; then pass=$((pass+1)); echo "ok   $1"; else bad=$((bad+1)); echo "BAD  $1: got $2 want $3"; fi; }
