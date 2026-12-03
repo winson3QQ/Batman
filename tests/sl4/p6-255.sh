@@ -189,7 +189,8 @@ if [ -f "$T/initd/batdata-mount" ]; then ck "T17 the generated init carries DISK
 else no "T17 95 did not generate the init"; fi
 umount "$T/mnt95" 2>/dev/null
 
-# T7 the .seeded check is gone (#255 cards never carry it)
-ck "T7 no .seeded in 95-batman-storage" "$(grep -c '\.seeded' "$S")" 0
+# T7 "was this card ever provisioned" is read from R's head too, not from the v1 .seeded alone (the board cases are in
+# tests/ab-card-invariants.sh, SOC=bcm2710)
+ck "T7 95-batman-storage reads R's head for the Pi 3 grow rule" "$(grep -c 'v2/HEAD' "$S" | sed 's/[1-9][0-9]*/y/')" y
 [ $HAVE_LIB = 1 ] && ck "T7 no .seeded and no mkfs in p6.sh (comments aside)" "$(grep -vE '^[[:space:]]*#' "$L/p6.sh" | grep -cE '\.seeded|mkfs')" 0
 fin

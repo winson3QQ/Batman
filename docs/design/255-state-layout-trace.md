@@ -345,7 +345,7 @@ S9 沒有刪或改這些單元：它們測的行為有一部分仍然要測，�
 | §4.2 T6、T6b、T17（N-g、R-a、R-b） | 沒有分割區 / 認不出資料分割區：每次開機都有 crit、hook 留著、卡不被寫；95 結尾沒掛就補 crit、init 沒 enable 就非 0 | 同上 | FAIL |
 | §4.1 T8、T16（N-e） | `state` 是連結、`log` 擁有者不是 root、根目錄 `0777` → crit（帶補救方法）、卸載、不 chmod 不 chown | 同上 | FAIL |
 | §4.2 T9 | 同一次開機稍早的 crit 在掛好後刪掉 | 同上 | FAIL |
-| §4.3 T7 | `.seeded` 判斷拿掉；`p6.sh` 沒有 mkfs | 同上 | FAIL |
+| §4.3 T7 | Pi 3 卡「設定過沒」改讀 R 的 HEAD（factory → 可擴充；gen / 壞掉 → 不重寫 MBR）；`p6.sh` 沒有 mkfs | `tests/sl4/p6-255.sh`；`tests/ab-card-invariants.sh`（`SOC=bcm2710`，+5 項） | FAIL |
 | §4.2 T14 | autocommit：有 crit 就不健康（不論掛載狀態） | `tests/sl4/p6-status-255.sh` | FAIL |
 | §4.1 T15 | provd 的 jail 沒有 p6 與 RUNDIR | 同上 | 已 PASS（釘住） |
 | §4.4 T20、T21 | halow-status 的 storage 檢查（不可用 / 沒掛 / 修復過）；meshled 系統層 `storage` | 同上 | FAIL |

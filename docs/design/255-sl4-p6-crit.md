@@ -153,11 +153,17 @@ v2 → v3（第 2 輪，全部 MINOR）：
 
 讀到 crit 之後的判定是已凍結的設計，不改；逐狀態的行為見 §10。
 
-### 4.3 拿掉 `.seeded` 判斷
+### 4.3 `.seeded` 判斷改讀 R 的 HEAD（2026-12-03 CI 之後更正）
 
-- 刪掉 `p5_never_seeded`。它唯一的用途是 Pi 3 卡上「已設定過的卡不重寫開機關鍵的 MBR」。
-- 之後：Pi 3 卡（`IS_PI3=1`）一律不在節點上重寫分割表（p6 維持出廠大小，log 一行）。Pi 3 不是支援平台；判斷「設定過沒」要讀 R，R 的讀者只有 helper（基準設計 §9），不為不支援的平台破例。
-- Pi 4 / CM4 卡：行為不變（本來就不問這個函式）。
+原本（v1–v3 凍結時）寫的是「刪掉 `p5_never_seeded`，Pi 3 卡一律不在節點上重寫分割表」，理由是 Pi 3 不是支援平台。**這是錯的**：repo 的規則是 A/B 機制兩個板共用、兩個板都要測（`.github/workflows/ab-shared-change.yml`、`docs/boards-and-builds.md` §6），而且 `tests/ab-card-invariants.sh` 的 `SOC=bcm2710` 明確要求「沒設定過的 Pi 3 卡第一次開機要擴充 p6」。我本機沒跑 `SOC=bcm2710` 那一輪，CI 的 ab-card job 抓到（3 項 FAIL）。
+
+更正後：
+
+- 函式改名 `p5_never_provisioned`，規則是：p5 以 `ro,noload` 掛載（不重放 journal、不寫入），**沒有 v1 的 `.seeded`，而且沒有 `/v2/HEAD` 或 HEAD 第 2 行是 `factory <n>`** → 沒設定過，Pi 3 卡可以擴充。HEAD 是 `gen …`、是連結、讀不到或格式不對 → 當成設定過，不重寫 MBR（fail-safe 不變）。
+- 這修掉原本的問題：只看 `.seeded` 時，每一張 #255 卡（認領過的也一樣）都被判成沒設定過。
+- R 的讀者多一個：95 在第一次開機唯讀看 HEAD 的一行，只用來決定 Pi 3 卡要不要擴充；R 的狀態仍然只有 helper 判定（基準設計 §9 的讀者欄補這一筆）。
+- Pi 4 / CM4 卡：不問這個函式，行為不變。
+- 測試：`tests/ab-card-invariants.sh` `SOC=bcm2710` 加 5 項（factory HEAD → 擴充；`gen` / 壞掉的 HEAD → 不擴充、sector 0 不變）。**Pi 3 真機沒有測。**
 
 ### 4.4 讓擁有者知道資料區的狀況（使用者 2026-12-03；未經審查）
 

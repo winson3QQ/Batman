@@ -189,6 +189,27 @@ if [ -b "${DISK}p7" ]; then
 	t=$(tmpf 95-mbr) && raw_sector0 > "$t" && [ "$(mbr_entry "$t" 1 | cut -d' ' -f2)" = "$(part_start 7)" ] && IS_PI3=1
 	rm -f "$t"
 fi
+# 0 only when the card was provably never provisioned: p5 is a plain ext4 that mounts read-only and
+#   - carries no v1 `.seeded`, AND
+#   - has no R head at all, or R's HEAD is the factory one (#255: build-ab-image writes /v2/HEAD with line 2
+#     "factory <n>"; the first claim turns it into "gen <N> <sha>").
+# LUKS / unmountable / an R head that is a generation, a symlink or unreadable all answer "provisioned", so the
+# grow is skipped (fail-safe: a small p6 is a degraded node, a torn MBR is a site visit). #255 SL-4: the v1
+# `.seeded` test alone called every #255 card "never provisioned", claimed or not. This is a read-only look at one
+# line (ro,noload: nothing is replayed or written); R's state is still only the helper's to judge.
+p5_never_provisioned(){
+	p5=${DISK}p5; [ -b "$p5" ] && has_fs "$p5" || return 1
+	m=$(tmpd 95-p5) || return 1
+	mount -t ext4 -o ro,noload "$p5" "$m" 2>/dev/null || { rmdir "$m"; return 1; }
+	s=0
+	[ -e "$m/.seeded" ] || [ -L "$m/.seeded" ] && s=1
+	if [ -e "$m/v2/HEAD" ] || [ -L "$m/v2/HEAD" ]; then
+		{ [ -f "$m/v2/HEAD" ] && [ ! -L "$m/v2/HEAD" ] && [ ! -L "$m/v2" ]; } || s=1
+		case "$(sed -n 2p "$m/v2/HEAD" 2>/dev/null)" in "factory "[0-9]*) : ;; *) s=1 ;; esac
+	fi
+	umount "$m"; rmdir "$m"; [ "$s" = 0 ]
+}
+
 # 1b. grow a pre-made GPT last partition (v2 A/B p6) to fill the card (#201). Step 1 only expands
 #     partitions IT creates; a baked-small p6 (200 MiB in the distributable .img) would otherwise
 #     stay small forever, because A/B OTA never touches the partition table (one-way door). Table
@@ -214,9 +235,9 @@ if [ "$PART_NUM" = 6 ] && [ -b "$PART" ] && command -v sgdisk >/dev/null 2>&1; t
 		# dd'd card until sgdisk -e runs, which would wrongly report "already full" (=#201 unfixed).
 		# 32768 sectors = 16 MiB slack so an already-full card / slot flip is a clean no-op.
 		grow_ok=1
-		if [ "$last" = 1 ] && [ $((dsz - pend)) -gt 32768 ] && [ "$IS_PI3" = 1 ]; then
+		if [ "$last" = 1 ] && [ $((dsz - pend)) -gt 32768 ] && [ "$IS_PI3" = 1 ] && ! p5_never_provisioned; then
 			grow_ok=0
-			lg "Pi 3 card: NOT rewriting the boot-critical MBR on the node — p6 stays at $psz sectors (#209 D2; #255 SL-4: whether the card was ever provisioned is in R, which only the helper reads; the Pi 3 is not a supported platform)"
+			lg "Pi 3 card that is already provisioned (or p5 unreadable): NOT rewriting the boot-critical MBR — p6 stays at $psz sectors (#209 D2; grow it at the factory first boot)"
 		fi
 		if [ "$last" = 1 ] && [ $((dsz - pend)) -gt 32768 ] && [ "$grow_ok" = 1 ]; then
 			guid=$(sgdisk -i 6 "$DISK" 2>/dev/null | sed -n 's/^Partition unique GUID: //p')
