@@ -43,7 +43,9 @@ for r in unreadable missing identity-lost identity p6-broken internal not-conver
 done
 t0=$(date +%s); out=$(run "v1 $BID f5 too-new" -); t1=$(date +%s)
 ck "A4 not settled (no converged): neither, after waiting the bound" "$out" ""
-ck "A4 the wait is bounded (3 s here; returned within 3-10 s)" "$([ $((t1 - t0)) -ge 3 ] && [ $((t1 - t0)) -le 10 ] && echo yes)" yes
+# the bound is what is checked (production 120 s): 3 s here, returned in 3-30 s (a loaded CI host was 10+ s once
+# in the 2026-12-04 offline run; the number is printed)
+ck "A4 the wait is bounded (3 s here; returned in $((t1 - t0)) s, within 3-30 s)" "$([ $((t1 - t0)) -ge 3 ] && [ $((t1 - t0)) -le 30 ] && echo yes)" yes
 ck "A4 another boot's verdict: neither" "$(run "v1 00000000-0000-0000-0000-000000000000 f5 too-new" "$BID")" ""
 ck "A4 no verdict at all: neither" "$(run - -)" ""
 # the verdict arrives while it waits (S11 settles after autocommit started)

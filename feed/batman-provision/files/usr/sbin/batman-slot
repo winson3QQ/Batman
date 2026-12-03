@@ -1119,7 +1119,7 @@ fi
 [ "${1:-}" = is-trial ] && DIE_RC=2   # any internal failure there = "unknown", never "committed"
 case "${1:-}" in stage-root|apply|commit|rollback|write|arm|disarm|tryboot-other|boot-tidy) TRACE=1 ;; esac
 case "${1:-}" in
-	layout|fw-part|stage-root|apply|commit|rollback|is-trial|verify|precheck-node|write|arm|disarm|bootinfo|power-ok|tryboot-other|boot-tidy) detect_layout ;;
+	layout|fw-part|tryboot-other|boot-tidy|stage-root|apply|commit|rollback|is-trial|verify|precheck-node|write|arm|disarm|bootinfo|power-ok) detect_layout ;;
 esac
 case "${1:-}" in
 	active)     active_slot ;;
