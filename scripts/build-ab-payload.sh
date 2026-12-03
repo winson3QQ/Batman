@@ -80,6 +80,24 @@ if printf '%s
 	[ -n "$REL" ] || fail "$SQ has etc/batman-build but no readable BATMAN_VERSION"
 fi
 case "$REL" in *[!A-Za-z0-9.+_-]*) fail "BATMAN_VERSION '$REL' in the rootfs has characters a version cannot have" ;; esac
+# #255 SL-7 (docs/design/255-sl7-slots.md §4.2): a stamped rootfs carries its version floor — one line X.Y.Z, not above
+# the image's own release X.Y.Z (a floor above itself would make every node refuse this image's own updates and
+# rollbacks). The node treats a missing or malformed floor as "refuse"; this stops such an image here.
+if [ -n "$REL" ]; then
+	printf '%s\n' "$lst" | grep -qx 'squashfs-root/usr/share/batman/release-min-version' \
+		|| fail "$SQ has a build stamp but no usr/share/batman/release-min-version (#255 SL-7 version floor)"
+	FLOOR=$("$US" -cat "$SQ" usr/share/batman/release-min-version 2>/dev/null) || fail "cannot read the version floor from $SQ"
+	[ "$(printf '%s' "$FLOOR" | wc -l)" -le 1 ] && [ "$(printf '%s\n' "$FLOOR" | grep -c .)" = 1 ] || fail "the version floor in $SQ is not one line"
+	FLOOR=$(printf '%s' "$FLOOR" | head -n 1)
+	printf '%s' "$FLOOR" | grep -Eqx '(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})' || fail "the version floor '$FLOOR' in $SQ is not X.Y.Z"
+	RXYZ=${REL%%[-+]*}
+	printf '%s' "$RXYZ" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || fail "BATMAN_VERSION '$REL' has no X.Y.Z release part"
+	# numeric, field by field (1.5.9 < 1.5.14)
+	set -- $(echo "$RXYZ" | tr . ' ') $(echo "$FLOOR" | tr . ' ')
+	if [ "$1" -lt "$4" ] || { [ "$1" -eq "$4" ] && { [ "$2" -lt "$5" ] || { [ "$2" -eq "$5" ] && [ "$3" -lt "$6" ]; }; }; }; then
+		fail "the version floor $FLOOR is above this image's own release $RXYZ ($REL)"
+	fi
+fi
 [ -n "$REL" ] || echo "WARN: $SQ has no etc/batman-build — metadata has no release= (installable by ssh sysupgrade only)" >&2
 { printf 'board=%s\nversion=%s\nsize=%s\n' "$BOARD" "$(date +%Y%m%d-%H%M%S)" "$SQ_BYTES"; [ -n "$REL" ] && printf 'release=%s\n' "$REL"; } > "$T/metadata"
 # SHA256SUMS: root.squashfs + every boot/ file, relative paths (batman-slot verifies before AND after writing)

@@ -188,6 +188,17 @@ if [ -d "$RUNDIR/autocommit.ctl" ] && [ ! -L "$RUNDIR/autocommit.ctl" ] && [ -O 
 	elif [ -f "$RUNDIR/autocommit.hold-consumed" ]; then ohold="${ohold:+$ohold; }this trial HELD and hold-once set — no deadline revert: release or 'batman-slot commit' by hand"
 	else ohold="${ohold:+$ohold; }this trial HELD — commit only after 'batman-autocommit release'; deadline revert armed"; fi
 fi
+# #255 SL-7 (docs/design/255-sl7-slots.md §4.1, §4.4): the slot story the operator needs — a try of the other slot that
+# did not help (the marker on p1), this slot reached by such a try, the other slot disabled below the version floor.
+# From the marker and the flight recorder only: halow-status takes no slot lock and mounts nothing.
+sl7s=""
+[ -f /boot/BATMAN-TRYOTHER ] && sl7s="the other slot was tried once because this slot could not use its state ($(head -c 120 /boot/BATMAN-TRYOTHER | tr -d '\r\n')) and did not help — no second try until this slot is healthy"
+sl7l=$(grep -E " SLOT (ARM|TRYOTHER|BELOW-FLOOR-DISABLED) " /opt/batdata/log/ota-trace.log 2>/dev/null | tail -n 1)
+sl7a=$(sed -n 's/.*batman_slot=\([AB]\).*/\1/p' /proc/cmdline)
+case "$sl7l" in
+	*" SLOT TRYOTHER "*"to=$sl7a "*) sl7s="${sl7s:+$sl7s; }this slot ($sl7a) was started automatically because the other one could not use the node's state ($(echo "$sl7l" | sed -n 's/.* \(why=[^ ]*\).*/\1/p'))" ;;
+	*" SLOT BELOW-FLOOR-DISABLED "*) sl7s="${sl7s:+$sl7s; }the other slot runs a version below this image's floor and is disabled ($(echo "$sl7l" | sed -n 's/.* \(slot=[^ ]* version=[^ ]* floor=[^ ]*\).*/\1/p')); the next update rewrites it" ;;
+esac
 [ -f "$RUNDIR/autocommit.hold-discarded" ] && ohold="${ohold:+$ohold; }hold-commit $(head -c 160 "$RUNDIR/autocommit.hold-discarded" | tr -d '\r\n')"
 if [ "$mode" = json ]; then
 	j(){ printf '%s' "$1" | tr -d '\000-\010\013-\037' | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g'; }
@@ -217,6 +228,7 @@ POWER     battery=$bat throttled=$thr temp=${temp}C   $cycdesc
 TENANTS   ${fts:-none}
 LAST OTA  $(l=$(grep -v " SKIP-ONCE " /opt/batdata/log/autocommit.log 2>/dev/null | tail -1 | cut -d' ' -f2-); echo "${l:-none recorded}")
 OTA HOLD  ${ohold:-none}
+SLOTS     ${sl7s:-nothing to report}
 NETCHANGE unfinished network change: $netchg
 CHECKS
 $(printf '%s' "$CHECKS" | awk -F'|' 'NF==3{printf "    [%s] %s: %s\n",$1,$2,$3}')

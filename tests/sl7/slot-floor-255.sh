@@ -119,14 +119,14 @@ expect(){ cases=$((cases + 1)); if eval "$2"; then ok "$1"; else no "$1 — rc=$
 # every "nothing happened" case would pass on a batman-slot without the subcommand
 known(){ ! grep -qi "usage" "$T/err" "$T/out"; }
 nothing='known && [ "$RC" != 0 ] && [ "$(cat "$T/vc.flag")" = 0 ] && ! grep -q "SET 1" "$T/vc.log" && [ ! -e "$T/boot/BATMAN-TRYOTHER" ] && [ ! -s "$T/reboot.log" ] && [ ! -e "$T/opt/state/ota-armed.mesh" ] && [ "$(all_is)" = "$FW_A" ]'
-tried='[ "$RC" = 0 ] && [ "$(cat "$T/vc.flag")" = 1 ] && grep -q "^A $1 " "$T/boot/BATMAN-TRYOTHER" && [ "$(cat "$T/opt/state/ota-armed.mesh")" = "$BID8 B radio" ] && grep -q REBOOT "$T/reboot.log" && [ "$(all_is)" = "$FW_A" ]'
+tried='[ "$RC" = 0 ] && [ "$(cat "$T/vc.flag")" = 1 ] && grep -q "^A $WHY " "$T/boot/BATMAN-TRYOTHER" && [ "$(cat "$T/opt/state/ota-armed.mesh")" = "$BID8 B radio" ] && grep -q REBOOT "$T/reboot.log" && [ "$(all_is)" = "$FW_A" ]'
 
 A=1.5.20-wsl.1+a; FA=1.5.20
 # ================= tryboot-other (§4.1) =================
 slots "$A" "$FA" 1.5.21-wsl.1+b 1.5.20
 for why in too-new broken; do
 	reset A 0; verdict f5 "$why"; run tryboot-other
-	set -- "$why"; expect "T1 f5 $why: flag set and read back, marker on p1, ota-armed.mesh radio, reboot; [all] untouched" "$tried"
+	WHY=$why; expect "T1 f5 $why: flag set and read back, marker on p1, ota-armed.mesh radio, reboot; [all] untouched" "$tried"
 done
 for v in "f5 unreadable" "f5 missing" "f5 identity-lost" "f5 identity" "f5 p6-broken" "f5 internal" "f5 not-converged" "f5 untrusted" valid f1 factory-pending; do
 	reset A 0; verdict $v; run tryboot-other

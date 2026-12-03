@@ -29,12 +29,14 @@ const (
 var nsVerbs = map[string]bool{"write": true, "arm": true, "disarm": true, "bootinfo": true, "precheck-node": true}
 
 type realUpdate struct {
-	p      provstore.Paths
-	trust  release.Trust
-	ver    string
-	board  string
-	active string
-	trial  func() bool
+	p        provstore.Paths
+	trust    release.Trust
+	floor    string // #255 SL-7 release-min-version
+	floorErr error
+	ver      string
+	board    string
+	active   string
+	trial    func() bool
 }
 
 // newRealUpdate: nil when this is not an A/B card (no batman_slot= on the kernel command line) — the update verbs
@@ -45,7 +47,8 @@ func newRealUpdate(p provstore.Paths, trial func() bool) *realUpdate {
 		return nil
 	}
 	st := stampKV("/etc/batman-build")
-	return &realUpdate{p: p, trust: release.LoadTrust(romKeys), ver: st["BATMAN_VERSION"], board: st["BATMAN_BOARD"],
+	floor, ferr := release.LoadFloor(romKeys)
+	return &realUpdate{p: p, trust: release.LoadTrust(romKeys), floor: floor, floorErr: ferr, ver: st["BATMAN_VERSION"], board: st["BATMAN_BOARD"],
 		active: act, trial: trial}
 }
 
@@ -77,6 +80,7 @@ func stampKV(path string) map[string]string {
 
 func (u *realUpdate) Trust() release.Trust         { return u.trust }
 func (u *realUpdate) Build() (string, string)      { return u.ver, u.board }
+func (u *realUpdate) Floor() (string, error)       { return u.floor, u.floorErr }
 func (u *realUpdate) MemAvailable() (uint64, bool) { return memAvailable("/proc/meminfo") }
 func (u *realUpdate) Uptime() int                  { return uptime() }
 func (u *realUpdate) BootID() string               { return bootID() }

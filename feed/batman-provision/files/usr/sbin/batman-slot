@@ -21,6 +21,10 @@
 #   batman-slot arm <sha> <key8-file>  -> arm the slot `write` verified in THIS boot, if its BATMAN-VERIFIED = <sha>
 #   batman-slot disarm                 -> clear the one-shot tryboot flag
 #   batman-slot bootinfo A|B           -> read-only: verified= / bad= / bootcfg= / -- / distroconfig.txt
+#   batman-slot tryboot-other          -> #255 SL-7: the committed slot cannot use R (f5 too-new / broken): boot the other
+#                                         slot ONCE as a trial (marker BATMAN-TRYOTHER on p1 stops a second try)
+#   batman-slot boot-tidy              -> #255 SL-7: on the committed slot, each boot: clear the try-other marker when
+#                                         the verdict is valid / f1; disable the other slot if it is below the floor
 #
 # Exit codes (254-p3-impl §3.7.3; callers that only test rc != 0 are unaffected): 0 ok, 10 trial running, 11 / 12 / 16
 # (v1.6's .txn / p5 stale / p5 not seeded: not raised since #255 SL-3 S7), 13 payload / read-back / BATMAN-VERIFIED mismatch or a name not
@@ -851,11 +855,13 @@ cmd_commit() {
 	wbox_gate_self
 	A=$(active_slot); T=$(other_slot "$A")
 	slot_is_bad "$A" && die "slot $A carries $BADMARK — refusing to commit it"
+	commit_gates   # #255 SL-7: never an f5 slot; never below the other slot's floor
 	FA=$(fw_part "$A") && FT=$(fw_part "$T") || die "cannot derive the firmware partitions"
 	st COMMIT-BEGIN slot="$A" was_all="$(ab_section all)" want_all="$FA" want_try="$FT"
 	write_autoboot "$FA" "$FT" commit
 	st COMMITTED slot="$A" all="$FA" try="$FT"
 	echo "batman-slot: committed slot $A as default ([all]=$FA, [tryboot]=$FT)"
+	tryother_clear commit
 	addr_defer_release
 }
 
@@ -898,8 +904,7 @@ wbox_gate_self() {
 	[ "$r" = 2 ] && die "this slot's build stamp is unreadable (/rom/etc/batman-build) — not committing"
 	return 0
 }
-# the target slot's image (rollback); runs BEFORE rollback_lock_gate, so neither the legacy early return nor the
-# UNLOCKED_ROLLBACK override skips it
+# the target slot's image (rollback, before the #255 SL-7 floor gate)
 wbox_gate_target() {
 	m=$(mktemp -d /tmp/.rbwbox.XXXXXX) || die "wbox gate: no temp dir"   # mktemp -d: exclusive, 0700
 	if ! mount -t squashfs -o ro "$(slot_rootdev "$1")" "$m" 2>/dev/null; then
@@ -913,38 +918,163 @@ wbox_gate_target() {
 	st ROLLBACK-WBOX-GATE target="$1" ok=1
 }
 
-# #254 claim-lock fix §8: a claimed / member node is never rolled back onto a slot that cannot keep it locked —
-# one without an ENABLED batman-prov-lock (e.g. 1.5.13: no boot-time lock, the old overlay would come up open).
-# Interface (§7): /etc/init.d/batman-prov-lock + /etc/rc.d/S13batman-prov-lock in the target rootfs (squashfs, ro).
-# Operator override: allowed UNLOCKED_ROLLBACK. Legacy / unclaimed nodes are not affected.
-rollback_lock_gate() {
-	[ -r /usr/lib/batman/prov-lock.sh ] || return 0
-	# shellcheck disable=SC2046  # "ok claimed" -> two words on purpose
-	s=$( . /usr/lib/batman/prov-lock.sh; set -- $(prov_meta_status /etc/batman-prov/prov.meta /etc/batman-prov/prov.cbor); echo "${1:-bad}/${2:-}:$(prov_last_known_state)" )
-	# a bad / too-new overlay record may be claimed: gated like one (fail-secure, review A-m2 / B-m4)
-	case "$s" in ok/claimed:*|ok/member:*|bad/*|*:claimed|*:member) ;; *) return 0 ;; esac
-	if allowed UNLOCKED_ROLLBACK; then warn "rollback lock gate overridden (state $s)"; st ROLLBACK-LOCK-GATE override=1; return 0; fi
-	m=$(mktemp -d /tmp/.rbgate.XXXXXX) || die "rollback lock gate: no temp dir"   # mktemp -d: exclusive, 0700
-	mount -t squashfs -o ro "$(slot_rootdev "$1")" "$m" 2>/dev/null || { rmdir "$m"; die "rollback lock gate: cannot read slot $1's rootfs to check that it keeps this claimed node locked — refusing"; }
-	k=0; [ -f "$m/etc/init.d/batman-prov-lock" ] && [ -e "$m/etc/rc.d/S13batman-prov-lock" ] && k=1
-	umount "$m"; rmdir "$m"
-	[ "$k" = 1 ] || die "slot $1 cannot keep this claimed node locked (no enabled batman-prov-lock; state $s) — refusing; override: BATMAN_ALLOW_UNLOCKED_ROLLBACK=1"
-	st ROLLBACK-LOCK-GATE target="$1" ok=1
-}
-
+# #255 SL-7 (docs/design/255-sl7-slots.md §4.2 rule 1) replaces the #254 claim-lock rollback gate: that gate read the
+# v1.6 overlay record and p6 field 3, which a #255 image does not have (it let every rollback through there). A
+# rollback target must now be at or above this image's version floor; the floor is what the publisher raises when an
+# older image must not run again.
 cmd_rollback() {
 	slot_lock
 	assert_fw_sane
 	A=$(active_slot); T=$(other_slot "$A")
 	slot_is_bad "$T" && die "slot $T carries $BADMARK ($(slot_bad_reason "$T")) — refusing to make it the default"
 	wbox_gate_target "$T"
-	rollback_lock_gate "$T"
+	floor_gate_target "$T"
 	FA=$(fw_part "$A") && FT=$(fw_part "$T") || die "cannot derive the firmware partitions"
 	st ROLLBACK-BEGIN to="$T" was_all="$(ab_section all)" want_all="$FT"
 	write_autoboot "$FT" "$FA" rollback
 	st ROLLED-BACK to="$T" all="$FT" try="$FA"
 	rm -f "$RUNDIR/slot-committed" 2>/dev/null   # #254 §13.8.2: this slot is no longer the committed one
 	echo "batman-slot: rolled back — default is now slot $T ([all]=$FT); reboot to enter it"
+}
+
+# ---- #255 SL-7: version floor, try the other slot once, boot-tidy (docs/design/255-sl7-slots.md) -------------------
+# The floor is the running image's /rom/usr/share/batman/release-min-version (one line X.Y.Z, set by the publisher,
+# raised only; scripts/check-min-version.sh, build-ab-payload.sh). Comparisons are the helper's (release.FloorOK /
+# CompareVersions): `--version-ge <version> <floor>` compares the release X.Y.Z only, `--version-cmp <a> <b>` whole
+# versions; each answers rc 0 ge / 1 lt / 2 undecided plus that word on stdout.
+ROMFLOOR=/rom/usr/share/batman/release-min-version
+TRYMARK=BATMAN-TRYOTHER
+# oneline FILE: the content of a one-line regular file whose directory is not a symlink; rc 1 otherwise
+oneline() {
+	[ -d "${1%/*}" ] && [ ! -L "${1%/*}" ] && [ -f "$1" ] && [ ! -L "$1" ] || return 1
+	[ "$(wc -l < "$1")" -le 1 ] || return 1
+	head -n 1 "$1" | tr -d '\n'
+}
+rom_release() { [ -f /rom/etc/batman-build ] && [ ! -L /rom/etc/batman-build ] && sed -n 's/^BATMAN_VERSION=//p' /rom/etc/batman-build | head -n 1; }
+vge() { _o=$(batman-provhelper --version-ge "$1" "$2" 2>/dev/null); case "$?:$_o" in 0:ge) return 0 ;; 1:lt) return 1 ;; esac; return 2; }
+vcmp() { _o=$(batman-provhelper --version-cmp "$1" "$2" 2>/dev/null); case "$?:$_o" in 0:ge) return 0 ;; 1:lt) return 1 ;; esac; return 2; }
+# slot_info SLOT: SI_V (BATMAN_VERSION), SI_F (its release-min-version, "" when none), SI_W (wbox_stamp rc) of that
+# slot's rootfs, mounted read-only; rc 1 when it cannot be read (not a squashfs, no stamp)
+slot_info() {
+	SI_V=""; SI_F=""; SI_W=2
+	_m=$(mktemp -d /tmp/.slinfo.XXXXXX) || return 1   # mktemp -d: exclusive, 0700
+	if ! mount -t squashfs -o ro "$(slot_rootdev "$1")" "$_m" 2>/dev/null; then rmdir "$_m"; return 1; fi
+	wbox_stamp "$_m/etc/batman-build"; SI_W=$?
+	[ "$SI_W" = 2 ] || SI_V=$(sed -n 's/^BATMAN_VERSION=//p' "$_m/etc/batman-build" | head -n 1)
+	SI_F=$(oneline "$_m/usr/share/batman/release-min-version" 2>/dev/null) || SI_F=""
+	umount "$_m" || warn "slot_info: umount $_m failed (left mounted read-only)"; rmdir "$_m" 2>/dev/null
+	[ -n "$SI_V" ]
+}
+# this boot's settled verdict "<code> [<reason>]" (converge: verdict "v1 <boot_id> <code> [<reason>]", converged
+# "<boot_id>"); rc 1 when missing, another boot's, or not settled
+settled_verdict() {
+	_b=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); [ -n "$_b" ] || return 1
+	for _f in verdict converged; do [ -f "$RUNDIR/$_f" ] && [ ! -L "$RUNDIR/$_f" ] || return 1; done
+	[ "$(head -n 1 "$RUNDIR/converged")" = "$_b" ] || return 1
+	# shellcheck disable=SC2046
+	set -- $(head -n 1 "$RUNDIR/verdict")
+	[ "${1:-}" = v1 ] && [ "${2:-}" = "$_b" ] && [ -n "${3:-}" ] || return 1
+	echo "$3${4:+ $4}"
+}
+image255() { [ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ]; }
+dt_tryboot_set() { [ "$(hexdump -v -e '1/1 "%02x"' /proc/device-tree/chosen/bootloader/tryboot 2>/dev/null)" = 00000001 ]; }
+# on the committed default slot: not a tryboot, not a wrong-slot boot, the running slot is [all]
+on_committed() {
+	[ -f "$RUNDIR/batman-fw-override" ] && return 1
+	dt_tryboot_set && return 1
+	is_trial; [ $? = 1 ]
+}
+tryother_clear() {   # $1 why
+	[ -e "$BOOTMNT/$TRYMARK" ] || return 0
+	rm -f "$BOOTMNT/$TRYMARK"; sync
+	otalog_k SLOT TRYOTHER-CLEARED why="$1"
+}
+
+# rule 1: a rollback / try-other target must be at or above this image's floor (fail-closed)
+floor_gate_target() {
+	_rf=$(oneline "$ROMFLOOR") || die "this image has no readable version floor ($ROMFLOOR) — refusing to make slot $1 the default"
+	slot_info "$1" || die "slot $1: build stamp unreadable — refusing"
+	vge "$SI_V" "$_rf" || die "slot $1 runs $SI_V, below this image's version floor $_rf (or not comparable) — refusing"
+	st FLOOR-GATE target="$1" version="$SI_V" floor="$_rf" ok=1
+}
+
+# commit (§1 item 3, rule 2): a #255 image never commits a boot whose settled verdict is missing or f5; and never while
+# the other slot carries a floor above this release (that slot is the newer one: this is a fallback onto an older one)
+commit_gates() {
+	if image255; then
+		_v=$(settled_verdict) || die "no settled verdict this boot — not committing slot $A"
+		case "$_v" in f5*) die "this boot's verdict is '$_v' — slot $A is never committed" ;; esac
+	fi
+	slot_is_bad "$T" && return 0
+	slot_info "$T" || return 0
+	[ -n "$SI_F" ] || return 0
+	_rv=$(rom_release); [ -n "$_rv" ] || die "this image's version is unreadable — not committing"
+	vge "$_rv" "$SI_F" || die "slot $T carries the version floor $SI_F, above this release $_rv (or not comparable) — not committing slot $A"
+}
+
+# §4.1: the committed slot cannot use R (f5 too-new / broken): boot the other slot ONCE. Order: ota-armed.mesh (the
+# trial needs no mesh neighbour) -> arm the one-shot flag, read back -> the marker on p1, read back -> reboot. A cut
+# between any two steps either repeats the whole thing (no marker yet) or leaves the marker = no second try.
+cmd_tryboot_other() {
+	slot_lock
+	assert_fw_sane
+	[ "$(layout)" = pi4 ] || die "tryboot-other: Pi 4 cards only"
+	need_rundir
+	A=$(active_slot); T=$(other_slot "$A")
+	on_committed || die "not on the committed default slot (a trial, a wrong-slot boot or a fallback) — not trying slot $T"
+	_v=$(settled_verdict) || die "no settled verdict this boot — not trying slot $T"
+	case "$_v" in "f5 too-new"|"f5 broken") ;; *) die "this boot's verdict is '$_v' — only f5 too-new / broken try the other slot" ;; esac
+	[ -e "$BOOTMNT/$TRYMARK" ] && die "already tried once ($(head -c 120 "$BOOTMNT/$TRYMARK" 2>/dev/null)) — not again"
+	TBOOT=$(slot_bootdev "$T")
+	[ "$(ab_section tryboot)" = "$(fw_part "$T")" ] || die "autoboot.txt [tryboot] does not aim at slot $T — not trying"
+	slot_is_bad "$T" && die "slot $T carries $BADMARK ($(slot_bad_reason "$T")) — not trying"
+	_rv=$(rom_release); [ -n "$_rv" ] || die "this image's version is unreadable — not trying"
+	_rf=$(oneline "$ROMFLOOR") || die "this image has no readable version floor — not trying"
+	slot_info "$T" || die "slot $T: build stamp unreadable — not trying"
+	[ "$SI_W" = 1 ] || die "slot $T holds a -wbox test image — not trying"
+	vge "$SI_V" "$_rf" || die "slot $T runs $SI_V, below the version floor $_rf (or not comparable) — not trying"
+	vcmp "$SI_V" "$_rv" || die "slot $T runs $SI_V, older than this $_rv or not ordered with it — not trying"
+	power_ok tryother || die "supply not good enough right now — not trying slot $T"
+	grep -q ' /opt/batdata ' /proc/mounts || die "p6 not mounted (the trial could not be committed) — not trying"
+	_f=/opt/batdata/state/ota-armed.mesh; _l="$(cut -c1-8 /proc/sys/kernel/random/boot_id) $T radio"
+	( umask 077; echo "$_l" > "$_f.tmp" && mv "$_f.tmp" "$_f" && sync ) 2>/dev/null && [ "$(cat "$_f" 2>/dev/null)" = "$_l" ] \
+		|| { rm -f "$_f.tmp" 2>/dev/null; die "cannot write $_f — not trying"; }
+	rm -f /opt/batdata/state/autocommit-skip-once   # a real trial is always gated (precheck's rule)
+	st TRYOTHER-BEGIN from="$A" to="$T" verdict="$_v" this="$_rv" other="$SI_V" floor="$_rf"
+	arm_tryboot
+	_mk="$A ${_v#f5 } $(cat /proc/sys/kernel/random/boot_id)"
+	if ! { echo "$_mk" > "$BOOTMNT/$TRYMARK" && sync && [ "$(cat "$BOOTMNT/$TRYMARK")" = "$_mk" ]; } 2>/dev/null; then
+		rm -f "$BOOTMNT/$TRYMARK" 2>/dev/null
+		disarm_tryboot
+		die "cannot write $BOOTMNT/$TRYMARK — the tryboot flag was cleared, not trying slot $T"
+	fi
+	otalog_k SLOT TRYOTHER from="$A" to="$T" why="${_v#f5 }" other="$SI_V"
+	echo "batman-slot: slot $A cannot use R ($_v): trying slot $T ($SI_V) once"
+	reboot
+}
+
+# §4.2 rule 3, each boot on the committed slot (autocommit): clear the marker once healthy again; disable the other
+# slot when it is DEFINITELY below the floor (vge rc 1). Cannot tell, cannot read, low supply -> nothing this boot.
+cmd_boot_tidy() {
+	slot_lock
+	assert_fw_sane
+	need_rundir
+	A=$(active_slot); T=$(other_slot "$A")
+	on_committed || { echo "batman-slot: boot-tidy: not on the committed default slot — nothing to do"; return 0; }
+	_v=$(settled_verdict) || _v=""
+	case "$_v" in valid|f1) tryother_clear "verdict $_v" ;; esac
+	slot_is_bad "$T" && { echo "batman-slot: boot-tidy: slot $T already disabled"; return 0; }
+	_rf=$(oneline "$ROMFLOOR") || { warn "boot-tidy: no readable version floor — slot $T not checked"; return 0; }
+	slot_info "$T" || { echo "batman-slot: boot-tidy: slot $T unreadable — left alone"; return 0; }
+	vge "$SI_V" "$_rf"; _r=$?
+	[ "$_r" = 1 ] || { [ "$_r" = 2 ] && warn "boot-tidy: slot $T ($SI_V) not comparable with the floor $_rf — left alone"; return 0; }
+	power_ok tidy || { warn "boot-tidy: supply low — slot $T ($SI_V, below the floor $_rf) not disabled this boot"; return 0; }
+	TBOOT=$(slot_bootdev "$T")
+	tboot_open
+	invalidate_slot "$T" "$BM" "below-floor: $SI_V < $_rf"
+	tboot_close
+	otalog_k SLOT BELOW-FLOOR-DISABLED slot="$T" version="$SI_V" floor="$_rf"
+	echo "batman-slot: boot-tidy: slot $T ($SI_V) is below the version floor $_rf — disabled until an update rewrites it"
 }
 
 # ---- controlled reboot (#209 S5, docs/design/explicit-reboot.md) -----------------------------------
@@ -987,9 +1117,9 @@ if [ "${1:-}" = reboot ]; then
 fi
 
 [ "${1:-}" = is-trial ] && DIE_RC=2   # any internal failure there = "unknown", never "committed"
-case "${1:-}" in stage-root|apply|commit|rollback|write|arm|disarm) TRACE=1 ;; esac
+case "${1:-}" in stage-root|apply|commit|rollback|write|arm|disarm|tryboot-other|boot-tidy) TRACE=1 ;; esac
 case "${1:-}" in
-	layout|fw-part|stage-root|apply|commit|rollback|is-trial|verify|precheck-node|write|arm|disarm|bootinfo|power-ok) detect_layout ;;
+	layout|fw-part|stage-root|apply|commit|rollback|is-trial|verify|precheck-node|write|arm|disarm|bootinfo|power-ok|tryboot-other|boot-tidy) detect_layout ;;
 esac
 case "${1:-}" in
 	active)     active_slot ;;
@@ -1000,6 +1130,8 @@ case "${1:-}" in
 	apply)      [ -n "${2:-}" ] || die "usage: apply <payload-dir>"; cmd_apply "$2" ;;
 	commit)     cmd_commit ;;
 	rollback)   cmd_rollback ;;
+	tryboot-other) cmd_tryboot_other ;;
+	boot-tidy)  cmd_boot_tidy ;;
 	is-trial)   is_trial; exit $? ;;
 	# read-only: the same sanity every slot op runs first (layout vs SoC, FAT count, pi3 hybrid MBR,
 	# firmware-booted partition vs cmdline) — for ab-selftest / daily-validation (#209 S5)
@@ -1014,5 +1146,5 @@ case "${1:-}" in
 	# #255 SL-3 §9 / §10: the supply rules of power_ok (no slot lock): maintenance mode's enter, every OTA (node_checks)
 	power-ok)   power_ok ota || exit 1; echo "batman-slot: power ok" ;;
 	bootinfo)   case "${2:-}" in A|B) cmd_bootinfo "$2" ;; *) die "usage: bootinfo A|B" ;; esac ;;
-	*) echo "usage: batman-slot active|target|layout|fw-part A|B|stage-root <dir>|apply <dir>|commit|rollback|is-trial|verify|precheck-node|write <dir>|arm <sha> <key8-file>|disarm|bootinfo A|B|power-ok|reboot committed [reason]" >&2; exit 2 ;;
+	*) echo "usage: batman-slot active|target|layout|fw-part A|B|stage-root <dir>|apply <dir>|commit|rollback|is-trial|verify|precheck-node|write <dir>|arm <sha> <key8-file>|disarm|bootinfo A|B|tryboot-other|boot-tidy|power-ok|reboot committed [reason]" >&2; exit 2 ;;
 esac
