@@ -156,6 +156,8 @@ fi
 . "$REPO/scripts/dv/claim-lock-254.sh"
 # shellcheck source=dv/state-layout-255.sh
 . "$REPO/scripts/dv/state-layout-255.sh"
+# shellcheck source=dv/web-doors-439.sh
+. "$REPO/scripts/dv/web-doors-439.sh"
 # shellcheck source=dv/prov-dv-254.sh
 . "$REPO/scripts/dv/prov-dv-254.sh"
 # shellcheck source=dv/s5-254.sh
@@ -369,6 +371,8 @@ fi
 #     (read-only); tier B (--destructive) on DNODE, one reboot each. A pre-#255 image fails each suite with ONE line
 #     "FAIL pre-state-layout image: ..." (KNOWN, #255, until it ships).
 suite sl-verdict-255 "RUNDIR verdict + converged written this boot with a known code; a claimed / member node is valid and has PasswordAuth off on:$FLEET (#255 §5, §6)" "chk_sl_verdict_255 $FLEET"
+suite web-doors-439 "no web server, every non-loopback listener on the list, openmanetd on loopback, key-only ssh, input / output filter loaded, on:$FLEET (#439 W1, W7)" "chk_web_doors_439 $FLEET"
+suite web-reach-439 "from this host and from each other node: tcp 22 answers, 80 443 7681 8080 8081 8087 do not; no password login, on:$FLEET (#439 W2)" "chk_web_reach_439 $FLEET"
 suite sl-login-255 "root with an empty password is refused by openmanetd (8087 / 8080), LuCI, rpcd and ssh, or the surface is closed, on:$FLEET (#255 A5, #439)" "chk_sl_login_255 $FLEET"
 SL_B="sl-boot-nowrite-255 sl-drift-255"
 if [ "$FEATURE_MODE" != --destructive ]; then
@@ -672,13 +676,19 @@ chk_iperf() {
   # (re)start a dedicated sink; kill any prior one only if that pid is still an iperf (PID-reuse guard)
   # detach with setsid, NOT nohup — busybox ash on the nodes has no nohup. The pid is captured INSIDE
   # the new session (echo \$\$ then exec) so it is iperf's real pid whether or not busybox setsid forks.
+  # #439: an image with the input filter (table inet batman_input) drops every inbound port that is not on its allow
+  # list — an accept in fw4 does not open one. The harness opens its own port in that table for the measurement
+  # (one tagged rule; stale ones from an interrupted run are removed first) and removes it afterwards.
+  local fwopen="nft list table inet batman_input >/dev/null 2>&1 && { for h in \$(nft -a list chain inet batman_input input 2>/dev/null | sed -n 's/.*dv-iperf.*# handle \([0-9]*\)/\1/p'); do nft delete rule inet batman_input input handle \$h; done; nft insert rule inet batman_input input tcp dport $port accept comment dv-iperf; }"
+  local fwclose="for h in \$(nft -a list chain inet batman_input input 2>/dev/null | sed -n 's/.*dv-iperf.*# handle \([0-9]*\)/\1/p'); do nft delete rule inet batman_input input handle \$h; done"
+  fssh "$srv" 12 "$fwopen" 2>/dev/null
   fssh "$srv" 12 "$HDS p=\$(cat $HD/iperf-s.pid 2>/dev/null); [ -n \"\$p\" ] && grep -qs iperf \"/proc/\$p/cmdline\" && kill \"\$p\" 2>/dev/null; setsid sh -c 'echo \$\$ >$HD/iperf-s.pid; exec iperf -s -p $port -f k' >$HD/iperf-s.log 2>&1 </dev/null & sleep 1"
   # confirm the sink actually bound — iperf -s exits immediately if the port is already in use
   fssh "$srv" 8 "p=\$(cat $HD/iperf-s.pid 2>/dev/null); kill -0 \"\$p\" 2>/dev/null" \
-    || { echo "iperf sink failed to start on $srv (port $port busy?)"; fssh "$srv" 8 "rm -f $HD/iperf-s.pid $HD/iperf-s.log" 2>/dev/null; return 1; }
+    || { echo "iperf sink failed to start on $srv (port $port busy?)"; fssh "$srv" 8 "rm -f $HD/iperf-s.pid $HD/iperf-s.log; $fwclose" 2>/dev/null; return 1; }
   local kbps
   kbps=$(fssh "$cli" $((dur+25)) "iperf -c $srv -p $port -f k -t $dur 2>/dev/null | awk '/Kbits\/sec/{v=\$(NF-1)} END{printf \"%d\", v}'")
-  fssh "$srv" 10 "p=\$(cat $HD/iperf-s.pid 2>/dev/null); [ -n \"\$p\" ] && grep -qs iperf \"/proc/\$p/cmdline\" && kill \"\$p\" 2>/dev/null; rm -f $HD/iperf-s.pid $HD/iperf-s.log"
+  fssh "$srv" 10 "p=\$(cat $HD/iperf-s.pid 2>/dev/null); [ -n \"\$p\" ] && grep -qs iperf \"/proc/\$p/cmdline\" && kill \"\$p\" 2>/dev/null; rm -f $HD/iperf-s.pid $HD/iperf-s.log; $fwclose"
   [ -n "$kbps" ] && [ "$kbps" -gt 0 ] || { echo "no iperf result — sink/link down or connection refused"; return 1; }
   echo "iperf TCP $cli -> $srv: ${kbps} Kbits/sec over ${dur}s [band ${floor}..${ceil} Kbps; mesh single-dir baseline ~9300]"
   [ "$kbps" -le "$ceil" ] || { echo "ABOVE CEILING — traffic did NOT cross HaLow (wrong IPERF_PEER / eth path)"; return 1; }
@@ -2236,7 +2246,12 @@ if up "$MESH_NODE"; then
   suite runc-cve-247 "runc >= 1.3.6 (container-escape CVEs) and /proc/self/exe sealed via overlayfs, on: $BV_NODES (#247-2)" "chk_runc_247 $BV_NODES"
   suite container-lifecycle-247 "container stack: limits, exec, OOM containment, restart policy, exeseal, tty, cp, logs -f, healthcheck, pids, runc features, CRI off — $LC_EXPECT items each, on: $BV_NODES (#268 B1)" "chk_lifecycle $BV_NODES"
   suite dockerd-restart-247 "dockerd restarts with a live container and runs containers again — only on nodes without tenants, on: $BV_NODES (#268 C2)" "chk_dockerd_restart $BV_NODES"
-  suite mesh-console-14 "/cgi-bin/mesh aggregate agrees with batctl (#14)"                   "chk_14 $MESH_NODE"
+  # #439: an image with the input filter runs no web server, so the node no longer serves /cgi-bin/mesh and the page
+  # cannot fetch the other nodes' status (the whole-mesh view is the App's; owner 2026-12-03, #14 comment). The suite
+  # is registered only for an image that still has the page's server; on a #439 image web-doors-439 / web-reach-439
+  # assert the opposite (no web server, the ports closed).
+  if fssh "$MESH_NODE" 10 '[ -r /usr/lib/batman/fwcheck.sh ]'; then echo "NOTE  mesh-console-14 not registered: $MESH_NODE runs a #439 image (no web server on the node)"
+  else suite mesh-console-14 "/cgi-bin/mesh aggregate agrees with batctl (#14)"                   "chk_14 $MESH_NODE"; fi
   suite p5-seed-202      "a JOINED node auto-seeds p5 (radio delta), decoupled from lockdown (#202)" "chk_202 $MESH_NODE"
   suite p5-follows-config-202 "p5 follows the running config within a tick on $MESH_NODE: no latch, concurrent writers, ro readers, --check verdict (#202 D1)" "chk_p5follows_202 $MESH_NODE"
   if [ "$OTS_NODE" != "$MESH_NODE" ] && up "$OTS_NODE"; then suite p5-follows-config-202b "p5 follows the running config on the OTS host $OTS_NODE (#202 D1)" "chk_p5follows_202 $OTS_NODE"
