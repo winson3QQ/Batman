@@ -65,10 +65,11 @@ EOL
 			case "$c" in *" -s "*) case "$c" in *" -g "*) echo "PASS dropbear runs with -s -g (no password login)" ;; *) echo "FAIL dropbear without -g:$c" ;; esac ;; *) echo "FAIL dropbear without -s:$c" ;; esac
 			# 6. an unprivileged process cannot send udp 16962 (the rule counter moves; nothing leaves)
 			cnt0=$(nft list table inet batman_alfred_out 2>/dev/null | sed -n "s/.*counter packets \([0-9]*\) .*batman-alfred: non-root.*/\1/p")
-			d=/tmp/w439dv.$$; mkdir -m 755 $d && cp /bin/busybox $d/nslookup && chmod 755 $d/nslookup
-			start-stop-daemon -S -c nobody -x $d/nslookup -- -type=a w439.invalid 127.0.0.1:16962 >/dev/null 2>&1; sleep 1
+			d=$(mktemp -d /tmp/w439dv.XXXXXX) || { echo "FAIL no temp dir for the udp 16962 probe"; echo SLDONE; exit 0; }   # exclusive, unpredictable (#280)
+			chmod 755 "$d" && cp /bin/busybox "$d/nslookup" && chmod 755 "$d/nslookup"
+			start-stop-daemon -S -c nobody -x "$d/nslookup" -- -type=a w439.invalid 127.0.0.1:16962 >/dev/null 2>&1; sleep 1
 			cnt1=$(nft list table inet batman_alfred_out 2>/dev/null | sed -n "s/.*counter packets \([0-9]*\) .*batman-alfred: non-root.*/\1/p")
-			rm -rf $d
+			rm -rf "$d"
 			if [ -n "$cnt0" ] && [ -n "$cnt1" ] && [ "$cnt1" -gt "$cnt0" ]; then echo "PASS udp 16962 from uid nobody was dropped (rule counter $cnt0 -> $cnt1)"
 			else echo "FAIL udp 16962 from uid nobody: rule counter [$cnt0] -> [$cnt1] (no drop seen)"; fi
 			echo SLDONE' | sl_tag "$n" || r=1
