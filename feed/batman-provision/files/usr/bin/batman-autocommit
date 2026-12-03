@@ -505,6 +505,14 @@ health_ok(){
 		echo "data partition unusable: $(head -n 1 "$RUNDIR/batman-storage.crit" 2>/dev/null | cut -c1-200)"; return 1
 	fi
 	p6 || { echo "data partition /opt/batdata not mounted"; return 1; }
+	# #439 (docs/design/439-web-services.md §4.4): an image whose input filter did not load is not committed — the
+	# filter is what keeps this node's services off the network. A missing check library counts (same package).
+	if [ -r /usr/lib/batman/fwcheck.sh ]; then
+		. /usr/lib/batman/fwcheck.sh
+		fwwhy=$(batman_fw_ok) || { echo "$fwwhy"; return 1; }
+	else
+		echo "firewall: /usr/lib/batman/fwcheck.sh is missing"; return 1
+	fi
 	for s in mesh11sd openmanetd wpad; do running "$s" || { echo "svc $s down"; return 1; }; done
 	thr=$(vcgencmd get_throttled 2>/dev/null | sed -n 's/.*=0x//p')
 	[ $(( 0x${thr:-0} & 1 )) -eq 0 ] || { echo "undervoltage now"; return 1; }

@@ -111,6 +111,7 @@ define Package/batman-provision/install
 	$(INSTALL_DATA) ./files/usr/lib/batman/rundir.sh $(1)/usr/lib/batman/rundir.sh
 	$(INSTALL_DATA) ./files/usr/lib/batman/p6.sh $(1)/usr/lib/batman/p6.sh
 	$(INSTALL_DATA) ./files/usr/lib/batman/gate.sh $(1)/usr/lib/batman/gate.sh
+	$(INSTALL_DATA) ./files/usr/lib/batman/fwcheck.sh $(1)/usr/lib/batman/fwcheck.sh
 	$(INSTALL_DATA) ./files/usr/lib/batman/wireless-settle.sh $(1)/usr/lib/batman/wireless-settle.sh
 	$(INSTALL_DATA) ./files/usr/lib/batman/prov-lock.sh $(1)/usr/lib/batman/prov-lock.sh
 	$(INSTALL_DIR) $(1)/etc/sysctl.d

@@ -13,6 +13,7 @@
 #   batman-addr-defer            decision for the openmanetd init hook (board patch 0014), once per `start`:
 #                                rc 0 = defer (the init sets the env), rc 1 = run as stock
 #   batman-addr-defer status     "want=defer|stock env=present|absent|unknown openmanetd=up|down" (halow-status, tests)
+#   batman-addr-defer why        why it defers: trial | reserved | unreadable, or "-" when it does not (#439)
 #   batman-addr-defer reconcile  joinwatch, every tick: want=stock but env=present -> one detached `start`
 #                                (singleton; at most 3 per boot; a start still running after 60 s, or a 4th attempt,
 #                                = HUNG, rc 2, logged once per boot); rc 0 nothing to do / start sent
@@ -25,6 +26,14 @@
 # touches a disk, so it runs at every openmanetd start (bat0-up restarts included) on both boards.
 # Fail-closed: no usable run dir = no flag = defer (the node stays reachable on its bootstrap address; the
 # reconcile reports it).
+#
+# #439 (docs/design/439-web-services.md §4.6): a node that HAS its address never runs the reservation worker again.
+# DEFER also when openmanetd.config.dhcpconfigured is 1 (set by openmanetd when it reserved, and by batconverge when
+# it put R's carried address on a new overlay — both before the openmanetd start that matters). The worker picks a new
+# address and reboots whenever a neighbour's record carries this node's address; a node with an address has no use
+# for it. /etc/config/openmanetd missing or unreadable -> defer (the node keeps what it has; halow-status says so);
+# readable with the key absent or not 1 -> as before. `uci get` cannot tell "no such key" from "failed", so the file
+# is looked at first and only the value is taken from uci.
 log(){ logger -t batman-addr-defer "$*" 2>/dev/null; }
 # once <marker> <msg>: log a condition once per boot (markers live in the run dir; no run dir = log every time)
 once(){ m=$1; shift; [ -e "$RUNDIR/addr-defer.said.$m" ] && return 0; ( umask 077; : > "$RUNDIR/addr-defer.said.$m" ) 2>/dev/null; log "$*"; }
@@ -37,7 +46,15 @@ MAX_STARTS=3
 START_HANG_S=60   # a detached start still running after this long is HUNG (round-12 B12-m1)
 
 dt_tryboot(){ [ "$(hexdump -v -e '1/1 "%02x"' /proc/device-tree/chosen/bootloader/tryboot 2>/dev/null)" = 00000001 ]; }
-want(){ if dt_tryboot && [ ! -e "$FLAG" ]; then echo defer; else echo stock; fi; }
+OMCFG=/etc/config/openmanetd
+# why: the reason for a defer, or "-" (stock). trial wins: it is the one that ends within this boot.
+why(){
+	if dt_tryboot && [ ! -e "$FLAG" ]; then echo trial; return; fi
+	if [ ! -f "$OMCFG" ] || [ ! -r "$OMCFG" ]; then echo unreadable; return; fi
+	if [ "$(uci -q get openmanetd.config.dhcpconfigured 2>/dev/null)" = 1 ]; then echo reserved; return; fi
+	echo -
+}
+want(){ if [ "$(why)" = - ]; then echo stock; else echo defer; fi; }
 # the authoritative state is procd's own record of the running instance, not a flag (round-10 A10-M1)
 have(){
 	o=$(ubus -t 5 call service list '{"name":"openmanetd"}' 2>/dev/null) || { echo unknown; return; }
@@ -48,18 +65,22 @@ omd_up(){ if pidof openmanetd >/dev/null 2>&1; then echo up; else echo down; fi;
 
 case "${1:-}" in
 "")
-	if [ "$(want)" = defer ]; then
-		log "uncommitted tryboot trial — deferring openmanetd's address reservation until the slot is committed (#254 B-M4)"; exit 0
-	fi
+	case "$(why)" in
+	trial) log "uncommitted tryboot trial — deferring openmanetd's address reservation until the slot is committed (#254 B-M4)"; exit 0 ;;
+	reserved) exit 0 ;;   # the ordinary case on every boot of a node that has its address: not worth a log line
+	unreadable) log "WARN: $OMCFG cannot be read — openmanetd's address reservation stays off (the node keeps its address)"; exit 0 ;;
+	esac
 	exit 1 ;;
 status)
 	echo "want=$(want) env=$(have) openmanetd=$(omd_up)"; exit 0 ;;
+why)
+	why; exit 0 ;;
 reconcile)
 	w=$(want); h=$(have)
 	if [ "$w" != stock ] || [ "$h" != present ]; then
 		# a trial whose openmanetd is NOT deferred: the hook is missing from this image, or this boot committed and then
 		# rolled back (the commit restarted openmanetd stock). Not fixable at runtime; said once per boot (A12-m4/m7)
-		[ "$w" = defer ] && [ "$h" = absent ] && [ "$(omd_up)" = up ] && once trial-on "WARN: uncommitted trial but openmanetd runs with address reservation ON (hook missing from this image, or rolled back after a commit this boot) — its reservation reboot may cut the trial short"
+		[ "$w" = defer ] && [ "$(why)" = trial ] && [ "$h" = absent ] && [ "$(omd_up)" = up ] && once trial-on "WARN: uncommitted trial but openmanetd runs with address reservation ON (hook missing from this image, or rolled back after a commit this boot) — its reservation reboot may cut the trial short"
 		exit 0
 	fi
 	# wrong: a committed (or not-tryboot) boot whose openmanetd still carries the deferral. One detached `start`
@@ -87,5 +108,5 @@ reconcile)
 	( umask 077; echo "$! $now" > "$pf" )
 	exit 0 ;;
 *)
-	echo "usage: batman-addr-defer [status|reconcile]" >&2; exit 2 ;;
+	echo "usage: batman-addr-defer [status|why|reconcile]" >&2; exit 2 ;;
 esac

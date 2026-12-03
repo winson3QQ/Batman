@@ -9,9 +9,13 @@
 # are the carried keys' job, design §6.2).
 #
 #   ssh       dropbear                                   valid; a bench rom: every verdict (lab keys only)
-#   web       uhttpd rpcd ttyd tailscale                 valid (the web doors, the tailnet: security re-review r3
-#                                                        B MINOR-4 / A m1)
-#   off       dpp-handler                                never (its wizard writes the wireless at runtime; SL-2 §6.1)
+#   web       rpcd tailscale                             valid (rpcd: the local ubus plugins openmanetd needs, no
+#                                                        network listener of its own; the tailnet: security re-review
+#                                                        r3 B MINOR-4 / A m1)
+#   off       dpp-handler uhttpd ttyd                    never. dpp-handler: its wizard writes the wireless at runtime
+#                                                        (SL-2 §6.1). uhttpd, ttyd: #439 — a node runs no web server
+#                                                        in any verdict, on any rom (docs/design/439-web-services.md
+#                                                        §4.2; management and status go through the App)
 #   om        openmanetd                                 valid f1 factory-pending (address reservation)
 #   payload   dockerd batman-ots-firstload batman-payload-*   valid, and the data partition usable (#255 SL-4:
 #                                                        /opt/batdata mounted and no batman-storage.crit — dockerd's
@@ -32,8 +36,8 @@
 _bg_class() {
 	case "$1" in
 	dropbear) echo ssh ;;
-	uhttpd | rpcd | ttyd | tailscale) echo web ;;
-	dpp-handler) echo off ;;
+	rpcd | tailscale) echo web ;;
+	dpp-handler | uhttpd | ttyd) echo off ;;
 	openmanetd) echo om ;;
 	dockerd | batman-ots-firstload | batman-payload-*) echo payload ;;
 	*) echo none ;;

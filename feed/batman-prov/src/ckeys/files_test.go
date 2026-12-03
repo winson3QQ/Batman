@@ -316,3 +316,43 @@ func TestTailscaleStateIsSecret(t *testing.T) {
 		t.Fatalf("no tailscale state: %v", err)
 	}
 }
+
+// #439 (docs/design/439-web-services.md §4.3): openmanetd's web UI, TLS UI and API listen on loopback only — the three
+// listen keys are part of the managed block, whatever the file held before (other spelling of the key included:
+// viper reads keys case-insensitively), and every other top-level entry stays.
+func TestOMListenLoopback439(t *testing.T) {
+	want := []string{
+		"openmanetFrontendHostPort: \"127.0.0.1:8080\"\n",
+		"openmanetAPIAddress: \"127.0.0.1:8087\"\n",
+		"frontend:\n  tlsHostPort: \"127.0.0.1:8081\"\n",
+	}
+	for name, cur := range map[string]string{
+		"empty":       "",
+		"stock":       "logLevel: info\ngnss:\n  enable: true\nauth:\n  enable: true\n",
+		"open values": "openmanetFrontendHostPort: 0.0.0.0:8080\nopenmanetAPIAddress: \"0.0.0.0:8087\"\nfrontend:\n  tlsHostPort: 0.0.0.0:8081\n  tlsCertFile: /x\nlogLevel: info\n",
+		"other case":  "OpenMANETFrontendHostPort: 0.0.0.0:8080\nOPENMANETAPIADDRESS: 0.0.0.0:8087\nFrontend:\n  tlsHostPort: 0.0.0.0:8081\nlogLevel: info\n",
+		"flow style":  "frontend: {tlsHostPort: \"0.0.0.0:8081\"}\nlogLevel: info\n",
+	} {
+		got := string(omWith([]byte(cur)))
+		for _, w := range want {
+			if strings.Count(got, w) != 1 {
+				t.Errorf("%s: want exactly one %q in:\n%s", name, w, got)
+			}
+		}
+		if strings.Contains(got, "0.0.0.0") {
+			t.Errorf("%s: an open listen address survived:\n%s", name, got)
+		}
+		low := strings.ToLower(got)
+		for _, k := range []string{"openmanetfrontendhostport:", "openmanetapiaddress:", "\nfrontend:"} {
+			if strings.Count("\n"+low, k) != 1 && strings.Count(low, k) != 1 {
+				t.Errorf("%s: key %q appears more than once (viper is case-insensitive):\n%s", name, k, got)
+			}
+		}
+		if cur != "" && strings.Contains(cur, "logLevel") && !strings.Contains(got, "logLevel: info\n") {
+			t.Errorf("%s: an unmanaged top-level entry was dropped:\n%s", name, got)
+		}
+		if string(omWith([]byte(got))) != got {
+			t.Errorf("%s: not idempotent", name)
+		}
+	}
+}

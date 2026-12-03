@@ -35,10 +35,11 @@ C="$BID\\n"
 # the table (production rom)
 for code in valid f1 factory-pending "f5 broken"; do
 	state "$(v $code)" "$C"
-	for s in dropbear uhttpd rpcd openmanetd dockerd batman-ots-firstload batman-payload-ots network wpad mesh11sd batman-provd log; do
+	for s in dropbear uhttpd ttyd rpcd tailscale openmanetd dockerd batman-ots-firstload batman-payload-ots network wpad mesh11sd batman-provd log; do
 		case "$s:${code%% *}" in
-		dropbear:valid|uhttpd:valid|rpcd:valid) want=allow ;;
-		dropbear:*|uhttpd:*|rpcd:*) want=deny ;;
+		uhttpd:*|ttyd:*) want=deny ;;   # #439: no web server on a node, in any verdict
+		dropbear:valid|rpcd:valid|tailscale:valid) want=allow ;;
+		dropbear:*|rpcd:*|tailscale:*) want=deny ;;
 		openmanetd:f5) want=deny ;; openmanetd:*) want=allow ;;
 		dockerd:valid|batman-ots-firstload:valid|batman-payload-ots:valid) want=allow ;;
 		dockerd:*|batman-ots-firstload:*|batman-payload-ots:*) want=deny ;;
@@ -51,40 +52,42 @@ done
 for code in valid f1 factory-pending "f5 broken"; do
 	state "$(v $code)" "$C" bench
 	ck "bench $code dropbear" "$(gate dropbear)" allow
-	ck "bench $code uhttpd" "$(gate uhttpd)" "$([ "$code" = valid ] && echo allow || echo deny)"
+	ck "bench $code uhttpd" "$(gate uhttpd)" deny   # #439: no bench exception for the web server (threat model R118)
+	ck "bench $code ttyd" "$(gate ttyd)" deny
+	ck "bench $code rpcd" "$(gate rpcd)" "$([ "$code" = valid ] && echo allow || echo deny)"
 done
 # fail closed: anything not a settled verdict of THIS boot
-state "$(v valid)" -;                                ck "no converged" "$(gate uhttpd)" deny
-state - "$C";                                        ck "no verdict" "$(gate uhttpd)" deny
+state "$(v valid)" -;                                ck "no converged" "$(gate rpcd)" deny
+state - "$C";                                        ck "no verdict" "$(gate rpcd)" deny
 state "$(v valid)" "other-boot
-";                                                   ck "converged other boot" "$(gate uhttpd)" deny
+";                                                   ck "converged other boot" "$(gate rpcd)" deny
 state "v1 other-boot valid
-" "$C";                                              ck "verdict other boot" "$(gate uhttpd)" deny
+" "$C";                                              ck "verdict other boot" "$(gate rpcd)" deny
 state "v2 $BID valid
-" "$C";                                              ck "verdict v2" "$(gate uhttpd)" deny
-state "v1 $BID valid" "$C";                          ck "verdict torn (no newline)" "$(gate uhttpd)" deny
+" "$C";                                              ck "verdict v2" "$(gate rpcd)" deny
+state "v1 $BID valid" "$C";                          ck "verdict torn (no newline)" "$(gate rpcd)" deny
 state "v1 $BID valid extra
-" "$C";                                              ck "verdict extra field" "$(gate uhttpd)" deny
+" "$C";                                              ck "verdict extra field" "$(gate rpcd)" deny
 state "v1 $BID open
-" "$C";                                              ck "verdict unknown code" "$(gate uhttpd)" deny
+" "$C";                                              ck "verdict unknown code" "$(gate rpcd)" deny
 state "v1 $BID f7
 " "$C";                                                ck "f7 (dropped 2026-12-01) is malformed" "$(gate openmanetd)" deny
 state "v1 $BID f5
 " "$C";                                              ck "f5 without reason (openmanetd)" "$(gate openmanetd)" deny
 state "$(v valid)
 $(v valid)
-" "$C";                                              ck "verdict two lines" "$(gate uhttpd)" deny
+" "$C";                                              ck "verdict two lines" "$(gate rpcd)" deny
 state "$(v valid)" "$C"; mv "$T/run/batman/verdict" "$T/v"; ln -s "$T/v" "$T/run/batman/verdict"
-                                                     ck "verdict symlink" "$(gate uhttpd)" deny
+                                                     ck "verdict symlink" "$(gate rpcd)" deny
 state "$(v valid)" "$C"; mv "$T/run/batman/converged" "$T/c"; ln -s "$T/c" "$T/run/batman/converged"
-                                                     ck "converged symlink" "$(gate uhttpd)" deny
-state "$(v valid)" "$C"; chmod 0755 "$T/run/batman"; ck "RUNDIR not 0700" "$(gate uhttpd)" deny
-state "$(v valid)" "$C"; rm -f "$T/boot_id";        ck "boot_id unreadable" "$(gate uhttpd)" deny; echo "$BID" > "$T/boot_id"
-state "v1 $BID valid\\nx" "$C";                       ck "verdict line then an unterminated tail" "$(gate uhttpd)" deny
+                                                     ck "converged symlink" "$(gate rpcd)" deny
+state "$(v valid)" "$C"; chmod 0755 "$T/run/batman"; ck "RUNDIR not 0700" "$(gate rpcd)" deny
+state "$(v valid)" "$C"; rm -f "$T/boot_id";        ck "boot_id unreadable" "$(gate rpcd)" deny; echo "$BID" > "$T/boot_id"
+state "v1 $BID valid\\nx" "$C";                       ck "verdict line then an unterminated tail" "$(gate rpcd)" deny
 # a bench rom is fail-closed too: no settled verdict, or a malformed one, keeps dropbear down
 state "$(v f1)" - bench;                             ck "bench, no converged: dropbear" "$(gate dropbear)" deny
 state "v1 $BID f5\\n" "$C" bench;                     ck "bench, f5 without reason (malformed): dropbear" "$(gate dropbear)" deny
-state "$(v valid)" "$C"; ck "control: valid allows uhttpd" "$(gate uhttpd)" allow
+state "$(v valid)" "$C"; ck "control: valid allows rpcd" "$(gate rpcd)" allow
 # a refusal is logged with the service and the code, never more
 : > "$T/log"; state "$(v f5 broken)" "$C"; gate rpcd >/dev/null
 grep -q "rpcd" "$T/log" && grep -q "f5" "$T/log" && ck "refusal logged" ok ok || ck "refusal logged" "$(cat "$T/log")" "a line naming rpcd and f5"
@@ -102,7 +105,7 @@ for s in dockerd batman-ots-firstload batman-payload-ots; do
 	rm -f "$T/run/batman/batman-storage.crit"
 done
 echo "p6 layout: x" > "$T/run/batman/batman-storage.crit"
-ck "crit does not close the web / ssh / openmanetd doors: uhttpd" "$(gate uhttpd)" allow
+ck "crit does not close the web / ssh / openmanetd doors: rpcd" "$(gate rpcd)" allow
 ck "crit does not close the web / ssh / openmanetd doors: dropbear" "$(gate dropbear)" allow
 ck "crit does not close the web / ssh / openmanetd doors: openmanetd" "$(gate openmanetd)" allow
 : > "$T/log"; gate dockerd >/dev/null

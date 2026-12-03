@@ -1,0 +1,35 @@
+# batman-input — what the network may reach on a node (#439, docs/design/439-web-services.md §4.4).
+# Loaded by fw4 with the whole ruleset in one nft -f (ruleset-post), like batman-http.nft: an error here fails the
+# firewall as a whole, so keep it minimal. Each table is deleted and re-created: a reload never duplicates rules.
+#
+# batman_input: everything that comes in on an interface other than lo is dropped unless it is on the allow list.
+# The three input base chains (batman_http_in at -10, fw4 at 0, this one at 5) are independent: an accept in one does
+# not skip the others and a drop in any is final. So a port is reachable only when it is on THIS list — an accept
+# rule in the uci firewall does not open it. Forwarded traffic (the payload's DNAT) does not pass here.
+#   tcp 22 ssh (keys only) · 53 dns · 8095 provd's HTTP (still filtered by batman_http_in)
+#   udp 53 dns · 67 dhcp server · 68 / 546 dhcp client replies on an uplink · 5353 mdns · 16962 alfred
+# batman_alfred_out: only root speaks alfred's protocol from this node.
+# halow-status and batman-autocommit look for both tables by the rule comments (/usr/lib/batman/fwcheck.sh).
+
+add table inet batman_input
+delete table inet batman_input
+table inet batman_input {
+	chain input {
+		type filter hook input priority 5; policy accept;
+		iifname "lo" accept
+		ct state established,related accept
+		meta l4proto { icmp, ipv6-icmp, igmp } accept
+		tcp dport { 22, 53, 8095 } accept
+		udp dport { 53, 67, 68, 546, 5353, 16962 } accept
+		counter drop comment "batman-input: default-deny"
+	}
+}
+
+add table inet batman_alfred_out
+delete table inet batman_alfred_out
+table inet batman_alfred_out {
+	chain out {
+		type filter hook output priority 0; policy accept;
+		udp dport 16962 meta skuid != 0 counter drop comment "batman-alfred: non-root"
+	}
+}
