@@ -51,7 +51,8 @@
 | 服務 | F1 / pending | F5 | valid |
 |---|---|---|---|
 | dropbear | 不起（bench rom 只收 lab 公鑰） | 同左 | 起 |
-| uhttpd、rpcd、ttyd、tailscale | 不起 | 不起 | 起 |
+| rpcd、tailscale | 不起 | 不起 | 起 |
+| uhttpd、ttyd（#439，2026-12-03：節點不跑網頁伺服器，見 `439-web-services.md`） | 不起 | 不起 | 不起 |
 | openmanetd | 起（位址保留；精靈關） | 不起 | 起 |
 | dockerd、firstload、guardian | 不起 | 不起 | 起 |
 | network、wpad、mesh11sd、provd | 不閘；無線由 §6.1 的無線閘門管 | 同左 | 同左 |
