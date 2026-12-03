@@ -95,6 +95,10 @@ batman_gate() {
 		return 1 ;;
 	ssh:valid | web:valid | om:valid | om:f1 | om:factory-pending) return 0 ;;
 	ssh:deny:*) ;;
+	off:*)
+		# not a matter of the verdict: say so (a "refused: verdict valid" line reads like a fault)
+		logger -t batman-gate "$1 refused: this service does not run on a node" 2>/dev/null
+		return 1 ;;
 	ssh:*) _bg_bench && return 0 ;;
 	esac
 	logger -t batman-gate "$1 refused: verdict $code" 2>/dev/null
