@@ -29,7 +29,8 @@ const (
 	// statusStaleAfter: a cache older than this is refreshed (and waited for) before it is answered: inside the ask
 	// window the ticker keeps it <= statusFresh + 1 s; after a quiet spell it may be hours old (code review M2)
 	statusStaleAfter = 2 * statusFresh
-	statusGlobalRate = 2 // helper-wide 2/s; the 1/s per app connection is provd's (§3.1-9)
+	statusGlobalRate = 2   // helper-wide 2/s; the 1/s per app connection is provd's (§3.1-9)
+	statusHealthMax  = 200 // bytes of halow-status's verdict line passed on in key 15 "health"
 )
 
 // StatusSource is what the caches are filled from; the daemon wires the real commands, tests inject.
@@ -145,7 +146,12 @@ type halowStatus struct {
 	Throttled      string `json:"throttled"`
 	Tenants        string `json:"tenants"`
 	Health         struct {
-		Level string `json:"level"`
+		Level   string `json:"level"`
+		Verdict string `json:"verdict"` // the one-line conclusion: the WORST check only
+		Checks  []struct {
+			ID  string `json:"id"`
+			Msg string `json:"msg"`
+		} `json:"checks"`
 	} `json:"health"`
 	Join struct {
 		State      string  `json:"state"`
@@ -217,6 +223,25 @@ func (c *statusCache) get(state string, full bool) cbor.Map {
 		f := cbor.M("node", h.Node, "image", h.Image, "uptime_s", h.UptimeS, "last_boot_reason", h.LastBootReason,
 			"last_ota", h.LastOTA, "temp_c", h.TempC, "throttled", h.Throttled, "tenants", h.Tenants,
 			"age_s", uint64(now.Sub(jsAt)/time.Second), "join", j)
+		// #255 SL-4 §4.4: why the level is what it is (the owner's answer only; a member gets key 1 above)
+		if v := h.Health.Verdict; v != "" {
+			if len(v) > statusHealthMax {
+				v = v[:statusHealthMax]
+			}
+			f = append(f, cbor.Entry{K: "health", V: v})
+		}
+		// the verdict line names the worst check only; the data partition's own line is passed on whenever there
+		// is one, so a node that is also not joined still tells its owner the partition is unusable / was repaired
+		for _, ch := range h.Health.Checks {
+			if ch.ID == "storage" && ch.Msg != "" {
+				v := ch.Msg
+				if len(v) > statusHealthMax {
+					v = v[:statusHealthMax]
+				}
+				f = append(f, cbor.Entry{K: "storage", V: v})
+				break
+			}
+		}
 		if c.src.UciStaged != nil {
 			if pk := c.src.UciStaged(); len(pk) > 0 {
 				a := make([]any, len(pk))

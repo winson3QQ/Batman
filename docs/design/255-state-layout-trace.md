@@ -30,7 +30,7 @@
 | v1.6 legacy | N8 | —（v2.0 不做：使用者 2026-12-01 拿掉 v1.6 轉換） |
 | bypass | **N4b** `TestBootBypass`；真機 build 46（47ee，2026-12-01）：`batman_bypass=1` → `f5 bypass`、converge 不讀 R、helper 不寫、p5 寫入 0 | ✅ |
 | 出廠不可信 | N21；真機 build 46（47ee，2026-12-01）：p5 只有 v1.6 紀錄、p6 見證 claimed → `f5 factory-untrusted`，p5 沒被改寫、見證第 3 欄不變 | 新；真機 ✅ |
-| p6 壞 | N27、**N36** | 新、缺 |
+| p6 壞 | N27、**N36**：§12（T4、T5、T6、T6b、T11；節點 D4、D5） | 新；離線 ✅，節點見 §12 |
 | 轉換殘缺 | **N25b**（TF 在 mkfs 與 HEAD 之間斷電） | 缺 |
 
 ## 3. 旁支狀態
@@ -39,7 +39,7 @@
 | S-slot | N9、N23、N26 | 新 |
 | S-ota | N24、N26、N33 | 新 |
 | S-stage | N6、N13、N19 | 新 |
-| S-p6 | N20 | 新 |
+| S-p6 | N20；SL-4 §12（T1、T8、T16：掛載選項、目錄權限、形狀不對就拒絕） | 新 |
 | S-chip | N35 | 缺 |
 | S-pwr | N6、N7、N13；P2' 真機 build 46（47ee，2026-12-01）：Shelly 真斷電 16/16，每次斷電時 R 正連續提交，開機一律 valid、世代不倒退、`e2fsck -n` 乾淨 | 新；P2' ✅ |
 | S-bench | N17、N4 | 新 |
@@ -78,7 +78,7 @@
 | root 通道（權限、固定訊息集合） | N15（權限）、**N38**（未知訊息拒絕） | M、缺 |
 | `reset-progress`、`lkg` | N7、N11、N14 | 新、H（N14）：真機 build 46（47ee，2026-12-01） `bchk_sl_boot_nowrite_255` PASS（穩定 608 s，p5 寫入 0）；負向對照 v1.6 FAIL（440）。⚠️ PR 2 的 v1 開機協調在 p5 缺 v1.6 紀錄時仍寫 p5（真機重現 440），PR 3 移除 v1 開機協調時修，這次的重現當負向對照 |
 | p6 `prov-state` 寫入規則 | N21 | 新 |
-| `batman-storage.crit` | N36 | 缺 |
+| `batman-storage.crit` | N36：§12（寫入 T4–T6b、T17；讀者 T11、T14、T20、T21） | 離線 ✅ |
 | `release-min-version`（缺或變小 → build 失敗） | N23；建置檢查 | 新、缺 |
 | R 格式版本 n | N17 | 新 |
 | p1 標記 | N9 | 新 |
@@ -331,3 +331,27 @@ S9 沒有刪或改這些單元：它們測的行為有一部分仍然要測，�
 | `batman-config-save`、v1 的 `.txn` | `scripts/dv/prov-bench-s0`、`prov-chain0`、`prov-chain1`、`prov-claim`、`prov-leave-after-join`、`prov-status-diag`、`prov-sshkeys-cut`、`prov-bootfinish-retry`、`prov-country-join`、`prov-update`、`scripts/node/prov-base-254.sh`、`prov-p1-254.sh`、`setkey-persists-202.sh`、`p5-follows-202.sh`、`p5-onjoin-263.sh`、`prov-sampler-254.sh`、`scripts/fault-injection.sh`，以及 6 支離線自我測試 |
 
 `seam` 套件留著：helper 仍在啟動時呼叫 `seam.Arm`，上表的單元仍以名稱使用那 7 個點；它和這些單元一起在 SL-8 處理。`rstore/commit_test.go` 仍有一段檢查提交不動 `lkg` 與 `wtxn` 的測試，同樣留給 SL-8。
+
+## 12. SL-4 p6 的存取限制與 crit 契約（`255-sl4-p6-crit.md`，凍結 2026-12-03）
+
+設計的測項編號（§15）對到測試。離線測試在 CI 的 prov-p1 job；`p6-255.sh` 要 root（loop 裝置上的真 ext4），沒有 root、缺工具或零個案例都 FAIL。
+
+| 設計 | 內容 | 測試 | 負向對照（SL-4 之前的樹，main 7fdbef7） |
+|---|---|---|---|
+| §4.1 T1、T12、T13 | 掛載帶 `nodev,nosuid`；三個目錄 root `0700`；已掛著時補選項；stop / start | `tests/sl4/p6-255.sh` | FAIL |
+| §14 N-a N-c N-d N-f（T10） | 非 root：讀不到日誌、列不出 `state/`、setuid 檔不提權、裝置節點開不了、建不了 crit | 同上 | N-a N-c N-f FAIL（N-d 本來就擋） |
+| §4.2 T2、T2b、T3、T3a、T19 | 主 superblock 壞 → 修好、資料還在、留下修復紀錄與燈號；別的裝置的 I/O 錯誤不擋修復；掛不上 → `e2fsck -p` 一次 | 同上 | FAIL |
+| §4.2 T4、T5、T18（N-b） | 全毀：不掛、crit 一行、裝置內容不變（不格式化）、第二次開機再寫、沒有 `batdata.dev` | 同上 | crit 兩項 FAIL |
+| §4.2 T6、T6b、T17（N-g、R-a、R-b） | 沒有分割區 / 認不出資料分割區：每次開機都有 crit、hook 留著、卡不被寫；95 結尾沒掛就補 crit、init 沒 enable 就非 0 | 同上 | FAIL |
+| §4.1 T8、T16（N-e） | `state` 是連結、`log` 擁有者不是 root、根目錄 `0777` → crit（帶補救方法）、卸載、不 chmod 不 chown | 同上 | FAIL |
+| §4.2 T9 | 同一次開機稍早的 crit 在掛好後刪掉 | 同上 | FAIL |
+| §4.3 T7 | `.seeded` 判斷拿掉；`p6.sh` 沒有 mkfs | 同上 | FAIL |
+| §4.2 T14 | autocommit：有 crit 就不健康（不論掛載狀態） | `tests/sl4/p6-status-255.sh` | FAIL |
+| §4.1 T15 | provd 的 jail 沒有 p6 與 RUNDIR | 同上 | 已 PASS（釘住） |
+| §4.4 T20、T21 | halow-status 的 storage 檢查（不可用 / 沒掛 / 修復過）；meshled 系統層 `storage` | 同上 | FAIL |
+| §4.4 T22 | `status.get` 完整回答的 `health`、`storage` 欄；成員沒有 | `node` `TestStatusHealthLine` | 編譯失敗（欄位不存在） |
+| §5 T11 | helper 第二段讀到 crit → F5 p6-broken | `stage2` `TestDecide`（既有） | 已 PASS |
+| 既有 | 95 經 seam 的識別 / 擴充 / 修復測試改用載入 repo 函式庫的副本 | `tests/ab-card-invariants.sh` | — |
+
+節點測試（D1–D6）與結果寫在 PR；合併後補到這裡。
+

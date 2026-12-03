@@ -260,7 +260,7 @@ ota_s2_open() {
 	[ "$(hexdump -s 1080 -n 2 -e '2/1 "%02x"' "$dev" 2>/dev/null)" = 53ef ] || return 0
 	opf /tmp/batman-fault.s2-nomount && return 0   # test seam
 	mkdir -p "$RUNDIR/p6t"
-	mount -t ext4 -o rw,noatime "$dev" "$RUNDIR/p6t" 2>/dev/null &
+	mount -t ext4 -o rw,noatime,nodev,nosuid "$dev" "$RUNDIR/p6t" 2>/dev/null &   # #255 SL-4: as p6_mount does
 	mp=$!; n=0
 	while kill -0 "$mp" 2>/dev/null && [ "$n" -lt 10 ]; do sleep 1; n=$((n + 1)); done
 	kill -0 "$mp" 2>/dev/null && { kill -9 "$mp" 2>/dev/null; return 0; }

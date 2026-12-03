@@ -40,8 +40,25 @@ INIT=/etc/init.d/batdata-mount
 P3MARK=/etc/batman-storage.p3-created
 
 lg(){ logger -t batman-storage "$*"; echo "batman-storage: $*"; }
+# #255 SL-4 (docs/design/255-sl4-p6-crit.md): mounting, repair, the access limits and the "cannot be used" verdict
+# (batman-storage.crit) are ONE library, shared with the init this script generates.
+# shellcheck source=/dev/null
+[ -r /usr/lib/batman/p6.sh ] && . /usr/lib/batman/p6.sh
+type p6_mount >/dev/null 2>&1 || {
+	lg "!!! /usr/lib/batman/p6.sh missing — the data partition cannot be handled; will retry next boot"
+	echo "<2>batman-storage: /usr/lib/batman/p6.sh missing" > /dev/kmsg 2>/dev/null
+	# shellcheck source=/dev/null
+	[ -r /usr/lib/batman/rundir.sh ] && . /usr/lib/batman/rundir.sh
+	type batman_rundir >/dev/null 2>&1 && batman_rundir 2>/dev/null && echo "p6.sh missing from the image" > "$RUNDIR/batman-storage.crit"
+	exit 1
+}
 # ext4 superblock magic (0xEF53 LE at byte 1080) — no dumpe2fs/blkid needed (not in the image)
-has_fs(){ [ "$(hexdump -s 1080 -n 2 -e '2/1 "%02x"' "$1" 2>/dev/null)" = "53ef" ]; }
+has_fs(){ p6_has_fs "$1"; }
+crit(){ p6_crit "$*"; }
+# SL-4 rule R-a: a refusal before the init exists leaves the verdict (crit) and a non-zero exit, so OpenWrt keeps this
+# hook and runs it again at the next boot (which decides, and says so, again). It used to exit 0: the hook was
+# deleted, no init was ever installed, and no boot after that said why /opt/batdata was missing.
+refuse(){ p6_crit "$*"; lg "REFUSING: $*"; exit 1; }
 # has_fs matches the ext4 superblock magic ONLY, so a squashfs rootfs reads back as "empty".
 # Every guard built on it is therefore blind to a rootfs slot — hence is_squashfs below.
 is_squashfs(){ [ "$(hexdump -n 4 -e '4/1 "%02x"' "$1" 2>/dev/null)" = "68737173" ]; }   # 'hsqs'
@@ -83,7 +100,7 @@ else
 fi
 PART=${DISK}p${PART_NUM}
 
-[ -n "$PART_NUM" ] || { lg "cannot identify the data partition on a $(partcount)-partition layout (no GPT partition named 'data', no p6) — REFUSING rather than guessing (#209)"; exit 0; }
+[ -n "$PART_NUM" ] || refuse "cannot identify the data partition on a $(partcount)-partition layout (no GPT partition named 'data', no p6) — not guessing (#209)"
 
 # Test seam (tests/ab-card-invariants.sh): print which partition was identified and stop, before
 # anything is written. Deliberately placed AFTER the refusal above so a refusal prints nothing.
@@ -92,13 +109,13 @@ PART=${DISK}p${PART_NUM}
 # Last line of defence, independent of the identification above: never write a filesystem over
 # something that is demonstrably a system area. Called before the two destructive steps.
 assert_not_system(){
-	is_squashfs "$PART" && { lg "REFUSING: $PART carries a squashfs — that is a rootfs slot, not data"; exit 0; }
+	is_squashfs "$PART" && refuse "$PART carries a squashfs — that is a rootfs slot, not data"
 	n=$(gpt_field "$PART_NUM" 'Partition name') || n=""
-	case "$n" in ""|data) : ;; *) lg "REFUSING: $PART is GPT-named '$n', not 'data'"; exit 0 ;; esac
+	case "$n" in ""|data) : ;; *) refuse "$PART is GPT-named '$n', not 'data'" ;; esac
 	# sgdisk prints GUIDs in UPPER case; the constants are lower case (the guard never fired before)
 	g=$(gpt_field "$PART_NUM" 'Partition unique GUID' | tr 'A-F' 'a-f') || g=""
 	case "$g" in
-		"$GUID_ROOTA"|"$GUID_ROOTB") lg "REFUSING: $PART carries the rootfs GUID $g"; exit 0 ;;
+		"$GUID_ROOTA"|"$GUID_ROOTB") refuse "$PART carries the rootfs GUID $g" ;;
 	esac
 }
 
@@ -121,18 +138,18 @@ fi
 
 # 1. create the data partition in the free space (idempotent, free space only)
 if [ ! -b "$PART" ]; then
-	command -v parted >/dev/null 2>&1 || { lg "parted missing — cannot create data partition, skip"; exit 0; }
+	command -v parted >/dev/null 2>&1 || refuse "no data partition and no parted to create one"
 	PARTCOUNT=$(parted -sm "$DISK" print 2>/dev/null | grep -cE '^[0-9]+:')
-	[ "$PARTCOUNT" -eq 2 ] || { lg "expected p1+p2+free, found $PARTCOUNT partitions — refusing (safety)"; exit 0; }
+	[ "$PARTCOUNT" -eq 2 ] || refuse "no data partition: expected p1+p2+free, found $PARTCOUNT partitions (safety)"
 	START=$(parted -sm "$DISK" unit s print free 2>/dev/null | awk -F: '/free;?$/{sz=$4; gsub("s","",sz); if(sz+0>best){best=sz+0; bs=$2}} END{gsub("s","",bs); print bs}')
-	[ -n "$START" ] && [ "$START" -gt 0 ] 2>/dev/null || { lg "no free space — skip"; exit 0; }
+	[ -n "$START" ] && [ "$START" -gt 0 ] 2>/dev/null || refuse "no data partition and no free space to create one"
 	lg "creating $PART ${START}s..100% (expand-to-fill)"
 	# marker BEFORE mkpart: the exit-1 retry below re-enters with the partition already present
 	touch "$P3MARK"; sync
-	parted -s "$DISK" mkpart primary ext4 "${START}s" 100% || { lg "mkpart failed"; rm -f "$P3MARK"; exit 0; }   # licence only for a partition that exists
+	parted -s "$DISK" mkpart primary ext4 "${START}s" 100% || { rm -f "$P3MARK"; refuse "creating the data partition failed (mkpart)"; }   # licence only for a partition that exists
 	sync; sleep 1; [ -b "$PART" ] || partprobe "$DISK" 2>/dev/null || true; sleep 1
 	# if the kernel still can't see it, ask OpenWrt to re-run us next boot (non-zero exit)
-	[ -b "$PART" ] || { lg "$PART not visible yet — will retry next boot"; exit 1; }
+	[ -b "$PART" ] || refuse "$PART not visible yet — will retry next boot"
 fi
 
 # #280: decision markers (fw-override, batdata.dev, storage verdict, once-per-boot guard) and private temp
@@ -172,17 +189,6 @@ if [ -b "${DISK}p7" ]; then
 	t=$(tmpf 95-mbr) && raw_sector0 > "$t" && [ "$(mbr_entry "$t" 1 | cut -d' ' -f2)" = "$(part_start 7)" ] && IS_PI3=1
 	rm -f "$t"
 fi
-# 0 only when p5 is a plain ext4 that mounts and has NO .seeded — i.e. provably never provisioned.
-# LUKS / unmountable / unknown all answer "provisioned" so the grow is skipped (fail-safe: a small
-# p6 is a degraded node, a torn MBR is a site visit).
-p5_never_seeded(){
-	p5=${DISK}p5; [ -b "$p5" ] && has_fs "$p5" || return 1
-	m=$(tmpd 95-p5) || return 1
-	mount -t ext4 -o ro "$p5" "$m" 2>/dev/null || { rmdir "$m"; return 1; }
-	[ -f "$m/.seeded" ]; s=$?
-	umount "$m"; rmdir "$m"; [ "$s" -ne 0 ]
-}
-
 # 1b. grow a pre-made GPT last partition (v2 A/B p6) to fill the card (#201). Step 1 only expands
 #     partitions IT creates; a baked-small p6 (200 MiB in the distributable .img) would otherwise
 #     stay small forever, because A/B OTA never touches the partition table (one-way door). Table
@@ -208,9 +214,9 @@ if [ "$PART_NUM" = 6 ] && [ -b "$PART" ] && command -v sgdisk >/dev/null 2>&1; t
 		# dd'd card until sgdisk -e runs, which would wrongly report "already full" (=#201 unfixed).
 		# 32768 sectors = 16 MiB slack so an already-full card / slot flip is a clean no-op.
 		grow_ok=1
-		if [ "$last" = 1 ] && [ $((dsz - pend)) -gt 32768 ] && [ "$IS_PI3" = 1 ] && ! p5_never_seeded; then
+		if [ "$last" = 1 ] && [ $((dsz - pend)) -gt 32768 ] && [ "$IS_PI3" = 1 ]; then
 			grow_ok=0
-			lg "Pi 3 card that is already provisioned (or p5 unreadable): NOT rewriting the boot-critical MBR — p6 stays at $psz sectors (#209 D2; grow it at the factory first boot)"
+			lg "Pi 3 card: NOT rewriting the boot-critical MBR on the node — p6 stays at $psz sectors (#209 D2; #255 SL-4: whether the card was ever provisioned is in R, which only the helper reads; the Pi 3 is not a supported platform)"
 		fi
 		if [ "$last" = 1 ] && [ $((dsz - pend)) -gt 32768 ] && [ "$grow_ok" = 1 ]; then
 			guid=$(sgdisk -i 6 "$DISK" 2>/dev/null | sed -n 's/^Partition unique GUID: //p')
@@ -268,7 +274,6 @@ rm -f "${MBRBAK:-}" "${MBRNOW:-}"
 # a five-partition layout used to send step 2/3 onto rootfs B).
 assert_not_system
 
-crit(){ lg "!!! $*"; echo "<2>batman-storage: $*" > /dev/kmsg 2>/dev/null; mark batman-storage.crit "$*" 2>/dev/null; }
 may_format(){ [ -f "$P3MARK" ]; }
 
 # 2. LUKS (if capable, idempotent)
@@ -299,35 +304,6 @@ fi
 #    superblock (power cut) or a transient read error — and mkfs would wipe the data before the
 #    autocommit gate could revert anything. Only a partition this script created (P3MARK), or the
 #    mapper of a LUKS volume it formatted just now, may be formatted.
-recover_ext4(){ # $1 = device without a readable ext4 magic; 0 = a filesystem is there now
-	d=$1
-	# a transient read must not be "repaired": re-read uncached a few times first
-	n=0
-	while [ $n -lt 3 ]; do
-		sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
-		has_fs "$d" && { lg "$d: ext4 magic present on re-read — transient read, nothing repaired"; return 0; }
-		sleep 1; n=$((n + 1))
-	done
-	# card I/O errors this boot: e2fsck -y over unreliable reads would destroy what is left
-	if dmesg 2>/dev/null | grep -qE "I/O error,? dev ${DISKN}|Buffer I/O error on dev ${DISKN}"; then
-		crit "$d: no ext4 magic AND the card reported I/O errors this boot — not running fsck, not formatting; replace/inspect the card"
-		return 1
-	fi
-	if [ "$(hexdump -n 6 -e '6/1 "%02x"' "$d" 2>/dev/null)" = 4c554b53babe ]; then
-		crit "$d carries a LUKS header but this image has no dm-crypt — leaving it untouched (an image without encryption must not be OTA'd onto an encrypted node)"
-		return 1
-	fi
-	command -v e2fsck >/dev/null 2>&1 || { crit "$d: no ext4 magic and no e2fsck to repair it — not formatting"; return 1; }
-	lg "$d: no ext4 magic — trying e2fsck (it locates a backup superblock itself)"
-	e2fsck -fy "$d" >/dev/null 2>&1
-	has_fs "$d" && { lg "$d: ext4 recovered by e2fsck"; return 0; }
-	for bb in 32768:4096 16384:2048 8193:1024; do
-		e2fsck -fy -b "${bb%%:*}" -B "${bb##*:}" "$d" >/dev/null 2>&1
-		has_fs "$d" && { lg "$d: ext4 recovered from backup superblock ${bb%%:*} (block ${bb##*:})"; return 0; }
-	done
-	crit "$d: ext4 unrecoverable (primary and backup superblocks) — NOT formatting; the data stays on the card for manual recovery"
-	return 1
-}
 if has_fs "$DEV"; then
 	lg "$DEV already has a filesystem — keeping it"
 elif may_format || [ "$JUST_LUKSFORMATTED" = 1 ]; then
@@ -336,10 +312,10 @@ elif may_format || [ "$JUST_LUKSFORMATTED" = 1 ]; then
 		# the licence is single-use: a later damaged superblock on this partition gets a repair, not mkfs
 		has_fs "$DEV" && { rm -f "$P3MARK"; sync; }
 	else
-		lg "mkfs.ext4 missing and $DEV unformatted — skip"; exit 0
+		refuse "mkfs.ext4 missing and $DEV unformatted"
 	fi
 else
-	recover_ext4 "$DEV" || lg "continuing without a usable data filesystem (the mount will fail and be reported)"
+	p6_recover "$DEV" "$DISKN" || lg "continuing without a usable data filesystem (the mount will fail and be reported)"
 fi
 
 # 3b. grow the ext4 to fill the (possibly enlarged by 1b) partition (#201). This is a one-shot
@@ -368,7 +344,7 @@ fi
 	printf '#!/bin/sh /etc/rc.common\n'
 	printf '# batdata-mount — data partition (p5) service, generated by 95-batman-storage (#88/#61).\n'
 	printf '# LUKS mode uses a PLACEHOLDER key on rootfs — replace with SE-sealed release (#47/B3).\n'
-	printf 'PART=%s\nDEV=%s\nLUKS=%s\nMAPPER=%s\nKEYFILE=%s\nMOUNT=%s\n' "$PART" "$DEV" "$LUKS" "$MAPPER" "$KEYFILE" "$MOUNT"
+	printf 'PART=%s\nDEV=%s\nDISKN=%s\nLUKS=%s\nMAPPER=%s\nKEYFILE=%s\nMOUNT=%s\n' "$PART" "$DEV" "$DISKN" "$LUKS" "$MAPPER" "$KEYFILE" "$MOUNT"
 	cat <<'INITBODY'
 START=11   # before logd (S12): anything that wants the data area finds it mounted
 STOP=10    # clean shutdown/reboot: capture the log ring + trigger before unmounting
@@ -396,6 +372,9 @@ RDOK=0; type batman_rundir >/dev/null 2>&1 && batman_rundir 2>/dev/null && RDOK=
 tmpf(){ { [ "$RDOK" = 1 ] && batman_tmp "$1"; } 2>/dev/null || mktemp "/tmp/$1.XXXXXX"; }
 tmpd(){ { [ "$RDOK" = 1 ] && batman_tmp -d "$1"; } 2>/dev/null || mktemp -d "/tmp/$1.XXXXXX"; }
 mark(){ [ "$RDOK" = 1 ] || return 1; printf '%s\n' "$2" > "$RUNDIR/$1"; }
+# #255 SL-4: the one copy of mount / repair / access limits / crit (the same file 95-batman-storage uses)
+# shellcheck source=/dev/null
+[ -r /usr/lib/batman/p6.sh ] && . /usr/lib/batman/p6.sh
 # shellcheck source=/dev/null
 [ -f /usr/lib/batman/bootfacts.sh ] && . /usr/lib/batman/bootfacts.sh
 type bf_pi4 >/dev/null 2>&1 || bf_pi4(){ echo no; }   # no lib: the self-check simply does not run
@@ -439,7 +418,7 @@ fw_override_check(){
 		}
 		return 0
 	}
-	st="$MOUNT/state"; cnt="$st/fw-override-count"; mkdir -p "$st"
+	st="$MOUNT/state"; cnt="$st/fw-override-count"; mkdir -p -m 700 "$st"
 	[ -f "$st/fw-override.disable" ] && { rm -f "$st/fw-override.disable"; sync; otalog BOOT FW-OVERRIDE-CHECK-DISABLED-ONCE; return 0; }
 	tb=$(bf_dtnum tryboot); pt=$(bf_dtnum partition); pq=$(bf_preq); al=$(bf_ab_all)
 	[ -n "$tb" ] && [ -n "$pt" ] && [ -n "$pq" ] || return 0
@@ -478,7 +457,7 @@ fw_override_check(){
 	/usr/sbin/batman-reboot "$al"
 	# only reached when the restart failed: put things back and carry on, marked (no commit, no OTA)
 	mount -o remount,rw /overlay 2>/dev/null
-	mount | grep -q " $MOUNT " || mount "$DEV" "$MOUNT" 2>/dev/null
+	p6_mount "$DEV" "$MOUNT" "$DISKN" >/dev/null 2>&1   # SL-4: the one mount function (options, layout)
 	rm -f "$LOG/shutdown.marker"
 	echo "$(ts) FW-OVERRIDE-RESTART-FAILED boot=$(bid) $d" >> "$LOG/autocommit.log" 2>/dev/null
 	note "FW-OVERRIDE: explicit restart to p$al FAILED — continuing on the wrong slot, marked (no commit, no OTA)"
@@ -603,20 +582,18 @@ reboot_trigger(){
 }
 
 boot(){
-	[ -b "$PART" ] || return 0
+	# #255 SL-4: every boot decides whether the data partition can be used, and leaves the verdict when it cannot
+	# (batman-storage.crit). A failed mount used to leave one kernel log line, so from the second boot on nothing
+	# told the helper, autocommit or the owner why /opt/batdata was missing.
+	type p6_mount >/dev/null 2>&1 || { note "!!! /usr/lib/batman/p6.sh missing — data partition not mounted"; mark batman-storage.crit "p6.sh missing from the image" 2>/dev/null; return 0; }
+	[ -b "$PART" ] || { p6_crit "no data partition ($PART is not a block device)" >/dev/null; return 0; }
 	[ "$LUKS" = 1 ] && { cryptsetup status "$MAPPER" >/dev/null 2>&1 || cryptsetup open --key-file "$KEYFILE" "$PART" "$MAPPER" 2>/dev/null; }
-	mkdir -p "$MOUNT"
-	# p6 (data) mount: a single try, with the real error captured to kmsg (logd is not up at S11)
-	# on failure. An earlier retry loop here was based on a wrong "mount transient" diagnosis; the
-	# real Build #2 slot-B failure was a corrupt f2fs overlay degrading the whole boot (see
-	# 96-batman-config-migrate) — a card-prep gap a retry cannot fix. A healthy slot mounts p6 first try.
-	if ! mount | grep -q " $MOUNT "; then
-		merr=$(mount "$DEV" "$MOUNT" 2>&1) || { note "mount $DEV on $MOUNT FAILED: $merr"; return 0; }
-	fi
-	# the real data device (the LUKS mapper when encrypted) for the sysupgrade stage-2 recorder,
-	# which re-mounts it to keep its trace (/tmp crosses into the stage-2 ramfs)
+	# mount (nodev,nosuid), one repair attempt when it will not mount, then state/ log/ crash/ root 0700. Never mkfs.
+	p6_mount "$DEV" "$MOUNT" "$DISKN" >/dev/null || { note "data partition NOT usable: $(head -n 1 "$RUNDIR/batman-storage.crit" 2>/dev/null)"; return 0; }
+	# the real data device (the LUKS mapper when encrypted) for the sysupgrade stage-2 recorder, which re-mounts
+	# it to keep its trace (/tmp crosses into the stage-2 ramfs). Written only for a partition that passed p6_mount.
 	mark batdata.dev "$DEV"
-	mkdir -p "$CRASH" "$LOG"
+	mkdir -p -m 700 "$CRASH" "$LOG"
 	note "mounted $DEV on $MOUNT"
 	# #215: online-grow the ext4 to fill the partition (offline step 3b can no-op on first boot
 	# before the kernel re-reads the grown table; after mount the kernel sees the partition).
@@ -713,7 +690,7 @@ boot(){
 	if [ "$({ wc -c < "$tf"; } 2>/dev/null || echo 0)" -gt 262144 ]; then tail -n 1500 "$tf" > "$tf.tmp" && mv "$tf.tmp" "$tf"; fi
 	# protection record for the migration check (#209 S5 D6): this slot runs an image WITH the
 	# boot-time self-check. batman-slot apply drops the record of the slot it rewrites.
-	mkdir -p "$MOUNT/state"
+	mkdir -p -m 700 "$MOUNT/state"
 	sed -n 's/^BATMAN_VERSION=//p' /etc/batman-build > "$MOUNT/state/slot-$(sed -n 's/.*batman_slot=\([AB]\).*/\1/p' /proc/cmdline).protected" 2>/dev/null
 	# boot-time self-check (#209 S5): did the Pi 4 firmware boot the wrong slot? Runs after the crash
 	# evidence and boot-reasons are saved and BEFORE any payload starts, so a correcting reboot here
@@ -729,7 +706,7 @@ start(){ boot; }
 stop(){
 	# clean shutdown/reboot: keep the syslog ring + what triggered it. Only SD write in steady state.
 	if mount | grep -q " $MOUNT "; then
-		mkdir -p "$LOG"
+		mkdir -p -m 700 "$LOG"
 		t=$(ts)
 		logread > "$LOG/shutdown_${t}_$(bid).log" 2>/dev/null
 		echo "$t uptime=$(cut -d' ' -f1 /proc/uptime)s trigger=$(reboot_trigger)" > "$LOG/shutdown.marker"
@@ -751,5 +728,12 @@ chmod +x "$INIT"; "$INIT" enable 2>/dev/null
 
 # 5. bring it up now for this first boot (the S11 link was created after rcS enumerated it)
 "$INIT" boot
-lg "provisioned ($([ "$LUKS" = 1 ] && echo LUKS || echo plain)); data at $MOUNT (crash/, log/)"
+# SL-4 rule R-b: nothing leaves this script with "/opt/batdata not mounted" and no verdict, or without the init
+if mount | grep -q " $MOUNT "; then
+	lg "provisioned ($([ "$LUKS" = 1 ] && echo LUKS || echo plain)); data at $MOUNT (crash/, log/)"
+else
+	[ -e "$RUNDIR/batman-storage.crit" ] || p6_crit "data partition not mounted after first-boot provisioning"
+	lg "data partition NOT mounted: $(head -n 1 "$RUNDIR/batman-storage.crit" 2>/dev/null)"
+fi
+{ [ -x "$INIT" ] && "$INIT" enabled 2>/dev/null; } || { lg "!!! $INIT is not installed/enabled — will retry next boot"; exit 1; }
 exit 0

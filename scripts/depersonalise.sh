@@ -51,7 +51,7 @@ fi
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 PROV="$HERE/../deploy/provisioning"
-for f in meshpoint-1.8.0.sh halow-setkey batpower batpower.init flightrec flightrec.init joinwatch joinwatch.init meshjoin.sh rundir.sh wireless-settle.sh halow-status www/status www/bundle www/mesh www/index.html uci-defaults/95-batman-storage; do
+for f in meshpoint-1.8.0.sh halow-setkey batpower batpower.init flightrec flightrec.init joinwatch joinwatch.init meshjoin.sh rundir.sh p6.sh wireless-settle.sh halow-status www/status www/bundle www/mesh www/index.html uci-defaults/95-batman-storage; do
 	[ -f "$PROV/$f" ] || { echo "missing $PROV/$f — stage the repo on the node (scripts/ + deploy/)"; exit 1; }
 done
 [ -f "$HERE/meshled.1.8.0" ] && [ -f "$HERE/meshled.init" ] || { echo "missing scripts/meshled.1.8.0 or meshled.init"; exit 1; }
@@ -164,6 +164,7 @@ rm -f /etc/config/batpower   # the init writes defaults on first start (source=m
 cp "$PROV/flightrec" /usr/bin/flightrec && chmod 0755 /usr/bin/flightrec
 cp "$PROV/flightrec.init" /etc/init.d/flightrec && chmod 0755 /etc/init.d/flightrec && /etc/init.d/flightrec enable
 mkdir -p /usr/lib/batman && cp "$PROV/meshjoin.sh" /usr/lib/batman/meshjoin.sh   # joinwatch sources it (#209 S5 review R5)
+cp "$PROV/p6.sh" /usr/lib/batman/p6.sh           # #255 SL-4: 95-batman-storage and batdata-mount load it
 cp "$PROV/rundir.sh" /usr/lib/batman/rundir.sh   # #280: every component's root-only run dir
 cp "$PROV/wireless-settle.sh" /usr/lib/batman/wireless-settle.sh   # #254 §19: netifd's word on the radio (halow-setkey, chanfix)
 cp "$PROV/joinwatch" /usr/bin/joinwatch && chmod 0755 /usr/bin/joinwatch

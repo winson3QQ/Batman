@@ -238,6 +238,12 @@ fi
 echo
 echo "== data-partition identification =="
 STORAGE=$REPO/feed/batman-provision/files/etc/uci-defaults/95-batman-storage
+# #255 SL-4: 95 loads /usr/lib/batman/p6.sh (mount / repair / the "cannot be used" verdict) and refuses to run without
+# it. The copy under test is pointed at the repo's libraries (test-only edit: the library directory).
+SLIB=$WORK/sl4lib; mkdir -p "$SLIB"
+cp "$REPO/feed/batman-provision/files/usr/lib/batman/p6.sh" "$REPO/feed/batman-provision/files/usr/lib/batman/rundir.sh" "$SLIB/"
+sed -i "s#/usr/lib/batman/#$SLIB/#g" "$SLIB/p6.sh"
+sed "s#/usr/lib/batman/#$SLIB/#g" "$STORAGE" > "$WORK/95-under-test"; STORAGE=$WORK/95-under-test
 # The script logs to stdout as well, so take only a device path: a refusal then yields "".
 # `|| true`: a refusal prints no device, so grep exits 1 — under `set -euo pipefail` that would
 # abort the whole suite silently at the very case (b) is meant to assert.

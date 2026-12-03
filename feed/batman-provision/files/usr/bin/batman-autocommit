@@ -499,7 +499,12 @@ sl2_health(){
 health_ok(){
 	# p6 must be mounted (v2.2 M3b): otherwise the docker/payload checks below silently skip themselves.
 	# 95-batman-storage leaves its verdict in the run dir when it refused to touch a damaged p6 (code review F8).
-	p6 || { echo "data partition /opt/batdata not mounted$( [ -s "$RUNDIR/batman-storage.crit" ] && printf ': %s' "$(cat "$RUNDIR/batman-storage.crit")")"; return 1; }
+	# #255 SL-4: the verdict counts whenever it exists, mounted or not — the same rule as the helper's stage 2
+	# (it reads crit before the mount state). It used to be read only when p6 was not mounted.
+	if [ -e "$RUNDIR/batman-storage.crit" ] || [ -L "$RUNDIR/batman-storage.crit" ]; then
+		echo "data partition unusable: $(head -n 1 "$RUNDIR/batman-storage.crit" 2>/dev/null | cut -c1-200)"; return 1
+	fi
+	p6 || { echo "data partition /opt/batdata not mounted"; return 1; }
 	for s in mesh11sd openmanetd wpad; do running "$s" || { echo "svc $s down"; return 1; }; done
 	thr=$(vcgencmd get_throttled 2>/dev/null | sed -n 's/.*=0x//p')
 	[ $(( 0x${thr:-0} & 1 )) -eq 0 ] || { echo "undervoltage now"; return 1; }
