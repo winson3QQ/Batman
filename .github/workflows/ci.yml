@@ -167,8 +167,12 @@ jobs:
       # without the tag and root they never ran in CI (they t.Skip). Any SKIP here is a FAIL (254-h23 §23.9 gap review).
       - name: "#254 P1 Go unit tests as root with -tags prov_test (seams, sock)"
         run: |
+          # SL-3 S9: rstore's TestCommitLostWrites runs R's commit on an ext4 over dm-flakey (writes dropped from one
+          # step on). RSTORE_LOST_WRITES=1 makes it run here; without the target it FAILS (a skip is a FAIL below too).
+          sudo modprobe dm_flakey || { sudo apt-get update -qq && sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" && sudo modprobe dm_flakey; } || echo "::warning::dm_flakey not loaded"
+          sudo dmsetup targets
           cd feed/batman-prov/src
-          o=$(sudo env PATH="$PATH" HOME="$HOME" GOCACHE=/tmp/gocache-root GOFLAGS=-mod=vendor GOTOOLCHAIN=local go test -count=1 -v -tags prov_test ./... 2>&1) && rc=0 || rc=$?   # bash -e: a bare `o=$(...); rc=$?` exits before printing
+          o=$(sudo env PATH="$PATH" HOME="$HOME" GOCACHE=/tmp/gocache-root GOFLAGS=-mod=vendor GOTOOLCHAIN=local RSTORE_LOST_WRITES=1 go test -count=1 -v -tags prov_test ./... 2>&1) && rc=0 || rc=$?   # bash -e: a bare `o=$(...); rc=$?` exits before printing
           echo "$o" | grep -E '^(--- (FAIL|SKIP)|ok|FAIL|panic)'
           [ $rc = 0 ] || { echo "go test rc=$rc; the failing tests' own lines:"; echo "$o" | awk '/^=== RUN/ { b = "" } { b = b $0 ORS } /^--- FAIL/ { printf "%s", b }'; exit 1; }
           ! echo "$o" | grep -q -- '--- SKIP' || { echo '::error::a Go test skipped under root + prov_test'; exit 1; }
