@@ -188,7 +188,7 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | `ota-gate` / helper 不在：fail-closed | N72 / 停 helper → batman-slot arm 拒絕 | 離線 ✅ `TestRootChannelClient`（rc 2）、`tests/sl3/ota-gate-255.sh`；✅ 真機（換檔）：停 helper → precheck-node rc 19「the helper is not reachable」；root socket 0600、uid 471 讀不到 RUNDIR |
 | T8：刪 lkg、gen-*、v1 `.txn` | N7 擴充 | 移到 SL-6（T8 尚未實作；S7 決定 D2） |
 | 升級 / 回滾：只在維護模式；試用中不寫 R | N26 | 離線 ✅ `TestS6ApplyAuditsTheOTAReboot`、`TestS6SlotRefusals`；✅ 真機 47ee（S6 映像 7924c44）：維護模式中 check → bulk.open → provd 上傳 → prepare（35 s 寫完）→ apply → last_maint exit/ota-reboot → B 試用：維護模式已關、enter / silence.enter → 7、prepare → 26、precheck-node rc 10、R 不變；A 試用同（root sysupgrade 安裝） |
-| 降版到無 SL-3：舊映像讀 schema 2 → `ErrSchemaTooNew` → F5 太新 → 基準 §11（`tryboot-other`）；bench only | N17 | 新 |
+| 降版：舊映像遇到較新的 R → 拒絕、不改寫（使用者 2026-12-03：用 v2.0 的映像測，不測 v1.6）；`tryboot-other` 屬 SL-7 | N17 | 真機 ✅ §11.2（S8 → S7：`f5 broken`、逾時退回） |
 | 依賴重啟（helper、provd、joinwatch、batpower）：helper respawn：磁碟 HEAD ＋ `unpersisted.cbor` ＋ `last_op`；provd 只轉送；joinwatch 掛 → 不回報 isolated；batpower 依 `power-ok` | N19、N50、N52 | 新 |
 | 平台：Pi 4 / CM4；Pi 3 不支援 | — | 新 |
 | S7 真機 N14：普通開機 p5 寫入 0（p5 上沒有 v1.6 紀錄） | N14 | ✅ 真機 S7：02 真新卡 637 s 內 0、47ee 0；負向對照 build 46 = 440 |
@@ -256,4 +256,78 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | §5 D10：bootstrap overlay 的 `uci export network` / `dhcp` | 02 新卡第一次開機擷取（openmanetd 1.3.10-r2） | 真機 ✅ 已擷取（私有 repo）；還沒拿它換掉 N78 的逐鍵 golden |
 | 基準 N31（延續類，量產 rom） | 對到 N79 + N80；量產 rom 上的 N80 這一版不做（量產 rom 的建置還不存在） | — |
 | gateway 節點 | 這一版不做（不收，行為同以前）；`TestS8AcceptAddressRules` 確認第三段 0 不收 | — |
-| 真機斷電：CC 提交中、認領提交中、S11 兩步之間 | 併入 S9 的斷電清單 | — |
+| 真機斷電：CC 提交中、認領提交中、S11 兩步之間 | §11 | CC ✅；認領 ❌ 未做；S11 兩步之間 ⚠️ 沒有對準（見 §11.2） |
+
+## 11. SL-3 S9 斷電與降版的驗證（2026-12-03）
+
+S9 沒有新機制，是 §9、§10 已凍結設計的驗證，所以沒有另寫設計檔；這一節就是它的測試計畫與結果。狀態欄：離線 ✅ = 測試在 repo 裡、`go test ./...` 通過（2026-12-03，WSL；root 的那幾支以 root 跑）；真機 ✅ = 2026-12-03 在兩台 bench 節點上跑過，映像 `1.5.14-wsl.42+3f2d8f8.fw7d5c9c6.bench`（47ee：Pi 4，由 Shelly 插座供電；02：Pi 4，不斷電）。真機腳本與原始紀錄在私有 repo（`evidence/v20/state-layout/probes/s9-*`）。
+
+使用者 2026-12-03 的決定：v1.6 不會佈署，降版測試用 v2.0 的映像；真斷電做 50 次；「未同步的寫入遺失」的測試要做。
+
+### 11.1 現成平台對照
+
+功能：斷電與降版時節點的狀態（R）不壞，而且有可重跑的測試證明。來源於 2026-12-03 抓取；內容經摘要轉述，下表只寫做法的名稱，不引原句。
+
+| 成熟做法 | 誰這樣做 | S9 之前 | S9 |
+|---|---|---|---|
+| 每個寫入步驟各切一次 | SQLite TH3（https://www.sqlite.org/testing.html）、littlefs 的 linear / exhaustive（https://github.com/littlefs-project/littlefs/blob/master/scripts/test.py） | 有：`TestCommitCutAtEveryStep`（7 步） | 沿用 |
+| 復原途中再斷電 | littlefs exhaustive、SQLite 的複合故障、Mender 的 state script 斷電規則（https://docs.mender.io/artifact-creation/state-scripts） | 只有「斷一次，下次提交成功」 | 補：`TestCommitCutTwice` |
+| 回覆之後的資料必須還在；結果是完整舊值或完整新值 | SQLite、CrashMonkey（https://www.usenix.org/conference/osdi18/presentation/mohan）、xfstests generic/455 | 離線有；真機沒有 | 補：真機斷電的判定規則 |
+| 模擬還沒同步的寫入遺失 | SQLite 的 crash VFS、dm-log-writes（https://docs.kernel.org/admin-guide/device-mapper/log-writes.html）、dm-flakey（https://docs.kernel.org/admin-guide/device-mapper/dm-flakey.html） | 沒有 | 補：`TestCommitLostWrites`（dm-flakey） |
+| 軟體注入求覆蓋，真斷電求媒體行為 | SQLite（只做模擬並列出硬體假設，https://www.sqlite.org/atomiccommit.html）、FAST'13 的 SSD 斷電研究（https://www.usenix.org/conference/fast13/technical-sessions/presentation/zheng） | 計畫是幾個點各切一次 | 補：隨機時間點的真斷電，50 次 |
+| 失敗可重現 | littlefs 的測試 ID、dm-log-writes 的 mark | — | 補：每次記下切點時間與節點狀態 |
+| 舊版遇到較新的格式：拒絕，不猜 | SQLite 的 read version（https://www.sqlite.org/fileformat2.html）、SWUpdate 的禁止降版（https://sbabic.github.io/swupdate/swupdate.html）、Android Verified Boot 的回滾保護（https://source.android.com/docs/security/features/verifiedboot/verified-boot） | 設計如此，只有離線測試 | 補：真機 S8 → S7 |
+| 試用期的狀態和回滾綁在一起 | RAUC 的資料分割區對照（https://rauc.readthedocs.io/en/latest/advanced.html）、Android 的 userdata checkpoint（https://source.android.com/docs/core/ota/user-data-checkpoint） | 試用中不准寫 R；沒有真機證明 | 補：真機試用後退回 |
+
+結論：沿用我們已經做好的機制，照上表補測試；不採用外部元件（這一單沒有要新做的功能，需求只是補齊驗證）。
+使用者決定 2026-12-03：照建議做。
+
+專利：搜尋時出現一筆美國文件 12517774（儲存裝置突然斷電的處理），沒有開啟、沒有讀請求項。我們用的是暫存檔、同步、改名，以及測試時切電，都是長期公開的通用技術。
+
+### 11.2 測試
+
+| 設計的列 | 測試 | 狀態 |
+|---|---|---|
+| N6 / N48 提交在任一步被切：R 是舊世代或新世代，不會壞 | `TestCommitCutAtEveryStep`（既有） | 離線 ✅ |
+| 復原途中再被切一次 | `TestCommitCutTwice`（rstore；7×7 組步驟） | 離線 ✅ 49 組：R 恰好是最後一個通過提交點的世代；之後的提交成功、不留殘檔 |
+| 某一步之後的寫入全部遺失（還沒同步的資料不見） | `TestCommitLostWrites`（rstore；真的 ext4 架在 dm-flakey 上，掛載選項與 helper 相同）；`tests/sl3/commit-lost-writes-255.sh`；CI 的 root 步驟 | 離線 ✅ 8 個切點（7 步加「提交回傳之後」）：提交點之前是舊世代，之後是新世代。負向對照：拿掉 HEAD 改名之後的目錄同步 → 最後兩個切點 FAIL（停在舊世代）；拿掉檔案同步 → 同兩個切點 FAIL（`f5 broken`）；兩種突變下 `TestCommitCutAtEveryStep` 都照過 |
+| N48 真機：提交前後斷電（`settings.set` 改 AP 密碼） | 47ee，Shelly 真斷電；關電指令對準請求送出的前後 | 真機 ✅ 33 次：落在提交之前 22 次（R 是舊世代、AP 金鑰是舊的、判定 valid）；落在提交之後 11 次（R 是新世代、AP 金鑰是新的、回報 ok）。對準提交瞬間的 23 次裡，關電指令比簽章送出早 79 毫秒以上的 19 次都是舊值；早 23–60 毫秒的 4 次是 3 次新值、1 次舊值（翻轉點在這個範圍內，主機計時的誤差是數十毫秒）。22 次舊值裡有 2 次沒有記到切點時間（腳本中斷） |
+| 回覆已送出之後斷電，提交必須還在 | 47ee：回覆後 0–7 秒斷電（排定重開之前與之中） | 真機 ✅ 6 次：全部是新世代、新金鑰、回報 ok |
+| N49 套用後的開機被切：下次開機仍待回報 → 重新監看 → 回報 | 47ee：提交後節點自己重開，重開後 5–45 秒斷電 | 真機 ✅ 8 次：全部回報 ok。其中 1 次斷電落在回報已寫進 R 之後（R 的 `last_op` 是 ok，那次開機沒有回報紀錄行） |
+| N49 正常關機與斷電同一條路 | 47ee：回覆後立刻由操作員 `reboot`；回覆後立刻 `poweroff` 再關電開電 | 真機 ✅ 2 次：新世代、新金鑰、回報 ok |
+| 延續類提交（§10 的 CC，開機 600 秒）被切 | 47ee：600 秒前改 DHCP 起點，對準 604–606 秒斷電 | 真機 ✅ 2 次：1 次落在提交之前（R 沒寫；開機時留下改過的值，紀錄 `continuity kept for commit [dhcp.ahwlan.start]`）；1 次落在提交之後（R 多一個世代，節點跑新的起點） |
+| 認領提交被切 | 真機這一版沒做：要一張新卡與人在場重新認領。認領走同一個 `Commit`，離線的三支測試涵蓋 | ❌ 真機未做 |
+| S11 兩步套用之間被切 | 上面「套用後的開機被切」的斷電落在開機 5–45 秒，S11 在開機約 15–22 秒；沒有對準兩步之間 | ⚠️ 部分：8 次裡沒有量到哪一次落在兩步之間 |
+| 斷電後的儲存：p5 以外的分割區 | 每次斷電後：核心紀錄裡的檔案系統錯誤、p6 是否掛上、`*.crit` | 真機 ✅ 50 次（含量測撐電時間的 1 次）：錯誤 0、p6 都掛上、沒有 crit 檔 |
+| N17 舊映像遇到較新的 R：拒絕、不改寫 R、不被提交 | 47ee：S8（R 的檔內 schema 3）→ 用擁有者 OTA 路徑裝 S7 最終映像（只認 schema 2）並試用 | 真機 ✅：S7 開機判定 `f5 broken`、無線上鎖；試用的 556 秒內 p5 寫入 0 sector；HEAD 與 `/v2` 的檔案雜湊在試用中與退回後相同；autocommit 在 602 秒退回 S8；退回後判定 valid |
+| N17「遇到太新 → 開回另一槽」（`tryboot-other`） | 還沒實作，屬 ⑤ SL-7 | — 這次觀察到的是：靠 autocommit 的試用逾時退回。已提交的槽若開到舊映像，不會自己開回來 |
+| 試用開機不寫 R（基準 §13「升級 / 回滾」） | 02：S8 → S8 的 OTA，以 hold-commit 讓試用不被提交，等逾時退回 | 真機 ✅：試用的 586 秒內 p5 寫入 0 sector、HEAD 不變；試用中的 `settings.set` 回 code 7；601 秒退回；退回後同一個世代、valid。⚠️ HEAD 在升級前後差兩個世代，發生在進入試用之前（舊槽上的維護模式與套用紀錄；依流程推論，沒有逐行對紀錄） |
+| N24 `/v2/.stage` 留著不擋 OTA | 47ee：每次斷電後 `/v2` 都留著 `.stage`，之後的 OTA（降版那一次）照常通過檢查、準備、套用 | 真機 ✅（留下的是 `.stage` 目錄；裡面有沒有殘檔沒有逐次列出） |
+| N31 延續類在量產 rom | `TestS9CarriedOnProductionRom`（ckeys） | 離線 ✅（突變：量產 rom 丟掉延續類 → 只有這支 FAIL）。量產 rom 的真機仍不存在 |
+| N38 root 通道收到未知訊息就斷線 | 既有 `TestRootChannelUnknownCloses`（真的 SEQPACKET socket）、`TestS6RootHandler` | 離線 ✅（CI 的 `go test ./...`） |
+| N39 只有 helper 以讀寫掛 p5 | 既有 `tests/sl3/rootfs-lint-255.sh`（CI） | 離線 ✅ |
+| 基準 N13（wtxn 斷電） | wtxn 已在 SL-3 拿掉；由 N48 / N49 取代（`255-sl3-write-side.md` §14） | — |
+| E10 openmanetd 寫 shadow | 要登入 openmanetd，這次沒做 | ❌ |
+| E11 provd / BLE 在上鎖時可用 | 47ee 的 S7 試用開機（`f5 broken`）：provd、helper、dropbear 在跑 | ⚠️ 部分；❓ 那次開機的紀錄裡沒有 BLE 廣播註冊的那一行（正常開機有），沒有歸因（S7 映像或上鎖狀態都可能），`f5 internal` 與靜默沒有重測 |
+| E12 有鄰居時重開到加入 mesh 的時間 | 兩台組成同一個 mesh 後重開 47ee | 真機 ✅（47ee + 02，同一個 mesh，頻道 40）：兩台入網後都回報 ok(joined)；重開 47ee 兩次，從下重開指令到 mesh 連線與 batman 鄰居回來是 97 秒與 62 秒（每 3 秒取樣一次），joinwatch 判定入網在開機後第 68 秒與第 38 秒 |
+| E13 診斷包的內容與存取 | 02：在診斷包裡搜 7 個秘密值（無線金鑰、root 密碼欄、測試密碼、主機金鑰與節點金鑰的尾段） | 真機 ✅ 0 個命中（金鑰以十六進位文字搜，只抓得到被印成文字的情況）。存取控制屬 #439，紀錄在私有 repo |
+
+### 11.3 測試效度與沒做的
+
+- 真斷電 50 次加 1 次關機後關電，是一台節點、一張 SD 卡的結果。文獻裡的斷電研究是數千次的量級；這裡的次數只夠說明「沒有觀察到違反」，不是統計上的保證。
+- Shelly 切的是插座端。量到的是：下關電指令之後節點還會執行約 0.24 秒（一次量測）。切點時間以主機的時鐘記錄，誤差是數十毫秒。
+- 真斷電的 50 次沒有任何一次留下檔案系統錯誤，所以這次沒有碰到「已同步的資料被媒體弄丟」的情況，也就沒有驗到它。
+- 判定規則寫錯兩次，都停下來查證後才繼續，紀錄檔裡有註記：一次是斷電落在回報寫進 R 之後（R 的 `last_op` 是 ok）；一次是延續類的值在 R 還沒寫時留在節點上（設計如此，開機紀錄有對應的一行）。
+- 沒做：認領提交的真機斷電、對準 S11 兩步之間的斷電、E10、E11 的其餘狀態、量產 rom 的真機。
+
+### 11.4 驗證工具裡還綁著 v1.6 機制的單元（給 SL-8）
+
+S9 沒有刪或改這些單元：它們測的行為有一部分仍然要測，重整屬於 SL-8。清查（2026-12-03，main 943e72e）：
+
+| 綁著的已拿掉機制 | 單元 |
+|---|---|
+| 斷點 `txn-1..5`、`claim-after-persist`、`claim-before-shadow`（`seam` 套件的 7 個點；產品碼已沒有任何 `seam.At` 呼叫） | `scripts/dv/prov-dv-254.sh` 的清單、`prov-powerloss*`、`prov-netupdate`、`prov-claim-kp`、`prov-lock-failsecure`、`scripts/node/prov-wbox-254.sh`、`prov-undo-lib-254.sh`、`prov-p9-254.sh` |
+| `-wbox` 變體 | `scripts/dv/prov-254.sh`、`prov-ac-flap`、`prov-ac-fleetchan`、`prov-ac-radio1off`、`prov-legacy-upgrade`、`prov-ota`、`prov-overlay-corrupt`、`prov-overlay-wipe`、`prov-provd-wbox`、`prov-wbox-nocommit`、`eh12-push-provd`、`prov-trial-busy`、`prov-leave-ota`、`prov-netjoin`、`prov-misc`、`scripts/node/prov-rbarm-254.sh`、`prov-rbarm-launch-254.sh`、`prov-lease-254.sh` |
+| `batman-config-save`、v1 的 `.txn` | `scripts/dv/prov-bench-s0`、`prov-chain0`、`prov-chain1`、`prov-claim`、`prov-leave-after-join`、`prov-status-diag`、`prov-sshkeys-cut`、`prov-bootfinish-retry`、`prov-country-join`、`prov-update`、`scripts/node/prov-base-254.sh`、`prov-p1-254.sh`、`setkey-persists-202.sh`、`p5-follows-202.sh`、`p5-onjoin-263.sh`、`prov-sampler-254.sh`、`scripts/fault-injection.sh`，以及 6 支離線自我測試 |
+
+`seam` 套件留著：helper 仍在啟動時呼叫 `seam.Arm`，上表的單元仍以名稱使用那 7 個點；它和這些單元一起在 SL-8 處理。`rstore/commit_test.go` 仍有一段檢查提交不動 `lkg` 與 `wtxn` 的測試，同樣留給 SL-8。
