@@ -353,5 +353,20 @@ S9 沒有刪或改這些單元：它們測的行為有一部分仍然要測，�
 | §5 T11 | helper 第二段讀到 crit → F5 p6-broken | `stage2` `TestDecide`（既有） | 已 PASS |
 | 既有 | 95 經 seam 的識別 / 擴充 / 修復測試改用載入 repo 函式庫的副本 | `tests/ab-card-invariants.sh` | — |
 
-節點測試（D1–D6）與結果寫在 PR；合併後補到這裡。
+| §4.5 | 資料區不可用時 payload 類（dockerd、firstload、guardian）不啟動；ssh / web / openmanetd 不受影響 | `tests/prov-p2/gate-255.sh`（+19 項） | main 的 `gate.sh`：13 項 BAD |
+
+節點（bench 02，Pi 4，32 GB 卡；映像 `1.5.14-wsl.42+4634cdc.fw5e59c1b.bench`，2026-12-03；原始紀錄在私有 repo `evidence/v20/state-layout/probes/sl4f-*`）：
+
+| 設計 | 內容 | 結果 |
+|---|---|---|
+| D2（升級） | 從 S8 映像經擁有者的更新流程裝到另一槽、試用、autocommit 提交 | ✅ 新槽：`nosuid,nodev`、三個目錄 root `0700`、沒有 crit、uid 65534 讀不到 `log/join.log`、列不出 `state/` |
+| D2（舊映像遇到 `0700` 的目錄） | 目錄已是 `0700` 的 p6 上跑未改的 S8 映像 | ✅ 判定 valid、mesh、dockerd 正常。⚠️ 是把檔案換回 rom 版本做的，不是真的槽退回 |
+| D1 | 連續重開 20 次 | ✅ 20 / 20：選項在、沒有 crit、判定 valid |
+| D3 | 主 superblock 清掉 | ✅ 開機自己修好，42 秒；健康回報 WARN「repaired at this boot (42 s)」；`log/storage.log` 一行 |
+| D4（N36、N-b） | 主與第一個備份 superblock 清掉，連開兩次 | ✅ 兩次都有 crit、p6 前 16 MiB 雜湊三次相同（沒格式化）、判定 valid、健康回報 WARN、紅燈 2.5 Hz（`FAULT DARK storage`）、dockerd 沒啟動（gate 兩筆拒絕）、overlay 上沒有 docker 的東西；擁有者的 `status.get`：verdict 1，key 15 有 `health`、`storage`；寫回兩個區塊後資料都在 |
+| D6（N-e） | `log` 擁有者改成 65534 | ✅ crit 帶補救方法、p6 卸載、健康回報 WARN、紅燈 FAULT、dockerd 沒啟動；改回擁有者並重開後恢復 |
+| D5 | factory-pending 的節點 + p6 全毀 → `F5 p6-broken` | ❌ 沒做（要一張未認領的新卡、要人在場）；離線有 `stage2` 的判定測試與 T4–T6b |
+| A6 / A7 | 容器在 `nodev,nosuid` 的 p6 上實際跑一個映像 | ⚠️ 只確認 dockerd（overlay2）在新選項下啟動與運作；02 上沒有映像 |
+| 第 2 輪 B-5 | 試用槽因 crit 退回後原因留不留得下來 | ❌ 沒做 |
+| §4.4 | 修復進行中的紅燈 1 Hz | ⚠️ 只有離線 T19；節點上沒有觀察 |
 
