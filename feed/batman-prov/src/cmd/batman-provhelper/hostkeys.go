@@ -2,7 +2,7 @@ package main
 
 // The node's SSH host keys are made once, at the claim (docs/design/255-s8-carried.md §3): the helper runs the
 // image's own dropbearkey (from /rom: an overlay file cannot stand in for it), in a fresh 0700 directory under
-// RUNDIR (tmpfs, root only — never /tmp), checks each key with the same program, reads it and removes the directory.
+// RUNDIR (tmpfs, root only — never a world-writable directory), checks each key with the same program, reads it and removes the directory.
 // The keys go into the claim's commit and S11 writes them into every new overlay, so the node keeps its SSH identity
 // across OTAs; a factory reset drops them with the rest of auth. The key bytes go nowhere else: the log gets the
 // type and the public fingerprint.

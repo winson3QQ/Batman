@@ -88,7 +88,7 @@ func TestS8HostKeysGenerated(t *testing.T) {
 		!strings.HasPrefix(c[2], "-t rsa -f ") || !strings.HasPrefix(c[3], "-y -f ") {
 		t.Fatalf("calls %q", c)
 	}
-	// the key file was made in a directory of RUNDIR, never /tmp
+	// the key file was made in a directory of RUNDIR, never a world-writable one
 	if p := strings.TrimPrefix(c[0], "-t ed25519 -f "); filepath.Dir(filepath.Dir(p)) != run || !strings.HasPrefix(filepath.Base(filepath.Dir(p)), hostKeyTmp) {
 		t.Fatalf("key made at %s", p)
 	}

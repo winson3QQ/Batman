@@ -298,7 +298,7 @@ func TestS8CCDoneFile(t *testing.T) {
 	}
 }
 
-// S8 code review L1: `uci get` shows uncommitted changes of /tmp/.uci too. A source config with staged changes, or a
+// S8 code review L1: `uci get` shows uncommitted changes of its save dir too. A source config with staged changes, or a
 // save dir that is not root's, skips the round; a staged change of another config does not.
 func TestS8CCStagedUCISkips(t *testing.T) {
 	for _, p := range []string{"system", "network", "dhcp", "openmanetd", "uci-savedir-untrusted"} {

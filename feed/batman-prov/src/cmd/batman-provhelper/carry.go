@@ -32,7 +32,7 @@ type ccDeps struct {
 	verdict  func() string // the settled verdict of this boot
 	trial    func() bool
 	maint    func() bool     // maintenance mode is on
-	staged   func() []string // uci packages with uncommitted changes in /tmp/.uci (or "uci-savedir-untrusted")
+	staged   func() []string // uci packages with uncommitted changes in uci's save dir (or "uci-savedir-untrusted")
 	read     func() (ckeys.Source, error)
 	cur      func() (*rstore.Cont, bool) // what R holds; false = no claimed generation / not readable
 	carry    func(*rstore.Cont) (bool, error)
@@ -65,7 +65,7 @@ func ccRound(d *ccDeps) bool {
 	if d.verdict() != rstore.Valid || d.trial() || d.maint() {
 		return false
 	}
-	// `uci get` lays /tmp/.uci's uncommitted changes over the files: a value that is only staged (or a save dir
+	// `uci get` lays its save dir's uncommitted changes over the files: a value that is only staged (or a save dir
 	// that is not root's 0700 directory) is not what the node runs and must not reach R (S8 code review L1)
 	for _, p := range d.staged() {
 		switch p {
