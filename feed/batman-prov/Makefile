@@ -60,6 +60,7 @@ define Package/batman-prov/install
 	$(INSTALL_DATA) ./files/batman-provd.json $(1)/etc/capabilities/batman-provd.json
 	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
 	$(INSTALL_DATA) ./files/batman-http.nft $(1)/usr/share/nftables.d/ruleset-post/batman-http.nft
+	$(INSTALL_DATA) ./files/batman-input.nft $(1)/usr/share/nftables.d/ruleset-post/batman-input.nft
 endef
 
 $(eval $(call GoBinPackage,batman-prov))

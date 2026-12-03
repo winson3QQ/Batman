@@ -68,6 +68,12 @@ running(){ pgrep -f "$1" >/dev/null 2>&1 || pidof "$1" >/dev/null 2>&1; }
 thrbit(){ printf '%d' $(( ${thr:-0} & $1 )) 2>/dev/null || echo 0; }
 
 # (4) mesh — can it carry traffic
+# #439 (docs/design/439-web-services.md §4.4): the node's own input filter. First of the checks, so that it is the
+# one the verdict line names among WARNs (a missing filter is what the owner must hear about first).
+if [ -r /usr/lib/batman/fwcheck.sh ]; then
+	. /usr/lib/batman/fwcheck.sh
+	fwwhy=$(batman_fw_ok) || hc WARN firewall "$fwwhy — services of this node may be reachable from the network; reboot, and re-flash if it stays"
+fi
 if [ "$guard" != none ]; then hc CRIT mesh "on-air blocked by keyguard — set the mesh/AP key (run halow-setkey)"
 elif [ "$key" != SET ]; then hc CRIT mesh "mesh key $key — set it (run halow-setkey)"
 elif [ "${plink:-0}" -ge 1 ] && [ "${nb:-0}" -ge 1 ]; then hc OK mesh "joined — $nb neighbour(s), $plink plink(s)"
@@ -157,10 +163,13 @@ echo "$last" | grep -q "^PANIC" && hc INFO boot "last boot recovered from a kern
 # #254 B-M4 (§13.8.2): openmanetd's address reservation is deferred inside an uncommitted trial; the decider is the
 # one source of truth for "should it be" (want) and "is it" (env, from procd's own record)
 ad=$([ -x /usr/libexec/batman-addr-defer ] && /usr/libexec/batman-addr-defer status 2>/dev/null)
-case "$ad" in
-	"want=stock env=present"*) hc WARN addr "openmanetd still defers address reservation on a committed boot — run: /etc/init.d/openmanetd start (joinwatch retries 3x, then reports HUNG)" ;;
-	"want=defer env=present"*) hc INFO addr "address reservation deferred (uncommitted trial) — reserved after the commit" ;;
-	"want=defer env=absent openmanetd=up") hc WARN addr "uncommitted trial but openmanetd reserves addresses (deferral hook missing from this image) — its reboot may cut the trial short" ;;
+adw=$([ -x /usr/libexec/batman-addr-defer ] && /usr/libexec/batman-addr-defer why 2>/dev/null)
+case "$ad why=$adw" in
+	"want=stock env=present"*"why=-") hc WARN addr "openmanetd still defers address reservation on a committed boot — run: /etc/init.d/openmanetd start (joinwatch retries 3x, then reports HUNG)" ;;
+	"want=defer env=present"*"why=trial") hc INFO addr "address reservation deferred (uncommitted trial) — reserved after the commit" ;;
+	"want=defer env=present"*"why=unreadable") hc WARN addr "address reservation is off because /etc/config/openmanetd cannot be read — the node keeps its current address" ;;
+	"want=defer env=absent openmanetd=up why=trial") hc WARN addr "uncommitted trial but openmanetd reserves addresses (deferral hook missing from this image) — its reboot may cut the trial short" ;;
+	"want=defer env=absent openmanetd=up why="*) hc WARN addr "this node has its address but openmanetd still runs its address reservation — run: /etc/init.d/openmanetd start" ;;
 esac
 [ "$addr" = bootstrap ] && [ "$u" -ge 300 ] && [ "${ad%% *}" != want=defer ] && hc INFO addr "still on bootstrap address (openmanetd reservation pending)"
 
@@ -213,5 +222,5 @@ CHECKS
 $(printf '%s' "$CHECKS" | awk -F'|' 'NF==3{printf "    [%s] %s: %s\n",$1,$2,$3}')
 LAST 3 BOOTS
 $last3
-EVIDENCE  crash/ $ncrash files · join.log $njoin lines · report bundle: /cgi-bin/bundle
+EVIDENCE  crash/ $ncrash files · join.log $njoin lines · report bundle: the App (diagnostics)
 EOF

@@ -29,6 +29,14 @@ exit \$(cat $T/pidof.rc)
 EOF
 printf '#!/bin/sh\necho "$*" >> %s/logger.out\n' "$T" > "$T/bin/logger"
 printf '#!/bin/sh\nexec "$@"\n' > "$T/bin/setsid"
+# uci stub (#439): `uci -q get openmanetd.config.dhcpconfigured` prints the value and rc 0, or nothing and rc 1 (the
+# real tool's answer for a missing key AND for a failure: the decider must not rely on the rc)
+cat > "$T/bin/uci" <<EOF
+#!/bin/sh
+[ "\$1 \$2 \$3" = "-q get openmanetd.config.dhcpconfigured" ] || exit 1
+[ -s $T/uci.val ] || exit 1
+cat $T/uci.val
+EOF
 # the fake init: records a start; hangs while $T/hang exists
 cat > "$T/omd.init" <<EOF
 #!/bin/sh
@@ -37,13 +45,14 @@ while [ -f $T/hang ]; do sleep 1; done
 EOF
 chmod +x "$T"/bin/* "$T/omd.init"
 printf 'batman_rundir(){ [ -f %s/nornd ] && return 1; return 0; }\nbatman_tmp(){ mktemp %s/run/t.XXXXXX; }\nRUNDIR=%s/run\n' "$T" "$T" "$T" > "$T/rundir.sh"
-sed -e "s#/usr/lib/batman/rundir.sh#$T/rundir.sh#g" -e "s#/etc/init.d/openmanetd#$T/omd.init#g" -e "s#env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin #env -i PATH=$T/bin:/usr/bin:/bin #" "$DEC" > "$T/dec"; chmod +x "$T/dec"
+sed -e "s#/usr/lib/batman/rundir.sh#$T/rundir.sh#g" -e "s#^OMCFG=.*#OMCFG=$T/omcfg#" -e "s#/etc/init.d/openmanetd#$T/omd.init#g" -e "s#env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin #env -i PATH=$T/bin:/usr/bin:/bin #" "$DEC" > "$T/dec"; chmod +x "$T/dec"
 D="$T/dec"; export PATH="$T/bin:$PATH"
 tryboot(){ printf '%s' "$1" > "$T/dt"; }
 envp(){ case "$1" in present) printf '{"openmanetd":{"instances":{"instance1":{"running":true,"pid":5,"env":{"ALFRED.DATATYPES.ADDRESSRESERVATION":"false"}}}}}' > "$T/ubus.out";;
 	absent) printf '{"openmanetd":{"instances":{"instance1":{"running":true,"pid":5}}}}' > "$T/ubus.out";;
 	noinst) printf '{"openmanetd":{}}' > "$T/ubus.out";; esac; rm -f "$T/ubus.fail"; }
-reset(){ rm -f "$T/run"/* "$T/starts" "$T/hang" "$T/nornd" "$T/logger.out"; echo 0 > "$T/pidof.rc"; }
+reset(){ rm -f "$T/run"/* "$T/starts" "$T/hang" "$T/nornd" "$T/logger.out"; echo 0 > "$T/pidof.rc"; echo cfg > "$T/omcfg"; chmod 600 "$T/omcfg"; echo 0 > "$T/uci.val"; }
+marker(){ case "$1" in absent) : > "$T/uci.val" ;; nofile) rm -f "$T/omcfg" ;; *) echo "$1" > "$T/uci.val" ;; esac; }
 
 # --- decision
 reset; tryboot 00000000; "$D" >/dev/null 2>&1; [ $? = 1 ] && ok "tryboot=0 -> stock" || no "tryboot=0 should be stock"
@@ -52,6 +61,21 @@ reset; tryboot 00000001; e=$("$D" 2>&1 >/dev/null); rc=$?; [ $rc = 0 ] && ok "tr
 reset; tryboot 00000001; : > "$T/run/slot-committed"; "$D" >/dev/null 2>&1; [ $? = 1 ] && ok "tryboot=1 + slot-committed -> stock" || no "slot-committed should make it stock"
 reset; tryboot 00000001; : > "$T/nornd"; "$D" >/dev/null 2>&1; [ $? = 0 ] && ok "tryboot=1, run dir unusable -> defer (fail-closed)" || no "unusable run dir should defer"
 reset; tryboot ""; "$D" >/dev/null 2>&1; [ $? = 1 ] && ok "no DT node -> stock (an ordinary boot)" || no "missing DT should be stock"
+# --- #439 (docs/design/439-web-services.md §4.6): a node that has its address defers too
+dec(){ "$D" >/dev/null 2>&1; [ $? = 0 ] && echo defer || echo stock; }
+for c in "00000000 0 stock -" "00000000 absent stock -" "00000000 1 defer reserved" "00000000 2 stock -" \
+	"00000001 0 defer trial" "00000001 1 defer trial" "00000000 nofile defer unreadable" "00000001 nofile defer trial"; do
+	# shellcheck disable=SC2086
+	set -- $c; reset; tryboot "$1"; marker "$2"
+	[ "$(dec)" = "$3" ] && [ "$("$D" why)" = "$4" ] && ok "439 tryboot=$1 marker=$2 -> $3 (why $4)" || no "439 tryboot=$1 marker=$2: got $(dec) / $("$D" why), want $3 / $4"
+done
+reset; tryboot 00000001; marker 1; : > "$T/run/slot-committed"; [ "$(dec) $("$D" why)" = "defer reserved" ] && ok "439 trial committed, address reserved -> still defer (no restart of openmanetd at commit)" || no "439 committed + reserved: $(dec) $("$D" why)"
+reset; tryboot 00000001; marker 0; : > "$T/run/slot-committed"; [ "$(dec)" = stock ] && ok "439 trial committed, nothing reserved -> stock (reserves once)" || no "439 committed + unreserved: $(dec)"
+reset; tryboot 00000000; marker 1; "$D" >/dev/null 2>&1; [ ! -s "$T/logger.out" ] && ok "439 the ordinary reserved defer logs nothing" || no "439 reserved defer logged: $(cat "$T/logger.out")"
+reset; tryboot 00000000; marker nofile; "$D" >/dev/null 2>&1; [ "$(grep -c 'cannot be read' "$T/logger.out" 2>/dev/null)" = 1 ] && ok "439 unreadable config: logged" || no "439 unreadable config not logged"
+reset; tryboot 00000000; marker 1; envp present; [ "$("$D" status)" = "want=defer env=present openmanetd=up" ] && ok "439 status of a node with its address: the line's format is unchanged" || no "439 status: $("$D" status)"
+reset; tryboot 00000000; marker 1; envp present; "$D" reconcile >/dev/null 2>&1; r=$?; sleep 1; [ "$r" = 0 ] && [ ! -f "$T/starts" ] && ok "439 reconcile on a reserved, deferred node: nothing to do" || no "439 reconcile restarted openmanetd on a reserved node (rc=$r)"
+reset; tryboot 00000000; marker 1; envp absent; "$D" reconcile >/dev/null 2>&1; [ ! -f "$T/starts" ] && ! grep -q 'uncommitted trial' "$T/logger.out" 2>/dev/null && ok "439 reserved but not deferred: no start, and not called a trial" || no "439 reserved + env absent: starts or a wrong 'trial' log"
 # the decider must not touch a disk: no mount/umount/batman-slot anywhere in it
 sed "s/#.*//" "$DEC" | grep -qE "(^|[^a-z-])(mount|umount|batman-slot)([^a-z-]|$)" && no "decider calls mount/umount/batman-slot" || ok "decider code never mounts or calls batman-slot (comments excluded)"
 
