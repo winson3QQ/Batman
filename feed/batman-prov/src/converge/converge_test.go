@@ -516,7 +516,13 @@ func TestRunChild(t *testing.T) {
 	cases := map[string]bool{"good": true, "crash": false, "good-then-crash": false, "garbage": false, "hang": false}
 	for mode, ok := range cases {
 		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			// the child is this test binary: under -race it needs about 1 s to start, so the case that must
+			// succeed gets a wider limit (the others only have to end by the deadline)
+			limit := 500 * time.Millisecond
+			if ok {
+				limit = 5 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), limit)
 			defer cancel()
 			cmd := func(ctx context.Context, root string) *exec.Cmd {
 				x := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestHelperChild$", "--", root)
@@ -531,7 +537,7 @@ func TestRunChild(t *testing.T) {
 			if ok && (v.Code != rstore.Valid || v.Gen != 5) {
 				t.Fatalf("got %+v", v)
 			}
-			if time.Since(start) > 3*time.Second {
+			if time.Since(start) > limit+3*time.Second {
 				t.Fatalf("runChild did not stop at the deadline")
 			}
 		})
