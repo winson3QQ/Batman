@@ -34,6 +34,7 @@ ramroot
 batdata.dev
 p6t
 batman-storage.crit
+batdata-mount.repaired
 batdata-mount.booted
 # LED (meshled; meshtest reads the state)
 meshled.state
