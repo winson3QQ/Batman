@@ -15,7 +15,8 @@ BID=0b2c3d4e-1111-2222-3333-444455556666
 echo "$BID" > "$T/boot_id"
 sed "s#^RUNDIR=.*#RUNDIR=$T/run/batman#" "$RD" > "$T/lib/rundir.sh"
 sed -e "s#/usr/lib/batman/rundir.sh#$T/lib/rundir.sh#g" -e "s#/proc/sys/kernel/random/boot_id#$T/boot_id#g" \
-	-e "s#/rom/etc/batman-build#$T/rom/etc/batman-build#g" "$G" > "$T/lib/gate.sh"
+	-e "s#/rom/etc/batman-build#$T/rom/etc/batman-build#g" -e "s#/proc/mounts#$T/mounts#g" "$G" > "$T/lib/gate.sh"
+echo "/dev/mmcblk0p6 /opt/batdata ext4 rw,nosuid,nodev,relatime 0 0" > "$T/mounts"   # #255 SL-4: the data partition is mounted
 # logger stub (the gate logs refusals)
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho "LOG $*" >> %s/log\n' "$T" > "$T/bin/logger"; chmod +x "$T/bin/logger"
 pass=0; bad=0
@@ -87,5 +88,25 @@ state "$(v valid)" "$C"; ck "control: valid allows uhttpd" "$(gate uhttpd)" allo
 # a refusal is logged with the service and the code, never more
 : > "$T/log"; state "$(v f5 broken)" "$C"; gate rpcd >/dev/null
 grep -q "rpcd" "$T/log" && grep -q "f5" "$T/log" && ck "refusal logged" ok ok || ck "refusal logged" "$(cat "$T/log")" "a line naming rpcd and f5"
+# #255 SL-4 (255-sl4-p6-crit.md, found on the node 2026-12-03): the payload class also needs the data partition —
+# dockerd's data-root is on it, and started without it dockerd built a new data-root on the overlay
+state "$(v valid)" "$C"
+for s in dockerd batman-ots-firstload batman-payload-ots; do
+	echo "/dev/mmcblk0p6 /opt/batdata ext4 rw 0 0" > "$T/mounts"; rm -f "$T/run/batman/batman-storage.crit"
+	ck "valid, data partition mounted: $s" "$(gate $s)" allow
+	: > "$T/mounts"; ck "valid, data partition NOT mounted: $s" "$(gate $s)" deny
+	echo "/dev/mmcblk0p6 /opt/batdata2 ext4 rw 0 0" > "$T/mounts"; ck "valid, another mount point is not it: $s" "$(gate $s)" deny
+	echo "/dev/mmcblk0p6 /opt/batdata ext4 rw 0 0" > "$T/mounts"
+	echo "p6 layout: x" > "$T/run/batman/batman-storage.crit"; ck "valid, mounted but crit: $s" "$(gate $s)" deny
+	rm -f "$T/run/batman/batman-storage.crit"; ln -s /nonexistent "$T/run/batman/batman-storage.crit"; ck "valid, crit is a dangling symlink: $s" "$(gate $s)" deny
+	rm -f "$T/run/batman/batman-storage.crit"
+done
+echo "p6 layout: x" > "$T/run/batman/batman-storage.crit"
+ck "crit does not close the web / ssh / openmanetd doors: uhttpd" "$(gate uhttpd)" allow
+ck "crit does not close the web / ssh / openmanetd doors: dropbear" "$(gate dropbear)" allow
+ck "crit does not close the web / ssh / openmanetd doors: openmanetd" "$(gate openmanetd)" allow
+: > "$T/log"; gate dockerd >/dev/null
+grep -q "dockerd refused: the data partition" "$T/log" && ck "data-partition refusal logged" ok ok || ck "data-partition refusal logged" "$(cat "$T/log")" "a line naming dockerd and the data partition"
+rm -f "$T/run/batman/batman-storage.crit"
 echo "gate-255 tests: $pass ok, $bad bad"
 [ $bad = 0 ] && [ $pass -gt 0 ]

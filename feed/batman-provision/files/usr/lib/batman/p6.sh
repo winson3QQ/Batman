@@ -154,7 +154,7 @@ p6_mount(){
 		mount -o "remount,$P6_OPTS" "$m" 2>/dev/null || { p6_crit "p6 options: cannot remount $m with $P6_OPTS"; return 1; }
 	fi
 	if ! r=$(_p6_layout "$m"); then
-		p6_crit "p6 layout: $r — fix owner/mode as root then /etc/init.d/batdata-mount start, or re-flash"
+		p6_crit "p6 layout: $r — fix owner/mode as root and reboot, or re-flash"
 		umount "$m" 2>/dev/null
 		return 1
 	fi

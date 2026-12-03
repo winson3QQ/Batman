@@ -110,7 +110,7 @@ v2 → v3（第 2 輪，全部 MINOR）：
    - 不存在 → 以 `0700` root 建立（init 本體裡其他 `mkdir -p "$LOG"` / `"$CRASH"` / `state` 也改成 `0700`）。別的 root 程式在執行期把目錄重建成別的模式（例如清除之後）→ 下次開機重設；到重開之前的空窗接受。
    - 是一般目錄而且擁有者是 root → `chmod 0700`（每次開機，冪等；舊節點因此被修正）。
    - 是符號連結、不是目錄、或擁有者不是 root → 不 chmod、不 chown，寫 crit（`p6 layout`）、卸載 p6。
-3. p6 根目錄維持 `0755` root（docker 與 `apps/` 要能穿過）。**先檢查根目錄、再檢查三個目錄**：根目錄的擁有者不是 root，或群組 / 其他人可寫（`rundir.sh:29` 的同一條規則）→ 寫 crit、卸載。`p6 layout` 的 crit 理由帶補救方法：`p6 layout: <哪個路徑、哪裡不對> — fix owner/mode as root then /etc/init.d/batdata-mount start, or re-flash`。`docker/`、`apps/`、`lost+found`、`.faketime` 的權限不動，由各自的擁有者管（§15 D1 探測現況）。
+3. p6 根目錄維持 `0755` root（docker 與 `apps/` 要能穿過）。**先檢查根目錄、再檢查三個目錄**：根目錄的擁有者不是 root，或群組 / 其他人可寫（`rundir.sh:29` 的同一條規則）→ 寫 crit、卸載。`p6 layout` 的 crit 理由帶補救方法：`p6 layout: <哪個路徑、哪裡不對> — fix owner/mode as root and reboot, or re-flash`。`docker/`、`apps/`、`lost+found`、`.faketime` 的權限不動，由各自的擁有者管（§15 D1 探測現況）。
 4. 檔案模式不逐檔改：目錄 `0700` root 之後，非 root 走不進去。既有寫入者不改。
 5. provd 維持現狀：procd jail 的掛載清單不含 `/opt/batdata`，也不含 RUNDIR。加一條測試釘住。
 
@@ -175,6 +175,16 @@ v2 → v3（第 2 輪，全部 MINOR）：
 - 實作時發現（2026-12-03，測試 T20）：`halow-status` 的結論句只講最嚴重的那一項。節點同時有更嚴重的問題（例如沒入網）時結論句不會提資料區，所以完整回答另外加 `storage` 欄，照抄 `storage` 這一項檢查自己的訊息（有才帶）。
 - `health`、`storage` 欄只在完整回答裡（擁有者 / 管理員），成員拿不到（成員只有 key 1，`status.go:190`）。**手機畫面顯示這個欄位是 #255 ⑦ 的事**；在那之前擁有者在手機上看到等級「降級」，原因在網頁狀態頁與診斷包。
 - 燈號的寫入者：`meshled` 仍是執行期唯一的寫入者；`p6.sh` 只在 S10 / S11（`meshled` 還沒啟動）寫一次，時間上不重疊。燈的 sysfs 節點不存在（非 Pi 平台、build host）→ 跳過，不算錯。
+
+### 4.5 資料區不可用時容器服務不啟動（實作中發現，使用者 2026-12-03 決定做；未經審查）
+
+節點實測（D4、D6，2026-12-03）：p6 沒掛時 dockerd 照常啟動，把 data-root（`/opt/batdata/docker`）建在 overlay 上（02 上 313 KiB、driver 變成 vfs）。這是 SL-4 之前就有的行為，但 SL-4 多了一條會走到這裡的路（檔案系統是好的、目錄形狀不對而被拒絕）。第 2 輪審查 A-4 / B-9 要求的節點測試就是這一項。
+
+- 既有的服務閘門（`gate.sh`，基準設計 §6.2）的 payload 類（dockerd、batman-ots-firstload、batman-payload-*）原本的條件是判定 valid；加上「資料區可用」：`/opt/batdata` 是掛載點，而且沒有 `batman-storage.crit`（連結也算有）。
+- 其他類（ssh、web、openmanetd）不看資料區：擁有者要進得來才修得了。
+- 拒絕時記一行 log；擁有者從健康回報知道原因（§4.4）。
+- `p6 layout` 的補救方法因此改成「以 root 修正擁有者 / 模式後**重開**，或重燒」（只重啟 batdata-mount 不會把已被拒絕的容器服務帶起來）。
+- 測試：`tests/prov-p2/gate-255.sh` 加 19 項（掛著 / 沒掛 / 別的掛載點 / 有 crit / crit 是懸空連結；web、ssh、openmanetd 不受影響；拒絕有 log）；節點 D4、D6 檢查 dockerd 沒有執行、overlay 上沒有新的 `/opt/batdata` 內容。
 
 ## 5. 擁有權
 

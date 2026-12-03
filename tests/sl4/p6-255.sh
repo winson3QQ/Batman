@@ -149,7 +149,7 @@ newrun; initrun "$D" boot
 ck "T8 state is a symlink: crit names the layout" "$(crit | grep -c 'p6 layout')" 1
 ck "T8 state is a symlink: unmounted" "$(mounted && echo yes || echo no)" no
 ck "T8 state is a symlink: the target's mode is untouched" "$(mode "$T/elsewhere")" "755 0"
-ck "T8 crit carries the remedy" "$(crit | grep -c 'batdata-mount start')" 1
+ck "T8 crit carries the remedy" "$(crit | grep -c 'as root and reboot')" 1
 D=$(newimg t8b); mount "$D" "$T/mnt"; mkdir "$T/mnt/log"; chown 65534 "$T/mnt/log"; chmod 755 "$T/mnt/log"; umount "$T/mnt"
 newrun; initrun "$D" boot
 ck "T8 log owned by uid 65534: crit, unmounted" "$(crit | grep -c 'p6 layout') $(mounted && echo yes || echo no)" "1 no"
