@@ -67,8 +67,8 @@ func TestSL3Schema2RoundTrip(t *testing.T) {
 	}
 	for _, b := range [][]byte{ab, cb} {
 		x, _ := cbor.Decode(b)
-		if v, _ := x.(cbor.Map).Get(1); v != uint64(2) {
-			t.Fatalf("file schema %v, want 2", v)
+		if v, _ := x.(cbor.Map).Get(1); v != uint64(Schema) {
+			t.Fatalf("file schema %v, want %d", v, Schema)
 		}
 	}
 	// optional parts absent
@@ -84,7 +84,7 @@ func TestSL3Schema2RoundTrip(t *testing.T) {
 }
 
 // §2 + I6: a schema-1 file (build 46 and other bench images) read by this image is F5 broken, not "too new"; a file
-// newer than 2 is ErrSchemaTooNew.
+// newer than this image's (3 since S8) is ErrSchemaTooNew.
 func TestSL3SchemaVersions(t *testing.T) {
 	v1auth, _ := cbor.Encode(cbor.M(1, uint64(1), 2, []byte{0xa0}, 3, "!", 4, []any{}, 5, false, 6, nil, 7, []any{}, 8, nil))
 	if _, err := DecodeAuth(v1auth); err == nil || errors.Is(err, ErrSchemaTooNew) {
@@ -99,12 +99,12 @@ func TestSL3SchemaVersions(t *testing.T) {
 	m := x.(cbor.Map)
 	for i := range m {
 		if m[i].K == uint64(1) {
-			m[i].V = uint64(3)
+			m[i].V = uint64(Schema + 1)
 		}
 	}
 	nb, _ := cbor.Encode(m)
 	if _, err := DecodeAuth(nb); !errors.Is(err, ErrSchemaTooNew) {
-		t.Fatalf("schema-3 auth: %v", err)
+		t.Fatalf("a newer schema: %v", err)
 	}
 }
 

@@ -31,6 +31,8 @@ type keyAppliers struct {
 	// the S11 read-back (SL-2 §6.1): the same plan, dry
 	verifyUCI   func(ckeys.Desired) (ckeys.UCIResult, error)
 	verifyFiles func(ckeys.Desired) ([]string, error)
+	// S8: the kernel hostname, when S11 wrote a carried one into uci (nil: not set — tests)
+	hostname func(string) error
 }
 
 // verify re-plans the carried keys of v without writing: nil only when nothing is left to write. Key names only in
@@ -89,6 +91,12 @@ func (k keyAppliers) apply(v rstore.Verdict) error {
 	ur, uerr := k.uci(d)
 	if uerr != nil && v.Code == rstore.Valid {
 		return uerr // valid stops here; converge then locks down
+	}
+	if uerr == nil && ur.Hostname != "" && k.hostname != nil {
+		// S8 §5: S10 set the kernel's hostname from the overlay's old value; the one R carried takes effect now
+		if err := k.hostname(ur.Hostname); err != nil {
+			k.log("carried hostname: kernel hostname not set (%v): it follows at the next boot", err)
+		}
 	}
 	// on a locked verdict the files (root's field, authorized_keys) are written even when uci failed (security
 	// review #455 S3): a failed lock-down must not leave the old doors open
@@ -187,6 +195,9 @@ func nodeKeys(rundir string) keyAppliers {
 			return ckeys.ApplyUCI(ckeys.DryUCI{Inner: ckeys.NodeUCI}, d)
 		},
 		verifyFiles: ckeys.NodeDry.Apply,
+		hostname: func(h string) error {
+			return os.WriteFile("/proc/sys/kernel/hostname", []byte(h+"\n"), 0)
+		},
 	}
 }
 

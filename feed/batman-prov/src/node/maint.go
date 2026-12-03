@@ -48,6 +48,15 @@ func (n *Node) maintCur() (*maintState, bool) {
 	return st, src.Uptime() >= st.LastOTA+maintIdle
 }
 
+// InMaint: maintenance mode is on and has not run out (S8: the carried commit waits for it to end). Takes maintMu
+// only, never the node's mutex.
+func (n *Node) InMaint() bool {
+	n.maintMu.Lock()
+	defer n.maintMu.Unlock()
+	st, expired := n.maintCur()
+	return st != nil && !expired
+}
+
 // maintRead: G5 — the RUNDIR file, only when it is ours, a regular 0600 file and of this boot.
 func (n *Node) maintRead(boot string) *maintState {
 	f, err := os.OpenFile(n.maintFile(), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)

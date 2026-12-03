@@ -38,7 +38,7 @@ func auth(t *testing.T, state string) *rstore.Auth {
 		Mesh:     &rstore.Mesh{Key: "meshkey-0123456789", ID: "batmesh-1", Channel: "42"},
 		APKey:    "apkey-01234567",
 		HostKeys: []rstore.HostKey{{Name: "dropbear_ed25519_host_key", Data: []byte{9}}},
-		Cont:     &rstore.Cont{Hostname: "manet-1", IPAddr: "10.41.1.1", Proto: "static", DHCPConfigured: "1", ROIPConfigured: "0"},
+		Cont:     &rstore.Cont{Hostname: "manet-1", Addr: &rstore.Addr{IPAddr: "10.41.1.1", DHCPStart: 116}},
 	}
 }
 

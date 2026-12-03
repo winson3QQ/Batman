@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -36,6 +37,11 @@ type rSide struct {
 	mu       sync.Mutex
 	store    *rwrite.Store
 	seedKeys []string
+	// S8: the host key generator
+	keygens    int
+	keygenErr  error
+	keygenNone bool
+	keygenName string
 }
 
 func sum16(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:])[:16] }
@@ -81,6 +87,21 @@ func rRig(t *testing.T) (*rig, *rSide) {
 				return nil, nil, rs.seedErr
 			}
 			return &rstore.Cfg{Country: "US", Channel: "28"}, rs.seedKeys, nil
+		},
+		HostKeys: func() ([]rstore.HostKey, error) {
+			rs.keygens++
+			if rs.keygenErr != nil {
+				return nil, rs.keygenErr
+			}
+			if rs.keygenNone {
+				return nil, nil
+			}
+			n1 := "dropbear_ed25519_host_key"
+			if rs.keygenName != "" {
+				n1 = rs.keygenName
+			}
+			return []rstore.HostKey{{Name: n1, Data: []byte(fmt.Sprintf("PRIVATE-ed25519-%d", rs.keygens))},
+				{Name: "dropbear_rsa_host_key", Data: []byte(fmt.Sprintf("PRIVATE-rsa-%d", rs.keygens))}}, nil
 		},
 	})
 	return r, rs

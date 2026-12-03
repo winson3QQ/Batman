@@ -28,6 +28,9 @@ type fakeUCI struct {
 	batches []string
 	commits []string
 	failGet string // a key with this prefix: `uci get` errors (a broken config file)
+	// S8: a batch line with this prefix answers 0 but does not take; the n-th batch (1-based) fails as a whole
+	dropLine  string
+	failBatch int
 }
 
 func (f *fakeUCI) Get(k string) (string, bool, error) {
@@ -93,8 +96,24 @@ func TestUCILockBestEffortPerConfig(t *testing.T) {
 
 func (f *fakeUCI) Batch(s string) error {
 	f.batches = append(f.batches, s)
+	if f.failBatch != 0 && len(f.batches) == f.failBatch {
+		return errors.New("uci batch: rc 1")
+	}
 	for _, l := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
+		if f.dropLine != "" && strings.HasPrefix(l, f.dropLine) {
+			continue
+		}
 		switch {
+		case strings.HasPrefix(l, "add_list "):
+			kv := strings.SplitN(strings.TrimPrefix(l, "add_list "), "=", 2)
+			if len(kv) != 2 || !strings.HasPrefix(kv[1], "'") || !strings.HasSuffix(kv[1], "'") {
+				return fmt.Errorf("bad add_list line %q", l)
+			}
+			if cur, ok := f.m[kv[0]]; ok {
+				f.m[kv[0]] = cur + " " + strings.Trim(kv[1], "'")
+			} else {
+				f.m[kv[0]] = strings.Trim(kv[1], "'")
+			}
 		case strings.HasPrefix(l, "set "):
 			kv := strings.SplitN(strings.TrimPrefix(l, "set "), "=", 2)
 			if len(kv) != 2 || !strings.HasPrefix(kv[1], "'") || !strings.HasSuffix(kv[1], "'") {
@@ -102,7 +121,13 @@ func (f *fakeUCI) Batch(s string) error {
 			}
 			f.m[kv[0]] = strings.Trim(kv[1], "'")
 		case strings.HasPrefix(l, "delete "):
-			delete(f.m, strings.TrimPrefix(l, "delete "))
+			k := strings.TrimPrefix(l, "delete ")
+			delete(f.m, k)
+			for o := range f.m { // a section goes with its options
+				if strings.HasPrefix(o, k+".") {
+					delete(f.m, o)
+				}
+			}
 		case strings.HasPrefix(l, "commit "):
 			f.commits = append(f.commits, strings.TrimPrefix(l, "commit "))
 		default:
@@ -126,7 +151,14 @@ func node() *fakeUCI {
 		"wireless.@wifi-iface[1]": "wifi-iface", "wireless.@wifi-iface[1].mode": "mesh", "wireless.@wifi-iface[1].device": "radio1",
 		"wireless.@wifi-iface[1].key": rstore.Placeholder, "wireless.@wifi-iface[1].mesh_id": "openmanet",
 		// radios are addressed by the name an interface's .device gives (the path relation), never a fixed name
-		"network.ahwlan.ipaddr": "10.41.254.77", "network.ahwlan.proto": "static",
+		// a new overlay after its uci-defaults (meshpoint-1.8.0 via 94-batman-baseline, 99-halow-identity): the
+		// bootstrap address, the factory DHCP range, lan still there
+		"network.ahwlan": "interface", "network.ahwlan.ipaddr": "10.41.254.77", "network.ahwlan.proto": "static",
+		"network.ahwlan.device": "br-ahwlan", "network.ahwlan.netmask": "255.255.0.0", "network.ahwlan.ip6assign": "64",
+		"network.ahwlan.ip6ifaceid": "eui64", "network.ahwlan.ip6class": "local", "network.ahwlan.dns": "1.1.1.1",
+		"network.lan": "interface", "network.lan.proto": "static",
+		"dhcp.ahwlan": "dhcp", "dhcp.ahwlan.interface": "ahwlan", "dhcp.ahwlan.start": "100", "dhcp.ahwlan.limit": "150",
+		"dhcp.ahwlan.leasetime": "12h", "dhcp.lan": "dhcp", "dhcp.lan.ignore": "1",
 		"openmanetd.config.dhcpconfigured": "0",
 	}}
 }
@@ -137,7 +169,7 @@ func member() Desired {
 		Mesh: &rstore.Mesh{Key: "meshkey-0123456789", ID: "batmesh-1"},
 		AP:   &rstore.AP{SSID: "bat-1", Encryption: "psk2"}, APKey: "apkey-01234567",
 		Country: "US", Channel: "42",
-		Cont: &rstore.Cont{Hostname: "manet-1", IPAddr: "10.41.12.1", Proto: "static", DHCPConfigured: "1", ROIPConfigured: "0"},
+		Cont: &rstore.Cont{Hostname: "manet-1", Addr: &rstore.Addr{IPAddr: "10.41.12.1", DHCPStart: 116}},
 	}
 }
 
@@ -264,7 +296,8 @@ func TestUCIRadioOff(t *testing.T) {
 	}
 }
 
-// N31: bootstrap continuity values are replaced by R's; values openmanetd reserved are kept and reported.
+// N31: bootstrap continuity values are replaced by R's; values openmanetd reserved are kept and reported. (S8: the
+// cases are in carried_test.go.)
 func TestUCIContinuity(t *testing.T) {
 	u := node()
 	r := apply(t, u, member())
@@ -282,13 +315,6 @@ func TestUCIContinuity(t *testing.T) {
 	}
 	if strings.Join(r.ContDrift, ",") != "network.ahwlan.ipaddr" {
 		t.Fatalf("drift %v", r.ContDrift)
-	}
-	// missing dhcpconfigured is bootstrap too
-	u = node()
-	delete(u.m, "openmanetd.config.dhcpconfigured")
-	apply(t, u, member())
-	if u.m["network.ahwlan.ipaddr"] != "10.41.12.1" {
-		t.Fatal("missing dhcpconfigured not treated as bootstrap")
 	}
 }
 

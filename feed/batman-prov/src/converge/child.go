@@ -11,7 +11,7 @@ import (
 
 // Stage1Child is `batman-provhelper --stage1 <root> <work>`: the stage-1 verdict of the p5 mounted at root, printed
 // as one child line. On valid it first copies the generation into work. A generation that does not decode or match
-// is f5 broken, one that cannot be read f5 unreadable (both the same on every try: not retried, security re-review
+// is f5 broken, one written under a newer file schema f5 too-new, one that cannot be read f5 unreadable (both the same on every try: not retried, security re-review
 // #455 A m3); any other copy failure (the RUNDIR side) returns non-zero and prints nothing (the parent then writes
 // f5 internal, retried).
 func Stage1Child(root, work string, liveID func() (string, error), w io.Writer) int {
@@ -19,6 +19,8 @@ func Stage1Child(root, work string, liveID func() (string, error), w io.Writer) 
 	if v.Code == rstore.Valid {
 		if err := rstore.CopyGen(root, v.Gen, v.Sha, work); err != nil {
 			switch {
+			case errors.Is(err, rstore.ErrSchemaTooNew): // before ErrGenBroken: it is wrapped in one (S8)
+				v = rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonTooNew}
 			case errors.Is(err, rstore.ErrGenBroken):
 				v = rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonBroken}
 			case errors.Is(err, rstore.ErrGenUnreadable):

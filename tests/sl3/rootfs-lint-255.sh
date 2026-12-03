@@ -5,7 +5,8 @@
 #   L1 no batman-config-save (the v1 p5 writer) is installed, and no node script calls it;
 #   L2 no script mounts p5 read-write; a read-only p5 mount only in the files named in RO_OK;
 #   L3 Go: syscall.Mount / unix.Mount only in the helper's R mount (sl3.go) and converge's read-only one (child.go);
-#   L4 /etc/shadow writers: only the files named in SHADOW_OK; /usr/sbin/chpasswd is ours and refuses (N64).
+#   L4 /etc/shadow writers: only the files named in SHADOW_OK; /usr/sbin/chpasswd is ours and refuses (N64);
+#   L5 (an unpacked rootfs only) usr/bin/dropbearkey is there and executable (S8: the claim makes the host keys).
 # Nothing scanned = FAIL. Exit 0 = every rule held.
 set -u
 R=$(cd "$(dirname "$0")/../.." && pwd)
@@ -84,6 +85,16 @@ if [ -f "$c" ]; then
 	echo "$out" | grep -qi 'app' || bad "L4 usr/sbin/chpasswd does not say the app manages passwords: $out"
 else
 	bad "L4 no usr/sbin/chpasswd (openmanetd would fall back to passwd and change root's password, N64)"
+fi
+
+# L5 (S8 section 3, a rootfs only): the claim makes the node's SSH host keys with the image's own dropbearkey, run as
+# /rom/usr/bin/dropbearkey — so it must be there, executable, and a relative link (an absolute one leaves /rom)
+if [ -e "$T/etc/openwrt_release" ]; then
+	k="$T/usr/bin/dropbearkey"
+	if [ -L "$k" ]; then
+		case "$(readlink "$k")" in /*) bad "L5 usr/bin/dropbearkey is an absolute link: on the node it would not stay inside /rom" ;; esac
+	fi
+	{ [ -f "$k" ] && [ -x "$k" ]; } || bad "L5 no executable usr/bin/dropbearkey in the image: no node of this image could be claimed"
 fi
 
 [ "$fail" = 0 ] && echo "PASS rootfs-lint-255 ($n files under $T)" || echo "FAIL rootfs-lint-255"

@@ -5,6 +5,7 @@ package rstore
 // Written before the code (TDD, owner 2026-11-30).
 
 import (
+	"bytes"
 	"errors"
 
 	"batman-prov/cbor"
@@ -24,7 +25,7 @@ func goodAuth() *Auth {
 		Mesh:     &Mesh{Key: "0123456789abcdef0123", ID: "batmesh-7f3a", Channel: "28"},
 		APKey:    "apkey-0123456789",
 		HostKeys: []HostKey{{Name: "dropbear_ed25519_host_key", Data: []byte{1, 2, 3}}},
-		Cont:     &Cont{Hostname: "manet-7f3a", IPAddr: "10.41.12.1", Proto: "static", DHCPConfigured: "1", ROIPConfigured: "0"},
+		Cont:     &Cont{Hostname: "manet-7f3a", Addr: &Addr{IPAddr: "10.41.12.1", DHCPStart: 116}},
 	}
 }
 
@@ -72,29 +73,34 @@ func TestAuthCfgRoundTrip(t *testing.T) {
 // path must be rejected by the decoder (a damaged or hostile R must not become a second shadow line).
 func TestAuthRejectsInjection(t *testing.T) {
 	cases := map[string]func(a *Auth){
-		"root with colon":        func(a *Auth) { a.Root = "$6$x$y:0:0" },
-		"root with newline":      func(a *Auth) { a.Root = "$6$x$y\nevil::0:0" },
-		"root empty":             func(a *Auth) { a.Root = "" },
-		"root hash short":        func(a *Auth) { a.Root = "$6$salt$" + strings.Repeat("a", 85) },
-		"root unknown scheme":    func(a *Auth) { a.Root = "$2b$10$" + strings.Repeat("a", 53) },
-		"root rounds too low":    func(a *Auth) { a.Root = "$6$rounds=999$salt$" + strings.Repeat("a", 86) },
-		"root star":              func(a *Auth) { a.Root = "*" },
-		"ssh line with newline":  func(a *Auth) { a.SSHKeys = []string{"ssh-ed25519 AAAA a\nssh-rsa BBBB evil"} },
-		"ssh line with NUL":      func(a *Auth) { a.SSHKeys = []string{"ssh-ed25519 AAAA\x00"} },
-		"ssh line not a key":     func(a *Auth) { a.SSHKeys = []string{"command=\"sh\" ssh-ed25519 AAAA"} },
-		"hostkey path":           func(a *Auth) { a.HostKeys = []HostKey{{Name: "../shadow", Data: []byte{1}}} },
-		"hostkey other name":     func(a *Auth) { a.HostKeys = []HostKey{{Name: "authorized_keys", Data: []byte{1}}} },
-		"hostkey empty":          func(a *Auth) { a.HostKeys = []HostKey{{Name: "dropbear_rsa_host_key"}} },
-		"hostkey twice":          func(a *Auth) { a.HostKeys = append(a.HostKeys, a.HostKeys[0]) },
-		"mesh key short":         func(a *Auth) { a.Mesh.Key = "short" },
-		"mesh key newline":       func(a *Auth) { a.Mesh.Key = "0123456789\nabcdef" },
-		"mesh key quote":         func(a *Auth) { a.Mesh.Key = "0123456789'abcdef" },
-		"mesh key placeholder":   func(a *Auth) { a.Mesh.Key = "CHANGE-ME-NOW" },
-		"mesh id empty":          func(a *Auth) { a.Mesh.ID = "" },
-		"hostname space":         func(a *Auth) { a.Cont.Hostname = "a b" },
-		"ipaddr not an address":  func(a *Auth) { a.Cont.IPAddr = "10.41.1.1; reboot" },
-		"proto unknown":          func(a *Auth) { a.Cont.Proto = "pppoe" },
-		"dhcpconfigured not 0/1": func(a *Auth) { a.Cont.DHCPConfigured = "yes" },
+		"root with colon":         func(a *Auth) { a.Root = "$6$x$y:0:0" },
+		"root with newline":       func(a *Auth) { a.Root = "$6$x$y\nevil::0:0" },
+		"root empty":              func(a *Auth) { a.Root = "" },
+		"root hash short":         func(a *Auth) { a.Root = "$6$salt$" + strings.Repeat("a", 85) },
+		"root unknown scheme":     func(a *Auth) { a.Root = "$2b$10$" + strings.Repeat("a", 53) },
+		"root rounds too low":     func(a *Auth) { a.Root = "$6$rounds=999$salt$" + strings.Repeat("a", 86) },
+		"root star":               func(a *Auth) { a.Root = "*" },
+		"ssh line with newline":   func(a *Auth) { a.SSHKeys = []string{"ssh-ed25519 AAAA a\nssh-rsa BBBB evil"} },
+		"ssh line with NUL":       func(a *Auth) { a.SSHKeys = []string{"ssh-ed25519 AAAA\x00"} },
+		"ssh line not a key":      func(a *Auth) { a.SSHKeys = []string{"command=\"sh\" ssh-ed25519 AAAA"} },
+		"hostkey path":            func(a *Auth) { a.HostKeys = []HostKey{{Name: "../shadow", Data: []byte{1}}} },
+		"hostkey other name":      func(a *Auth) { a.HostKeys = []HostKey{{Name: "authorized_keys", Data: []byte{1}}} },
+		"hostkey empty":           func(a *Auth) { a.HostKeys = []HostKey{{Name: "dropbear_rsa_host_key"}} },
+		"hostkey twice":           func(a *Auth) { a.HostKeys = append(a.HostKeys, a.HostKeys[0]) },
+		"mesh key short":          func(a *Auth) { a.Mesh.Key = "short" },
+		"mesh key newline":        func(a *Auth) { a.Mesh.Key = "0123456789\nabcdef" },
+		"mesh key quote":          func(a *Auth) { a.Mesh.Key = "0123456789'abcdef" },
+		"mesh key placeholder":    func(a *Auth) { a.Mesh.Key = "CHANGE-ME-NOW" },
+		"mesh id empty":           func(a *Auth) { a.Mesh.ID = "" },
+		"hostname space":          func(a *Auth) { a.Cont.Hostname = "a b" },
+		"hostname quote":          func(a *Auth) { a.Cont.Hostname = "a'b" },
+		"hostname 64":             func(a *Auth) { a.Cont.Hostname = strings.Repeat("a", 64) },
+		"ipaddr not an address":   func(a *Auth) { a.Cont.Addr.IPAddr = "10.41.1.1; reboot" },
+		"ipaddr ipv6":             func(a *Auth) { a.Cont.Addr.IPAddr = "fe80::1" },
+		"ipaddr not canonical":    func(a *Auth) { a.Cont.Addr.IPAddr = "10.41.012.1" },
+		"dhcp start 0":            func(a *Auth) { a.Cont.Addr.DHCPStart = 0 },
+		"dhcp start 65536":        func(a *Auth) { a.Cont.Addr.DHCPStart = 65536 },
+		"cont with neither group": func(a *Auth) { a.Cont = &Cont{} },
 	}
 	for name, mut := range cases {
 		a := goodAuth()
@@ -114,7 +120,7 @@ func TestAuthRejectsInjection(t *testing.T) {
 func TestDecodeValidatesRawCBOR(t *testing.T) {
 	ok := goodAuth()
 	raw := func(root string, ssh []any, mesh any, hk []any, cont any) []byte {
-		b, err := cbor.Encode(cbor.M(1, uint64(2), 2, ok.Record, 3, root, 4, ssh, 5, false, 6, mesh, 7, hk, 8, cont,
+		b, err := cbor.Encode(cbor.M(1, uint64(Schema), 2, ok.Record, 3, root, 4, ssh, 5, false, 6, mesh, 7, hk, 8, cont,
 			9, "", 10, nil, 11, nil, 12, nil))
 		if err != nil {
 			t.Fatal(err)
@@ -124,7 +130,7 @@ func TestDecodeValidatesRawCBOR(t *testing.T) {
 	good := func() (string, []any, any, []any, any) {
 		return ok.Root, []any{ok.SSHKeys[0]}, cbor.M(1, ok.Mesh.Key, 2, ok.Mesh.ID, 3, ok.Mesh.Channel),
 			[]any{cbor.M(1, "dropbear_ed25519_host_key", 2, []byte{1})},
-			cbor.M(1, "h", 2, "10.41.1.1", 3, "static", 4, "1", 5, "0")
+			cbor.M(1, "h", 2, cbor.M(1, "10.41.1.1", 2, uint64(116)))
 	}
 	r, s, m, h, c := good()
 	if _, err := DecodeAuth(raw(r, s, m, h, c)); err != nil {
@@ -136,13 +142,18 @@ func TestDecodeValidatesRawCBOR(t *testing.T) {
 	bad["ssh newline"] = raw(r, []any{"ssh-ed25519 AAAA a\nssh-rsa BBBB evil"}, m, h, c)
 	bad["mesh placeholder"] = raw(r, s, cbor.M(1, Placeholder, 2, "id", 3, "28"), h, c)
 	bad["hostkey path"] = raw(r, s, m, []any{cbor.M(1, "../../etc/shadow", 2, []byte{1})}, c)
-	bad["ipaddr"] = raw(r, s, m, h, cbor.M(1, "h", 2, "1.2.3.4;x", 3, "static", 4, "1", 5, "0"))
+	bad["ipaddr"] = raw(r, s, m, h, cbor.M(1, "h", 2, cbor.M(1, "1.2.3.4;x", 2, uint64(116))))
+	bad["hostname empty string"] = raw(r, s, m, h, cbor.M(1, "", 2, cbor.M(1, "10.41.1.1", 2, uint64(116))))
+	bad["cont both null"] = raw(r, s, m, h, cbor.M(1, nil, 2, nil))
+	bad["cont extra key"] = raw(r, s, m, h, cbor.M(1, "h", 2, nil, 3, "x"))
+	bad["addr start a string"] = raw(r, s, m, h, cbor.M(1, "h", 2, cbor.M(1, "10.41.1.1", 2, "116")))
+	bad["addr extra key"] = raw(r, s, m, h, cbor.M(1, "h", 2, cbor.M(1, "10.41.1.1", 2, uint64(116), 3, "x")))
 	for name, b := range bad {
 		if _, err := DecodeAuth(b); err == nil {
 			t.Errorf("raw %s accepted", name)
 		}
 	}
-	cb, err := cbor.Encode(cbor.M(1, uint64(2), 2, cbor.M(1, "ssid", 2, "none"), 3, "US", 4, "", 5, "42"))
+	cb, err := cbor.Encode(cbor.M(1, uint64(Schema), 2, cbor.M(1, "ssid", 2, "none"), 3, "US", 4, "", 5, "42"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +161,7 @@ func TestDecodeValidatesRawCBOR(t *testing.T) {
 		t.Error("raw cfg with an unknown AP encryption accepted")
 	}
 	// an extra key is a schema error, not ignored
-	eb, _ := cbor.Encode(cbor.M(1, uint64(2), 2, nil, 3, "US", 4, "", 5, "42", 6, "x"))
+	eb, _ := cbor.Encode(cbor.M(1, uint64(Schema), 2, nil, 3, "US", 4, "", 5, "42", 6, "x"))
 	if _, err := DecodeCfg(eb); err == nil {
 		t.Error("cfg with an extra key accepted")
 	}
@@ -203,14 +214,14 @@ func TestAuthRootFormsOfProvLock(t *testing.T) {
 
 func TestAuthVersionAndShape(t *testing.T) {
 	b, _ := goodAuth().Encode()
-	// bump the version byte: key 1 is the first entry, value 2 → 3 (map header ac, key 01, value 02)
-	if b[1] != 0x01 || b[2] != 0x02 {
+	// bump the version byte: key 1 is the first entry, value 3 → 4 (map header ac, key 01, value 03)
+	if b[1] != 0x01 || b[2] != 0x03 {
 		t.Fatalf("unexpected encoding head % x", b[:3])
 	}
 	nb := append([]byte(nil), b...)
-	nb[2] = 0x03
+	nb[2] = 0x04
 	if _, err := DecodeAuth(nb); !errors.Is(err, ErrSchemaTooNew) {
-		t.Fatalf("version 3: %v", err)
+		t.Fatalf("version 4: %v", err)
 	}
 	if _, err := DecodeAuth(b[:len(b)-1]); err == nil {
 		t.Fatal("truncated accepted")
@@ -350,5 +361,132 @@ func TestCopyGenChecksManifestAgainstHead(t *testing.T) {
 	}
 	if m, _ := os.ReadDir(dst); len(m) != 0 {
 		t.Fatalf("copied: %v", m)
+	}
+}
+
+// ---- S8 (docs/design/255-s8-carried.md §2; trace §10; N86) ---------------------------------------------------------
+
+// reschema re-encodes a gen file with another schema number in key 1 (and, for auth, another value in key 8).
+func reschema(t *testing.T, b []byte, schema uint64, cont any, setCont bool) []byte {
+	t.Helper()
+	x, err := cbor.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := x.(cbor.Map)
+	for i := range m {
+		switch k, _ := m[i].K.(uint64); {
+		case k == 1:
+			m[i].V = schema
+		case k == 8 && setCont:
+			m[i].V = cont
+		}
+	}
+	out, err := cbor.Encode(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// This image writes schema 3 and reads 2 and 3; above 3 is too new, never "broken" (auth and cfg alike).
+func TestS8Schema(t *testing.T) {
+	a, c := goodAuth(), goodCfg()
+	ab, _ := a.Encode()
+	cb, _ := c.Encode()
+	for name, b := range map[string][]byte{"auth": ab, "cfg": cb} {
+		x, _ := cbor.Decode(b)
+		if v, _ := x.(cbor.Map).Get(1); v != uint64(3) {
+			t.Fatalf("%s written with schema %v, want 3", name, v)
+		}
+	}
+	// schema 2 as S7 wrote it (cont was always null then)
+	if got, err := DecodeAuth(reschema(t, ab, 2, nil, true)); err != nil || got.Cont != nil || len(got.HostKeys) != 1 {
+		t.Fatalf("a schema-2 auth is not read: %v", err)
+	}
+	if _, err := DecodeCfg(reschema(t, cb, 2, nil, false)); err != nil {
+		t.Fatalf("a schema-2 cfg is not read: %v", err)
+	}
+	// a cont under schema 2 (its old 5-key shape, or the new one): nothing ever wrote that — broken, not converted
+	old := cbor.M(1, "manet-1", 2, "10.41.12.1", 3, "static", 4, "1", 5, "0")
+	for name, cont := range map[string]any{"old shape": old, "new shape": cbor.M(1, "manet-1", 2, nil)} {
+		if _, err := DecodeAuth(reschema(t, ab, 2, cont, true)); err == nil || errors.Is(err, ErrSchemaTooNew) {
+			t.Errorf("schema 2 with a cont (%s): %v", name, err)
+		}
+	}
+	// the old shape under schema 3 is broken too
+	if _, err := DecodeAuth(reschema(t, ab, 3, old, true)); err == nil {
+		t.Error("schema 3 with the 5-key cont accepted")
+	}
+	for _, s := range []uint64{4, 99} {
+		if _, err := DecodeAuth(reschema(t, ab, s, nil, false)); !errors.Is(err, ErrSchemaTooNew) {
+			t.Errorf("auth schema %d: %v, want ErrSchemaTooNew", s, err)
+		}
+		if _, err := DecodeCfg(reschema(t, cb, s, nil, false)); !errors.Is(err, ErrSchemaTooNew) {
+			t.Errorf("cfg schema %d: %v, want ErrSchemaTooNew", s, err)
+		}
+	}
+	for _, s := range []uint64{0, 1} {
+		if _, err := DecodeAuth(reschema(t, ab, s, nil, false)); err == nil || errors.Is(err, ErrSchemaTooNew) {
+			t.Errorf("auth schema %d: %v, want broken", s, err)
+		}
+	}
+}
+
+// The two groups of a cont are independent and survive a round trip; a hostname openmanetd's rename accepts is valid.
+func TestS8ContShape(t *testing.T) {
+	for name, c := range map[string]*Cont{
+		"both":         {Hostname: "team_a", Addr: &Addr{IPAddr: "10.41.134.15", DHCPStart: 116}},
+		"name only":    {Hostname: "-x_y-"},
+		"address only": {Addr: &Addr{IPAddr: "10.41.1.9", DHCPStart: 65535}},
+	} {
+		a := goodAuth()
+		a.Cont = c
+		b, err := a.Encode()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, err := DecodeAuth(b)
+		if err != nil || got.Cont == nil || got.Cont.Hostname != c.Hostname || (got.Cont.Addr == nil) != (c.Addr == nil) ||
+			(c.Addr != nil && *got.Cont.Addr != *c.Addr) {
+			t.Fatalf("%s: round trip: %+v %v", name, got, err)
+		}
+	}
+	// the network rules are NOT the store's: an address outside the mesh range must not make the whole auth broken
+	a := goodAuth()
+	a.Cont = &Cont{Addr: &Addr{IPAddr: "192.168.1.1", DHCPStart: 1}}
+	if b, err := a.Encode(); err != nil {
+		t.Fatalf("an out-of-range address is a structural error: %v", err)
+	} else if _, err := DecodeAuth(b); err != nil {
+		t.Fatalf("an out-of-range address makes auth broken: %v", err)
+	}
+}
+
+// S8 code review L2: an auth that would encode past the size the decoder reads is refused at Encode, so no commit
+// (the carried one is not owner-signed) can write a generation the next boot calls broken. Before: Encode returned
+// it and DecodeAuth refused the same bytes.
+func TestS8EncodeRefusesOversize(t *testing.T) {
+	a := goodAuth()
+	a.HostKeys = nil
+	for _, n := range []string{"dropbear_ed25519_host_key", "dropbear_rsa_host_key", "dropbear_ecdsa_host_key"} {
+		a.HostKeys = append(a.HostKeys, HostKey{Name: n, Data: bytes.Repeat([]byte{7}, 8192)})
+	}
+	a.SSHKeys = nil
+	for i := 0; i < 5; i++ {
+		a.SSHKeys = append(a.SSHKeys, "ssh-rsa "+strings.Repeat("A", 8100)+" k")
+	}
+	b, err := a.Encode()
+	if err != nil {
+		t.Fatalf("a large but readable auth was refused: %v", err)
+	}
+	if len(b) > maxGenFile {
+		t.Fatalf("the control is already too large (%d)", len(b))
+	}
+	if _, err := DecodeAuth(b); err != nil {
+		t.Fatalf("control does not decode: %v", err)
+	}
+	a.Record = bytes.Repeat([]byte{0xa0}, maxGenFile-len(b)+16) // push it past the limit
+	if b2, err := a.Encode(); err == nil {
+		t.Fatalf("an auth of %d bytes was encoded (the decoder reads at most %d)", len(b2), maxGenFile)
 	}
 }
