@@ -676,6 +676,18 @@ def main(argv=None):
           cddl_ok("request", cbor2.dumps({0: [1, 0], 1: 5, 2: "ssh_keys/set",
                                           3: {1: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 user@phone"], 31: rop}})))
 
+    # ------------------------------------------------------------------ v2 (#255): node_cert v2, id/prove
+    import verify_v2
+
+    def _sign1_quiet(raw, signer_pub):
+        t = cbor2.loads(raw)
+        prot, _unprot, payload, sig = t.value
+        tbs = cbor2.dumps(["Signature1", prot, LABELS[cbor2.loads(prot)[3]], payload], canonical=True)
+        return es256_ok(signer_pub, tbs, sig)
+
+    verify_v2.run(v, check, {"b": b, "H": H, "es256_ok": es256_ok, "N": N, "K": K, "deterministic": deterministic,
+                             "cddl_ok": cddl_ok, "noise_initiator": noise_initiator, "sign1_quiet": _sign1_quiet})
+
     print(f"\n{count} checks: " + ("ALL PASSED" if not fails else f"{len(fails)} FAILED"))
     sys.exit(1 if fails else 0)
 

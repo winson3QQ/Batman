@@ -619,6 +619,181 @@ out["fake_msg2_rule"] = {
     "fake_e_pub": hx(fake_e_pk),
 }
 
+# ------------------------------------------------------------------ v2 (#255: docs/design/255-608b-impl.md §3)
+# node_cert v2 in its two forms, the per-connection proof id/prove, the claim response of a chip node, and the
+# node_certs a verifier must refuse. Nothing above this line changes: v1 readers keep reading what they read.
+#   file form: {1: [self-signed dev: certificate], 2: s_node, 4: ecdh_pub, 6: sig_ecdh, 7: sn}
+#   chip form: {1: [certificate issued by the dev root], 2: s_node, 7: sn}     (sn = the node id, NOT the chip serial)
+# The chip certificate is the profile of feed/batman-prov/src/secert (X.509 v3, subject CN se:<node id> only, issuer
+# CN of 1-2 characters, one non-critical extension 2.999.1 = CBOR {0: slot 0 key, 2: slot 2 key, 7: chip serial},
+# keys compressed, 2020-01-01 .. 9999-12-31 23:59:59); it is built here a second way, with Python cryptography.
+from cryptography.x509.name import _ASN1Type          # noqa: E402  (PrintableString names, as Go writes them)
+from cryptography.x509.oid import ObjectIdentifier    # noqa: E402
+
+LABEL_SESSION = b"batman-node-session-v1"
+OID_SE_KEYS = ObjectIdentifier("2.999.1")
+SE_T0 = datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+SE_T1 = datetime.datetime(9999, 12, 31, 23, 59, 59, tzinfo=datetime.timezone.utc)
+dev_root = p256("dev-root-v2")
+slot0, slot1, slot2 = p256("chip-slot0"), p256("chip-slot1"), p256("chip-slot2")
+CHIP_SN = bytes.fromhex("0123c15a7e60d4b9ee")          # the chip's serial: 9 B, synthetic, and never the node id
+CHIP_ID = H(pub65(slot1))[:9]                          # the node id of a chip node: SHA-256(slot 1 key, 65 B)[:9]
+CHIP_DEVICE_ID = CHIP_ID.hex()
+assert CHIP_SN != CHIP_ID
+
+
+def comp(k) -> bytes:
+    pk = k.public_key() if hasattr(k, "public_key") else k
+    return pk.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.CompressedPoint)
+
+
+def pname(cn: str) -> x509.Name:
+    return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn, _type=_ASN1Type.PrintableString)])
+
+
+def se_ext(m: dict) -> bytes:
+    return cb(m)
+
+
+def se_cert(signer, cn: str, ext: bytes | None, *, subject_key=None, issuer_cn: str = "D",
+            serial: int = 0x0123456789ABCDEF, more=(), critical=False) -> bytes:
+    b = (x509.CertificateBuilder()
+         .subject_name(pname(cn)).issuer_name(pname(issuer_cn))
+         .public_key((subject_key or slot1).public_key()).serial_number(serial)
+         .not_valid_before(SE_T0).not_valid_after(SE_T1))
+    if ext is not None:
+        b = b.add_extension(x509.UnrecognizedExtension(OID_SE_KEYS, ext), critical=critical)
+    for e, crit in more:
+        b = b.add_extension(e, critical=crit)
+    return b.sign(signer, hashes.SHA256(), ecdsa_deterministic=True).public_bytes(serialization.Encoding.DER)
+
+
+SE_EXT = se_ext({0: comp(slot0), 2: comp(slot2), 7: CHIP_SN})
+SE_CN = "se:" + CHIP_DEVICE_ID
+CHIP_CERT = se_cert(dev_root, SE_CN, SE_EXT)
+assert len(CHIP_CERT) <= 416, len(CHIP_CERT)           # slot 8
+DEV_CERT_DER = dev_cert.public_bytes(serialization.Encoding.DER)
+SIG_ECDH_FILE = es256(dev_key, b"batman-node-ecdh-v1" + pub65(node_ecdh))
+
+nc2_file = {1: [DEV_CERT_DER], 2: s_node_pk, 4: pub65(node_ecdh), 6: SIG_ECDH_FILE, 7: SN_FILE}
+nc2_chip = {1: [CHIP_CERT], 2: s_node_pk, 7: CHIP_ID}
+NC2_FILE, NC2_CHIP = cb(nc2_file), cb(nc2_chip)
+REQ_PROVE = cb({0: [1, 0], 1: 1, 2: "id/prove", 3: {}})
+
+
+def high_s(sig: bytes) -> bytes:
+    r, s_ = sig[:32], int.from_bytes(sig[32:], "big")
+    return r + (P256_N - s_).to_bytes(32, "big")
+
+
+def v2_form(nc_raw: bytes, device_id: str, proof_key, claim_sn: bytes, cert_der: bytes) -> dict:
+    prologue = b"batman-prov/1\x00ble\x00" + device_id.encode()
+    a1, a2, h, t = noise_run(b"Noise_NX_25519_ChaChaPoly_SHA256", prologue, None, nc_raw, REQ_PROVE)
+    sig = es256(proof_key, LABEL_SESSION + h)
+    chal = H(b"batman-claim-v1" + CLAIM_NONCE + h + H(cert_der) + pub65(owner_sign))
+    mac_in = CLAIM_SECRET + chal + od[0:4] + bytes(8) + od[4:7] + claim_sn[8:9] + od[7:11] + claim_sn[0:2] + od[11:13]
+    return {
+        "node_cert": hx(nc_raw), "device_id": device_id, "prologue": hx(prologue),
+        "msg1": hx(a1), "msg2": hx(a2), "msg2_len": len(a2), "handshake_hash": hx(h),
+        "id_prove": {
+            "request": hx(REQ_PROVE), "first_transport_message": hx(t),
+            "sig_input": hx(LABEL_SESSION + h), "sig": hx(sig), "response_body": hx(cb({1: sig})),
+            "proof_pub": hx(pub65(proof_key)),
+            "negative_high_s": hx(high_s(sig)),
+            "negative_other_connection": hx(es256(proof_key, LABEL_SESSION + H_NX)),
+        },
+        "claim": {"nonce": hx(CLAIM_NONCE), "claim_sn": hx(claim_sn), "client_chal": hx(chal),
+                  "checkmac_input_88B": hx(mac_in), "response": hx(H(mac_in))},
+    }
+
+
+V2_FILE = v2_form(NC2_FILE, DEVICE_ID_FILE, dev_key, SN_FILE, DEV_CERT_DER)
+V2_CHIP = v2_form(NC2_CHIP, CHIP_DEVICE_ID, slot0, CHIP_SN, CHIP_CERT)
+V2_FILE["ecdh_pub"] = hx(pub65(node_ecdh))
+V2_CHIP["ecdh_pub"] = hx(pub65(slot2))                 # from the certificate's extension, never from a field
+# the mistake the chip form invites: the claim response made over the NODE ID instead of the chip serial
+_wrong = (CLAIM_SECRET + bytes.fromhex(V2_CHIP["claim"]["client_chal"]) + od[0:4] + bytes(8) + od[4:7] + CHIP_ID[8:9]
+          + od[7:11] + CHIP_ID[0:2] + od[11:13])
+V2_CHIP["claim"]["negative_response_over_node_id"] = hx(H(_wrong))
+
+# a join request carrying the chip form (254-app-member-join; verify_offline: certificate and field set only)
+JOINREQ2_PAYLOAD = cb({1: object_hash(INVITE_REMOTE), 2: nc2_chip, 3: pub65(owner_sign), 4: pub65(owner_enc),
+                       5: sig_enc, 6: "客廳"})
+JOINREQ2, _ = sign1(owner_sign, JOINREQ2_PAYLOAD, "batman/joinreq", b"batman-joinreq-v1")
+
+other_key = p256("chip-other")
+_bc = (x509.BasicConstraints(ca=False, path_length=None), True)
+NEG = [
+    ("chip form with key 4 (ecdh_pub)", {**nc2_chip, 4: pub65(slot2)}, "fields"),
+    ("chip form with key 6 (sig_ecdh)", {**nc2_chip, 6: es256(slot0, b"batman-node-ecdh-v1" + pub65(slot2))}, "fields"),
+    ("chip form with the v1 keys 3 and 5", {**nc2_chip, 3: BOOT_ID, 5: es256(slot0, b"x")}, "fields"),
+    ("file form without key 6", {k: v for k, v in nc2_file.items() if k != 6}, "fields"),
+    ("file form without key 4", {k: v for k, v in nc2_file.items() if k != 4}, "fields"),
+    ("an unknown key 8", {**nc2_chip, 8: b"\x00"}, "fields"),
+    ("key 7 is the chip serial, not the node id", {**nc2_chip, 7: CHIP_SN}, "sn"),
+    ("slot 0 key in the extension replaced, certificate not re-signed",
+     {**nc2_chip, 1: [CHIP_CERT.replace(comp(slot0), comp(other_key))]}, "root-signature"),
+    ("extension with a fourth entry",
+     {**nc2_chip, 1: [se_cert(dev_root, SE_CN, se_ext({0: comp(slot0), 2: comp(slot2), 7: CHIP_SN, 9: b"\x01"}))]}, "profile"),
+    ("extension without the slot 2 key",
+     {**nc2_chip, 1: [se_cert(dev_root, SE_CN, se_ext({0: comp(slot0), 7: CHIP_SN}))]}, "profile"),
+    ("the key extension marked critical",
+     {**nc2_chip, 1: [se_cert(dev_root, SE_CN, SE_EXT, critical=True)]}, "profile"),
+    ("a second, critical extension (BasicConstraints)",
+     {**nc2_chip, 1: [se_cert(dev_root, SE_CN, SE_EXT, more=[_bc])]}, "profile"),
+    ("CN names another node id than the subject key's",
+     {**nc2_chip, 1: [se_cert(dev_root, "se:" + "00" * 9, SE_EXT)]}, "profile"),
+    ("issued by the dev root but CN is dev:",
+     {**nc2_chip, 1: [se_cert(dev_root, "dev:" + CHIP_DEVICE_ID, SE_EXT)]}, "profile"),
+    ("se: certificate signed by its own subject key, not by the dev root",
+     {**nc2_chip, 1: [se_cert(slot1, SE_CN, SE_EXT)]}, "root-signature"),
+    ("se: certificate signed by another root",
+     {**nc2_chip, 1: [se_cert(other_key, SE_CN, SE_EXT)]}, "root-signature"),
+    ("key 2 is not the handshake's remote static", {**nc2_chip, 2: fake_e_pk}, "static"),
+    ("file form: dev: certificate with the node's key but signed by another key (not self-signed)",
+     {**nc2_file, 1: [(x509.CertificateBuilder().subject_name(dev_name).issuer_name(dev_name)
+                       .public_key(dev_key.public_key()).serial_number(1)
+                       .not_valid_before(DEV_T0).not_valid_after(DEV_T1)
+                       .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                       .sign(other_key, hashes.SHA256(), ecdsa_deterministic=True)
+                       .public_bytes(serialization.Encoding.DER))]}, "root-signature"),
+    ("file form: dev: certificate of another key under the same name (the forged one)",
+     {**nc2_file, 1: [forged_cert.public_bytes(serialization.Encoding.DER)]}, "sn"),
+    ("file form: self-signed dev: certificate whose CN names another node id",
+     {**nc2_file, 1: [(lambda nm: x509.CertificateBuilder().subject_name(nm).issuer_name(nm)
+                       .public_key(dev_key.public_key()).serial_number(1)
+                       .not_valid_before(DEV_T0).not_valid_after(DEV_T1)
+                       .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                       .sign(dev_key, hashes.SHA256(), ecdsa_deterministic=True)
+                       .public_bytes(serialization.Encoding.DER))(
+                           x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "dev:" + "00" * 9),
+                                      x509.NameAttribute(NameOID.SERIAL_NUMBER, SN_FILE.hex())]))]}, "sn"),
+    ("file form: sig_ecdh made by another key",
+     {**nc2_file, 6: es256(other_key, b"batman-node-ecdh-v1" + pub65(node_ecdh))}, "sig-ecdh"),
+    ("file form: ecdh_pub replaced, sig_ecdh kept", {**nc2_file, 4: pub65(other_key)}, "sig-ecdh"),
+]
+assert CHIP_CERT.count(comp(slot0)) == 1
+
+out["v2"] = {
+    "note": "#255 node_cert v2 and id/prove (docs/design/255-608b-impl.md §3). 'file' and 'chip' are the two valid "
+            "forms; every entry of 'negative' must be refused for the reason class it names (fields = the key set "
+            "of neither form; sn = key 7 is not the node id; profile = the certificate is outside the chip "
+            "profile; root-signature = not signed by the dev root (chip form) or not self-signed (file form); "
+            "sig-ecdh = key 6 is not the certificate key's signature over key 4; static = key 2 is not this "
+            "handshake's).",
+    "label_session": LABEL_SESSION.decode(),
+    "dev_root_pub": hx(pub65(dev_root)), "dev_root_cn": "D",
+    "chip": {"slot0_pub": hx(pub65(slot0)), "slot1_pub": hx(pub65(slot1)), "slot2_pub": hx(pub65(slot2)),
+             "chip_sn": hx(CHIP_SN), "cert_der": hx(CHIP_CERT), "cert_len": len(CHIP_CERT), "cert_max": 416,
+             "ext_oid": "2.999.1", "ext_cbor": hx(SE_EXT), **V2_CHIP},
+    "file": {"dac_pub": hx(pub65(dev_key)), "cert_der": hx(DEV_CERT_DER), "sig_ecdh": hx(SIG_ECDH_FILE), **V2_FILE},
+    "join_request_chip": {"object": hx(JOINREQ2), "device_id": CHIP_DEVICE_ID, "ecdh_pub": hx(pub65(slot2)),
+                          "claim_sn": hx(CHIP_SN)},
+    "fake_msg2_len": {"chip": 32 + 48 + len(NC2_CHIP) + 16, "file": 32 + 48 + len(NC2_FILE) + 16,
+                      "rule": "e' (32) || random (48 + len(node_cert) + 16): equal to the real msg2 of that form"},
+    "negative": [{"name": n, "node_cert": hx(cb(m)), "reason": r} for n, m, r in NEG],
+}
+
 sys.stdout.reconfigure(encoding="utf-8", newline="\n")   # identical bytes on every OS
 json.dump(out, sys.stdout, ensure_ascii=False, indent=2)
 sys.stdout.write("\n")
