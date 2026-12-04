@@ -39,7 +39,8 @@ chk_slot_floor_255() {
 				[ "$rc" = 0 ] && [ "$(cat /boot/autoboot.txt | md5sum)" = "$ab0" ] && echo "PASS boot-tidy rc 0, [all] unchanged ($(echo "$o" | tail -1 | cut -c1-90))" || echo "FAIL boot-tidy rc $rc or autoboot.txt changed: $(echo "$o" | tail -2 | tr "\n" " ")"
 			else echo "PASS boot-tidy not run: this boot is a trial (it would do nothing)"; fi
 			# 4. tryboot-other on a node that is not f5 too-new / broken: refused on purpose, nothing armed or written
-			vd=$(head -n 1 /tmp/run/batman/verdict 2>/dev/null | cut -d" " -f3-)
+			# the run dir as the node defines it (rundir.sh), a regular file: the same read as chk_sl_verdict_255
+			. /usr/lib/batman/rundir.sh; R=$RUNDIR; vd=""; [ -f $R/verdict ] && [ ! -L $R/verdict ] && vd=$(head -n 1 $R/verdict | cut -d" " -f3-)
 			case "$vd" in "f5 too-new"|"f5 broken") echo "PASS tryboot-other not probed: this node IS $vd (the scenario test covers it)" ;;
 			*)	mk0=$([ -e /boot/BATMAN-TRYOTHER ] && echo yes || echo no)
 				o=$(batman-slot tryboot-other 2>&1); rc=$?
