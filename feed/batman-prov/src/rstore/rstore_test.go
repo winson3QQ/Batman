@@ -275,3 +275,38 @@ func TestOrphanGenerationDoesNotChangeVerdict(t *testing.T) {
 		t.Fatalf("an orphan gen must not change the verdict (want factory-pending), got %+v", v)
 	}
 }
+
+// #255 chip backend (docs/design/255-chip-backend.md §3.2, trace T5): the live identity is consulted only for a
+// claimed generation. A new or unclaimed card (factory HEAD), a card with no HEAD and a broken HEAD get their
+// verdict without the chip being asked — the boot of an unclaimed chip node must not wait for, or depend on, the chip.
+func TestStage1AsksLiveIDOnlyForAClaimedGeneration(t *testing.T) {
+	asked := 0
+	live := func() (string, error) { asked++; return testID, nil }
+	// factory HEAD
+	r := t.TempDir()
+	v2 := filepath.Join(r, "v2")
+	must(t, os.MkdirAll(v2, 0o700))
+	must(t, os.WriteFile(filepath.Join(v2, "HEAD"), head("batman-r 1", "factory 0"), 0o600))
+	if v := Stage1(r, live); v.Code != FactoryPending || asked != 0 {
+		t.Fatalf("factory HEAD: verdict %+v, live identity asked %d times", v, asked)
+	}
+	// no HEAD at all, and a HEAD that does not parse
+	if v := Stage1(t.TempDir(), live); v.Code != F5 || asked != 0 {
+		t.Fatalf("no HEAD: verdict %+v, asked %d", v, asked)
+	}
+	must(t, os.WriteFile(filepath.Join(v2, "HEAD"), []byte("garbage\n"), 0o600))
+	if v := Stage1(r, live); v.Code != F5 || asked != 0 {
+		t.Fatalf("broken HEAD: verdict %+v, asked %d", v, asked)
+	}
+	// control: a claimed generation does ask, exactly once
+	r2 := t.TempDir()
+	v22 := filepath.Join(r2, "v2")
+	must(t, os.MkdirAll(v22, 0o700))
+	s := mkGen(t, v22, 3, "factory")
+	must(t, os.WriteFile(filepath.Join(v22, "HEAD"), head("batman-r 1", fmt.Sprintf("gen 3 %s", s)), 0o600))
+	must(t, os.MkdirAll(filepath.Join(v22, "identity"), 0o700))
+	must(t, os.WriteFile(filepath.Join(v22, "identity", "node_id"), []byte(testID+"\n"), 0o600))
+	if v := Stage1(r2, live); v.Code != Valid || asked != 1 {
+		t.Fatalf("claimed generation: verdict %+v, live identity asked %d times, want valid and 1", v, asked)
+	}
+}
