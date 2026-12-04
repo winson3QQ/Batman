@@ -127,6 +127,8 @@ define Package/batman-provision/install
 	# the card builders in the repo (scripts/lib/pi3-fwpart.sh) — one copy, so they cannot drift.
 	$(INSTALL_DIR) $(1)/usr/share/batman
 	$(INSTALL_DATA) ./files/usr/share/batman/firmware-allowlist-bcm2710.sha256 $(1)/usr/share/batman/firmware-allowlist-bcm2710.sha256
+	# #255 SL-7: the version floor (one line X.Y.Z; raised by the publisher only — scripts/check-min-version.sh)
+	$(INSTALL_DATA) ./files/usr/share/batman/release-min-version $(1)/usr/share/batman/release-min-version
 	# #211 health-gated auto-commit of an A/B trial slot (companion to batman-slot)
 	$(INSTALL_BIN) ./files/usr/bin/batman-autocommit  $(1)/usr/bin/batman-autocommit
 	# A/B platform.sh override (installed over /lib/upgrade/platform.sh by 98-batman-sysupgrade,

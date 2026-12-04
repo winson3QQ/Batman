@@ -22,6 +22,7 @@ import (
 type UpdateSys interface {
 	Trust() release.Trust                                     // the image's root key from /rom (read once)
 	Build() (version, board string)                           // /etc/batman-build BATMAN_VERSION / BATMAN_BOARD (full, e.g. ekh-bcm2711)
+	Floor() (string, error)                                   // #255 SL-7: the image's release-min-version (X.Y.Z, from /rom)
 	MemAvailable() (uint64, bool)                             // /proc/meminfo MemAvailable, bytes
 	Uptime() int                                              // s
 	BootID() string                                           // /proc/sys/kernel/random/boot_id
@@ -313,7 +314,11 @@ func (n *Node) updateCheck(a cbor.Map) (cbor.Map, *Error) {
 	if r.Board != board {
 		return no(release.ReasonBoard, ram, "payload for "+r.Board+", this node is "+board)
 	}
-	if reason, why := release.Decide(ver, r); reason != 0 {
+	floor, ferr := u.sys.Floor()
+	if ferr != nil {
+		return no(release.ReasonBad, ram, "this image's version floor: "+ferr.Error())
+	}
+	if reason, why := release.DecideWithFloor(ver, floor, r); reason != 0 { // #255 SL-7 rule 4
 		return no(reason, ram, why)
 	}
 	u.slotMu.Lock()

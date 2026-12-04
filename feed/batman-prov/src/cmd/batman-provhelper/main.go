@@ -34,6 +34,7 @@ import (
 	"batman-prov/keystore"
 	"batman-prov/node"
 	"batman-prov/provstore"
+	"batman-prov/release"
 	"batman-prov/seam"
 	"batman-prov/shacrypt"
 	"batman-prov/sock"
@@ -261,6 +262,10 @@ func main() {
 	switch mode {
 	case "--ota-gate": // SL-3 §9: batman-slot asks the running helper (rc 0 ok, 1 refused, 2 not reachable)
 		os.Exit(otaGateClient(p.RunDir, os.Stdout))
+	case "--version-ge": // #255 SL-7: <version> <floor X.Y.Z> — batman-slot's floor rules (release-only comparison)
+		os.Exit(versionAnswer(os.Stdout, args[1:], release.FloorOK))
+	case "--version-cmp": // #255 SL-7: <a> <b> — is a not older than b (whole versions)
+		os.Exit(versionAnswer(os.Stdout, args[1:], release.CompareVersions))
 	case "--converge":
 		os.Exit(runConverge(p.RunDir))
 	case "--stage1":
@@ -269,7 +274,7 @@ func main() {
 		os.Exit(qr(p))
 	case "":
 	default:
-		fmt.Fprintln(os.Stderr, "usage: batman-provhelper [--converge | --stage1 <root> <work> | --ota-gate | qr | --version]")
+		fmt.Fprintln(os.Stderr, "usage: batman-provhelper [--converge | --stage1 <root> <work> | --ota-gate | --version-ge <v> <floor> | --version-cmp <a> <b> | qr | --version]")
 		os.Exit(2)
 	}
 	daemon(p)

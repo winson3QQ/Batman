@@ -26,6 +26,8 @@ jobs:
         run: bash scripts/test-harness-265.sh
       - name: nothing root runs on a node trusts world-writable /tmp (#280) — allowlist check + mutation proof
         run: bash scripts/check-tmp-trust.sh && bash scripts/test-tmp-trust.sh
+      - name: "#255 SL-7 the version floor is one line X.Y.Z and never goes down against origin/main"
+        run: bash scripts/check-min-version.sh origin/main
       - name: dv-preflight negative controls (#254 PR-H1 N9) — every misconfiguration FAILs for its own reason (stub ssh)
         run: bash scripts/test-dv-preflight.sh
       - name: BLE judges offline (#254 PR-H1 N10) — settings tokens, btmon judge, pairing verdicts, RPA judge
@@ -197,7 +199,6 @@ jobs:
           bash tests/prov-p1/prov-apply-lock.sh $F/usr/lib/batman/prov-lock.sh
           bash tests/prov-p1/prov-root-hash.sh $F/usr/lib/batman/prov-lock.sh
           if [ -f $F/etc/init.d/batman-prov-lock ]; then bash tests/prov-p1/prov-lock-init.sh $F/etc/init.d/batman-prov-lock $F/usr/lib/batman/prov-lock.sh; else echo "batman-prov-lock replaced by batconverge (#255): its init test does not apply"; fi
-          bash tests/prov-p1/batman-slot-rollback-gate.sh $F/usr/sbin/batman-slot $F/usr/lib/batman/prov-lock.sh
           bash tests/prov-p1/tryboot-ack.sh $F/usr/sbin/batman-slot $F/usr/lib/batman/bootfacts.sh   # #254 L175
           bash tests/prov-p1/claim-lock-lints.sh .
       # #255 state layout (docs/design/255-state-layout.md §6.2; trace §5 RUNDIR verdict / converged, §7 fail-closed). The
@@ -208,6 +209,9 @@ jobs:
         run: |
           F=feed/batman-provision/files
           if [ -f $F/usr/lib/batman/gate.sh ]; then
+            bash tests/sl7/autocommit-sl7-255.sh $F/usr/bin/batman-autocommit   # SL-7: committed boot -> boot-tidy / tryboot-other
+            bash tests/sl7/arm-mesh-255.sh $F                                  # SL-7 §4.6: the arm record and the #255 neighbour rule
+            bash tests/sl7/min-version-build-255.sh .                          # SL-7: the floor checks of the payload build and CI
             bash tests/prov-p2/gate-255.sh
             bash tests/prov-p2/firstload-gate-255.sh
             bash tests/prov-p2/joinwatch-verdict-255.sh   # N37: no automatic reboot while the verdict keeps the node locked
@@ -301,6 +305,13 @@ jobs:
           F=feed/batman-provision/files
           # harness lands first (#290): on a product without the fix the L44 branch FAILs — red on purpose (KNOWN #254)
           sudo bash tests/prov-p1/batman-slot-stage-root.sh $F/usr/sbin/batman-slot $F/usr/lib/batman/prov-lock.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+      - name: "#255 SL-7 tryboot-other / boot-tidy / the floor rules of rollback and commit (real card, real slot images, the real helper's comparisons)"
+        run: |
+          ( cd feed/batman-prov/src && GOFLAGS=-mod=vendor GOTOOLCHAIN=local go build -o "$RUNNER_TEMP/sl7-provhelper" ./cmd/batman-provhelper )
+          sudo bash tests/sl7/slot-floor-255.sh feed/batman-provision/files "$RUNNER_TEMP/sl7-provhelper"
 
   dv-sbx:
     # 254-h23 §4.4 / p1-impl §4.10, §5.1: the provisioning sandbox — root on a native arm64 runner (unshare + capsh +

@@ -3,7 +3,7 @@
 # §18.1, §19.3, §20.4, §21.2): a -wbox TEST image is never made the default slot. The real functions / blocks are
 # extracted from the two product scripts and run in a sandbox with their fixed paths pointed at fixtures:
 #   batman-slot: wbox_gate_self (commit) / wbox_gate_target (rollback), and that both run before write_autoboot,
-#                the rollback one before rollback_lock_gate (so neither the legacy return nor the override skips it);
+#                the rollback one before the floor gate (#255 SL-7 floor_gate_target, which replaced rollback_lock_gate);
 #   autocommit:  the WBOX_STATE detection and the why-folding (HOLDUNSAFE -> held_commit -> wbox), dry-run untouched.
 # No root, no node. A run that executes zero cases FAILs. Negative controls: the pre-gate scripts -> FAIL; two fold
 # mutants (gate removed, gate before the hold) built and run at the end -> each FAILs its case.
@@ -25,7 +25,7 @@ order(){ # $1 function body, $2 first pattern, $3 second pattern -> first occurs
 	[ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; }
 cm=$(awk '/^cmd_commit\(\) \{/,/^\}/' "$BS"); rb=$(awk '/^cmd_rollback\(\) \{/,/^\}/' "$BS")
 cases=$((cases+1)); order "$cm" '^	wbox_gate_self' 'write_autoboot' && ok "cmd_commit: wbox_gate_self before write_autoboot" || no "cmd_commit: wbox_gate_self not before write_autoboot"
-cases=$((cases+1)); order "$rb" '^	wbox_gate_target "\$T"' 'rollback_lock_gate "\$T"' && ok "cmd_rollback: wbox_gate_target before rollback_lock_gate" || no "cmd_rollback: wbox_gate_target not before rollback_lock_gate"
+cases=$((cases+1)); order "$rb" '^	wbox_gate_target "\$T"' 'floor_gate_target "\$T"' && ok "cmd_rollback: wbox_gate_target before floor_gate_target" || no "cmd_rollback: wbox_gate_target not before floor_gate_target"
 cases=$((cases+1)); order "$rb" '^	wbox_gate_target "\$T"' 'write_autoboot' && ok "cmd_rollback: wbox_gate_target before write_autoboot" || no "cmd_rollback: wbox_gate_target not before write_autoboot"
 echo "$fns" | sed -e "s#/rom/etc/batman-build#$T/rom/etc/batman-build#g" -e "s#mktemp -d /tmp/#mktemp -d $T/#" > "$T/slotfns.sh"
 cat > "$T/slotstubs.sh" <<'STUBS'

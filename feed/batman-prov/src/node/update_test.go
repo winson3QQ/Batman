@@ -3,6 +3,7 @@ package node
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -15,7 +16,8 @@ import (
 
 // fakeUpd: a scripted UpdateSys (254-p3-impl §3.7.4).
 type fakeUpd struct {
-	rootBytes int64 // 0 = 8 GiB; < 0 = unknown
+	rootBytes int64  // 0 = 8 GiB; < 0 = unknown
+	floor     string // #255 SL-7 release-min-version; see Floor()
 	trust     release.Trust
 	ver       string
 	board     string
@@ -30,8 +32,17 @@ type fakeUpd struct {
 	onSlot    func(verb string)
 }
 
-func (f *fakeUpd) Trust() release.Trust         { return f.trust }
-func (f *fakeUpd) Build() (string, string)      { return f.ver, f.board }
+func (f *fakeUpd) Trust() release.Trust    { return f.trust }
+func (f *fakeUpd) Build() (string, string) { return f.ver, f.board }
+func (f *fakeUpd) Floor() (string, error) { // #255 SL-7: "" = the default 1.5.0; "ERR" = unreadable
+	switch f.floor {
+	case "":
+		return "1.5.0", nil
+	case "ERR":
+		return "", errors.New("no release-min-version")
+	}
+	return f.floor, nil
+}
 func (f *fakeUpd) MemAvailable() (uint64, bool) { return f.mem, f.mem != 0 }
 func (f *fakeUpd) Uptime() int                  { return f.up }
 func (f *fakeUpd) BootID() string               { return f.boot }
@@ -138,6 +149,11 @@ func TestUpdateCheckRefusals(t *testing.T) {
 	}{
 		{"board", func(f *fakeUpd) { f.board = "ekh-bcm2710" }, "plain", release.ReasonBoard},
 		{"downgrade", func(f *fakeUpd) { f.ver = "1.5.14-wsl.31" }, "plain", release.ReasonDowngrade},
+		// #255 SL-7 rule 4 (trace F4b): the release is 1.5.14-wsl.30: a floor above its X.Y.Z refuses it; an unreadable or
+		// malformed floor refuses everything (fail-closed)
+		{"below the floor", func(f *fakeUpd) { f.floor = "1.5.15" }, "plain", release.ReasonDowngrade},
+		{"floor unreadable", func(f *fakeUpd) { f.floor = "ERR" }, "plain", release.ReasonBad},
+		{"floor malformed", func(f *fakeUpd) { f.floor = "1.5" }, "plain", release.ReasonBad},
 		{"no key", func(f *fakeUpd) { f.trust = release.Trust{State: "none"} }, "plain", release.ReasonNoKey},
 		{"bad sig", func(*fakeUpd) {}, "bad_sig", release.ReasonBad},
 		{"trial", func(f *fakeUpd) { f.rc["precheck-node"] = 10 }, "plain", 1},

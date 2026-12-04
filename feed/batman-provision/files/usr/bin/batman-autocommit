@@ -357,12 +357,39 @@ if [ -f "$RUNDIR/batman-fw-override" ]; then
 	exit 0
 fi
 
+# #255 SL-7 (docs/design/255-sl7-slots.md §4.1, §4.2 rule 3): a boot that is ALREADY the committed default. Wait for
+# this boot's settled verdict (S11 / S89 may settle after S99; bounded by SL7_WAIT), then `batman-slot boot-tidy` (clear
+# the try-other marker once healthy, disable an other slot below the version floor) and, only when the committed slot
+# cannot use R because it is too new for this image or unreadable by it (f5 too-new / broken), `batman-slot
+# tryboot-other` (boot the other slot once). batman-slot re-checks everything itself. A dry run does neither.
+SL7_WAIT=${SL7_WAIT:-120}
+sl7_committed_boot(){
+	[ "$DRY" = 1 ] && return 0
+	sl7_b=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); sl7_v=""; sl7_t=0
+	while :; do
+		if [ "$(head -n 1 "$RUNDIR/converged" 2>/dev/null)" = "$sl7_b" ]; then
+			# shellcheck disable=SC2046
+			set -- $(head -n 1 "$RUNDIR/verdict" 2>/dev/null)
+			[ "${1:-}" = v1 ] && [ "${2:-}" = "$sl7_b" ] && [ -n "${3:-}" ] && { sl7_v="$3${4:+ $4}"; break; }
+		fi
+		[ "$sl7_t" -ge "$SL7_WAIT" ] && { log "sl7: no settled verdict after ${SL7_WAIT}s — boot-tidy / try-other skipped this boot"; return 0; }
+		sleep 1; sl7_t=$((sl7_t + 1))
+	done
+	batman-slot boot-tidy >/dev/null 2>&1 || log "sl7: batman-slot boot-tidy rc $?"
+	case "$sl7_v" in
+		"f5 too-new"|"f5 broken")
+			log "sl7: this committed slot cannot use R ($sl7_v) — asking batman-slot to try the other slot once"
+			batman-slot tryboot-other >/dev/null 2>&1 || log "sl7: batman-slot tryboot-other refused (rc $?)" ;;
+	esac
+	return 0
+}
+
 # 1) trial? batman-slot owns the authoritative autoboot parse (is-trial: 0=trial, 1=committed, 2=unknown)
 UNKNOWN=0
 if [ "$DRY" = 1 ] && [ "${AUTOCOMMIT_FORCE_TRIAL:-0}" = 1 ]; then rc=0; else batman-slot is-trial; rc=$?; fi
 case $rc in
 	0) : ;;
-	1) log "running slot is already the committed default — nothing to do"; exit 0 ;;
+	1) log "running slot is already the committed default — nothing to commit"; sl7_committed_boot; exit 0 ;;
 	*) if dt_tryboot; then
 		# R4: never commit what cannot be read, but do revert it (a reboot here always lands on [all])
 		UNKNOWN=1; log "cannot determine the slot commit state on a TRYBOOT boot — will not commit; the watchdog reverts at the deadline"
@@ -455,6 +482,22 @@ if [ -n "$pr" ]; then
 			else NEED_MESH=1; [ -n "$a" ] || log "member: no usable ota-armed.mesh — neighbours required (fail-closed)"; fi ;;
 		*) : ;;   # legacy / claimed with a live key / unknown: today's rule
 	esac
+fi
+if [ -z "$pr" ] && [ "$NEED_MESH" = 1 ] && { [ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ]; }; then
+	# #255 SL-7 §4.6 (owner 2026-12-04): a #255 helper writes no prov-state, so the member rule above was never reached and
+	# every node that had been in a mesh needed neighbours in a trial — an update armed while it was alone was reverted.
+	# #255 SL-7 §4.6: the member rule below as a function, for a #255 image (its helper writes no prov-state). ota-armed.mesh
+	# (the arm record) is adopted only when it names the arm boot (the second-to-last boot-reasons line) and this slot.
+	# radio = the node was not in the mesh when the trial was armed -> the radio must come up, no neighbours; anything else
+	# -> neighbours required (fail-closed). Sets NEED_MESH and RADIO_REQ.
+	armed_mode_rule(){
+		RADIO_REQ=1
+		a=$(cat "$ST/ota-armed.mesh" 2>/dev/null); ab=$(tail -n 2 /opt/batdata/log/boot-reasons.log 2>/dev/null | head -n 1 | sed -n 's/.* boot_id=\([0-9a-f]*\).*/\1/p')
+		if [ "$(echo "$a" | wc -w)" = 3 ] && [ "$(echo "$a" | cut -d' ' -f1)" = "$ab" ] && [ "$(echo "$a" | cut -d' ' -f2)" = "$SLOT" ] && [ "$(echo "$a" | cut -d' ' -f3)" = radio ]; then
+			NEED_MESH=0; log "$1: armed in radio-only mode (not joined when armed) — the radio must come up, no neighbours required"
+		else NEED_MESH=1; [ -n "$a" ] || log "$1: no usable ota-armed.mesh — neighbours required (fail-closed)"; fi
+	}
+	armed_mode_rule "#255 (no prov-state)"
 fi
 log "mesh join required: $NEED_MESH (prov=${PROV_V:-none} mesh_expect=${PROV_ME:--} radio_required=$RADIO_REQ)"
 otalog_k AC START slot=$SLOT is_trial_rc=$rc revert=$REVERT unknown=$UNKNOWN deadline=$DEADLINE need_mesh=$NEED_MESH dt_tryboot="$(dt_tryboot && echo 1 || echo 0)"

@@ -36,6 +36,7 @@ type fakeUpd struct{ checks int }
 
 func (f *fakeUpd) Trust() release.Trust                        { return release.Trust{} }
 func (f *fakeUpd) Build() (string, string)                     { return "1.5.14-wsl.36", "ekh-bcm2711" }
+func (f *fakeUpd) Floor() (string, error)                      { return "1.5.0", nil } // #255 SL-7: the version floor
 func (f *fakeUpd) MemAvailable() (uint64, bool)                { return 1 << 30, true }
 func (f *fakeUpd) Uptime() int                                 { return 100 }
 func (f *fakeUpd) BootID() string                              { return "11111111-2222-3333-4444-555555555555" }

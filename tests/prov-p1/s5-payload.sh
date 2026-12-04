@@ -14,6 +14,7 @@ ck() { n=$((n + 1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1
 V=1.5.14-wsl.26+abcdef1.fw0123456
 mkdir -p $T/root/etc $T/boot/overlays
 echo "BATMAN_VERSION=$V" > $T/root/etc/batman-build
+mkdir -p $T/root/usr/share/batman; echo 1.5.0 > $T/root/usr/share/batman/release-min-version   # #255 SL-7: a stamped rootfs carries its floor
 echo "DISTRIB_TARGET='bcm27xx/bcm2711'" > $T/root/etc/openwrt_release
 for f in kernel8.img start4.elf fixup4.dat bcm2711-rpi-4-b.dtb config.txt cmdline.txt; do echo "$f" > $T/boot/$f; done
 echo ovl > $T/boot/overlays/vc4-kms-v3d.dtbo

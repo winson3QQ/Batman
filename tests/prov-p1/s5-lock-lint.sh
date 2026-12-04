@@ -72,14 +72,11 @@ feed/batman-provision/files/usr/sbin/batman-slot :: power_ok :: if [ -r "$RUNDIR
 feed/batman-provision/files/usr/sbin/batman-slot :: cmd_write :: exec 3<&-
 # THE detached start while the lock is held: env (an external program) runs with fd 9 closed — run by s5-lock-release.sh
 feed/batman-provision/files/usr/sbin/batman-slot :: addr_defer_release :: env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin setsid /etc/init.d/openmanetd start </dev/null >/dev/null 2>&1 9>&- &
-# file tests on an init.d path in the mounted other slot, starts nothing
-feed/batman-provision/files/usr/sbin/batman-slot :: rollback_lock_gate :: k=0; [ -f "$m/etc/init.d/batman-prov-lock" ] && [ -e "$m/etc/rc.d/S13batman-prov-lock" ] && k=1
 # cmd_reboot's 240 s safety net: cmd_reboot never takes the lock (checked below), so there is no fd 9 to inherit
 feed/batman-provision/files/usr/sbin/batman-slot :: cmd_reboot :: setsid sh -c "sleep 240; exec /usr/sbin/batman-reboot $n" </dev/null >/dev/null 2>&1 &
-# prov-lock.sh (sourced in a subshell by the rollback gate): procd queries + a dropbear reload, foreground
-feed/batman-provision/files/usr/lib/batman/prov-lock.sh :: prov_apply_lock :: if ! _pl_o=$(ubus -t 5 call service list '{"name":"dropbear"}' 2>/dev/null); then
-feed/batman-provision/files/usr/lib/batman/prov-lock.sh :: prov_apply_lock :: "${PROV_DROPBEAR_INIT:-/etc/init.d/dropbear}" reload >/dev/null 2>&1
-feed/batman-provision/files/usr/lib/batman/prov-lock.sh :: prov_apply_lock :: _pl_c=$(ubus -t 5 call service list '{"name":"dropbear"}' 2>/dev/null | jsonfilter -e '@.dropbear.instances[*].command' 2>/dev/null)
+# #255 SL-7: a file test on an init.d path (is this a #255 image), starts nothing. (The prov-lock.sh lines were
+# listed while rollback_lock_gate sourced it; SL-7 removed that gate, so batman-slot no longer sources prov-lock.sh.)
+feed/batman-provision/files/usr/sbin/batman-slot :: image255 :: image255() { [ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ]; }
 # bootfacts.sh: arithmetic `&` (bit masks)
 feed/batman-provision/files/usr/lib/batman/bootfacts.sh :: bf_preq :: v=$(( 0x$h & 0x555 ))
 feed/batman-provision/files/usr/lib/batman/bootfacts.sh :: bf_preq :: echo $(( (v & 1) | ((v >> 1) & 2) | ((v >> 2) & 4) | ((v >> 3) & 8) | ((v >> 4) & 16) | ((v >> 5) & 32) ))
