@@ -78,6 +78,7 @@ idem-type = "owner/remove" / "settings/set" / "network/join" / "network/update" 
 ; secret-carrying types above); a lost response ends the session (254-p3-impl §3.8.1, §5.2).
 whole-request = (
     2 => "info",            3 => info-req
+ // 2 => "id/prove",        3 => id-prove-req
  // 2 => "claim/begin",     3 => claim-begin-req
  // 2 => "claim/finish",    3 => claim-finish-req
  // 2 => "claim/replay",    3 => claim-replay-req
@@ -181,6 +182,7 @@ msg-type = "info" / "claim/begin" / "claim/finish" / "auth/owner"
          / "bulk/open" / "bulk/close" / "reset"
          / "claim/replay" / "op/nonce" / "ssh_keys/set" / "root_password/reset"
          / "silence/enter" / "silence/exit" / "network/switch" / "maint/enter" / "maint/exit"
+         / "id/prove"
 
 ; Message bodies accept (and ignore) unknown integer keys: "* uint => any".
 empty = { * uint => any }
@@ -433,6 +435,28 @@ node-cert = {
   6 => es256-sig,            ; sig_ecdh
   7 => bytes9,               ; sn (608B serial; must match the DAC certificate)
 }
+
+; #255 (docs/design/255-608b-impl.md §3): node_cert v2. Two forms and nothing else; a verifier tells them apart by
+; the key set, never by a version the node states. boot_id (3) and sig_static (5) are gone: the proof that the node
+; holds its identity key is made per connection (id/prove below). The 7-key node-cert above is v1.
+node-cert-v2 = node-cert-file / node-cert-chip
+node-cert-file = {
+  1 => [ der-cert ],         ; the self-signed "dev:" certificate
+  2 => x25519-pub,           ; s_node_pub
+  4 => p256-pub,             ; ecdh_pub
+  6 => es256-sig,            ; sig_ecdh, by the certificate's key
+  7 => bytes9,               ; sn = the node id
+}
+node-cert-chip = {
+  1 => [ der-cert ],         ; issued by the root; its one extension carries the slot 0 / slot 2 keys and the chip serial
+  2 => x25519-pub,           ; s_node_pub
+  7 => bytes9,               ; sn = the node id = SHA-256(the certificate's subject key, 65 B)[:9] — NOT the chip serial
+}
+; id/prove: the first request after msg2, any role, once per connection. The signature is over
+; "batman-node-session-v1" || h (the handshake hash), low-s, by the certificate's key (file form) or by the slot 0
+; key named in the certificate's extension (chip form).
+id-prove-req  = empty
+id-prove-resp = { 1 => es256-sig, * uint => any }
 
 ; ------------------------------------------------------------------ signed objects (§7)
 ; Each is the PAYLOAD of a sign1<> (above); external_aad = the object's label (§3.6).

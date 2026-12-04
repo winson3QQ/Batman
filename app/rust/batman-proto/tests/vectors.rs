@@ -45,6 +45,7 @@ const COVERAGE: &[(&str, &str)] = &[
     ("network_update", "tested (network_update_body_*: updflow::body rebuilds body_v2 byte for byte from its three objects; the app's cose verifies them as version 2 after cose.net_config; cose::decrypt opens v2's secrets to sae_v2 / net_root_v2; stale_body_v2's version-1 secrets are refused by the app's pre-send filter MNet::secrets_for and do not open as version 2)"),
     ("sas", "tested (tests/member.rs M1)"),
     ("adv_id", "tested"),
+    ("v2", "pending: #255 node_cert v2 and id/prove (nodecert.rs and the three handshake flows change in the protocol-switch round; until then the app refuses both v2 forms)"),
 ];
 
 #[test]
