@@ -58,7 +58,8 @@ my %do = (
 	'helper-clientchal' => sub {
 		ed($NODE,
 			sub { s{(func \(n \*Node\) claimCheck\(rec \*provstore\.Record, a cbor\.Map\) \(ownerPub, encPub \[\]byte, e \*Error\) \{\n\tif e := onlyKeys\(a, 1, 2, 3, 4, 5)\)}{$1, 6)} },
-			sub { s~\tif !n\.KS\.CheckMac\(proto\.ClientChal\(nn, h, n\.KS\.Cert\(\), ownerPub\), resp\) \{~\tchal := proto.ClientChal(nn, h, n.KS.Cert(), ownerPub)\n\tif c, ok := a.Get(6); ok {\n\t\tif b, ok := c.([]byte); ok {\n\t\t\tchal = b\n\t\t\tn.Log("$w: the client's ClientChal adopted (mutant)")\n\t\t}\n\t}\n\tif !n.KS.CheckMac(chal, resp) {~ });
+			# since #255 chip backend slice 2 CheckMac returns (bool, error): the line is `ok, kerr := n.KS.CheckMac(...)`
+			sub { s~\tok, kerr := n\.KS\.CheckMac\(proto\.ClientChal\(nn, h, n\.KS\.Cert\(\), ownerPub\), resp\)\n~\tchal := proto.ClientChal(nn, h, n.KS.Cert(), ownerPub)\n\tif c, ok := a.Get(6); ok {\n\t\tif b, ok := c.([]byte); ok {\n\t\t\tchal = b\n\t\t\tn.Log("$w: the client's ClientChal adopted (mutant)")\n\t\t}\n\t}\n\tok, kerr := n.KS.CheckMac(chal, resp)\n~ });
 	},
 	'helper-flap' => sub {
 		# inserted BEFORE the "serving" log line: the line after it is srv.Serve on main and srv.ServeConns since P2, so
