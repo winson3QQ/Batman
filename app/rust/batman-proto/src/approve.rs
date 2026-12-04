@@ -517,12 +517,15 @@ pub fn import(hex: &str, pend: (u64, &[u8]), expected_pend_gen: u64, mnet: Optio
     let net_root: [u8; 32] = arr(&v, 2, "net_root")?;
     // the own node's entry: from the request (its node_cert, owner keys, name), joining, unless carried
     let jr = netrec::sign1_payload(&p.joinreq).map_err(|_| Error::Invalid("pending request"))?;
+    // the node's ECDH key comes out of the VERIFIED node_cert: a chip-form one has no key 4, its key is in the
+    // certificate (#255 impl §3.2)
     let nc = jr.get(2).ok_or(Error::Invalid("pending request"))?;
+    let node = nodecert::verify_offline(&cbor::encode(nc)).map_err(Error::NodeCert)?;
     let me = match bound.carry {
         Some(m) => m,
         None => Member {
             dac_pub_hash: p.dac_hash,
-            ecdh_pub: arr(nc, 4, "ecdh_pub")?,
+            ecdh_pub: node.ecdh_pub,
             name: jr.get(6).and_then(Value::as_text).unwrap_or_default().to_string(),
             owner_pub: arr(&jr, 3, "owner_pub")?,
             owner_enc_pub: arr(&jr, 4, "owner_enc_pub")?,

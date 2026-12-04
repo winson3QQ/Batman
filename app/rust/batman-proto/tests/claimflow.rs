@@ -1,5 +1,6 @@
 //! claimflow: a whole claim attempt against a fake dev node (snow NX responder with the vector node static key, a
-//! node_cert signed by the dev DAC fixture) that checks claim/begin and the CheckMac response as the node does.
+//! v2 node_cert in the file form, or the chip form with `chip`) that answers id/prove and checks claim/begin and the
+//! CheckMac response as the node does (#255: docs/design/255-proto-v2-trace.md P30-P37).
 
 #![cfg_attr(not(feature = "dev-trust"), allow(unused_imports, dead_code))]
 use batman_proto::cbor::{self, Value as V};
@@ -9,9 +10,11 @@ use batman_proto::flow::ClaimFinish;
 use batman_proto::{claim, frame, nodecert, noise};
 use serde_json::Value as J;
 use std::path::PathBuf;
+#[path = "support/v2node.rs"]
+mod v2node;
+use v2node::Prove;
 
 const FL: usize = 244;
-const DEV_NODE_PRIV: &str = "1018ee07c7a494aa6b01e3afc3da234d5f664656dddcbd5f1022c0686f571769";
 
 fn vectors() -> J {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/vectors/219-protocol/vectors.json");
@@ -24,29 +27,8 @@ fn m(pairs: Vec<(u64, V)>) -> V {
     V::Map(pairs.into_iter().map(|(k, v)| (V::Uint(k), v)).collect())
 }
 
-/// node_cert as a P2 bench node sends it (file keystore, self-signed dev: DAC)
 fn dev_node_cert(v: &J) -> Vec<u8> {
-    use p256::ecdsa::signature::Signer;
-    let sk = p256::ecdsa::SigningKey::from_slice(&hex::decode(DEV_NODE_PRIV).unwrap()).unwrap();
-    let s_node = h(&v["keys"]["s_node_pub"]);
-    let boot_id = vec![7u8; 16];
-    let ecdh_pub = h(&v["keys"]["node_ecdh_pub"]);
-    let mut msg = nodecert::LABEL_STATIC.to_vec();
-    msg.extend(&s_node);
-    msg.extend(&boot_id);
-    let sig_static: p256::ecdsa::Signature = sk.sign(&msg);
-    let mut msg = nodecert::LABEL_ECDH.to_vec();
-    msg.extend(&ecdh_pub);
-    let sig_ecdh: p256::ecdsa::Signature = sk.sign(&msg);
-    cbor::encode(&m(vec![
-        (1, V::Array(vec![V::Bytes(h(&v["identity_file"]["dev_cert_der"]))])),
-        (2, V::Bytes(s_node)),
-        (3, V::Bytes(boot_id)),
-        (4, V::Bytes(ecdh_pub)),
-        (5, V::Bytes(sig_static.to_bytes().to_vec())),
-        (6, V::Bytes(sig_ecdh.to_bytes().to_vec())),
-        (7, V::Bytes(h(&v["identity_file"]["sn"]))),
-    ]))
+    v2node::file_node_cert(v, h(&v["keys"]["s_node_pub"]))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -68,6 +50,9 @@ struct Node {
     k: [u8; 32],
     owner_pub: Vec<u8>,
     got: Vec<String>,
+    /// a chip node: the chip-form node_cert, CheckMac over the chip's own serial
+    chip: bool,
+    prove: Prove,
 }
 
 impl Node {
@@ -87,7 +72,7 @@ impl Node {
             .build_responder()
             .unwrap();
         let k: [u8; 32] = h(&v["keys"]["claim_secret"]).try_into().unwrap();
-        Node { v, hs: Some(hs), t: None, hh: [0; 32], rx: frame::Reassembler::new(FL, 8192), nonce: [0x4e; 32], begin_code: None, finish: Finish::Check, k, owner_pub: vec![], got: vec![] }
+        Node { v, hs: Some(hs), t: None, hh: [0; 32], rx: frame::Reassembler::new(FL, 8192), nonce: [0x4e; 32], begin_code: None, finish: Finish::Check, k, owner_pub: vec![], got: vec![], chip: false, prove: Prove::File }
     }
 
     /// frames in -> frames out (empty when the message is not complete)
@@ -100,7 +85,8 @@ impl Node {
         let mut buf = vec![0u8; 65535];
         if let Some(mut hs) = self.hs.take() {
             hs.read_message(&msg, &mut buf).unwrap();
-            let n = hs.write_message(&dev_node_cert(&self.v), &mut buf).unwrap();
+            let nc = if self.chip { v2node::chip_node_cert(&self.v, h(&self.v["keys"]["s_node_pub"])) } else { dev_node_cert(&self.v) };
+            let n = hs.write_message(&nc, &mut buf).unwrap();
             let out = frame::split(&buf[..n], FL).unwrap();
             self.hh = hs.get_handshake_hash().try_into().unwrap();
             self.t = Some(hs.into_transport_mode().unwrap());
@@ -116,6 +102,10 @@ impl Node {
         self.got.push(verb.clone());
         let err = |c: u64| m(vec![(1, V::Uint(id)), (4, V::Uint(c)), (5, m(vec![]))]);
         let reply = match verb.as_str() {
+            "id/prove" => match v2node::prove_answer(self.prove, self.chip, &self.hh) {
+                Ok(b) => m(vec![(1, V::Uint(id)), (3, b), (4, V::Uint(0))]),
+                Err(c) => err(c),
+            },
             "claim/begin" => {
                 self.owner_pub = body.get(1).and_then(|x| x.as_bytes()).unwrap().to_vec();
                 assert_eq!(self.owner_pub.len(), 65);
@@ -127,8 +117,14 @@ impl Node {
             "claim/finish" => match self.finish {
                 Finish::Code(c) => err(c),
                 Finish::Check => {
-                    let sn: [u8; 9] = h(&self.v["identity_file"]["sn"]).try_into().unwrap();
-                    let want = claim::response(&self.k, &self.nonce, &self.hh, &h(&self.v["identity_file"]["dev_cert_der"]), &self.owner_pub.clone().try_into().unwrap(), &sn);
+                    // the node's CheckMac: the file helper uses its sn, the chip its own serial (never the node id)
+                    let (sn, der) = if self.chip {
+                        (h(&self.v["v2"]["chip"]["chip_sn"]), h(&self.v["v2"]["chip"]["cert_der"]))
+                    } else {
+                        (h(&self.v["identity_file"]["sn"]), h(&self.v["identity_file"]["dev_cert_der"]))
+                    };
+                    let sn: [u8; 9] = sn.try_into().unwrap();
+                    let want = claim::response(&self.k, &self.nonce, &self.hh, &der, &self.owner_pub.clone().try_into().unwrap(), &sn);
                     let got = body.get(1).and_then(|x| x.as_bytes()).unwrap();
                     if got == want {
                         m(vec![(1, V::Uint(id)), (3, m(vec![(1, V::Bytes(vec![1; 32])), (2, V::Bytes(vec![2; 32])), (3, V::Text("pw".into()))])), (4, V::Uint(0))])
@@ -174,9 +170,10 @@ fn run(node: &mut Node, inp: Input, persist: bool) -> (End, bool, Vec<String>) {
                 next.expect("an action after the node's reply")
             }
             Action::PersistPending(p) => {
-                assert_eq!(node.got.last().map(String::as_str), Some("msg1"), "nothing sent before the pending is on disk");
+                assert_eq!(node.got.last().map(String::as_str), Some("id/prove"), "only id/prove is sent before the pending is on disk");
                 assert_eq!(p.k, want_k, "the pending keeps the QR's K");
-                assert_eq!(p.ecdh_pub.to_vec(), h(&node.v["keys"]["node_ecdh_pub"]), "the sig_ecdh-verified key");
+                let want_ecdh = if node.chip { h(&node.v["v2"]["chip"]["ecdh_pub"]) } else { h(&node.v["keys"]["node_ecdh_pub"]) };
+                assert_eq!(p.ecdh_pub.to_vec(), want_ecdh, "the verified ECDH key (file: sig_ecdh; chip: from the certificate)");
                 persisted = true;
                 if !persist {
                     return (End::Broken("not persisted".into()), true, node.got.clone());
@@ -202,7 +199,7 @@ fn claim_succeeds_and_the_node_accepts_our_checkmac() {
     let mut n = Node::new(v.clone(), &did(&v));
     let (e, persisted, got) = run(&mut n, input(&v, &did(&v), k(&v)), true);
     assert!(persisted);
-    assert_eq!(got, ["msg1", "claim/begin", "claim/finish"]);
+    assert_eq!(got, ["msg1", "id/prove", "claim/begin", "claim/finish"]);
     match e {
         End::Finished(ClaimFinish::Claimed(c)) => assert_eq!(c.root_password, "pw"),
         e => panic!("{e:?}"),
@@ -229,7 +226,7 @@ fn nothing_is_sent_until_the_pending_is_persisted() {
     let mut n = Node::new(v.clone(), &did(&v));
     let (_, persisted, got) = run(&mut n, input(&v, &did(&v), k(&v)), false);
     assert!(persisted);
-    assert_eq!(got, ["msg1"]);
+    assert_eq!(got, ["msg1", "id/prove"]);
 }
 
 #[cfg(feature = "dev-trust")]
@@ -262,7 +259,7 @@ fn begin_refused_and_finish_codes() {
     n.begin_code = Some(7);
     let (e, _, got) = run(&mut n, input(&v, &did(&v), k(&v)), true);
     assert!(matches!(e, End::BeginRefused(Outcome::Err { code: 7, .. })));
-    assert_eq!(got, ["msg1", "claim/begin"], "no finish after a refused begin");
+    assert_eq!(got, ["msg1", "id/prove", "claim/begin"], "no finish after a refused begin");
     for (code, want) in [(13, ClaimFinish::Committed), (3, ClaimFinish::BeginAgain), (7, ClaimFinish::Unknown)] {
         let mut n = Node::new(v.clone(), &did(&v));
         n.finish = Finish::Code(code);
@@ -286,4 +283,75 @@ fn a_node_with_another_static_key_is_refused_before_anything_is_sent() {
     assert_eq!(e, End::CertRejected(nodecert::Error::StaticMismatch));
     assert!(!persisted, "nothing persisted for a node whose static key the node_cert does not name");
     assert_eq!(got, ["msg1"], "nothing sent after msg1");
+}
+
+// ---- #255 protocol v2: id/prove and the chip form (trace P31-P37) ---------------------------------------------------
+
+fn chip_did(v: &J) -> String {
+    v["v2"]["chip"]["device_id"].as_str().unwrap().to_string()
+}
+fn chip_node(v: &J) -> Node {
+    let mut n = Node::new(v.clone(), &chip_did(v));
+    n.chip = true;
+    n.prove = Prove::Chip;
+    n
+}
+
+/// P31 / P32 / P33 / P35: whatever is wrong with the proof, the attempt ends before anything is stored and before
+/// claim/begin. Negative control (mutant, never committed): on_proof without check_proof_answer -> every case here
+/// persists and sends claim/begin.
+#[cfg(feature = "dev-trust")]
+#[test]
+fn a_bad_proof_ends_the_claim_before_anything_is_stored() {
+    let v = vectors();
+    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Refuse(1), Prove::ExtraKey, Prove::Short] {
+        let mut n = Node::new(v.clone(), &did(&v));
+        n.prove = p;
+        let (e, persisted, got) = run(&mut n, input(&v, &did(&v), k(&v)), true);
+        assert!(matches!(e, End::CertRejected(nodecert::Error::Proof(_))), "{p:?}: {e:?}");
+        assert!(!persisted, "{p:?}: nothing is stored for a node that did not prove its key");
+        assert_eq!(got, ["msg1", "id/prove"], "{p:?}: nothing after id/prove");
+    }
+}
+
+/// P21 / P36: a chip node is claimed; the node accepts our CheckMac, which is over the CHIP's serial (the node id is
+/// another value), and the pending keeps the slot 2 key. Negative control: `sn = v.claim_sn` replaced by the node id
+/// (key 7) -> the fake node answers 9 (TryReplay).
+#[cfg(feature = "dev-trust")]
+#[test]
+fn a_chip_node_is_claimed_with_the_chip_serial() {
+    let v = vectors();
+    assert_ne!(v["v2"]["chip"]["chip_sn"], v["v2"]["chip"]["device_id"]);
+    let mut n = chip_node(&v);
+    let (e, persisted, got) = run(&mut n, input(&v, &chip_did(&v), k(&v)), true);
+    assert!(persisted);
+    assert_eq!(got, ["msg1", "id/prove", "claim/begin", "claim/finish"]);
+    assert!(matches!(e, End::Finished(ClaimFinish::Claimed(_))), "{e:?}");
+}
+
+/// P34: the chip's proof is by the session key (slot 0). One made by the identity key (slot 1, the certificate's
+/// subject key), by the file key, or relayed from another connection is refused.
+#[cfg(feature = "dev-trust")]
+#[test]
+fn a_chip_proof_by_another_key_is_refused() {
+    let v = vectors();
+    for p in [Prove::ChipIdentityKey, Prove::File, Prove::OtherH, Prove::HighS] {
+        let mut n = chip_node(&v);
+        n.prove = p;
+        let (e, persisted, got) = run(&mut n, input(&v, &chip_did(&v), k(&v)), true);
+        assert!(matches!(e, End::CertRejected(nodecert::Error::Proof(_))), "{p:?}: {e:?}");
+        assert!(!persisted && got == ["msg1", "id/prove"], "{p:?}");
+    }
+}
+
+/// P24: a field build refuses a chip node too, before id/prove.
+#[cfg(not(feature = "dev-trust"))]
+#[test]
+fn field_build_refuses_a_chip_node_before_writing_anything() {
+    let v = vectors();
+    let mut n = chip_node(&v);
+    let (e, persisted, got) = run(&mut n, input(&v, &chip_did(&v), k(&v)), true);
+    assert_eq!(e, End::CertRejected(nodecert::Error::Untrusted));
+    assert!(!persisted);
+    assert_eq!(got, ["msg1"]);
 }

@@ -1,7 +1,8 @@
 //! One recovery attempt with a claim-pending record (design §5.2 step 2), sans-IO. Two private-key operations happen
 //! on the platform (Keystore) and are asked for as actions; their results are fed back:
 //!   Ecdh{peer = pending.ecdh_pub (sig_ecdh-verified at claim)} -> z -> psk_replay = HKDF(z, device_id) ->
-//!   NXpsk0 msg1 -> msg2: node_cert with the DAC pinned in the pending -> claim/begin {1: owner_pub} -> nonce ->
+//!   NXpsk0 msg1 -> msg2: node_cert with the DAC pinned in the pending -> id/prove (the node signs this connection's
+//!   h with the key the certificate gives, #255 impl §3.2; nothing else is asked before it verified) -> claim/begin {1: owner_pub} -> nonce ->
 //!   op/nonce -> nonce_helper -> CheckMac response over THIS session's nonce and h ->
 //!   Sign{owner-op input "batman-owner-op-v1" ‖ h ‖ nonce_helper ‖ "claim/replay" ‖ args_hash({1: response})} ->
 //!   claim/replay {1: response, 31: {1: "claim/replay", 2: sig}} -> flow::claim_replay.
@@ -39,6 +40,7 @@ pub enum Action {
 enum State {
     Ecdh,
     Hello { ini: noise::Initiator, rx: Reassembler },
+    Prove { conn: Conn, v: nodecert::Verified },
     Begin { conn: Conn, sn: [u8; 9] },
     OpNonce { conn: Conn, sn: [u8; 9], nonce: [u8; 32] },
     Sign { conn: Conn, body: Value },
@@ -137,6 +139,10 @@ impl Replay {
                 Ok(Some(m2)) => self.on_msg2(ini, &m2),
                 Err(e) => self.end(End::Broken(format!("{e:?}"))),
             },
+            State::Prove { conn, v } => {
+                let keep = v.clone();
+                self.step(conn, f, move |c| State::Prove { conn: c, v: keep }, move |s, c, o| s.on_proof(c, &v, &o))
+            }
             State::Begin { conn, sn } => self.step(conn, f, move |c| State::Begin { conn: c, sn }, move |s, c, o| s.on_begin(c, sn, o)),
             State::OpNonce { conn, sn, nonce } => {
                 self.step(conn, f, move |c| State::OpNonce { conn: c, sn, nonce }, move |s, c, o| s.on_op_nonce(c, sn, nonce, o))
@@ -178,8 +184,15 @@ impl Replay {
             Err(e) => return self.end(End::CertRejected(e)),
         };
         let conn = Conn::new(s, self.frame_limit);
+        self.send(conn, nodecert::PROVE, Value::Map(vec![]), move |c| State::Prove { conn: c, v })
+    }
+
+    fn on_proof(&mut self, conn: Conn, v: &nodecert::Verified, o: &Outcome) -> Option<Action> {
+        if let Err(e) = nodecert::check_proof_answer(v, &conn.h(), o) {
+            return self.end(End::CertRejected(e));
+        }
         let body = Value::Map(vec![(Value::Uint(1), Value::Bytes(self.p.owner_pub.to_vec()))]);
-        let sn = v.sn;
+        let sn = v.claim_sn;
         self.send(conn, "claim/begin", body, move |c| State::Begin { conn: c, sn })
     }
 

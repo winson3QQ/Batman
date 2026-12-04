@@ -2,10 +2,12 @@
 //! feeds every received frame back, persists the claim-pending record when asked, and runs the timers (handshake 10 s,
 //! idle 30 s, 55 s from begin to finish). No long-term private key is needed here: sig_enc (the owner key over
 //! "batman-owner-enc-v1" || owner_enc_pub) is fixed per install, signed once by the platform, and passed in.
-//!   msg1 -> msg2: verify node_cert (device_id == the QR's, the build's policy, sig_static over rs, sig_ecdh) ->
+//!   msg1 -> msg2: verify node_cert (device_id == the QR's, the build's policy, its form's checks) -> id/prove: the
+//!   node signs this connection's h with the key the certificate gives (#255 impl §3.2) ->
 //!   PersistPending (the caller fsyncs it, then calls `pending_persisted`) -> claim/begin {1: owner_pub} -> nonce ->
 //!   CheckMac response over this session's h -> claim/finish {1: response, 2: owner_enc_pub, 3: sig_enc} -> the reply's
-//!   meaning (flow::claim_finish). Nothing is sent before the pending record is on disk.
+//!   meaning (flow::claim_finish). Nothing but id/prove is sent before the pending record is on disk, and nothing is
+//!   stored before the proof passed.
 
 use crate::cbor::Value;
 use crate::conn::{self, Conn};
@@ -74,6 +76,8 @@ pub enum Action {
 
 enum State {
     Hello { ini: noise::Initiator, rx: Reassembler },
+    /// id/prove is out: nothing is kept and nothing else is asked until its answer verified
+    Prove { conn: Conn, v: nodecert::Verified, cert: Vec<u8> },
     Persist { conn: Conn, pending: Pending, sn: [u8; 9] },
     Begin { conn: Conn, pending: Pending, sn: [u8; 9] },
     Finish { conn: Conn },
@@ -137,6 +141,14 @@ impl Claim {
                 Ok(Some(m2)) => self.on_msg2(ini, &m2),
                 Err(e) => self.end(End::Broken(format!("{e:?}"))),
             },
+            State::Prove { mut conn, v, cert } => match conn.on_frame(f) {
+                Ok(None) => {
+                    self.st = State::Prove { conn, v, cert };
+                    None
+                }
+                Ok(Some(o)) => self.on_proof(conn, v, cert, &o),
+                Err(e) => self.end(End::Broken(format!("{e:?}"))),
+            },
             State::Begin { mut conn, pending, sn } => match conn.on_frame(f) {
                 Ok(None) => {
                     self.st = State::Begin { conn, pending, sn };
@@ -169,7 +181,21 @@ impl Claim {
             Ok(v) => v,
             Err(e) => return self.end(End::CertRejected(e)),
         };
-        let sn = v.sn;
+        let mut conn = Conn::new(s, self.input.frame_limit);
+        match conn.request(nodecert::PROVE, Value::Map(vec![])) {
+            Ok((_, f)) => {
+                self.st = State::Prove { conn, v, cert };
+                Some(Action::Write(f))
+            }
+            Err(e) => self.end(End::Broken(format!("{e:?}"))),
+        }
+    }
+
+    fn on_proof(&mut self, conn: Conn, v: nodecert::Verified, cert: Vec<u8>, o: &Outcome) -> Option<Action> {
+        if let Err(e) = nodecert::check_proof_answer(&v, &conn.h(), o) {
+            return self.end(End::CertRejected(e));
+        }
+        let sn = v.claim_sn;
         let pending = Pending {
             device_id: v.device_id,
             k: self.input.k,
@@ -179,7 +205,6 @@ impl Claim {
             owner_pub: self.input.owner_pub,
             owner_enc_pub: self.input.owner_enc_pub,
         };
-        let conn = Conn::new(s, self.input.frame_limit);
         self.st = State::Persist { conn, pending: pending.clone(), sn };
         Some(Action::PersistPending(pending))
     }

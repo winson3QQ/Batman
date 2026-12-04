@@ -1,6 +1,7 @@
 //! Owner login to one of this phone's nodes (design §5.3), sans-IO:
 //!   psk_owner = HKDF(owner_tag_key, device_id) -> NXpsk0 (empty hint) -> msg2: node_cert with the DAC pinned in the
-//!   node record (another DAC -> disconnect and warn) -> Sign{"batman-owner-auth-v1" ‖ h ‖ owner_key_id} on the
+//!   node record (another DAC -> disconnect and warn) -> id/prove: the node signs this connection's h with the key
+//!   the certificate gives (#255 impl §3.2; nothing else is asked before it verified) -> Sign{"batman-owner-auth-v1" ‖ h ‖ owner_key_id} on the
 //!   platform -> auth/owner {1: owner_key_id, 2: sig} -> {} (P2 sends an empty body, facts §7) -> the connection, now
 //!   an owner session, is handed back with `into_conn` for info / op/nonce / network/join.
 //! A msg2 that does not decrypt means "not this node, or its PSK set not reloaded yet" (§5.3: right after a claim the
@@ -40,6 +41,7 @@ pub enum Action {
 
 enum State {
     Hello { ini: noise::Initiator, rx: Reassembler },
+    Prove { conn: Conn, v: nodecert::Verified, cert: Vec<u8> },
     Sign { conn: Conn },
     Auth { conn: Conn },
     LoggedIn { conn: Conn },
@@ -82,12 +84,13 @@ impl Login {
     }
 
     /// The owner session after `End::LoggedIn`.
-    /// The node_cert verified in this handshake (pinned DAC, sig_ecdh): its dac_pub / ecdh_pub. None before msg2.
+    /// The node_cert verified in this handshake (pinned certificate, id/prove passed): its dac_pub / ecdh_pub / chip.
+    /// None until the proof verified.
     pub fn verified(&self) -> Option<&nodecert::Verified> {
         self.verified.as_ref()
     }
 
-    /// The raw node_cert of this handshake; None unless it verified against the pinned DAC.
+    /// The raw node_cert of this handshake; None unless it verified against the pinned DAC and id/prove passed.
     pub fn node_cert_raw(&self) -> Option<&[u8]> {
         self.node_cert_raw.as_deref()
     }
@@ -136,6 +139,24 @@ impl Login {
                 Ok(Some(m2)) => self.on_msg2(ini, &m2),
                 Err(e) => self.end(End::Broken(format!("{e:?}"))),
             },
+            State::Prove { mut conn, v, cert } => match conn.on_frame(f) {
+                Ok(None) => {
+                    self.st = State::Prove { conn, v, cert };
+                    None
+                }
+                Ok(Some(o)) => {
+                    if let Err(e) = nodecert::check_proof_answer(&v, &conn.h(), &o) {
+                        return self.end(End::CertRejected(e));
+                    }
+                    // only now is this node the pinned one: its keys and its node_cert may be used
+                    self.verified = Some(v);
+                    self.node_cert_raw = Some(cert);
+                    let input = sig::auth_owner_input(&conn.h(), &self.owner_pub);
+                    self.st = State::Sign { conn };
+                    Some(Action::Sign { input })
+                }
+                Err(e) => self.end(End::Broken(format!("{e:?}"))),
+            },
             State::Auth { mut conn } => match conn.on_frame(f) {
                 Ok(None) => {
                     self.st = State::Auth { conn };
@@ -163,16 +184,17 @@ impl Login {
             Err(noise::Error::Msg2NotDecryptable) => return self.end(End::Msg2Undecryptable),
             Err(e) => return self.end(End::Broken(format!("{e:?}"))),
         };
-        match nodecert::verify_pinned(&cert, &s.rs, &self.pinned) {
-            Ok(v) => {
-                self.verified = Some(v);
-                self.node_cert_raw = Some(cert.clone());
-            }
+        let v = match nodecert::verify_pinned(&cert, &s.rs, &self.pinned) {
+            Ok(v) => v,
             Err(e) => return self.end(End::CertRejected(e)),
+        };
+        let mut conn = Conn::new(s, self.frame_limit);
+        match conn.request(nodecert::PROVE, crate::cbor::Value::Map(vec![])) {
+            Ok((_, f)) => {
+                self.st = State::Prove { conn, v, cert };
+                Some(Action::Write(f))
+            }
+            Err(e) => self.end(End::Broken(format!("{e:?}"))),
         }
-        let conn = Conn::new(s, self.frame_limit);
-        let input = sig::auth_owner_input(&conn.h(), &self.owner_pub);
-        self.st = State::Sign { conn };
-        Some(Action::Sign { input })
     }
 }
