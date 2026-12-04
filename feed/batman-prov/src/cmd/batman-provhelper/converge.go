@@ -274,5 +274,5 @@ func runStage1(args []string) int {
 	if len(args) != 2 {
 		return 2
 	}
-	return converge.Stage1Child(args[0], args[1], fileNodeID(args[0]), os.Stdout)
+	return converge.Stage1Child(args[0], args[1], liveID(args[0]), os.Stdout)
 }

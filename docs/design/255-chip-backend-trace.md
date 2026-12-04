@@ -77,3 +77,7 @@
 |---|---|
 | §13 B7：匯流排上接線的人可以對晶片下任何指令 | 威脅模型已接受；晶片端擋得住什麼在 §8.5 的 E8 |
 | §3.6：root 直接 `sysupgrade` | 等於重燒；是否比下限沒有核對（設計 §3.6 ⚠️） |
+
+## 進度
+
+- **切片 1（2026-12-04）**：T1、T2、T3、T4、T6（`cmd/batman-provhelper/chipid_test.go`，`-tags prov_se`）、T7、T8、T13 的 shell 部分（`tests/sl2/joinwatch-sl2-255.sh`、`tests/prov-p2/joinwatch-verdict-255.sh`）、T10 的 Go 部分已寫並通過。真機（47ee、第 1 顆晶片）：晶片版的 `--stage1` 對唯讀掛載的 p5 判 `f5 identity`；匯流排被佔住時 9 秒後判 `f5 identity-lost`。**還沒做**：T5、T9 的新增案例、T10 的每日驗證單元、T11、T12、T13 的真機部分。

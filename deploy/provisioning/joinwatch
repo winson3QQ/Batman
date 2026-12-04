@@ -132,7 +132,7 @@ jw_unverified(){
 jw_reboot_after(){
 	if jw_image255 || [ -e "$RUNDIR/verdict" ]; then
 		jw_r=$(jw_settled) || { echo "$T_SHORT"; return; }
-		[ "$jw_r" = "f5 internal" ] && { echo "$T_SHORT"; return; }
+		case "$jw_r" in "f5 internal"|"f5 identity-lost") echo "$T_SHORT"; return ;; esac   # identity-lost: #255 chip backend §3.2
 	fi
 	echo "$T_REBOOT"
 }
@@ -155,6 +155,9 @@ reboot_helps(){ # a reboot can only fix a stuck driver/stack, never a missing ke
 		jw_v=$(jw_settled) || return 0
 		case "$jw_v" in
 		"f5 internal") return 0 ;;
+		# #255 chip backend (255-chip-backend.md §3.2): the live identity was not readable (a chip that did not
+		# answer) — not a deliberate close, a device that failed: the next boot reads it again. Bounded like the rest.
+		"f5 identity-lost") return 0 ;;
 		"valid ") [ "$RDIS" = 0 ] && jw_unverified && return 0 ;;
 		esac
 	fi

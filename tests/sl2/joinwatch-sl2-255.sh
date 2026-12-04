@@ -47,6 +47,15 @@ ck "valid, no wireless-verified, RDIS=1 (EMCON in R): no" "$(helps "v1 $BID vali
 ck "valid, closed this boot: no"                         "$(helps "v1 $BID valid\n" - "$BID revoke\n" 0 stuck)" no
 ck "f5 internal: yes, whatever the radio"                "$(helps "v1 $BID f5 internal\n" - - 1)" yes
 ck "f5 internal but closed: no"                          "$(helps "v1 $BID f5 internal\n" - "$BID silence\n" 1)" no
+# #255 chip backend (docs/design/255-chip-backend.md §3.2): the live identity could not be read (a chip that did not
+# answer) is a device that failed, like f5 internal: one bounded reboot can help. A different identity cannot.
+ck "f5 identity-lost: yes, whatever the radio"           "$(helps "v1 $BID f5 identity-lost
+" - - 1)" yes
+ck "f5 identity-lost but closed: no"                     "$(helps "v1 $BID f5 identity-lost
+" - "$BID silence
+" 1)" no
+ck "f5 identity (another chip / another card): no"       "$(helps "v1 $BID f5 identity
+" - - 0 stuck)" no
 ck "f5 broken: no"                                       "$(helps "v1 $BID f5 broken\n" - - 0 stuck)" no
 ck "factory-pending: no"                                 "$(helps "v1 $BID factory-pending\n" - - 0 stuck)" no
 ck "f1: no"                                              "$(helps "v1 $BID f1\n" - - 0 stuck)" no
@@ -71,5 +80,9 @@ where rom
 ck "decide after: f5 internal"    "$(after "v1 $BID f5 internal\n")" 60
 ck "decide after: no verdict"     "$(after -)" 60
 ck "decide after: valid"          "$(after "v1 $BID valid\n")" 3600
+ck "decide after: f5 identity-lost" "$(after "v1 $BID f5 identity-lost
+")" 60
+ck "decide after: f5 identity"    "$(after "v1 $BID f5 identity
+")" 3600
 echo "joinwatch-sl2-255 tests: $pass ok, $bad bad"
 [ $bad = 0 ] && [ $pass -gt 0 ]

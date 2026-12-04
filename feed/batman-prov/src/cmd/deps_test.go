@@ -27,18 +27,29 @@ func deps(t *testing.T, tags string, pkgs ...string) map[string]bool {
 	return m
 }
 
-// The two shipped binaries link none of: the experiment commands (se608/lab), the fake chip, or — until PR 2 puts
-// the chip backend behind the prov_se tag — the driver itself. When PR 2 lands, the se608 line moves to "only with
-// -tags prov_se"; the other two stay for every tag set.
+// The two shipped binaries never link the experiment commands (se608/lab) or the fake chip, under any tag set. The
+// chip driver itself is linked only into a chip build (-tags prov_se, docs/design/255-chip-backend.md §3.6): a file
+// image carries no chip code at all.
 func TestShippedBinariesDoNotLinkRigCode(t *testing.T) {
 	shipped := []string{"batman-prov/cmd/batman-provhelper", "batman-prov/cmd/batman-provd"}
-	for _, tags := range []string{"", "prov_test"} {
+	for _, tags := range []string{"", "prov_test", "prov_se", "prov_se,prov_test"} {
 		d := deps(t, tags, shipped...)
-		for _, banned := range []string{"batman-prov/se608/lab", "batman-prov/se608/fakechip", "batman-prov/se608", "batman-prov/secert"} {
-			if d[banned] {
-				t.Errorf("tags %q: a shipped binary links %s", tags, banned)
+		banned := []string{"batman-prov/se608/lab", "batman-prov/se608/fakechip", "batman-prov/secert"}
+		if !strings.Contains(tags, "prov_se") {
+			banned = append(banned, "batman-prov/se608")
+		}
+		for _, b := range banned {
+			if d[b] {
+				t.Errorf("tags %q: a shipped binary links %s", tags, b)
 			}
 		}
+	}
+	// control for the chip build: the helper does link the driver there, and provd still does not
+	if d := deps(t, "prov_se", "batman-prov/cmd/batman-provhelper"); !d["batman-prov/se608"] {
+		t.Error("tags prov_se: the helper does not link batman-prov/se608 (the chip backend is not wired in)")
+	}
+	if d := deps(t, "prov_se", "batman-prov/cmd/batman-provd"); d["batman-prov/se608"] {
+		t.Error("tags prov_se: provd links the chip driver (only the helper may talk to the chip)")
 	}
 	// control: the same listing does see the packages where they are linked
 	d := deps(t, "", "batman-prov/cmd/se-lab")
