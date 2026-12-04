@@ -29,13 +29,21 @@ ALL=$(uniq_nodes "${BENCH_NODE:-}" "${MESH_NODE:-}" "$OTS_NODE" "$DNODE" "${IPER
 [ -n "$ALL" ] || f "P3 no node configured"
 vers=""; declare -A SOC
 for n in $ALL; do
-	r=$(S "$n" ': P3; v=$(sed -n "s/^BATMAN_VERSION=//p" /etc/batman-build); batman-slot is-trial >/dev/null 2>&1; t=$?; s=$(batman-slot active 2>/dev/null); c=$(cat /proc/device-tree/compatible 2>/dev/null | tr "\0" " "); h=$(cat /opt/batdata/state/autocommit-hold-commit 2>/dev/null); echo "v=$v t=$t s=$s h=[$h] c=$c"')
+	r=$(S "$n" ': P3; v=$(sed -n "s/^BATMAN_VERSION=//p" /etc/batman-build); batman-slot is-trial >/dev/null 2>&1; t=$?; s=$(batman-slot active 2>/dev/null); c=$(cat /proc/device-tree/compatible 2>/dev/null | tr "\0" " "); h=$(cat /opt/batdata/state/autocommit-hold-commit 2>/dev/null); b=$(sed -n "s/^BATMAN_PROV_BACKEND=//p" /etc/batman-build); echo "v=$v t=$t s=$s h=[$h] b=[$b] c=$c"')
 	v=$(sed -n 's/^v=\([^ ]*\) .*/\1/p' <<< "$r"); t=$(sed -n 's/.* t=\([0-9]*\) .*/\1/p' <<< "$r"); s=$(sed -n 's/.* s=\([AB]*\) .*/\1/p' <<< "$r")
 	h=$(sed -n 's/.* h=\[\([^]]*\)\].*/\1/p' <<< "$r")
 	case "$r" in *bcm2711*) SOC[$n]=bcm2711;; *bcm2837*) SOC[$n]=bcm2710;; *) SOC[$n]="";; esac
 	if [ -z "$v" ]; then f "P3 $n not reachable or no BATMAN_VERSION ($r)"; continue; fi
 	[ "$t" = 1 ] && ok "P3 $n $v slot $s committed" || f "P3 $n is an uncommitted trial (is-trial rc=$t) — a run on a trial measures the wrong slot"
 	[ -n "$h" ] && f "P3 $n has a leftover autocommit-hold-commit flag [$h] (an interrupted held trial?). Safe clear: is-trial rc 1, tryboot not armed, then rm /opt/batdata/state/autocommit-hold-commit"
+	# #255 H0 (255-608b-impl §4.1): the identity backend of the image (BATMAN_PROV_BACKEND; no key = file) must be the
+	# one this run expects for the node. DV_CHIP_NODES names the chip nodes (default: none). A chip node in a run that
+	# takes it for a file node would have its claim units fail on a secret that is not on the card, and the units that
+	# rebuild the identity must never run on it; a file image on a node listed as a chip node is the wrong image.
+	bk=$(sed -n 's/.* b=\[\([^]]*\)\].*/\1/p' <<< "$r"); bk=${bk:-file}; want=file
+	case " ${DV_CHIP_NODES:-} " in *" $n "*) want=se;; esac
+	case "$bk" in file|se) ;; *) f "P3 $n identity backend [$bk] is neither file nor se";; esac
+	[ "$bk" = "$want" ] && ok "P3 $n identity backend $bk" || f "P3 $n identity backend is $bk, this run expects $want (DV_CHIP_NODES=[${DV_CHIP_NODES:-}])"
 	vers="$vers $v"
 done
 nv=$(tr ' ' '\n' <<< "$vers" | awk 'NF' | sort -u | wc -l)

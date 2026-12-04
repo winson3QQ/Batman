@@ -18,6 +18,8 @@
 #                and needs ethernet) and the test central (default BENCH_NODE). DV_BT_TOOLS = btmgmt/btmon dir with
 #                SHA256SUMS (scripts/dv-bt-tools.sh), DV_PY = a Python with `cryptography` (scripts/lib/ble-254.sh).
 #   DV_PREFLIGHT=off   harness self-test only: skips scripts/dv-preflight.sh; such a run can never exit 0.
+#   DV_CHIP_NODES the nodes of this run that carry a chip image (#255; BATMAN_PROV_BACKEND=se). Default: none.
+#                The preflight refuses a node whose image is the other kind than the run expects.
 #   DV_T263_KO   #263 fault-injection module (built by the firmware's scripts/build-debug-mm6108-fi.sh for
 #                the build the target runs); unset => halow-fi-263 is SKIP. DV_T263_NODE = its target
 #                (default BENCH_NODE). DESTRUCTIVE: the node leaves the mesh for ~3 min and reboots.

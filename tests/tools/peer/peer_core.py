@@ -67,15 +67,39 @@ class Peer:
             payload = c.read_message(self.msg2)
         except Exception:  # noqa: BLE001 — an unopened msg2 is a result, not a crash
             return False
-        self.noise, self.h, self.cert = c, c.get_handshake_hash(), cbor2.loads(payload)
+        self.noise, self.h, self.cert, self.cert_raw = c, c.get_handshake_hash(), cbor2.loads(payload), bytes(payload)
         self.rs = bytes(hs.rs.public_bytes)
         return True
 
-    def identify(self, pinned_dac_der):
-        """Raise nodecert.NotTarget unless this handshake reached the node whose DAC is pinned (254-h4 §4.2).
-        Call it after handshake() returned True and BEFORE any request."""
+    def identify(self, pinned_cert_der, root=None):
+        """Raise nodecert.NotTarget unless this handshake reached the node whose certificate is pinned AND the node
+        proved its key for this connection (id/prove, #255 impl §2.6). Call it after handshake() returned True and
+        BEFORE any other request; nothing is sent when the node_cert is not the target's."""
         import nodecert
-        return nodecert.identify(self.cert, self.rs, pinned_dac_der)
+        self.info = nodecert.check(self.cert_raw, self.rs, root)
+        if self.info["cert"] != pinned_cert_der:
+            raise nodecert.NotTarget("the certificate is not the pinned target (device %s)" % self.info["device_id"])
+        self.prove()
+        return self.info["device_id"]
+
+    def first_contact(self, expected_device_id, root=None):
+        """The unclaimed path: the node id read over ssh instead of a pinned certificate. -> certificate DER to pin."""
+        import nodecert
+        self.info = nodecert.check(self.cert_raw, self.rs, root)
+        if self.info["device_id"] != expected_device_id:
+            raise nodecert.NotTarget("device_id %s is not the node read over ssh (%s)"
+                                     % (self.info["device_id"], expected_device_id))
+        self.prove()
+        return self.info["cert"]
+
+    def prove(self):
+        """id/prove: the first request of a connection, once. ProveRefused = the node gave an error code (busy,
+        rate) and said nothing about itself; NotTarget = it answered and the proof is wrong."""
+        import nodecert
+        st, body = self.request("id/prove")
+        if st != 0:
+            raise nodecert.ProveRefused(st)
+        nodecert.verify_proof(self.info, self.h, body)
 
     def envelope(self, typ, body=None, extra=None):
         self.id += 1

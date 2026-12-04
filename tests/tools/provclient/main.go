@@ -16,7 +16,7 @@
 //	                              the serial the response is made over — the node's sn on a file node, the chip's
 //	                              serial on a chip node), MAC lines with the CheckMac-shaped response.
 //	provclient keygen <keyfile>   a fresh P-256 owner key (0600) — one per run; prints the public key hex.
-//	                              node ops: info, claim, claim-attacker, claim-attacker-chal, replay, ssh-keys, root-reset, rename, verb,
+//	                              node ops: info, prove (#255: sign.session checked against info.cert), claim, claim-attacker, claim-attacker-chal, replay, ssh-keys, root-reset, rename, verb,
 //	                              and (net.go) net-apply --first|--update, net-switch, leave, silence-enter, silence-exit, maint-enter, maint-exit,
 //	                              owner-add, owner-remove, diag;
 //	                              (p3.go) settings-get, settings-set, status-get, diag-summary, diag-bundle, diag-read,
@@ -700,6 +700,8 @@ func cmdNode(args []string) {
 		cert, _ := r.get(1).([]byte)
 		sn, _ := r.get(2).([]byte)
 		fmt.Printf("RESULT info.cert code=%d cert_sha=%s sn=%x\n", code, short(cert), sn)
+	case "prove": // #255 protocol v2: the helper half of id/prove (prove.go)
+		fmt.Println(prove(cl, h))
 	case "claim", "claim-attacker", "claim-attacker-chal":
 		ownerPub := hexArg(1)
 		encPub := hexArg(2)

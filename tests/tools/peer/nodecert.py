@@ -1,131 +1,179 @@
-"""nodecert — check the node_cert carried in Noise msg2 (219-protocol §3.3) and decide whether this connection reached
-the node the harness meant to reach (docs/design/254-h4-harness.md §4.2).
+"""nodecert — check the node_cert carried in Noise msg2 (protocol v2: docs/design/255-608b-impl.md §2.1, §2.6, §3) and
+decide whether this connection reached the node the harness meant to reach (docs/design/254-h4-harness.md §4.2).
 
 Every arm checks the node_cert of ITS OWN handshake before it sends any request: the Noise static key s_node is new
-at every provd start (memory only, F-H45), so a stored key can never identify a node — the DAC can.
+at every provd start (memory only, F-H45), so a stored key can never identify a node — its certificate can.
 
-  identify(cert, rs, pinned_dac_der)            -> device_id (hex) or raises NotTarget
-    1. dac_chain[0] == pinned_dac_der           (psk_member is shared by every member: only the DAC tells them apart)
-    2. sig_static = ES256_DAC("batman-node-static-v1" || rs || boot_id) and cert[2] == rs (rs = the remote static
-       of THIS handshake)
-    3. sn (key 7) == the DAC's subject serialNumber; device_id = hex(sn)
-  first_contact(cert, rs, expected_device_id)   -> DAC DER to pin (the unclaimed / provisioning path, §3.1 step 3-4)
-    a dev (file backend) DAC must be self-signed with CN "dev:<device_id>" AND device_id == hex(SHA-256(pub)[:9]);
-    the device_id must equal the one read over ssh from the node (identity/sn).
+The form is told apart by the KEY SET, with the reference rule of the vectors (verify_v2.classify):
+  file form {1, 2, 4, 6, 7}  a self-signed "dev:<node id>" certificate, node id = SHA-256(its key)[:9], sig_ecdh
+  chip form {1, 2, 7}        a certificate issued by the dev root (the 65-byte key in BATMAN_DEV_ROOT_PUB, hex or a
+                             file holding the hex); without that key a chip node is refused, never taken on trust
+  the 7-key v1 form          refused
+
+  check(cert, rs, root=None)                    -> info {form, device_id, proof_pub, ecdh_pub, claim_sn, cert}
+  identify(cert, rs, pinned_cert_der, root)     -> device_id (hex); the certificate must be the pinned one
+  first_contact(cert, rs, expected_device_id)   -> certificate DER to pin (the unclaimed path): the node id must be
+                                                   the one read over ssh from the node
+  verify_proof(info, h, body)                   the id/prove answer {1: sig}: ES256, low-s, over
+                                                   "batman-node-session-v1" || h, by the key the certificate gives
+                                                   (its own key for the file form, slot 0 for the chip form)
+node_cert alone no longer shows that the node holds its key (v1's sig_static is gone): only check + verify_proof do.
+peer_core.Peer.identify / first_contact run both; no arm may send another request before them.
 """
-import hashlib
+import os
+import pathlib
 import sys
 
-from cryptography import x509
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+import cbor2
 
-import netobj
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "vectors" / "219-protocol"))
+import verify_v2  # noqa: E402
+
+import netobj  # noqa: E402
+
+LABEL_SESSION = verify_v2.LABEL
+P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 
 
 class NotTarget(Exception):
-    """This connection did not reach the intended node (or the node_cert does not hold together)."""
+    """This connection did not reach the intended node (or the node_cert / its proof does not hold together)."""
 
 
-def _dac_pub65(der):
-    c = x509.load_der_x509_certificate(der)
-    return c, c.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+class ProveRefused(Exception):
+    """The node answered id/prove with an error code (busy, rate): nothing is known about its identity."""
+
+    def __init__(self, code):
+        super().__init__("id/prove refused: code %r" % (code,))
+        self.code = code
 
 
-def _attr(c, oid):
-    a = c.subject.get_attributes_for_oid(oid)
-    return a[0].value if a else None
+def dev_root():
+    """The dev root public key (65 B) from BATMAN_DEV_ROOT_PUB (hex, or a file holding the hex); None when unset."""
+    v = os.environ.get("BATMAN_DEV_ROOT_PUB", "").strip()
+    if not v:
+        return None
+    if os.path.isfile(v):
+        v = pathlib.Path(v).read_text().strip()
+    b = bytes.fromhex(v)
+    if len(b) != 65 or b[0] != 4:
+        raise ValueError("BATMAN_DEV_ROOT_PUB is not a 65-byte uncompressed P-256 key")
+    return b
 
 
-def _common(cert, rs):
-    """Checks that do not depend on which node was wanted; returns (dac_der, device_id)."""
-    if not isinstance(cert, dict) or not isinstance(cert.get(1), list) or not cert[1]:
-        raise NotTarget("no node_cert / no DAC chain (fake path?)")
-    dac_der = cert[1][0]
-    c, pub = _dac_pub65(dac_der)
-    if cert.get(2) != rs:
-        raise NotTarget("node_cert key 2 is not the remote static of this handshake")
-    if not netobj.es256_verify(pub, b"batman-node-static-v1" + rs + cert.get(3, b""), cert.get(5, b"")):
-        raise NotTarget("sig_static does not verify under the DAC for this handshake's s_node / boot_id")
-    sn = cert.get(7, b"")
-    if _attr(c, x509.oid.NameOID.SERIAL_NUMBER) != sn.hex():
-        raise NotTarget("sn does not match the DAC serialNumber")
-    return dac_der, sn.hex()
-
-
-def identify(cert, rs, pinned_dac_der):
-    dac_der, device_id = _common(cert, rs)
-    if dac_der != pinned_dac_der:
-        raise NotTarget("DAC is not the pinned target (device %s)" % device_id)
-    return device_id
-
-
-def first_contact(cert, rs, expected_device_id):
-    dac_der, device_id = _common(cert, rs)
-    c, pub = _dac_pub65(dac_der)
-    if device_id != expected_device_id:
-        raise NotTarget("device_id %s is not the node read over ssh (%s)" % (device_id, expected_device_id))
-    cn = _attr(c, x509.oid.NameOID.COMMON_NAME) or ""
-    if cn.startswith("dev:"):
-        if cn != "dev:" + device_id or hashlib.sha256(pub).digest()[:9].hex() != device_id:
-            raise NotTarget("dev DAC: device_id is not SHA-256(DAC pub)[:9] (a forged self-signed cert)")
-        try:
-            c.public_key().verify(c.signature, c.tbs_certificate_bytes, ec.ECDSA(c.signature_hash_algorithm))
-        except Exception:  # noqa: BLE001
-            raise NotTarget("dev DAC is not self-signed") from None
+def check(cert, rs, root=None):
+    """cert = the raw msg2 payload (preferred: its encoding is checked too) or its decoded map."""
+    if isinstance(cert, dict):
+        raw = cbor2.dumps(cert, canonical=True)
+    elif isinstance(cert, (bytes, bytearray)):
+        raw = bytes(cert)
     else:
-        raise NotTarget("a production DAC needs the root chain (not used on the bench)")
-    return dac_der
+        raise NotTarget("no node_cert (fake path?)")
+    try:
+        m = cbor2.loads(raw)
+    except Exception:  # noqa: BLE001
+        raise NotTarget("msg2 payload is not CBOR (fake path?)") from None
+    root = root if root is not None else dev_root()
+    if isinstance(m, dict) and set(m) == {1, 2, 7} and root is None:
+        raise NotTarget("chip form, and no dev root key given (BATMAN_DEV_ROOT_PUB): not taken on trust")
+    try:
+        r = verify_v2.classify(raw, rs, root, netobj.es256_verify)
+    except verify_v2.Refuse as e:
+        raise NotTarget("node_cert refused: " + str(e.args[0])) from None
+    except Exception as e:  # noqa: BLE001 — a certificate that does not parse
+        raise NotTarget("node_cert refused: %s" % type(e).__name__) from None
+    if r["form"] == "v1":
+        raise NotTarget("a v1 node_cert (7 keys): this node speaks the old protocol")
+    return r
+
+
+def identify(cert, rs, pinned_cert_der, root=None):
+    r = check(cert, rs, root)
+    if r["cert"] != pinned_cert_der:
+        raise NotTarget("the certificate is not the pinned target (device %s)" % r["device_id"])
+    return r["device_id"]
+
+
+def first_contact(cert, rs, expected_device_id, root=None):
+    r = check(cert, rs, root)
+    if r["device_id"] != expected_device_id:
+        raise NotTarget("device_id %s is not the node read over ssh (%s)" % (r["device_id"], expected_device_id))
+    return r["cert"]
+
+
+def verify_proof(info, h, body):
+    sig = body.get(1) if isinstance(body, dict) else None
+    if not isinstance(sig, bytes) or len(sig) != 64:
+        raise NotTarget("id/prove: no 64-byte signature in the answer")
+    if int.from_bytes(sig[32:], "big") > P256_N // 2:
+        raise NotTarget("id/prove: signature is not low-s")
+    if not netobj.es256_verify(info["proof_pub"], LABEL_SESSION + h, sig):
+        raise NotTarget("id/prove: the signature is not by this certificate's key for this connection")
 
 
 def selftest(path=None):
     import json
-    import pathlib
-    import cbor2
     p = pathlib.Path(path or pathlib.Path(__file__).resolve().parents[2] / "vectors" / "219-protocol" / "vectors.json")
     v = json.loads(p.read_text())
-    k = v["keys"]
-    cert = cbor2.loads(bytes.fromhex(v["node_cert"]["cbor"]))
-    rs = bytes.fromhex(k["s_node_pub"])
-    dac = bytes.fromhex(k["dac_cert_der"])
+    k, v2 = v["keys"], v["v2"]
+    b = bytes.fromhex
+    rs, root = b(k["s_node_pub"]), b(v2["dev_root_pub"])
     fails, n = [], 0
 
-    def check(name, cond):
+    def chk(name, cond):
         nonlocal n
         n += 1
         if not cond:
             fails.append(name)
 
-    def raises(fn):
+    def raises(fn, word=""):
         try:
             fn()
             return False
+        except NotTarget as e:
+            return word in str(e)
+
+    for tag in ("file", "chip"):
+        f = v2[tag]
+        raw, der, h, pr = b(f["node_cert"]), b(f["cert_der"]), b(f["handshake_hash"]), f["id_prove"]
+        r = check(raw, rs, root)
+        chk(tag + ": accepted as its form", r["form"] == tag and r["device_id"] == f["device_id"])
+        chk(tag + ": claim_sn and ecdh_pub as the vectors say",
+            r["claim_sn"] == b(f["claim"]["claim_sn"]) and r["ecdh_pub"] == b(f["ecdh_pub"]))
+        chk(tag + ": identify with its certificate pinned", identify(raw, rs, der, root) == f["device_id"])
+        chk(tag + ": the decoded map is accepted too", identify(cbor2.loads(raw), rs, der, root) == f["device_id"])
+        chk(tag + ": first_contact returns the certificate to pin", first_contact(raw, rs, f["device_id"], root) == der)
+        other = v2["chip" if tag == "file" else "file"]
+        chk(tag + ": negative: another pinned certificate", raises(lambda: identify(raw, rs, b(other["cert_der"]), root), "pinned"))
+        chk(tag + ": negative: rs of another handshake", raises(lambda: identify(raw, bytes(32), der, root), "static"))
+        chk(tag + ": negative: first_contact with another node id", raises(lambda: first_contact(raw, rs, "00" * 9, root), "ssh"))
+        verify_proof(r, h, cbor2.loads(b(pr["response_body"])))
+        chk(tag + ": the vector's proof verifies", True)
+        chk(tag + ": negative: the high-s twin", raises(lambda: verify_proof(r, h, {1: b(pr["negative_high_s"])}), "low-s"))
+        chk(tag + ": negative: a proof made for another connection",
+            raises(lambda: verify_proof(r, h, {1: b(pr["negative_other_connection"])}), "not by"))
+        chk(tag + ": negative: the proof against another handshake hash",
+            raises(lambda: verify_proof(r, bytes(32), cbor2.loads(b(pr["response_body"]))), "not by"))
+        chk(tag + ": negative: an answer without a signature", raises(lambda: verify_proof(r, h, {}), "no 64-byte"))
+    chk("negative: the file node's proof under the chip node's key", raises(
+        lambda: verify_proof(check(b(v2["chip"]["node_cert"]), rs, root), b(v2["file"]["handshake_hash"]),
+                             cbor2.loads(b(v2["file"]["id_prove"]["response_body"]))), "not by"))
+    chk("negative: chip form without a dev root key is not taken on trust",
+        raises(lambda: check(b(v2["chip"]["node_cert"]), rs, None), "no dev root"))
+    chk("negative: chip form under another root", raises(
+        lambda: check(b(v2["chip"]["node_cert"]), rs, b(v2["file"]["dac_pub"])), "root-signature"))
+    chk("negative: the v1 node_cert is refused", raises(lambda: check(b(v["node_cert"]["cbor"]), rs, root), "v1"))
+    chk("negative: fake path (msg2 that is not a node_cert)", raises(lambda: check(None, rs, root), "fake"))
+    refused = 0
+    for neg in v2["negative"]:
+        try:
+            check(b(neg["node_cert"]), rs, root)
         except NotTarget:
-            return True
-
-    check("identify: the vector node_cert with its DAC pinned", identify(cert, rs, dac) == k["device_id"])
-    check("negative: another pinned DAC -> NotTarget", raises(lambda: identify(cert, rs, bytes.fromhex(v["identity_file"]["dev_cert_der"]))))
-    check("negative: rs of another handshake -> NotTarget", raises(lambda: identify(cert, bytes(32), dac)))
-    bad = dict(cert)
-    bad[3] = bytes(16)
-    check("negative: boot_id changed -> sig_static fails", raises(lambda: identify(bad, rs, dac)))
-    bad = dict(cert)
-    bad[7] = bytes(9)
-    check("negative: sn not the DAC's -> NotTarget", raises(lambda: identify(bad, rs, dac)))
-    check("negative: fake path (msg2 that is not a node_cert) -> NotTarget", raises(lambda: identify(None, rs, dac)))
-
-    # first contact with a dev DAC: build a node_cert around the vectors' identity_file dev cert is not possible
-    # (no private key in the vectors), so the dev rule is checked on the certificate itself
-    idf = v["identity_file"]
-    devc = x509.load_der_x509_certificate(bytes.fromhex(idf["dev_cert_der"]))
-    _, dpub = _dac_pub65(bytes.fromhex(idf["dev_cert_der"]))
-    check("dev rule holds for the genuine dev cert", hashlib.sha256(dpub).digest()[:9].hex() == idf["device_id"]
-          and _attr(devc, x509.oid.NameOID.COMMON_NAME) == "dev:" + idf["device_id"])
-    _, fpub = _dac_pub65(bytes.fromhex(idf["forged_dev_cert_der"]))
-    check("negative: dev rule fails for the forged dev cert", hashlib.sha256(fpub).digest()[:9].hex() != idf["device_id"])
-    check("negative: first_contact refuses a production DAC without the root chain",
-          raises(lambda: first_contact(cert, rs, k["device_id"])))
-    check("negative: first_contact refuses another device_id", raises(lambda: first_contact(cert, rs, "00" * 9)))
+            refused += 1
+    chk("negative: every one of the vectors' %d bad node_certs is refused" % len(v2["negative"]),
+        refused == len(v2["negative"]) >= 20)
+    os.environ["BATMAN_DEV_ROOT_PUB"] = v2["dev_root_pub"]
+    chk("the dev root is read from BATMAN_DEV_ROOT_PUB", check(b(v2["chip"]["node_cert"]), rs)["form"] == "chip")
+    del os.environ["BATMAN_DEV_ROOT_PUB"]
 
     for f in fails:
         print("FAIL nodecert selftest:", f)

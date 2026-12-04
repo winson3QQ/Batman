@@ -56,15 +56,47 @@ def run(path=None):
         check(f"{tag}: node_cert payload", verify.det_dumps(p.cert) == b(v["node_cert"]["cbor"]))
         check(f"{tag}: handshake hash", p.h == b(vec["handshake_hash"]))
         check(f"{tag}: remote static of this handshake == s_node_pub", p.rs == b(K["s_node_pub"]))
-        check(f"{tag}: identify with the vector DAC pinned", p.identify(b(K["dac_cert_der"])) == K["device_id"])
-        try:
-            p.identify(b(v["identity_file"]["dev_cert_der"]))
-            check(f"{tag}: negative: another pinned DAC is NotTarget", False)
-        except nodecert.NotTarget:
-            check(f"{tag}: negative: another pinned DAC is NotTarget", True)
+        # these three transcripts carry the v1 node_cert (7 keys): a v2 peer refuses it and sends nothing
         lp.sent.clear()
+        try:
+            p.identify(b(K["dac_cert_der"]))
+            check(f"{tag}: negative: the v1 node_cert is NotTarget", False)
+        except nodecert.NotTarget as e:
+            check(f"{tag}: negative: the v1 node_cert is NotTarget", "v1" in str(e))
+        check(f"{tag}: negative: nothing was sent to a v1 node", not lp.sent)
         p.send_env(req_info)
         check(f"{tag}: first transport message", b"".join(f[3:] for f in lp.sent) == b(vec["first_transport_message"]))
+    # protocol v2 (#255 impl §3): both node_cert forms, and id/prove as the first request of the connection
+    v2 = v["v2"]
+    root = b(v2["dev_root_pub"])
+    for tag in ("file", "chip"):
+        f, pr = v2[tag], v2[tag]["id_prove"]
+        check(f"v2 {tag}: prologue", peer_core.prologue(f["device_id"]) == b(f["prologue"]))
+        lp = Loop(ts.split(b(f["msg2"]), 244))
+        p = peer_core.Peer(lp, frame=244)
+        ok = p.handshake(None, f["device_id"], e_priv=b(K["phone_ephemeral_priv"]))
+        check(f"v2 {tag}: msg1 byte-identical, msg2 opens", ok and b"".join(x[3:] for x in lp.sent) == b(f["msg1"]))
+        if not ok:
+            continue
+        check(f"v2 {tag}: node_cert payload and handshake hash", p.cert_raw == b(f["node_cert"]) and p.h == b(f["handshake_hash"]))
+        info = nodecert.check(p.cert_raw, p.rs, root)
+        check(f"v2 {tag}: node_cert accepted as the {tag} form", info["form"] == tag and info["cert"] == b(f["cert_der"]))
+        lp.sent.clear()
+        try:
+            p.identify(b(v2["chip" if tag == "file" else "file"]["cert_der"]), root)
+            check(f"v2 {tag}: negative: another pinned certificate is NotTarget", False)
+        except nodecert.NotTarget:
+            check(f"v2 {tag}: negative: another pinned certificate is NotTarget", True)
+        check(f"v2 {tag}: negative: nothing was sent on a wrong target", not lp.sent)
+        raw = p.envelope("id/prove")
+        check(f"v2 {tag}: id/prove request byte-identical", raw == b(pr["request"]))
+        p.send_env(raw)
+        check(f"v2 {tag}: id/prove is the first transport message", b"".join(x[3:] for x in lp.sent) == b(pr["first_transport_message"]))
+        try:
+            nodecert.verify_proof(info, p.h, cbor2.loads(b(pr["response_body"])))
+            check(f"v2 {tag}: the vector's proof verifies for this connection", True)
+        except nodecert.NotTarget:
+            check(f"v2 {tag}: the vector's proof verifies for this connection", False)
     # a wrong PSK: msg2 does not open (reported, not raised)
     lp = Loop(ts.split(b(v["noise_nxpsk0_owner"]["msg2"]), 244))
     check("wrong PSK: msg2 does not open", not peer_core.Peer(lp).handshake(b(v["hkdf"]["psk_member"])))

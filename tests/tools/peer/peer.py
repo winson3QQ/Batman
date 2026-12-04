@@ -217,9 +217,11 @@ class BleTransport:
 
 
 def open_target(t, device_id, pinned_dac=None, scan_secs=8, log=out, e_priv=None):
-    """Scan, then try candidates strongest first until a handshake's node_cert is the target.
-    pinned_dac None = first contact (unclaimed / legacy): the dev-DAC rule + the device_id read over ssh.
-    Returns (peer, addr, dac_der). Never sends a request on a connection that is not the target."""
+    """Scan, then try candidates strongest first until a handshake's node_cert is the target AND the node proved its
+    key for that connection (id/prove, protocol v2).
+    pinned_dac None = first contact (unclaimed): the node id read over ssh + the certificate rule of its form.
+    Returns (peer, addr, cert_der). On a node_cert that is not the target's nothing beyond msg1 is sent; id/prove is
+    the only request a candidate with the right node_cert sees before it has proved its key."""
     devs = sorted(t.scan(scan_secs), key=lambda d: -d[1])
     log(step="scan", candidates=len(devs))
     for addr, rssi in devs:
@@ -239,11 +241,18 @@ def open_target(t, device_id, pinned_dac=None, scan_secs=8, log=out, e_priv=None
             t.close_link()
             continue
         try:
-            dac = nodecert.first_contact(p.cert, p.rs, device_id) if pinned_dac is None else pinned_dac
-            nodecert.identify(p.cert, p.rs, dac)
+            if pinned_dac is None:
+                dac = p.first_contact(device_id)
+            else:
+                dac = pinned_dac
+                p.identify(dac)
         except nodecert.NotTarget as e:
             sent = t.close_link() - t.msg1_frames
             log(step="identify", addr=addr, rssi=rssi, result="wrong-target", why=str(e), sent_after_msg1=sent)
+            continue
+        except nodecert.ProveRefused as e:
+            t.close_link()
+            log(step="identify", addr=addr, rssi=rssi, result="prove-refused", code=e.code)
             continue
         log(step="identify", addr=addr, rssi=rssi, result="ok", device_id=device_id, frame=t.frame_limit)
         return p, addr, dac
@@ -286,7 +295,7 @@ def selftest():
     import verify
     v = verify.load_vectors()
     K = v["keys"]
-    msg2 = bytes.fromhex(v["noise_nx"]["msg2"])
+    f2 = v["v2"]["file"]
     fails, n = [], 0
 
     def check(name, cond):
@@ -295,12 +304,20 @@ def selftest():
         if not cond:
             fails.append(name)
 
-    class FakePopen:
-        """Two advertisers: AA:02 answers with a node_cert of another DAC (wrong target), AA:04 with the vectors'."""
+    import netobj
+    from noise.connection import Keypair, NoiseConnection
+    dev_key = netobj._vector_key("dev-node")
+    check("the fake node's key is the vectors' dev-node key", netobj.pub65(dev_key).hex() == f2["dac_pub"])
 
-        def __init__(self):
+    class FakePopen:
+        """Two advertisers, both live NX responders carrying the vectors' file-form node_cert. `prove` says how each
+        answers id/prove: "ok" (signs with the node's key), "other-key" (a node that replays the certificate but
+        does not hold its key), "busy" (error code 7)."""
+
+        def __init__(self, prove):
             self.lines = queue.Queue()
             self.stdout = iter(self.lines.get, None)
+            self.prove, self.requests = prove, []
             me = self
 
             class In:
@@ -313,10 +330,14 @@ def selftest():
                 def close(self):
                     me.lines.put(None)
             self.stdin = In()
-            self.cur, self.sent = None, 0
+            self.cur, self.sent, self.nc, self.r = None, 0, None, ts.Reassembler()
 
         def wait(self, timeout=None):
             return 0
+
+        def notify(self, m):
+            for fr in ts.split(m, 244):
+                self.lines.put("N %s\n" % fr.hex())
 
         def on(self, c):
             if c.startswith("SCAN"):
@@ -324,7 +345,7 @@ def selftest():
                 self.lines.put("DEV AA:04 -70\n")
                 self.lines.put("SCAN-END 2\n")
             elif c.startswith("CONNECT"):
-                self.cur, self.sent = c.split()[1], 0
+                self.cur, self.sent, self.nc, self.r = c.split()[1], 0, None, ts.Reassembler()
                 self.lines.put("CONNECTED %s wmax=514 mtu=517\n" % self.cur)
             elif c == "READ CTRL":
                 self.lines.put("VAL a4010102000318f404192000\n")
@@ -334,31 +355,76 @@ def selftest():
                 self.sent = 0
             elif c.startswith("W "):
                 self.sent += 1
-                if self.sent == 1:          # msg1 done (one frame): answer msg2
-                    for f in ts.split(msg2, 244):
-                        self.lines.put("N %s\n" % f.hex())
+                m = self.r.push(bytes.fromhex(c[2:]))
+                if m is None:
+                    return
+                if self.nc is None:
+                    nc = NoiseConnection.from_name(peer_core.NX)
+                    nc.set_as_responder()
+                    nc.set_prologue(peer_core.prologue(f2["device_id"]))
+                    nc.set_keypair_from_private_bytes(Keypair.STATIC, bytes.fromhex(K["s_node_priv"]))
+                    nc.start_handshake()
+                    nc.read_message(m)
+                    self.notify(nc.write_message(bytes.fromhex(f2["node_cert"])))
+                    self.nc, self.h = nc, nc.get_handshake_hash()
+                    return
+                env = cbor2.loads(self.nc.decrypt(m))
+                self.requests.append((self.cur, env.get(2)))
+                how = self.prove.get(self.cur, "ok")
+                if env.get(2) != "id/prove" or how == "busy":
+                    resp = {1: env.get(1), 4: 7, 5: {}}
+                else:
+                    key = dev_key if how == "ok" else netobj._vector_key("admin")
+                    resp = {1: env.get(1), 3: {1: netobj.es256(key, nodecert.LABEL_SESSION + self.h)}, 4: 0}
+                self.notify(self.nc.encrypt(verify.det_dumps(resp)))
             elif c == "CLOSE":
                 self.lines.put("CLOSED %s sent_after_msg1=%d\n" % (self.cur, self.sent))
 
+    pin = bytes.fromhex(f2["cert_der"])
+    did = f2["device_id"]
     logs = []
-    eph = bytes.fromhex(K["phone_ephemeral_priv"])      # the vector msg2 opens only with the vector's ephemeral
-    t = BleTransport(popen=FakePopen())
-    # both candidates carry the vectors' node_cert: pinning a DAC it does not carry makes each a wrong target
+    # both candidates carry the file node's node_cert: pinning a certificate it is not makes each a wrong target
+    fp = FakePopen({})
+    t = BleTransport(popen=fp)
     try:
-        open_target(t, K["device_id"], pinned_dac=bytes.fromhex(v["identity_file"]["dev_cert_der"]), scan_secs=0,
-                    log=lambda **kw: logs.append(kw), e_priv=eph)
-        check("negative: no candidate matches a foreign pinned DAC -> NotTarget", False)
+        open_target(t, did, pinned_dac=bytes.fromhex(v["v2"]["chip"]["cert_der"]), scan_secs=0,
+                    log=lambda **kw: logs.append(kw))
+        check("negative: no candidate matches a foreign pinned certificate -> NotTarget", False)
     except nodecert.NotTarget:
-        check("negative: no candidate matches a foreign pinned DAC -> NotTarget", True)
+        check("negative: no candidate matches a foreign pinned certificate -> NotTarget", True)
     wrong = [l for l in logs if l.get("result") == "wrong-target"]
     check("both candidates were rejected by the node_cert check (not by a failed handshake)", len(wrong) == 2
           and not any(l.get("result") == "fake" for l in logs))
-    check("nothing beyond msg1 was sent on a wrong target", all(l.get("sent_after_msg1") == 0 for l in wrong))
+    check("nothing beyond msg1 was sent on a wrong target, not even id/prove",
+          all(l.get("sent_after_msg1") == 0 for l in wrong) and not fp.requests)
+    # the stronger candidate replays the certificate but cannot prove its key: passed over, the real node is found
     logs.clear()
-    t = BleTransport(popen=FakePopen())
-    p, addr, dac = open_target(t, K["device_id"], pinned_dac=bytes.fromhex(K["dac_cert_der"]), scan_secs=0,
-                               log=lambda **kw: logs.append(kw), e_priv=eph)
-    check("the pinned target is found (strongest-first order tried AA:02 first)", addr == "AA:02")
+    fp = FakePopen({"AA:02": "other-key"})
+    t = BleTransport(popen=fp)
+    p, addr, dac = open_target(t, did, pinned_dac=pin, scan_secs=0, log=lambda **kw: logs.append(kw))
+    check("a candidate with the right node_cert and a proof by another key is a wrong target",
+          [l.get("result") for l in logs if l.get("step") == "identify"] == ["wrong-target", "ok"]
+          and "id/prove" in logs[[l.get("step") for l in logs].index("identify")].get("why", ""))
+    check("the node that proves its key is found, and id/prove was the only request each candidate saw",
+          addr == "AA:04" and fp.requests == [("AA:02", "id/prove"), ("AA:04", "id/prove")])
+    # a node that refuses id/prove (busy) said nothing about itself: not the target, not a wrong certificate
+    logs.clear()
+    fp = FakePopen({"AA:02": "busy"})
+    t = BleTransport(popen=fp)
+    p, addr, dac = open_target(t, did, pinned_dac=pin, scan_secs=0, log=lambda **kw: logs.append(kw))
+    check("a refused id/prove is reported as prove-refused with its code, and the next candidate is tried",
+          [(l.get("result"), l.get("code")) for l in logs if l.get("step") == "identify"] == [("prove-refused", 7), ("ok", None)])
+    # first contact (no pinned certificate): the node id read over ssh, then the proof
+    logs.clear()
+    t = BleTransport(popen=FakePopen({}))
+    p, addr, dac = open_target(t, did, scan_secs=0, log=lambda **kw: logs.append(kw))
+    check("first contact returns the certificate to pin (strongest-first order tried AA:02 first)",
+          dac == pin and addr == "AA:02")
+    try:
+        open_target(BleTransport(popen=FakePopen({})), "00" * 9, scan_secs=0, log=lambda **kw: None)
+        check("negative: first contact with another node id -> NotTarget", False)
+    except nodecert.NotTarget:
+        check("negative: first contact with another node id -> NotTarget", True)
     check("frame size from CTRL / FRAMESIZE", t.frame_limit == 244)
     for x in fails:
         print("FAIL peer selftest:", x)
