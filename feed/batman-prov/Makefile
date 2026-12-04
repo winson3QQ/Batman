@@ -28,6 +28,12 @@ GO_PKG_TAGS:=prov_test
 else
 GO_PKG_TAGS:=
 endif
+# The chip backend (#255, docs/design/255-chip-backend.md §3.6): the node identity is in the board's ATECC608B, the
+# helper carries the chip driver and `se-burn`. ONLY when the firmware build asks for a chip image
+# (build-board.sh --se). Every other image links no chip code at all (src/cmd/deps_test.go).
+ifeq ($(BATMAN_PROV_SE),1)
+GO_PKG_TAGS:=$(if $(GO_PKG_TAGS),$(GO_PKG_TAGS)$(comma))prov_se
+endif
 
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk

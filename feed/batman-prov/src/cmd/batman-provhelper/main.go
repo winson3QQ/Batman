@@ -268,9 +268,11 @@ func main() {
 		os.Exit(runStage1(args[1:]))
 	case "qr":
 		os.Exit(qr(p))
+	case "se-burn": // #255 chip backend §3.5: the burn of a bench chip (chip images only)
+		os.Exit(seBurnMode(p, args[1:]))
 	case "":
 	default:
-		fmt.Fprintln(os.Stderr, "usage: batman-provhelper [--converge | --stage1 <root> <work> | --ota-gate | --version-ge <v> <floor> | --version-cmp <a> <b> | qr | --version]")
+		fmt.Fprintln(os.Stderr, "usage: batman-provhelper [--converge | --stage1 <root> <work> | --ota-gate | --version-ge <v> <floor> | --version-cmp <a> <b> | qr | se-burn [status | cert] | --version]")
 		os.Exit(2)
 	}
 	daemon(p)
