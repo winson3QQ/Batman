@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 860" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="13">
+  <rect width="1180" height="860" fill="#ffffff"/>
+  <defs>
+    <marker id="ak" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#111"/></marker>
+    <marker id="ab" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#0b5cad"/></marker>
+  </defs>
+  <text x="20" y="26" font-size="17" font-weight="bold" fill="#111">晶片後端的狀態圖（晶片映像，#255 ⑥）— chip-backend-states-v3</text>
+  <text x="20" y="46" fill="#111">狀態 = R 的 node_id ｜ 晶片與 node_id 的關係 ｜ 這次開機的判定 ｜ helper 有沒有服務。黑色 = main 已有；</text>
+  <text x="735" y="46" fill="#0b5cad" font-weight="bold">藍色 = 這次要做的</text>
+
+  <!-- OFF -->
+  <ellipse cx="590" cy="95" rx="85" ry="28" fill="#fff" stroke="#111" stroke-width="2"/>
+  <text x="590" y="100" text-anchor="middle" fill="#111">未上電（初始）</text>
+  <!-- BOOT -->
+  <ellipse cx="590" cy="205" rx="150" ry="36" fill="#fff" stroke="#111" stroke-width="2"/>
+  <text x="590" y="200" text-anchor="middle" fill="#111">開機中：S11 判定 → S89 helper</text>
+  <text x="590" y="218" text-anchor="middle" fill="#0b5cad">活的身分 = 讀晶片（S11 最多 10 次）</text>
+  <line x1="590" y1="123" x2="590" y2="167" stroke="#111" stroke-width="1.6" marker-end="url(#ak)"/>
+  <text x="600" y="150" fill="#111">[上電]</text>
+
+  <!-- S1 -->
+  <ellipse cx="150" cy="430" rx="135" ry="52" fill="#fff" stroke="#0b5cad" stroke-width="2"/>
+  <text x="150" y="410" text-anchor="middle" fill="#0b5cad" font-weight="bold">S1 未認領，晶片不能用</text>
+  <text x="150" y="428" text-anchor="middle" fill="#0b5cad">未認領｜未燒錄或沒回應</text>
+  <text x="150" y="446" text-anchor="middle" fill="#0b5cad">f1｜不服務（無法認領）</text>
+  <!-- S2 -->
+  <ellipse cx="430" cy="560" rx="135" ry="52" fill="#fff" stroke="#111" stroke-width="2"/>
+  <text x="430" y="540" text-anchor="middle" fill="#111" font-weight="bold">S2 相符</text>
+  <text x="430" y="558" text-anchor="middle" fill="#111">node_id = 晶片</text>
+  <text x="430" y="576" text-anchor="middle" fill="#111">f1 / valid（依 R）｜服務</text>
+  <!-- S3 -->
+  <ellipse cx="760" cy="560" rx="140" ry="52" fill="#fff" stroke="#111" stroke-width="2"/>
+  <text x="760" y="540" text-anchor="middle" fill="#111" font-weight="bold">S3 不符</text>
+  <text x="760" y="558" text-anchor="middle" fill="#111">node_id ≠ 晶片，或 R 是檔案節點的</text>
+  <text x="760" y="576" text-anchor="middle" fill="#111">f5 identity｜上鎖、不服務</text>
+  <!-- S4 -->
+  <ellipse cx="1030" cy="430" rx="135" ry="52" fill="#fff" stroke="#111" stroke-width="2"/>
+  <text x="1030" y="410" text-anchor="middle" fill="#111" font-weight="bold">S4 判定時晶片沒回應</text>
+  <text x="1030" y="428" text-anchor="middle" fill="#111">node_id 有</text>
+  <text x="1030" y="446" text-anchor="middle" fill="#111">f5 identity-lost｜上鎖</text>
+  <!-- S5 -->
+  <ellipse cx="590" cy="740" rx="150" ry="52" fill="#fff" stroke="#0b5cad" stroke-width="2"/>
+  <text x="590" y="720" text-anchor="middle" fill="#0b5cad" font-weight="bold">S5 判定通過、helper 載不了</text>
+  <text x="590" y="738" text-anchor="middle" fill="#0b5cad">node_id = 晶片（S11 時）</text>
+  <text x="590" y="756" text-anchor="middle" fill="#0b5cad">valid｜mesh 在、helper 不服務</text>
+
+  <!-- BOOT -> S1 -->
+  <path d="M455,222 C300,250 190,320 160,376" fill="none" stroke="#0b5cad" stroke-width="1.6" marker-end="url(#ab)"/>
+  <text x="120" y="270" fill="#0b5cad">[未認領] 且 [晶片未燒錄，</text>
+  <text x="120" y="287" fill="#0b5cad">或 6 次沒回應，或新卡在試用槽]</text>
+  <text x="120" y="304" fill="#0b5cad">/ 什麼都不寫</text>
+  <!-- BOOT -> S2 -->
+  <path d="M545,240 C500,340 460,430 440,506" fill="none" stroke="#0b5cad" stroke-width="1.6" marker-end="url(#ab)"/>
+  <text x="335" y="372" fill="#0b5cad">[R 是新卡] 且 [晶片已燒錄]</text>
+  <text x="335" y="389" fill="#0b5cad">且 [不是試用槽]</text>
+  <text x="335" y="406" fill="#0b5cad">/ node_id := 晶片的 id</text>
+  <text x="335" y="431" fill="#111">[node_id = 晶片] 且 [S89 讀得到]</text>
+  <text x="335" y="448" fill="#111">/ 照 R 服務</text>
+  <!-- BOOT -> S3 -->
+  <path d="M635,240 C680,340 720,430 745,506" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#ak)"/>
+  <text x="700" y="372" fill="#111">[晶片的 id 不同]（已認領：S11 判；</text>
+  <text x="700" y="389" fill="#111">未認領：helper 把 f1 改成 f5）</text>
+  <text x="700" y="406" fill="#0b5cad">/ 不寫 R</text>
+  <text x="700" y="423" fill="#0b5cad">（換 HAT、卡插到別台）</text>
+  <!-- BOOT -> S4 -->
+  <path d="M725,222 C880,250 990,320 1022,376" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#ak)"/>
+  <text x="850" y="270" fill="#111">[node_id 有] 且</text>
+  <text x="850" y="287" fill="#0b5cad">[已認領、10 次讀不到晶片]</text>
+  <text x="850" y="304" fill="#111">/ 不寫 R</text>
+  <!-- BOOT -> S5 -->
+  <path d="M590,241 L590,686" fill="none" stroke="#0b5cad" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#ab)"/>
+  <text x="600" y="640" fill="#0b5cad">[node_id = 晶片] 且</text>
+  <text x="600" y="657" fill="#0b5cad">[S89 6 次讀不到，或憑證不合]</text>
+
+  <!-- exits -->
+  <path d="M1080,381 C1120,250 900,170 742,196" fill="none" stroke="#0b5cad" stroke-width="1.4" marker-end="url(#ab)"/>
+  <text x="930" y="180" fill="#0b5cad">[joinwatch：T_SHORT（預設 60 秒）後自動重開；之後至少隔 5 次開機]</text>
+  <path d="M70,388 C40,250 300,170 440,196" fill="none" stroke="#0b5cad" stroke-width="1.4" marker-end="url(#ab)"/>
+  <text x="60" y="180" fill="#0b5cad">[人：se-burn 燒完後重開]</text>
+
+  <rect x="20" y="790" width="1140" height="58" fill="#f6f6f6" stroke="#bbb"/>
+  <text x="30" y="808" fill="#111">每個狀態都適用（不畫箭頭）：[斷電] → 未上電；[重開機] → 開機中。試用槽停在 S1 / S3 / S4 / S5：[期限到] / 退回舊槽 → 開機中（一次）。</text>
+  <text x="30" y="826" fill="#111">S3 沒有自動出口：人把卡或 HAT 放回原位，或重燒卡（R 變成新卡）。S4 的重開上限用完也停住，等人。恢復出廠（⑦）不動晶片，id 不變。</text>
+  <text x="30" y="842" fill="#111">S5 沒有自動出口：讀不到 → 重開機；憑證不合 → se-burn cert。期間 mesh 在，但 App、指令、OTA 都進不來。</text>
+</svg>
