@@ -9,6 +9,7 @@
 # the call (mac_done). A chip node's macfile is made from its burn record and given as DV_MAC_FILE.
 # The secret goes from the node into a 0600 file in WSL through a pipe — never through this script's stdout, which is
 # the run log. A fetch that fails leaves an empty macfile: the signer refuses to start and the unit FAILs.
+# (The WSL command line carries the path itself, not "$1": wsl.exe drops a `$` variable on its way into sh -c.)
 mac_arg(){
 	local op=$1 dir=$2 tgt=$3 mf; shift 3
 	case "$op" in claim|claim-attacker|claim-attacker-chal|replay) ;; *) return 0 ;; esac
@@ -16,7 +17,7 @@ mac_arg(){
 	mf=$dir/mac.$$.$RANDOM
 	# shellcheck disable=SC2016  # the node expands these
 	ssh "$@" root@"$tgt" 'f=/etc/batman-prov/identity; [ -s $f/claim.secret ] && [ -s $f/sn ] && printf "secret=%s\nsn=%s\n" "$(hexdump -v -e "/1 \"%02x\"" $f/claim.secret)" "$(tr -d "\n" < $f/sn)"' < /dev/null 2>/dev/null \
-		| MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- sh -c 'umask 077; mkdir -p "$(dirname "$1")"; cat > "$1"' sh "$mf"
+		| MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- sh -c "umask 077; mkdir -p '$dir'; cat > '$mf'"
 	printf '%s' "$mf"
 }
 # mac_done <macfile or empty>: removes the per-call macfile (never the one given as DV_MAC_FILE)
