@@ -62,16 +62,22 @@ build(){ # <target dir> [cargo args] -> path of the built library
 	echo "$t/release/libbatman_bridge.so"
 }
 so(){
-	local base dev field m n blind=""
+	local base dev field m n testroot blind=""
 	base=$(cd bridge && pwd)/target/x3
 	# the control first: a dev-trust library must hold every marker, else the markers prove nothing
 	dev=$(build "$base/dev" --features dev-trust) || { echo "FAIL field .so strings: the dev-trust control did not build"; fail=1; return; }
 	[ -s "$dev" ] || { echo "FAIL field .so strings: no control library at $dev"; fail=1; return; }
 	for m in "${MARKERS[@]}"; do n=$(count "$dev" "$m"); [ "$n" -gt 0 ] || blind="$blind \"$m\""; done
-	# the dev-trust control is built without test-vectors: it holds the bench root (exactly one of the two keys)
+	# the dev-trust control is built without test-vectors: it holds the BENCH root and not the vectors' test root
+	# (whose private key is public: a product library with it would trust anybody's certificate)
 	[ "${#HEXMARKERS[@]}" = 2 ] || blind="$blind dev-root-keys-in-nodecert.rs=${#HEXMARKERS[@]}"
-	n=0; for m in "${HEXMARKERS[@]}"; do [ "$(hexcount "$dev" "$m")" -gt 0 ] && n=$((n + 1)); done
-	[ "$n" = 1 ] || blind="$blind dev-root-key-in-control=$n"
+	testroot=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["v2"]["dev_root_pub"])' ../../tests/vectors/219-protocol/vectors.json)
+	for m in "${HEXMARKERS[@]}"; do
+		n=$(hexcount "$dev" "$m")
+		if [ "$m" = "$testroot" ]; then [ "$n" = 0 ] || blind="$blind TEST-root-key-in-a-product-build=$n"
+		else [ "$n" -gt 0 ] || blind="$blind bench-root-key-missing-in-control"; fi
+	done
+	printf '%s\n' "${HEXMARKERS[@]}" | grep -qx "$testroot" || blind="$blind vectors-root-not-among-nodecert.rs-keys"
 	if [ -n "$blind" ]; then echo "FAIL field .so strings: the dev-trust control lacks$blind: the check is blind"; fail=1; return; fi
 	if [ $# -gt 0 ]; then
 		for field in "$@"; do judge "field .so strings ($field)" "$field"; done

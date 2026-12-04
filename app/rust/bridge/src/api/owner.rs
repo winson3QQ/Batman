@@ -574,6 +574,9 @@ fn login_end_kind(e: &End) -> (u8, u64) {
         End::CertRejected(_) => (3, 0),
         End::AuthRefused(Outcome::Err { code, .. }) => (4, *code),
         End::AuthRefused(Outcome::Ok(_)) => (4, 0),
+        // id/prove not answered (busy / quota): a refusal with its code, like auth/owner's — never kind 3
+        End::ProveRefused(Outcome::Err { code, .. }) => (4, *code),
+        End::ProveRefused(Outcome::Ok(_)) => (4, 0),
         End::Broken(_) => (5, 0),
     }
 }
@@ -584,6 +587,7 @@ fn login_end_text(e: &End) -> String {
         End::Msg2Undecryptable => "不是這台節點（或節點剛認領完還沒準備好）".into(),
         End::CertRejected(c) => format!("節點的身分證明和手機記錄的不同，已中斷\u{1E}CertRejected: {c:?}\u{1F}"),
         End::AuthRefused(o) => format!("節點拒絕登入\u{1E}AuthRefused: {o:?}\u{1F}"),
+        End::ProveRefused(o) => format!("節點現在忙碌，請再試一次\u{1E}ProveRefused: {o:?}\u{1F}"),
         End::Broken(s) => format!("連線出錯\u{1E}{s}\u{1F}"),
     }
 }

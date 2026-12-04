@@ -141,7 +141,7 @@ impl Replay {
             },
             State::Prove { conn, v } => {
                 let keep = v.clone();
-                self.step(conn, f, move |c| State::Prove { conn: c, v: keep }, move |s, c, o| s.on_proof(c, &v, &o))
+                self.step(conn, f, move |c| State::Prove { conn: c, v: keep }, move |s, c, o| s.on_proof(c, &v, o))
             }
             State::Begin { conn, sn } => self.step(conn, f, move |c| State::Begin { conn: c, sn }, move |s, c, o| s.on_begin(c, sn, o)),
             State::OpNonce { conn, sn, nonce } => {
@@ -187,8 +187,12 @@ impl Replay {
         self.send(conn, nodecert::PROVE, Value::Map(vec![]), move |c| State::Prove { conn: c, v })
     }
 
-    fn on_proof(&mut self, conn: Conn, v: &nodecert::Verified, o: &Outcome) -> Option<Action> {
-        if let Err(e) = nodecert::check_proof_answer(v, &conn.h(), o) {
+    fn on_proof(&mut self, conn: Conn, v: &nodecert::Verified, o: Outcome) -> Option<Action> {
+        if let Outcome::Err { .. } = o {
+            // busy / over its quota: not a verdict on the node (the caller's table tries again)
+            return self.end(End::Refused { verb: "id/prove", outcome: o });
+        }
+        if let Err(e) = nodecert::check_proof_answer(v, &conn.h(), &o) {
             return self.end(End::CertRejected(e));
         }
         let body = Value::Map(vec![(Value::Uint(1), Value::Bytes(self.p.owner_pub.to_vec()))]);

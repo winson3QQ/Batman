@@ -524,7 +524,7 @@ fn debug_shows_no_k_key_or_password() {
 #[test]
 fn a_bad_proof_ends_the_replay_before_anything_is_asked() {
     let v = vectors();
-    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Short] {
+    for p in [Prove::OtherH, Prove::HighS, Prove::Short] {
         let mut n = FakeNode::claimed(v.clone());
         n.prove = p;
         let mut plat = platform();
@@ -568,4 +568,20 @@ fn n_id_prove_is_answered_once_per_connection() {
     let mut r = Raw::open(&mut n).expect("psk_replay opens");
     assert!(matches!(r.req(&mut n, "id/prove", m(vec![])), Some(Outcome::Ok(_))));
     assert!(matches!(r.req(&mut n, "id/prove", m(vec![])), Some(Outcome::Err { code: 3, .. })));
+}
+
+/// D3 (security review 2026-12-05, finding 1): id/prove answered with an error is Refused { "id/prove" } — the
+/// caller's table tries a busy node again — never a rejected certificate; nothing else was asked or signed.
+#[test]
+fn a_refused_proof_is_not_a_rejected_certificate() {
+    let v = vectors();
+    for code in [7, 12] {
+        let mut n = FakeNode::claimed(v.clone());
+        n.prove = Prove::Refuse(code);
+        let mut plat = platform();
+        let out = attempt(&mut n, pending(&v), &mut plat);
+        assert!(matches!(out, Out::End(End::Refused { verb: "id/prove", outcome: Outcome::Err { code: c, .. } }) if c == code), "{code}: {out:?}");
+        assert_eq!(n.log, ["c0 msg1", "c0 id/prove"]);
+        assert!(plat.signed.is_empty());
+    }
 }

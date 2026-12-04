@@ -141,12 +141,13 @@ func TestBuildRefusesBadInput(t *testing.T) {
 	root, _ := key(t)
 	k := keys(t)
 	for name, f := range map[string]func() error{
-		"long issuer CN":       func() error { _, err := secert.Build(k, "DEV", []byte{1}, root); return err },
-		"empty issuer CN":      func() error { _, err := secert.Build(k, "", []byte{1}, root); return err },
-		"9-byte serial":        func() error { _, err := secert.Build(k, "D", make([]byte, 9), root); return err },
-		"negative serial":      func() error { _, err := secert.Build(k, "D", []byte{0x80}, root); return err },
-		"leading zero serial":  func() error { _, err := secert.Build(k, "D", []byte{0, 1}, root); return err },
-		"key not on the curve": func() error { b := k; b.Session[5] ^= 1; _, err := secert.Build(b, "D", []byte{1}, root); return err },
+		"long issuer CN":            func() error { _, err := secert.Build(k, "DEV", []byte{1}, root); return err },
+		"empty issuer CN":           func() error { _, err := secert.Build(k, "", []byte{1}, root); return err },
+		"issuer CN the app refuses": func() error { _, err := secert.Build(k, "D-", []byte{1}, root); return err },
+		"9-byte serial":             func() error { _, err := secert.Build(k, "D", make([]byte, 9), root); return err },
+		"negative serial":           func() error { _, err := secert.Build(k, "D", []byte{0x80}, root); return err },
+		"leading zero serial":       func() error { _, err := secert.Build(k, "D", []byte{0, 1}, root); return err },
+		"key not on the curve":      func() error { b := k; b.Session[5] ^= 1; _, err := secert.Build(b, "D", []byte{1}, root); return err },
 	} {
 		if f() == nil {
 			t.Errorf("Build accepted: %s", name)

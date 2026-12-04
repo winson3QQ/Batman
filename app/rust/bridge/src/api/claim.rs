@@ -351,6 +351,7 @@ impl ClaimSession {
             }
             Action::Done(End::Msg2Undecryptable) => ClaimStep::ended("連到的不是這台節點，或 QR 碼不對", "Msg2Undecryptable", String::new()),
             Action::Done(End::CertRejected(e)) => ClaimStep::ended("節點的身分證明沒有通過檢查，已停止", "CertRejected", format!("{e:?}")),
+            Action::Done(End::ProveRefused(o)) => ClaimStep::ended("節點現在忙碌，請再按一次「認領」", "ProveRefused", format!("{o:?}")),
             Action::Done(End::BeginRefused(o)) => ClaimStep::ended("節點拒絕開始認領", "BeginRefused", format!("{o:?}")),
             Action::Done(End::Broken(s)) => ClaimStep::ended(BROKEN, "Broken", s),
         })

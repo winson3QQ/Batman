@@ -214,7 +214,7 @@ fn run(node: &mut Node, tag: [u8; 32], pinned: Vec<u8>, sign: p256::ecdsa::Signi
     };
     if end != End::LoggedIn {
         // a cert that did not verify is never kept (§5.4: net_secrets go only to a verified ecdh_pub)
-        if matches!(end, End::CertRejected(_) | End::Msg2Undecryptable) {
+        if matches!(end, End::CertRejected(_) | End::Msg2Undecryptable | End::ProveRefused(_)) {
             assert!(!node.got.iter().any(|x| x == "auth/owner"), "{end:?}: auth/owner was sent");
             assert!(l.verified().is_none(), "{end:?} kept a node_cert");
             // member-join §2 / M4: the raw node_cert is kept only after verify_pinned passed
@@ -294,7 +294,7 @@ fn another_owner_key_is_refused() {
 #[test]
 fn a_bad_proof_ends_the_login_before_the_owner_signs() {
     let v = vectors();
-    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Refuse(1), Prove::Short] {
+    for p in [Prove::OtherH, Prove::HighS, Prove::Short] {
         let mut n = Node::new(v.clone());
         n.prove = p;
         let (e, _) = run(&mut n, TAG, h(&v["identity_file"]["dev_cert_der"]), owner(), false);
@@ -339,4 +339,18 @@ fn field_build_refuses_a_pinned_chip_node() {
     let (e, _) = run(&mut n, TAG, h(&v["v2"]["chip"]["cert_der"]), owner(), false);
     assert_eq!(e, End::CertRejected(nodecert::Error::Untrusted));
     assert_eq!(n.got, ["msg1"]);
+}
+
+/// D3 (security review 2026-12-05, finding 1): id/prove answered with an error (busy, over the quota) is not a
+/// verdict on the node: ProveRefused, no auth/owner, nothing kept (`run` asserts both).
+#[test]
+fn a_refused_proof_is_not_a_rejected_certificate() {
+    let v = vectors();
+    for code in [7, 12, 3] {
+        let mut n = Node::new(v.clone());
+        n.prove = Prove::Refuse(code);
+        let (e, _) = run(&mut n, TAG, h(&v["identity_file"]["dev_cert_der"]), owner(), false);
+        assert!(matches!(e, End::ProveRefused(Outcome::Err { code: c, .. }) if c == code), "{code}: {e:?}");
+        assert_eq!(n.got, ["msg1", "id/prove"], "{code}");
+    }
 }

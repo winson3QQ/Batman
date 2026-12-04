@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -311,6 +312,23 @@ func (s *Server) sleep(d time.Duration) bool {
 // Possession of the key is proved per connection by id/prove, not inside node_cert. An unknown backend is an error:
 // the form is never guessed.
 func (s *Server) buildNodeCert() error {
+	// the helper's boot id is read before and after: a helper that restarted in between is read again from the start
+	bootID := func() ([]byte, error) {
+		r, err := s.ctlCall("info.boot_id", nil)
+		if err != nil || r.Code != hOK {
+			return nil, fmt.Errorf("info.boot_id: %v code %d", err, r.Code)
+		}
+		bv, _ := r.Body.Get(1)
+		b, _ := bv.([]byte)
+		if len(b) != 16 {
+			return nil, fmt.Errorf("info.boot_id: %d bytes", len(b))
+		}
+		return b, nil
+	}
+	bid0, err := bootID()
+	if err != nil {
+		return err
+	}
 	r, err := s.ctlCall("info.cert", nil)
 	if err != nil || r.Code != hOK {
 		return fmt.Errorf("info.cert: %v code %d", err, r.Code)
@@ -327,12 +345,6 @@ func (s *Server) buildNodeCert() error {
 	}
 	ev, _ := r.Body.Get(1)
 	ecdh, _ := ev.([]byte)
-	r, err = s.ctlCall("info.boot_id", nil)
-	if err != nil || r.Code != hOK {
-		return fmt.Errorf("info.boot_id: %v code %d", err, r.Code)
-	}
-	bv, _ := r.Body.Get(1)
-	bid, _ := bv.([]byte)
 	if len(cert) == 0 || len(sn) != 9 || len(ecdh) != 65 {
 		return fmt.Errorf("identity fields: cert %d sn %d ecdh %d", len(cert), len(sn), len(ecdh))
 	}
@@ -354,6 +366,9 @@ func (s *Server) buildNodeCert() error {
 				return fmt.Errorf("sign.ecdh_proof: %v code %d", err, r.Code)
 			}
 			sigE, _ = r.Body.Get(1)
+			if b, _ := sigE.([]byte); len(b) != 64 {
+				return fmt.Errorf("sign.ecdh_proof: signature of %d bytes", len(b))
+			}
 			break
 		}
 		fields = cbor.M(1, []any{cert}, 2, s.static.Public, 4, ecdh, 6, sigE, 7, sn)
@@ -363,6 +378,13 @@ func (s *Server) buildNodeCert() error {
 	nc, err := cbor.Encode(fields)
 	if err != nil {
 		return err
+	}
+	bid, err := bootID()
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(bid, bid0) {
+		return errors.New("the helper restarted while its identity was read")
 	}
 	s.mu.Lock()
 	s.nodeCert = nc

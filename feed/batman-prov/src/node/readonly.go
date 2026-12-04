@@ -134,6 +134,10 @@ func (n *Node) signSession(a cbor.Map, now time.Time) (cbor.Map, *Error) {
 
 func (n *Node) readOnly(verb string, a cbor.Map, conn, statusConn *bucket) (cbor.Map, *Error) {
 	now := n.now()
+	if verb == "sign.session" {
+		// its own quota only: a login must not be refused because status polls used up the shared read-only one
+		return n.signSession(a, now)
+	}
 	if conn != nil && !conn.take(now) {
 		return nil, fail(ERate, "read-only verbs: per-connection quota")
 	}
@@ -145,9 +149,6 @@ func (n *Node) readOnly(verb string, a cbor.Map, conn, statusConn *bucket) (cbor
 	}
 	if verb == "settings.get" {
 		return n.settingsGet(a)
-	}
-	if verb == "sign.session" {
-		return n.signSession(a, now)
 	}
 	if verb == "update.status" {
 		if e := onlyKeys(a); e != nil {
