@@ -13,9 +13,11 @@ use batman_proto::{frame, kdf, nodecert, noise, sig};
 use p256::ecdsa::signature::Signer;
 use serde_json::Value as J;
 use std::path::PathBuf;
+#[path = "support/v2node.rs"]
+mod v2node;
+use v2node::Prove;
 
 const FL: usize = 244;
-const DEV_NODE_PRIV: &str = "1018ee07c7a494aa6b01e3afc3da234d5f664656dddcbd5f1022c0686f571769";
 const OWNER_SIGN_PRIV: [u8; 32] = [0x11; 32];
 const TAG: [u8; 32] = [0x5c; 32];
 
@@ -40,26 +42,10 @@ fn did(v: &J) -> String {
 }
 
 fn dev_node_cert(v: &J) -> Vec<u8> {
-    let sk = p256::ecdsa::SigningKey::from_slice(&hex::decode(DEV_NODE_PRIV).unwrap()).unwrap();
-    let s_node = h(&v["keys"]["s_node_pub"]);
-    let boot_id = vec![7u8; 16];
-    let ecdh_pub = h(&v["keys"]["node_ecdh_pub"]);
-    let mut msg = nodecert::LABEL_STATIC.to_vec();
-    msg.extend(&s_node);
-    msg.extend(&boot_id);
-    let sig_static: p256::ecdsa::Signature = sk.sign(&msg);
-    let mut msg = nodecert::LABEL_ECDH.to_vec();
-    msg.extend(&ecdh_pub);
-    let sig_ecdh: p256::ecdsa::Signature = sk.sign(&msg);
-    cbor::encode(&m(vec![
-        (1, V::Array(vec![V::Bytes(h(&v["identity_file"]["dev_cert_der"]))])),
-        (2, V::Bytes(s_node)),
-        (3, V::Bytes(boot_id)),
-        (4, V::Bytes(ecdh_pub)),
-        (5, V::Bytes(sig_static.to_bytes().to_vec())),
-        (6, V::Bytes(sig_ecdh.to_bytes().to_vec())),
-        (7, V::Bytes(h(&v["identity_file"]["sn"]))),
-    ]))
+    v2node::file_node_cert(v, h(&v["keys"]["s_node_pub"]))
+}
+fn chip_did(v: &J) -> String {
+    v["v2"]["chip"]["device_id"].as_str().unwrap().into()
 }
 
 struct Node {
@@ -70,11 +56,26 @@ struct Node {
     rx: frame::Reassembler,
     owner: bool,
     got: Vec<String>,
+    /// a chip node: the chip-form node_cert, its PSK from the chip node id
+    chip: bool,
+    prove: Prove,
 }
 
 impl Node {
     fn new(v: J) -> Node {
-        let psk = kdf::psk_owner(&TAG, &did(&v));
+        Node::make(v, false)
+    }
+    fn new_chip(v: J) -> Node {
+        Node::make(v, true)
+    }
+    fn id(&self) -> String {
+        if self.chip { chip_did(&self.v) } else { did(&self.v) }
+    }
+    fn node_cert(&self) -> Vec<u8> {
+        if self.chip { v2node::chip_node_cert(&self.v, h(&self.v["keys"]["s_node_pub"])) } else { dev_node_cert(&self.v) }
+    }
+    fn make(v: J, chip: bool) -> Node {
+        let psk = kdf::psk_owner(&TAG, &if chip { chip_did(&v) } else { did(&v) });
         let hs = snow::Builder::new("Noise_NXpsk0_25519_ChaChaPoly_SHA256".parse().unwrap())
             .prologue(&noise::prologue(noise::Mode::NxPsk0, None))
             .unwrap()
@@ -84,7 +85,7 @@ impl Node {
             .unwrap()
             .build_responder()
             .unwrap();
-        Node { v, hs: Some(hs), t: None, hh: [0; 32], rx: frame::Reassembler::new(FL, 8192), owner: false, got: vec![] }
+        Node { v, hs: Some(hs), t: None, hh: [0; 32], rx: frame::Reassembler::new(FL, 8192), owner: false, got: vec![], chip, prove: if chip { Prove::Chip } else { Prove::File } }
     }
 
     fn on(&mut self, frames: &[Vec<u8>]) -> Vec<Vec<u8>> {
@@ -99,7 +100,7 @@ impl Node {
             if hs.read_message(&msg, &mut buf).is_err() {
                 return frame::split(&[0x42u8; 600], FL).unwrap(); // the fake msg2
             }
-            let n = hs.write_message(&dev_node_cert(&self.v), &mut buf).unwrap();
+            let n = hs.write_message(&self.node_cert(), &mut buf).unwrap();
             self.hh = hs.get_handshake_hash().try_into().unwrap();
             self.t = Some(hs.into_transport_mode().unwrap());
             return frame::split(&buf[..n], FL).unwrap();
@@ -114,6 +115,10 @@ impl Node {
         let err = |c: u64| m(vec![(1, V::Uint(id)), (4, V::Uint(c)), (5, m(vec![]))]);
         let ok = |b: V| m(vec![(1, V::Uint(id)), (3, b), (4, V::Uint(0))]);
         let reply = match verb.as_str() {
+            "id/prove" => match v2node::prove_answer(self.prove, self.chip, &self.hh) {
+                Ok(b) => ok(b),
+                Err(c) => err(c),
+            },
             "auth/owner" => {
                 let kid = body.get(1).and_then(|x| x.as_bytes()).unwrap().to_vec();
                 let s = body.get(2).and_then(|x| x.as_bytes()).unwrap().to_vec();
@@ -180,14 +185,15 @@ fn high_s_der(s: &p256::ecdsa::Signature) -> Vec<u8> {
 
 /// drives the login; on success sends one info over the handed-back connection
 fn run(node: &mut Node, tag: [u8; 32], pinned: Vec<u8>, sign: p256::ecdsa::SigningKey, high_s: bool) -> (End, Option<Outcome>) {
-    let v = node.v.clone();
-    let d = did(&v);
+    let d = node.id();
     let op = owner_pub_of(&owner());
     let rec = NodeRecord { device_id: &d, owner_tag_key: &tag, pinned_dac_der: &pinned, owner_pub: &op };
     let (mut l, mut a) = Login::start(&rec, FL);
     let end = loop {
         a = match a {
             Action::Sign { input } => {
+                assert_eq!(node.got.last().map(String::as_str), Some("id/prove"), "the owner key signs only after the node proved its key");
+                assert!(l.verified().is_some(), "the node_cert is kept once the proof passed");
                 assert!(input.starts_with(b"batman-owner-auth-v1"));
                 // signed over the h of THIS handshake (s1 §8 item 6): a relay with its own handshake has another h
                 assert_eq!(&input[20..52], &node.hh[..], "auth/owner is signed over this session's h");
@@ -209,6 +215,7 @@ fn run(node: &mut Node, tag: [u8; 32], pinned: Vec<u8>, sign: p256::ecdsa::Signi
     if end != End::LoggedIn {
         // a cert that did not verify is never kept (§5.4: net_secrets go only to a verified ecdh_pub)
         if matches!(end, End::CertRejected(_) | End::Msg2Undecryptable) {
+            assert!(!node.got.iter().any(|x| x == "auth/owner"), "{end:?}: auth/owner was sent");
             assert!(l.verified().is_none(), "{end:?} kept a node_cert");
             // member-join §2 / M4: the raw node_cert is kept only after verify_pinned passed
             assert!(l.node_cert_raw().is_none(), "{end:?} kept the raw node_cert");
@@ -218,7 +225,8 @@ fn run(node: &mut Node, tag: [u8; 32], pinned: Vec<u8>, sign: p256::ecdsa::Signi
     }
     // the node_cert verified in this login is kept for what follows (make-network): the pinned DAC, a 65-byte ecdh_pub
     let ver = l.verified().expect("a logged-in session keeps its verified node_cert").clone();
-    assert_eq!(l.node_cert_raw(), Some(&dev_node_cert(&v)[..]), "the raw node_cert of this handshake");
+    assert_eq!(l.node_cert_raw(), Some(&node.node_cert()[..]), "the raw node_cert of this handshake");
+    assert_eq!(ver.chip, node.chip, "whether this node's identity is in a chip");
     assert_eq!(ver.dac_der, pinned);
     assert_eq!(ver.ecdh_pub[0], 0x04);
     let mut c = l.into_conn().expect("the owner session");
@@ -237,7 +245,7 @@ fn login_then_info_as_owner() {
     let mut n = Node::new(v.clone());
     let (e, info) = run(&mut n, TAG, h(&v["identity_file"]["dev_cert_der"]), owner(), false);
     assert_eq!(e, End::LoggedIn);
-    assert_eq!(n.got, ["msg1", "auth/owner", "info"]);
+    assert_eq!(n.got, ["msg1", "id/prove", "auth/owner", "info"]);
     // the owner-only key 11 is there: the session really is an owner session
     match info {
         Some(Outcome::Ok(b)) => assert_eq!(b.get(11), Some(&V::Bool(false))),
@@ -276,4 +284,59 @@ fn another_owner_key_is_refused() {
     let other = p256::ecdsa::SigningKey::from_slice(&[0x44; 32]).unwrap();
     let (e, _) = run(&mut n, TAG, h(&v["identity_file"]["dev_cert_der"]), other, false);
     assert!(matches!(e, End::AuthRefused(Outcome::Err { code: 3, .. })));
+}
+
+// ---- #255 protocol v2: id/prove and the chip form (trace P31-P35, P38) ----------------------------------------------
+
+/// P31 / P32 / P33 / P35: a node that holds the pinned certificate but cannot prove its key on this connection is not
+/// logged in to: no auth/owner (the owner key signs nothing), no verified node_cert kept (`run` asserts both).
+/// Negative control (mutant, never committed): State::Prove without check_proof_answer -> every case logs in.
+#[test]
+fn a_bad_proof_ends_the_login_before_the_owner_signs() {
+    let v = vectors();
+    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Refuse(1), Prove::ExtraKey, Prove::Short] {
+        let mut n = Node::new(v.clone());
+        n.prove = p;
+        let (e, _) = run(&mut n, TAG, h(&v["identity_file"]["dev_cert_der"]), owner(), false);
+        assert!(matches!(e, End::CertRejected(nodecert::Error::Proof(_))), "{p:?}: {e:?}");
+        assert_eq!(n.got, ["msg1", "id/prove"], "{p:?}");
+    }
+}
+
+/// P21 / P38: login to a chip node (a dev build has the root to check its certificate with): the session is an owner
+/// session and the verified node_cert says "chip" and carries the slot 2 key.
+#[cfg(feature = "dev-trust")]
+#[test]
+fn login_to_a_chip_node() {
+    let v = vectors();
+    let mut n = Node::new_chip(v.clone());
+    let (e, info) = run(&mut n, TAG, h(&v["v2"]["chip"]["cert_der"]), owner(), false);
+    assert_eq!(e, End::LoggedIn);
+    assert_eq!(n.got, ["msg1", "id/prove", "auth/owner", "info"]);
+    assert!(matches!(info, Some(Outcome::Ok(_))));
+}
+
+/// P34: a chip node whose proof is by its identity key (slot 1), or relayed, is refused.
+#[cfg(feature = "dev-trust")]
+#[test]
+fn a_chip_login_proof_by_another_key_is_refused() {
+    let v = vectors();
+    for p in [Prove::ChipIdentityKey, Prove::File, Prove::OtherH] {
+        let mut n = Node::new_chip(v.clone());
+        n.prove = p;
+        let (e, _) = run(&mut n, TAG, h(&v["v2"]["chip"]["cert_der"]), owner(), false);
+        assert!(matches!(e, End::CertRejected(nodecert::Error::Proof(_))), "{p:?}: {e:?}");
+        assert_eq!(n.got, ["msg1", "id/prove"], "{p:?}");
+    }
+}
+
+/// D6: a field build has no root to check a chip certificate with: Untrusted even when it is the pinned one.
+#[cfg(not(feature = "dev-trust"))]
+#[test]
+fn field_build_refuses_a_pinned_chip_node() {
+    let v = vectors();
+    let mut n = Node::new_chip(v.clone());
+    let (e, _) = run(&mut n, TAG, h(&v["v2"]["chip"]["cert_der"]), owner(), false);
+    assert_eq!(e, End::CertRejected(nodecert::Error::Untrusted));
+    assert_eq!(n.got, ["msg1"]);
 }
