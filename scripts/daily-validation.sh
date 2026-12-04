@@ -160,6 +160,8 @@ fi
 . "$REPO/scripts/dv/web-doors-439.sh"
 # shellcheck source=dv/slot-floor-255.sh
 . "$REPO/scripts/dv/slot-floor-255.sh"
+# shellcheck source=dv/key-guard-13.sh
+. "$REPO/scripts/dv/key-guard-13.sh"
 # shellcheck source=dv/prov-dv-254.sh
 . "$REPO/scripts/dv/prov-dv-254.sh"
 # shellcheck source=dv/s5-254.sh
@@ -376,6 +378,7 @@ suite sl-verdict-255 "RUNDIR verdict + converged written this boot with a known 
 suite web-doors-439 "no web server, every non-loopback listener on the list, openmanetd on loopback, key-only ssh, input / output filter loaded, on:$FLEET (#439 W1, W7)" "chk_web_doors_439 $FLEET"
 suite web-reach-439 "from this host and from each other node: tcp 22 answers, 80 443 7681 8080 8081 8087 do not; no password login, on:$FLEET (#439 W2)" "chk_web_reach_439 $FLEET"
 suite slot-floor-255 "the image carries its version floor; the helper compares; boot-tidy on the committed slot changes nothing it should not; tryboot-other refuses a node that is not f5 too-new / broken; halow-status SLOTS line, on:$FLEET (#255 SL-7)" "chk_slot_floor_255 $FLEET"
+suite key-guard-13 "the public placeholder key is never on the air: not in a running hostapd / wpa_supplicant config, not in the wireless config of a node whose radio is up; a node that is not valid has no radio up, on:$FLEET (#13, I-12)" "chk_key_guard_13 $FLEET"
 suite sl-login-255 "root with an empty password is refused by openmanetd (8087 / 8080), LuCI, rpcd and ssh, or the surface is closed, on:$FLEET (#255 A5, #439)" "chk_sl_login_255 $FLEET"
 SL_B="sl-boot-nowrite-255 sl-drift-255"
 if [ "$FEATURE_MODE" != --destructive ]; then
