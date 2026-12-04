@@ -80,4 +80,4 @@
 
 ## 進度
 
-- **切片 1（2026-12-04）**：T1、T2、T3、T4、T6（`cmd/batman-provhelper/chipid_test.go`，`-tags prov_se`）、T7、T8、T13 的 shell 部分（`tests/sl2/joinwatch-sl2-255.sh`、`tests/prov-p2/joinwatch-verdict-255.sh`）、T10 的 Go 部分已寫並通過。真機（47ee、第 1 顆晶片）：晶片版的 `--stage1` 對唯讀掛載的 p5 判 `f5 identity`；匯流排被佔住時 9 秒後判 `f5 identity-lost`。**還沒做**：T5、T9 的新增案例、T10 的每日驗證單元、T11、T12、T13 的真機部分。
+- **切片 1（2026-12-04，PR #472）**：T1–T6、T10 的 Go 部分（`cmd/batman-provhelper/chipid_test.go`，`-tags prov_se`；T5 在 `rstore/rstore_test.go`）、T7、T8、T13（`tests/sl2/joinwatch-sl2-255.sh`、`tests/prov-p2/joinwatch-verdict-255.sh`）已寫並通過。真機（47ee、第 1 顆晶片）：晶片版的 `--stage1` 判出 `f5 identity`、`f5 identity-lost`（鎖被佔住）、`valid`（R 的副本、`node_id` 改成晶片的 id）；節點上實際走了一次「讀不到 → 約 1 分鐘後自動重開 → 下一次開機讀到晶片、判 `f5 identity`、不再重開」（T11 的自動重開部分、T13 的真機部分）。安全審查加出兩個測試：重開前要讀得回紀錄（`jw_recorded`）、單次嘗試 2 秒上限（`TestChipNodeIDHungBus`）。**還沒做**：T9 的新增案例、T10 的每日驗證單元（要白箱晶片映像）、T11 的換卡（要晶片映像）、T12（冷開機 5 次）。
