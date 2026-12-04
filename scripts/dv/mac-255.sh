@@ -14,10 +14,16 @@ mac_arg(){
 	local op=$1 dir=$2 tgt=$3 mf; shift 3
 	case "$op" in claim|claim-attacker|claim-attacker-chal|replay) ;; *) return 0 ;; esac
 	if [ -n "${DV_MAC_FILE:-}" ]; then printf '%s' "$DV_MAC_FILE"; return 0; fi
-	mf=$dir/mac.$$.$RANDOM
+	# the name comes from mktemp in WSL, never from a predictable one (#280), and mktemp creates the
+	# file 0600 before the secret is written into it
+	mf=$(MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- sh -c "umask 077; mkdir -p '$dir' && mktemp '$dir/mac.XXXXXX'" | tr -d '\r')
+	case "$mf" in
+		"$dir"/mac.??????) ;;
+		*) echo "    mac_arg: no macfile in $dir [$mf] - the signer will refuse the claim challenge" >&2; return 0 ;;
+	esac
 	# shellcheck disable=SC2016  # the node expands these
 	ssh "$@" root@"$tgt" 'f=/etc/batman-prov/identity; [ -s $f/claim.secret ] && [ -s $f/sn ] && printf "secret=%s\nsn=%s\n" "$(hexdump -v -e "/1 \"%02x\"" $f/claim.secret)" "$(tr -d "\n" < $f/sn)"' < /dev/null 2>/dev/null \
-		| MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- sh -c "umask 077; mkdir -p '$dir'; cat > '$mf'"
+		| MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- sh -c "cat > '$mf'"
 	printf '%s' "$mf"
 }
 # mac_done <macfile or empty>: removes the per-call macfile (never the one given as DV_MAC_FILE)
