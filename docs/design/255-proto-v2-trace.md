@@ -81,13 +81,13 @@
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| P40 | §4.3 | `tests/tools/peer`（`nodecert.py`、`peer_core.py`、`netobj.py`、`gatt.py` 的假節點）依欄位組合認 v2 的兩種樣式、交握後先送 `id/prove` | 各檔的 `--selftest`（向量 `v2` 正負各跑一次） | sh | 待做 |
-| P41 | §4.3 | `provclient` 走 helper 的 socket，不講 provd 的協定：加一個指令直接問 `sign.session` 並以 `info.cert` 的憑證驗（真節點上確認 helper 這一半） | `provclient` 的 Go 測試 | Go | 待做 |
+| P40 | §4.3 | `tests/tools/peer`（`nodecert.py`、`peer_core.py`、`netobj.py`、`gatt.py` 的假節點）依欄位組合認 v2 的兩種樣式、交握後先送 `id/prove` | `tests/tools/peer` 的 `--selftest`：`nodecert.py`（33 項，向量 `v2` 的兩種樣式、22 個負向全拒絕、沒有開發根就不收晶片樣式）、`peer.py`（66 項：假節點是活的交握，回答 `id/prove`；憑證對但證明是別把金鑰 → 不是目標；被拒的 `id/prove` 另報）、`netobj.py`、`gatt.py` | sh | 有 |
+| P41 | §4.3 | `provclient` 走 helper 的 socket，不講 provd 的協定：加一個指令直接問 `sign.session` 並以 `info.cert` 的憑證驗（真節點上確認 helper 這一半） | `tests/tools/provclient` `TestVerifySessionVectors`、`TestProveResultLines`（指令 `provclient node prove`）；真節點上跑一次在 P50／P51 | Go | 有（真機待做） |
 | P42 | §4.3 | `app/tools/synth-joinreq` 產生 v2 檔案樣式的加入申請，App 的離線檢查接受 | 它自己的測試（已改；main 上原本少一個參數編不過，一併修） | Rust | 有 |
 | P43 | §4.3 | 向量閘門照舊（268 項、v2 68 項）；App 的 `COVERAGE` 把 `v2` 從 pending 改 tested | `ci-check.sh`；`every_vector_group_is_accounted_for` | vec + Rust | 有 |
-| P44 | §4.1 | log 洩漏檢查搬到主機端：logread 複製回主機比對，執行紀錄裡不得出現任何秘密 | `scripts/dv/prov-claim-254.sh`、`scripts/node/prov-p1-254.sh` 的自我測試 | sh | 待做 |
-| P45 | §4.1 | preflight 讀節點的 `BATMAN_PROV_BACKEND`，與節點清單不同就拒絕 | preflight 的離線自我測試 | sh | 待做 |
-| P46 | §4.2 表 | 檔案節點上等「re-signing node_cert」的單元不受影響（那行 log 還在）；晶片節點上能跑的單元照 §4.2 表調整 | 檔案節點的 DV；晶片節點的在 P51 | DV | 待做 |
+| P44 | §4.1 | log 洩漏檢查搬到主機端：logread 複製回主機比對，執行紀錄裡不得出現任何秘密 | `scripts/test-mac-canary-255.sh`（8 項：搜不了要回 ERR，不能回 0）；`prov-claim-254.sh` 第 8 步與 `node/prov-p1-254.sh` 第 6 步在真節點上跑一次在 P50／P51 | sh | 有（真機待做） |
+| P45 | §4.1 | preflight 讀節點的 `BATMAN_PROV_BACKEND`（沒有 = file），與這次執行預期的不同就拒絕（預期 = `DV_CHIP_NODES` 列出的是晶片節點，其餘是檔案節點；H0 沒有另建節點清單檔） | `scripts/test-dv-preflight.sh` 新增 4 項（`DV_CHIP_NODES`；晶片映像在被當成檔案節點的節點上、反過來、不認得的值、兩種並存） | sh | 有 |
+| P46 | §4.2 表 | 檔案節點上等「re-signing node_cert」的單元不受影響（那行 log 還在）；晶片節點上能跑的單元照 §4.2 表調整 | 沒有改動：`helper boot_id changed: re-signing node_cert` 這行 log 仍在（`provd/server.go`）；檔案節點的 DV 在 P50，晶片節點的在 P51 | DV | 真機待做 |
 
 ## E. 真機（第三台 Pi 4 = 晶片節點；02 或 47ee = 檔案節點）
 

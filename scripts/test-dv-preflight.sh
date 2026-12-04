@@ -53,6 +53,13 @@ case_ "IPERF_PEER == MESH" "IPERF_PEER == MESH_NODE" ":" IPERF_PEER=n4
 case_ "fleet versions differ" "fleet versions differ" "echo 'v=1.5.12-wsl.2 t=1 s=A h=[] c=bcm2711 ' > \$W/resp/n2.P3"
 case_ "node is an uncommitted trial" "uncommitted trial" "echo 'v=1.5.12-wsl.9 t=0 s=B h=[] c=bcm2711 ' > \$W/resp/n4.P3"
 case_ "leftover hold-commit flag" "leftover autocommit-hold-commit" "echo 'v=1.5.12-wsl.9 t=1 s=A h=[1.5.12-wsl.2] c=bcm2711 ' > \$W/resp/n2.P3"
+# #255 H0: the identity backend of each node's image against what the run expects (DV_CHIP_NODES)
+case_ "a chip image on a node the run takes for a file node" "n2 identity backend is se, this run expects file" "echo 'v=1.5.12-wsl.9 t=1 s=A h=[] b=[se] c=bcm2711 ' > \$W/resp/n2.P3"
+case_ "a file image on a node listed as a chip node" "n4 identity backend is file, this run expects se" ":" DV_CHIP_NODES=n4
+case_ "an unknown backend value" "n2 identity backend \[tpm\] is neither file nor se" "echo 'v=1.5.12-wsl.9 t=1 s=A h=[] b=[tpm] c=bcm2711 ' > \$W/resp/n2.P3"
+base; echo 'v=1.5.12-wsl.9 t=1 s=A h=[] b=[se] c=bcm2711 ' > "$W/resp/n2.P3"; o=$(run DV_CHIP_NODES=n2)
+if grep -q '^PREFLIGHT PASS' <<< "$o" && grep -q 'P3 n2 identity backend se$' <<< "$o" && grep -q 'P3 n4 identity backend file$' <<< "$o"; then echo "ok   a chip node listed in DV_CHIP_NODES, a file node beside it -> PASS"; P=$((P + 1))
+else echo "FAIL chip node listed in DV_CHIP_NODES: no PASS"; grep 'PREFLIGHT' <<< "$o" | head -4; F=$((F + 1)); fi
 case_ "BENCH on slot B (destructive)" "needs slot A" "echo B > \$W/resp/_.P3b"
 case_ "FI payload is not the running build" "FI payload on n4" "printf 'ERR payload is not the build this node runs\n' > \$W/resp/_.PRE"
 case_ "DV_T263_KO unset" "DV_T263_KO unset" ":" DV_T263_KO=

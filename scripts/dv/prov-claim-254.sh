@@ -46,10 +46,22 @@ grep -q "RESULT root_password.reset code=0 " <<< "$r" && ok "root_password.reset
 r=$(pc owner.pem -- claim "$OWNER" "$ENC"); grep -q "RESULT claim.verify code=3 " <<< "$r" && ok "re-claim of a claimed node -> E_FORBIDDEN" || no "re-claim: $r"
 r=$(pc owner.pem -- rename); grep -q "code=6" <<< "$r" && ok "settings.set hostname -> E_UNSUPPORTED (P-U7)" || no "rename: $r"
 
-# --- 8. no secret in any log or output: claim.secret and every password the helper returned (checked ON the node)
-o=$(q "logread > $PCD/logread; cat /opt/batdata/log/*.log 2>/dev/null >> $PCD/logread; n=0; for f in $PCD/pw.claim $PCD/pw.replay $PCD/pw.reset; do [ -s \$f ] && grep -qF -f \$f $PCD/logread && n=\$((n + 1)); done; cs=\$(hexdump -v -e '/1 \"%02x\"' /etc/batman-prov/identity/claim.secret | cut -c1-16); grep -qi \"\$cs\" $PCD/logread && n=\$((n + 1)); echo leaks=\$n; echo cs=\$cs")
-case "$o" in *"leaks=0"*) ok "no password / claim.secret in logread or p6 logs";; *) no "secret found in node logs: $o";; esac
-cs=$(sed -n 's/^cs=//p' <<< "$o"); sync; [ -n "$cs" ] && ! grep -qi "$cs" "$RUNLOG" && ok "claim.secret not in this run's output" || no "claim.secret canary (run output)"
+# --- 8. no secret in any log or output (#255 H0, 255-608b-impl §4.1). The passwords the helper returned are compared
+# ON the node (they never leave it). The claim secret is compared on the HOST: the node's logs are copied into WSL
+# and searched there for the secret of this node's macfile, and so is this run's own log — nothing is read from a
+# claim.secret file on the node, which a chip node does not have. Only counts come back.
+o=$(q "logread > $PCD/logread; cat /opt/batdata/log/*.log 2>/dev/null >> $PCD/logread; n=0; for f in $PCD/pw.claim $PCD/pw.replay $PCD/pw.reset; do [ -s \$f ] && grep -qF -f \$f $PCD/logread && n=\$((n + 1)); done; echo leaks=\$n; wc -l < $PCD/logread")
+case "$o" in *"leaks=0"*) ok "no password in logread or p6 logs";; *) no "password found in node logs: $o";; esac
+ll=$(tail -1 <<< "$o"); case "$ll" in ""|*[!0-9]*|0) no "the node's logs came back empty ([$ll] lines): nothing was searched";; esac
+mf=$(mac_arg claim "$WSLK" "$NODE" $SSHO)
+if [ -z "$mf" ]; then no "claim secret canary: no macfile for this node"
+else
+	c=$(ssh $SSHO root@$NODE "cat $PCD/logread" < /dev/null 2>/dev/null | mac_canary "$mf")
+	[ "$c" = 0 ] && ok "claim secret not in logread or p6 logs (searched on the host, $ll lines)" || no "claim secret canary (node logs): [$c]"
+	sync; c=$(mac_canary "$mf" < "$RUNLOG")
+	[ "$c" = 0 ] && ok "claim secret not in this run's output" || no "claim secret canary (run output): [$c]"
+	mac_done "$mf"
+fi
 
 # --- 9. remove the passwords and the probe from the node (asserted)
 q "rm -f $PCD/pw.* $PCD/logread $PCD/cryptprobe"

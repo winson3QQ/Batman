@@ -31,3 +31,16 @@ mac_done(){
 	[ -n "${1:-}" ] && [ "$1" != "${DV_MAC_FILE:-}" ] && MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- rm -f "$1"
 	return 0
 }
+
+# --- the claim secret as a canary, searched on the HOST (255-608b-impl §4.1 "log leak check") ---
+# mac_canary_cmd <macfile>: the command (for `bash -c`, in WSL) that reads a text on stdin and prints how many of its
+# lines contain the first 16 hex characters of the macfile's secret, in either case; "ERR" when the macfile holds no
+# 64-hex secret (a search for nothing would report 0 and look clean). No `$` in it: wsl.exe drops one on the way in.
+mac_canary_cmd(){
+	printf '%s' "grep -Eq '^secret=[0-9a-f]{64}' '$1' 2>/dev/null || { echo ERR; exit 0; }; grep -ci -f <(sed -n 's/^secret=//p' '$1' | cut -c1-16) -"
+}
+# mac_canary <macfile>: stdin = the text to search (a node's logs, this run's log); prints the count or ERR.
+# The secret stays in WSL: only the count comes back.
+mac_canary(){
+	MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- bash -c "$(mac_canary_cmd "$1")" | tr -d '\r'
+}

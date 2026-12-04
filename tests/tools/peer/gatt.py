@@ -227,16 +227,23 @@ class Case:
         if not ok:
             self.r["hs"] = "fake"
             return None
+        p.frame = self.t.frame_limit
         try:
+            # protocol v2: the node_cert of this handshake, then id/prove (the first request of the connection)
             if self.pinned_dac is not None:
-                nodecert.identify(p.cert, p.rs, self.pinned_dac)
+                p.identify(self.pinned_dac)
             else:
-                nodecert.first_contact(p.cert, p.rs, self.a.device_id)
+                p.first_contact(self.a.device_id)
         except nodecert.NotTarget:
             self.r["hs"], self.r["conn"] = "real", "err:wrong-target"
             return None
+        except nodecert.ProveRefused as e:
+            self.r["hs"], self.r["conn"] = "real", "err:prove-%s" % e.code
+            return None
+        except (TimeoutError, ts.Closed):
+            self.r["hs"], self.r["conn"] = "real", "err:prove-none"
+            return None
         self.r["hs"] = "real"
-        p.frame = self.t.frame_limit
         return p
 
     def warm(self, p):
@@ -442,9 +449,12 @@ class FakeNode:
         v = verify.load_vectors()
         K = v["keys"]
         self.NC, self.KP = NoiseConnection, Keypair
-        self.s_priv, self.cert = bytes.fromhex(K["s_node_priv"]), bytes.fromhex(v["node_cert"]["cbor"])
-        self.device_id = K["device_id"]
-        self.dac = bytes.fromhex(K["dac_cert_der"])
+        f2 = v["v2"]["file"]             # protocol v2: the file-form node_cert, id/prove answered with its key
+        import netobj
+        self.s_priv, self.cert = bytes.fromhex(K["s_node_priv"]), bytes.fromhex(f2["node_cert"])
+        self.device_id = f2["device_id"]
+        self.dac = bytes.fromhex(f2["cert_der"])
+        self.dev_key, self.sign = netobj._vector_key("dev-node"), netobj.es256
         self.variant, self.wmax, self.bluez_drop, self.with02 = variant, wmax, bluez_drop, with02
         self.cur, self.msg1_to = None, []
         self.lines = queue.Queue()
@@ -555,6 +565,7 @@ class FakeNode:
                 return
             self.nc = nc
             self.notify(nc.write_message(self.cert))
+            self.h = nc.get_handshake_hash()
             return
         try:
             env = cbor2.loads(self.nc.decrypt(m))
@@ -563,7 +574,8 @@ class FakeNode:
             self.put("LOST AA:04")
             return
         import verify
-        self.notify(self.nc.encrypt(verify.det_dumps({1: env.get(1), 3: {}, 4: 0})))
+        body = {1: self.sign(self.dev_key, nodecert.LABEL_SESSION + self.h)} if env.get(2) == "id/prove" else {}
+        self.notify(self.nc.encrypt(verify.det_dumps({1: env.get(1), 3: body, 4: 0})))
 
 
 class _A:

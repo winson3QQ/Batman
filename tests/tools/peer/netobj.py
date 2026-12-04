@@ -130,13 +130,18 @@ def net_secrets(owner_key, net_id, version, dac_pub65, ecdh_pub65, plain, eph_ke
     return sign1(owner_key, cb({1: net_id, 2: version, 3: target, 4: enc}), "batman/secrets", LABEL_SECRETS)
 
 
-def ecdh_pub_from_cert(cert, dac_pub65):
-    """node_cert key 4, only after sig_ecdh (key 6) verifies under the node's DAC (219 §3.3) — never encrypt to an
-    ecdh key the DAC did not sign."""
-    ecdh_pub = cert[4]
-    if not es256_verify(dac_pub65, b"batman-node-ecdh-v1" + ecdh_pub, cert[6]):
-        raise ValueError("sig_ecdh does not verify under the pinned DAC: refusing to encrypt to this key")
-    return ecdh_pub
+def ecdh_pub_from_cert(cert, pinned_cert_der, root=None):
+    """The node's ECDH key from its node_cert (protocol v2), only when the certificate is the pinned one and the
+    key is bound to it: sig_ecdh (key 6) under the certificate's key for the file form, the slot 2 key named inside
+    the root-signed certificate for the chip form — never encrypt to a key the certificate does not bind."""
+    import nodecert
+    try:
+        r = nodecert.check(cert, None, root)
+    except nodecert.NotTarget as e:
+        raise ValueError("refusing to encrypt to this key: %s" % e) from None
+    if r["cert"] != pinned_cert_der:
+        raise ValueError("refusing to encrypt to this key: the certificate is not the pinned one")
+    return r["ecdh_pub"]
 
 
 def psk_member(net_root, net_id, version):
@@ -198,15 +203,30 @@ def selftest(path=None):
                           eph_key=_vector_key("cose-ephemeral"), iv=_seed("iv-secrets")[:12])
     check("negative: version is bound into the object", wrong_v.hex() != cose["net_secrets"]["sign1"])
 
-    cert = cbor2.loads(bytes.fromhex(v["node_cert"]["cbor"]))
-    check("ecdh_pub_from_cert accepts the vector cert", ecdh_pub_from_cert(cert, dac_pub) == ecdh_pub)
-    bad = dict(cert)
+    def refused(fn):
+        try:
+            fn()
+            return False
+        except ValueError:
+            return True
+
+    v2 = v["v2"]
+    root = bytes.fromhex(v2["dev_root_pub"])
+    for tag in ("file", "chip"):
+        f = v2[tag]
+        raw, der = bytes.fromhex(f["node_cert"]), bytes.fromhex(f["cert_der"])
+        check(tag + ": ecdh_pub_from_cert gives the vector's key", ecdh_pub_from_cert(raw, der, root).hex() == f["ecdh_pub"])
+        check(tag + ": negative: another pinned certificate is refused",
+              refused(lambda: ecdh_pub_from_cert(raw, bytes.fromhex(v2["chip" if tag == "file" else "file"]["cert_der"]), root)))
+    fcert = cbor2.loads(bytes.fromhex(v2["file"]["node_cert"]))
+    bad = dict(fcert)
     bad[4] = pub65(_vector_key("cose-ephemeral"))
-    try:
-        ecdh_pub_from_cert(bad, dac_pub)
-        check("negative: a swapped ecdh_pub is refused", False)
-    except ValueError:
-        check("negative: a swapped ecdh_pub is refused", True)
+    check("negative: a swapped ecdh_pub is refused (sig_ecdh)",
+          refused(lambda: ecdh_pub_from_cert(bad, bytes.fromhex(v2["file"]["cert_der"]), root)))
+    check("negative: a chip node without the dev root is refused",
+          refused(lambda: ecdh_pub_from_cert(bytes.fromhex(v2["chip"]["node_cert"]), bytes.fromhex(v2["chip"]["cert_der"]), None)))
+    check("negative: the v1 node_cert is refused",
+          refused(lambda: ecdh_pub_from_cert(bytes.fromhex(v["node_cert"]["cbor"]), bytes.fromhex(k["dac_cert_der"]), root)))
 
     check("psk_member = vectors.hkdf", psk_member(bytes.fromhex(k["net_root"]), net_id, ver).hex()
           == v["hkdf"]["psk_member"])

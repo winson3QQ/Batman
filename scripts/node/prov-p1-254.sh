@@ -60,10 +60,18 @@ if sysupgrade -l >"$RD/backup.list" 2>/dev/null; then
 else no "sysupgrade -l failed"; fi
 grep -rqs 'batman-prov' /lib/upgrade/keep.d/ && no "keep.d mentions batman-prov" || ok "keep.d does not keep /etc/batman-prov"
 
-# 6) canary: no identity secret in the log ring (first 16 hex chars of claim.secret, base64 head of the keys)
-cs=$(hexdump -v -e '/1 "%02x"' "$P/identity/claim.secret" 2>/dev/null | cut -c1-16)
-[ -n "$cs" ] || no "claim.secret unreadable"
-if [ -n "$cs" ] && logread 2>/dev/null | grep -qi "$cs"; then no "claim.secret appears in logread"; else ok "claim.secret not in logread"; fi
+# 6) canary: no identity secret in the log ring (first 16 hex chars of claim.secret). A chip image (#255:
+#    BATMAN_PROV_BACKEND=se in /etc/batman-build) keeps the claim secret in the chip: a claim.secret file on its card
+#    would be a software copy of it, so there the check is that no such file exists (its logs are searched on the
+#    host, by prov-claim's canary, with the secret from the burn record).
+bk=$(sed -n 's/^BATMAN_PROV_BACKEND=//p' /etc/batman-build 2>/dev/null)
+if [ "$bk" = se ]; then
+	[ -e "$P/identity/claim.secret" ] && no "chip node: a claim.secret file exists on the card" || ok "chip node: no claim.secret file on the card"
+else
+	cs=$(hexdump -v -e '/1 "%02x"' "$P/identity/claim.secret" 2>/dev/null | cut -c1-16)
+	[ -n "$cs" ] || no "claim.secret unreadable"
+	if [ -n "$cs" ] && logread 2>/dev/null | grep -qi "$cs"; then no "claim.secret appears in logread"; else ok "claim.secret not in logread"; fi
+fi
 
 echo "prov-p1-254: fails=$fails verdict=${verdict:-?}"
 [ "$fails" = 0 ]
