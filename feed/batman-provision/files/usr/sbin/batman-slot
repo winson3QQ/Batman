@@ -993,16 +993,25 @@ tryother_clear() {   # $1 why
 
 # §4.6 (owner 2026-12-04): the node's mesh state when a trial is armed, for autocommit in that trial — the record
 # platform-ab.sh _ab_arm_mesh writes for a root sysupgrade, now also for the app update path (cmd_arm) and tryboot-other:
-# /opt/batdata/state/ota-armed.mesh "<boot_id 8> <slot> <joined|radio>". joined = joinwatch recorded a join this boot
-# ($RUNDIR/joinwatch.lastjoined), else radio: a node that was alone when the update was armed cannot show a working mesh
-# in its trial either, so the trial must only bring its radio up. rc 1 (nothing written) without p6.
+# /opt/batdata/state/ota-armed.mesh "<boot_id 8> <slot> <joined|radio>". What counts is the mesh state NOW, when the
+# trial is armed (owner 2026-12-04: neighbours that left earlier this boot leave the node alone): joinwatch's current
+# state ($RUNDIR/joinwatch.state, "JOINED|NOT_JOINED <uptime> ...", written every poll) when it is at most 60 s old;
+# without a fresh one, "joined earlier this boot" ($RUNDIR/joinwatch.lastjoined) decides — the conservative side.
+# radio = alone at the arm: the trial cannot show a working mesh either, so it must only bring its radio up.
+# rc 1 (nothing written) without p6.
 arm_mesh_record() {
-	_af=/opt/batdata/state/ota-armed.mesh
+	_as=$1; _af=/opt/batdata/state/ota-armed.mesh
 	grep -q ' /opt/batdata ' /proc/mounts || return 1
-	_am=radio; [ -s "$RUNDIR/joinwatch.lastjoined" ] && _am=joined
-	_al="$(cut -c1-8 /proc/sys/kernel/random/boot_id) $1 $_am"
+	_am=""; _au=$(cut -d. -f1 /proc/uptime)
+	if [ -f "$RUNDIR/joinwatch.state" ] && [ ! -L "$RUNDIR/joinwatch.state" ]; then
+		# shellcheck disable=SC2046
+		set -- $(head -n 1 "$RUNDIR/joinwatch.state" 2>/dev/null)
+		case "${2:-}" in ''|*[!0-9]*) ;; *) [ $(( _au - $2 )) -le 60 ] && case "${1:-}" in JOINED) _am=joined ;; NOT_JOINED) _am=radio ;; esac ;; esac
+	fi
+	[ -n "$_am" ] || { _am=radio; [ -s "$RUNDIR/joinwatch.lastjoined" ] && _am=joined; }
+	_al="$(cut -c1-8 /proc/sys/kernel/random/boot_id) $_as $_am"
 	if ( umask 077; echo "$_al" > "$_af.tmp" && mv "$_af.tmp" "$_af" && sync ) 2>/dev/null && [ "$(cat "$_af" 2>/dev/null)" = "$_al" ]; then
-		st ARM-MESH slot="$1" mode="$_am"; return 0
+		st ARM-MESH slot="$_as" mode="$_am"; return 0
 	fi
 	rm -f "$_af.tmp" 2>/dev/null; return 1
 }

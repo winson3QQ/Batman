@@ -26,14 +26,24 @@ fn=$(sed -n '/^arm_mesh_record() {/,/^}/p' "$BS")
 if [ -z "$fn" ]; then ck "M1 arm_mesh_record exists in batman-slot" no yes
 else
 	fn=$(echo "$fn" | sed -e "s#/opt/batdata#$T/opt#g" -e "s#/proc/mounts#$T/mounts#g")
-	m1(){ rm -rf "$T/opt" "$T/rd"; mkdir -p "$T/opt/state" "$T/rd"; chmod 700 "$T/rd"
-		[ "$1" = joined ] && echo 123 > "$T/rd/joinwatch.lastjoined"
-		if [ "$2" = mounted ]; then echo "/dev/x $T/opt ext4 rw 0 0" > "$T/mounts"; else : > "$T/mounts"; fi
+	# m1 <joinwatch.state: joined|notjoined|stale|none> <lastjoined: yes|no> <p6: mounted|no>
+	m1(){ rm -rf "$T/opt" "$T/rd"; mkdir -p "$T/opt/state" "$T/rd"; chmod 700 "$T/rd"; u=$(cut -d. -f1 /proc/uptime)
+		case "$1" in joined) echo "JOINED $u plinks=1 batman=1" > "$T/rd/joinwatch.state" ;; notjoined) echo "NOT_JOINED $u x" > "$T/rd/joinwatch.state" ;;
+			stale) echo "JOINED $((u - 300)) plinks=1 batman=1" > "$T/rd/joinwatch.state" ;; esac
+		[ "$2" = yes ] && echo 123 > "$T/rd/joinwatch.lastjoined"
+		if [ "$3" = mounted ]; then echo "/dev/x $T/opt ext4 rw 0 0" > "$T/mounts"; else : > "$T/mounts"; fi
 		RUNDIR=$T/rd bash -c "st(){ :; }; warn(){ :; }; $fn
 arm_mesh_record B"; echo "rc=$? file=[$(cat "$T/opt/state/ota-armed.mesh" 2>/dev/null)] mode=$(stat -c %a "$T/opt/state/ota-armed.mesh" 2>/dev/null)"; }
-	ck "M1 joined this boot -> joined"        "$(m1 joined mounted)" "rc=0 file=[$B8 B joined] mode=600"
-	ck "M1 not joined this boot -> radio"     "$(m1 no mounted)"     "rc=0 file=[$B8 B radio] mode=600"
-	ck "M1 p6 not mounted -> rc 1, no file"   "$(m1 joined no)"      "rc=1 file=[] mode="
+	# owner 2026-12-04: what counts is the mesh state WHEN the trial is armed — a node whose neighbours left earlier in
+	# this boot is alone now (joinwatch.state, written every poll); only without a fresh state does "joined earlier this
+	# boot" (lastjoined) decide, the conservative side
+	ck "M1 joined now -> joined"                                   "$(m1 joined yes mounted)"    "rc=0 file=[$B8 B joined] mode=600"
+	ck "M1 not joined now, joined earlier this boot -> radio"      "$(m1 notjoined yes mounted)" "rc=0 file=[$B8 B radio] mode=600"
+	ck "M1 not joined now, never this boot -> radio"               "$(m1 notjoined no mounted)"  "rc=0 file=[$B8 B radio] mode=600"
+	ck "M1 no fresh state (stale), joined earlier -> joined"       "$(m1 stale yes mounted)"     "rc=0 file=[$B8 B joined] mode=600"
+	ck "M1 no state at all, joined earlier -> joined"              "$(m1 none yes mounted)"      "rc=0 file=[$B8 B joined] mode=600"
+	ck "M1 no state at all, never joined -> radio"                 "$(m1 none no mounted)"       "rc=0 file=[$B8 B radio] mode=600"
+	ck "M1 p6 not mounted -> rc 1, no file"                        "$(m1 joined yes no)"         "rc=1 file=[] mode="
 fi
 # ---- M2
 arm=$(sed -n '/^cmd_arm() {/,/^}/p' "$BS")

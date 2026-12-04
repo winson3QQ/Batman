@@ -167,7 +167,7 @@
 **發現**：v3 的 §4.1 寫「換槽試用寫 radio 模式的 `ota-armed.mesh`，autocommit 就不要求鄰居」，依據是 autocommit 的成員規則（§12 A11）。真機 D9 推翻了它：#255 映像的 helper 不寫 `prov-state`，autocommit 等 60 秒拿不到，就只看「曾經入網」標記（`mesh-joined`），**根本不讀 `ota-armed.mesh`**。結果不只換槽：一台曾經有過鄰居的節點，**單獨時用 App 更新也會在試用到期時被退回**（02 重現，2026-12-04：TRIAL-REVERTED 571 s，「mesh not joined/reachable」）。這是 SL-3 拿掉 v1 寫入者之後的退化：v1.6 的設計是「設旗標時沒連上 mesh → 試用只要求無線起來」。另外 App 的更新路徑本來就不寫這筆紀錄，只有 root 的 sysupgrade 寫。
 
 **做法**（恢復 v1.6 的規則，套到 #255 的兩條路）：
-- `batman-slot arm_mesh_record <槽>`：寫 `/opt/batdata/state/ota-armed.mesh` = `<這次開機 boot_id 前 8 碼> <槽> <joined|radio>`（格式與 `platform-ab.sh` `_ab_arm_mesh` 相同；0600、先寫暫存再改名、讀回）。這次開機入網監看程式記過連上（`$RUNDIR/joinwatch.lastjoined`）= joined，否則 radio。p6 沒掛 → 不寫、回 1。
+- `batman-slot arm_mesh_record <槽>`：寫 `/opt/batdata/state/ota-armed.mesh` = `<這次開機 boot_id 前 8 碼> <槽> <joined|radio>`（格式與 `platform-ab.sh` `_ab_arm_mesh` 相同；0600、先寫暫存再改名、讀回）。看的是**設旗標當下**的 mesh 狀態：入網監看程式每次檢查都寫的 `$RUNDIR/joinwatch.state`（`JOINED|NOT_JOINED <開機秒數> …`）在 60 秒內 → 照它；沒有新鮮的狀態時才看「這次開機曾經連上過」（`joinwatch.lastjoined`，保守的一邊）。第一版只看後者，真機 D10 抓到：鄰居在這次開機稍早離開、節點單獨一段時間後才更新，仍被判 joined、試用被退回（使用者 2026-12-04 描述的情境）。p6 沒掛 → 不寫、回 1。
 - `cmd_arm`（App 更新路徑）在設旗標前呼叫；寫不進去只警告（試用就照舊要求鄰居，fail-closed）。`tryboot-other` 也改用它（寫不進去就不試）；判定失敗的開機沒有連上 mesh，所以一定是 radio。
 - autocommit：在 #255 映像上、這次開機沒有 `prov-state`、而標記要求鄰居時，用這筆紀錄判斷：指名上一次開機（設旗標的那次）和這一槽、而且是 radio → 不要求鄰居、要求無線起來；joined、沒有、別次開機的、別槽的、格式不對 → 要求鄰居。v1.6 的成員分支與舊映像的規則不變（`tests/wbox` 的突變對照照舊適用）。
 
