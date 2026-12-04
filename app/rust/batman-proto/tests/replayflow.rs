@@ -162,7 +162,7 @@ fn replay_recovers_and_every_success_is_a_new_password() {
     let mut n = FakeNode::claimed(v.clone());
     let mut plat = platform();
     let pw1 = recovered(attempt(&mut n, pending(&v), &mut plat));
-    assert_eq!(n.log, ["c0 msg1", "c0 claim/begin", "c0 op/nonce", "c0 claim/replay"]);
+    assert_eq!(n.log, ["c0 msg1", "c0 id/prove", "c0 claim/begin", "c0 op/nonce", "c0 claim/replay"]);
     assert_eq!(plat.signed.len(), 1, "one owner signature per attempt");
     let pw2 = recovered(attempt(&mut n, pending(&v), &mut plat));
     assert_ne!(pw1, pw2, "N9: each replay makes a new password");
@@ -301,7 +301,7 @@ fn n3_inside_the_cache_window_nx_opens_but_finish_is_9() {
         };
     };
     assert_eq!(end, CE::Finished(ClaimFinish::TryReplay));
-    assert_eq!(n.log, ["c0 msg1", "c0 claim/begin", "c0 claim/finish"], "NX opened (no fake msg2)");
+    assert_eq!(n.log, ["c0 msg1", "c0 id/prove", "c0 claim/begin", "c0 claim/finish"], "NX opened (no fake msg2)");
 }
 
 // N4: an owner session (after a success) is refused claim/begin and claim/replay with 3 — not counted, not closed
@@ -403,7 +403,7 @@ fn n13_ops_busy_and_the_trial_slot_answer_7() {
     n.ops_busy = true;
     let out = attempt(&mut n, pending(&v), &mut platform());
     assert!(matches!(out, Out::End(End::Refused { verb: "claim/begin", outcome: Outcome::Err { code: 7, .. } })), "{out:?}");
-    assert_eq!(n.log, ["c0 msg1", "c0 claim/begin"]);
+    assert_eq!(n.log, ["c0 msg1", "c0 id/prove", "c0 claim/begin"]);
     let mut n = FakeNode::claimed(v.clone());
     n.trial_slot = true;
     assert_eq!(attempt(&mut n, pending(&v), &mut platform()), Out::End(End::Replayed(ClaimReplay::Busy)));
@@ -514,4 +514,58 @@ fn debug_shows_no_k_key_or_password() {
     for s in [format!("{:?}", k), format!("{:?}", &k[..8]), hex::encode(k), format!("{:?}", TAG_KEY), format!("{:?}", [0x3c_u8; 32]), "pw-secret-77".into()] {
         assert!(!text.contains(&s), "a secret in Debug: {s}");
     }
+}
+
+// ---- #255 protocol v2: id/prove and the chip form (trace P31-P36) ---------------------------------------------------
+
+/// P31 / P32 / P33 / P35: the node holds the pending's certificate but does not prove its key on this connection ->
+/// the attempt ends; no claim/begin, no op/nonce, and the owner key signed nothing. Negative control (mutant, never
+/// committed): on_proof without check_proof_answer -> every case goes on to claim/replay.
+#[test]
+fn a_bad_proof_ends_the_replay_before_anything_is_asked() {
+    let v = vectors();
+    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::ExtraKey, Prove::Short] {
+        let mut n = FakeNode::claimed(v.clone());
+        n.prove = p;
+        let mut plat = platform();
+        let out = attempt(&mut n, pending(&v), &mut plat);
+        assert!(matches!(out, Out::End(End::CertRejected(nodecert::Error::Proof(_)))), "{p:?}: {out:?}");
+        assert_eq!(n.log, ["c0 msg1", "c0 id/prove"], "{p:?}");
+        assert!(plat.signed.is_empty(), "{p:?}: the owner key signed");
+    }
+}
+
+/// P36: recovery of a CHIP node: psk_replay from the slot 2 key the certificate gives, CheckMac over the chip's own
+/// serial (the fake node checks it as the chip does). Negative control: `sn = v.claim_sn` replaced by the node id ->
+/// the node counts a refusal instead of recovering.
+#[cfg(feature = "dev-trust")]
+#[test]
+fn replay_recovers_a_chip_node_with_the_chip_serial() {
+    let v = vectors();
+    let mut n = FakeNode::claimed_chip(v.clone());
+    let mut plat = platform();
+    recovered(attempt(&mut n, pending_chip(&v), &mut plat));
+    assert_eq!(n.log, ["c0 msg1", "c0 id/prove", "c0 claim/begin", "c0 op/nonce", "c0 claim/replay"]);
+}
+
+/// P34: the chip's proof must be by its session key (slot 0).
+#[cfg(feature = "dev-trust")]
+#[test]
+fn a_chip_replay_proof_by_the_identity_key_is_refused() {
+    let v = vectors();
+    let mut n = FakeNode::claimed_chip(v.clone());
+    n.prove = Prove::ChipIdentityKey;
+    let out = attempt(&mut n, pending_chip(&v), &mut platform());
+    assert!(matches!(out, Out::End(End::CertRejected(nodecert::Error::Proof(_)))), "{out:?}");
+    assert_eq!(n.log, ["c0 msg1", "c0 id/prove"]);
+}
+
+/// The fake node itself (P10): id/prove once per connection; the second is refused.
+#[test]
+fn n_id_prove_is_answered_once_per_connection() {
+    let v = vectors();
+    let mut n = FakeNode::claimed(v.clone());
+    let mut r = Raw::open(&mut n).expect("psk_replay opens");
+    assert!(matches!(r.req(&mut n, "id/prove", m(vec![])), Some(Outcome::Ok(_))));
+    assert!(matches!(r.req(&mut n, "id/prove", m(vec![])), Some(Outcome::Err { code: 3, .. })));
 }

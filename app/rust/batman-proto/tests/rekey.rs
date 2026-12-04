@@ -94,7 +94,7 @@ fn entry(n: N, state: MemberState, known: Option<u32>) -> Member {
     }
 }
 fn verified(n: N) -> Verified {
-    Verified { device_id: dev(n), dac_der: vec![], dac_pub: pk(n.dac), ecdh_pub: pk(n.ecdh), sn: [0; 9] }
+    Verified { device_id: dev(n), dac_der: vec![], dac_pub: pk(n.dac), ecdh_pub: pk(n.ecdh), claim_sn: [0; 9], proof_pub: [4; 65], chip: false }
 }
 fn netcfg_v1() -> Vec<u8> {
     sign1(ADMIN, cose::CT_NETCFG, &cose::net_config_payload(&NET_ID, 1, None, "隊伍", "TW", "bm-5a5a5a5a5a5a", 40, 4, &[pk(ADMIN)]))
