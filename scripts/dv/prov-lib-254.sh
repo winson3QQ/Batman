@@ -13,6 +13,8 @@ HT=$(mktemp -d); RUNLOG=$HT/out.log; exec > >(tee "$RUNLOG") 2>&1
 H=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=scripts/dv/slot-guard-254.sh
 . "$H/scripts/dv/slot-guard-254.sh"   # the slot guard (#254 v1.6 group 4 §4.2 row 7)
+# shellcheck source=scripts/dv/mac-255.sh
+. "$H/scripts/dv/mac-255.sh"   # the host answers the claim challenge (#255 H0)
 TOOLS=${DV_PROV_TOOLS:?DV_PROV_TOOLS = host dir with provclient-arm64 (pushed to the node)}
 TOOLS_WSL=${DV_PROV_TOOLS_WSL:-/home/yello/batman-dv-tools/prov}
 PROBE=${DV_CRYPTPROBE:?DV_CRYPTPROBE = host dir from scripts/dv-cryptprobe-tools.sh (cryptprobe-arm64, MUSL, SHA256SUMS)}
@@ -52,18 +54,20 @@ probe(){ q "h=\$(grep '^root:' /etc/shadow | cut -d: -f2); $PCD/cryptprobe \"\$h
 pc(){
 	local key=$1; shift; local envs=""; while [ "$1" != -- ]; do envs="$envs $1"; shift; done; shift
 	local f; f=$(mktemp -d "$HT/fifo.XXXXXX")/p; mkfifo "$f"
-	coproc SIGNP { wsl_ "$TOOLS_WSL/provclient-amd64" sign "$WSLK/$key"; }
+	local mf; mf=$(mac_arg "${1:-}" "$WSLK" "$NODE" $SSHO)
+	coproc SIGNP { wsl_ "$TOOLS_WSL/provclient-amd64" sign "$WSLK/$key" $mf; }
 	exec {W}<>"$f"
 	local out="" line sig
 	while IFS= read -r line; do
 		line=$(printf '%s' "$line" | tr -d '\r')
 		case "$line" in
-			SIGN\ *) echo "$line" >&"${SIGNP[1]}"; IFS= read -r -t 30 sig <&"${SIGNP[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
+			SIGN\ *|MAC\ *) echo "$line" >&"${SIGNP[1]}"; IFS= read -r -t 30 sig <&"${SIGNP[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
 			*) out="$out$line
 " ;;
 		esac
 	done < <(ssh $SSHO root@$NODE "$envs $PCD/provclient node $*" < "$f" 2>&1)
 	exec {W}>&-; kill "$SIGNP_PID" 2>/dev/null; rm -rf "${f%/p}"   # stop the signer ({SIGNP[1]}>&- is not valid bash)
+	mac_done "$mf"
 	printf '%s' "$out"
 }
 lockstate(){ q 'echo "state=$(sed -n "s/.*state=\([a-z]*\).*/\1/p" /etc/batman-prov/prov.meta) lock=$(cat /opt/batdata/state/lock-status) pw=$(uci -q get dropbear.@dropbear[0].PasswordAuth) rootpw=$(uci -q get dropbear.@dropbear[0].RootPasswordAuth) tty=$(uci -q get system.@system[0].ttylogin) hash=$(grep ^root: /etc/shadow | cut -d: -f2 | cut -c1-3) lks=$(awk "NR==1 {print \$3}" /opt/batdata/state/prov-state) dbs=$(ubus call service list "{\"name\":\"dropbear\"}" | jsonfilter -e "@.dropbear.instances[*].command" | grep "\"-s\"" | grep -c "\"-g\"")"'; }

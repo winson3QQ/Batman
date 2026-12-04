@@ -57,6 +57,8 @@ is_on(){ ping -n 1 -w 1000 "$1" >/dev/null 2>&1 || return 1; local s; s=$(timeou
 SEEN=""   # every address 04 was found at in this run: tried first (review B-11: the reserved address is not in a swept /24)
 # find04 <pattern> [exclude-boot]: sets FIP / FOUND_HOW / FOUND_STATE (never call in a subshell)
 . "$(dirname "${BASH_SOURCE[0]}")/slot-guard-254.sh"   # rb_guarded: every rollback checks boot / slot / trial on the node
+# shellcheck source=scripts/dv/mac-255.sh
+. "$(dirname "${BASH_SOURCE[0]}")/mac-255.sh"   # the host answers the claim challenge (#255 H0)
 find04(){
 	local ip s p ips
 	for p in fixed seen mdns arp 10.41.254 10.41.1; do
@@ -81,18 +83,20 @@ bootof(){ echo "$1" | sed -n 's/.*boot=\([0-9a-f]*\).*/\1/p'; }
 pc(){
 	local key=$1; shift
 	local f; f=$(mktemp -d)/p; mkfifo "$f"
-	coproc SIGNP { MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- "$TOOLS_WSL/provclient-amd64" sign "$WSLK/$key"; }
+	local mf; mf=$(mac_arg "${1:-}" "$WSLK" "$FIP" $FRESHO)
+	coproc SIGNP { MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- "$TOOLS_WSL/provclient-amd64" sign "$WSLK/$key" $mf; }
 	exec {W}<>"$f"
 	local out="" line sig
 	while IFS= read -r line; do
 		line=$(printf '%s' "$line" | tr -d '\r')
 		case "$line" in
-			SIGN\ *) echo "$line" >&"${SIGNP[1]}"; IFS= read -r -t 30 sig <&"${SIGNP[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
+			SIGN\ *|MAC\ *) echo "$line" >&"${SIGNP[1]}"; IFS= read -r -t 30 sig <&"${SIGNP[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
 			*) out="$out$line
 " ;;
 		esac
 	done < <(ssh $FRESHO root@"$FIP" "$PCD/provclient node $*" < "$f" 2>&1)
 	exec {W}>&-; kill "$SIGNP_PID" 2>/dev/null; rm -rf "${f%/p}"   # stop the signer ({SIGNP[1]}>&- is not valid bash, SC1083)
+	mac_done "$mf"
 	printf '%s' "$out"
 }
 

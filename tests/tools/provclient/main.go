@@ -3,12 +3,18 @@
 // a wrong helper and a wrong client cannot agree by construction. It plays the part of a (possibly compromised)
 // provd: it can only talk to the socket as uid provd.
 //
-//	provclient node <op> [args]   on the node, started as ROOT: reads its secrets first (claim.secret file, fd 3,
-//	                              fd 4), never stdin; then drops to uid/gid 471 with no supplementary groups and
+//	provclient node <op> [args]   on the node, started as ROOT: reads its secrets first (fd 3, fd 4), never stdin;
+//	                              then drops to uid/gid 471 with no supplementary groups and
 //	                              dumpable=0; only then connects to /tmp/run/batman-prov/helper.sock.
 //	                              Signatures the owner must make are requested on stdout ("SIGN <purpose> <hex>")
 //	                              and read back from stdin ("SIG <hex>"), so the owner key never reaches the node.
-//	provclient sign <keyfile>     on the WSL host: answers SIGN lines with an ES256 (low-s) signature.
+//	                              The claim response is asked the same way ("MAC <ClientChal hex>" -> "MACR <hex>",
+//	                              #255 H0): the claim secret is not read on the node — a chip node has no such file.
+//	provclient sign <keyfile> [<macfile>]
+//	                              on the WSL host: answers SIGN lines with an ES256 (low-s) signature and, when a
+//	                              macfile is given ("secret=<64 hex>" and "sn=<18 hex>" lines: the claim secret and
+//	                              the serial the response is made over — the node's sn on a file node, the chip's
+//	                              serial on a chip node), MAC lines with the CheckMac-shaped response.
 //	provclient keygen <keyfile>   a fresh P-256 owner key (0600) — one per run; prints the public key hex.
 //	                              node ops: info, claim, claim-attacker, claim-attacker-chal, replay, ssh-keys, root-reset, rename, verb,
 //	                              and (net.go) net-apply --first|--update, net-switch, leave, silence-enter, silence-exit, maint-enter, maint-exit,
@@ -329,25 +335,84 @@ func cmdKeygen(path string) {
 	fmt.Println(hex.EncodeToString(pub(k)))
 }
 
-// cmdSign answers SIGN lines: "SIGN <purpose> <hex>" -> "SIG <hex>". Purposes are a closed list.
-func cmdSign(keyPath string) {
+// macKey is what the host needs to answer a claim challenge: the claim secret and the serial the response is made
+// over (#255 H0).
+type macKey struct{ secret, sn []byte }
+
+// loadMacKey reads a macfile: the lines "secret=<64 hex>" and "sn=<18 hex>", nothing else. The file holds a secret:
+// it must be a regular file that group and others cannot read.
+func loadMacKey(path string) *macKey {
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 {
+		die("macfile %s: must be a regular file with mode 0600 (%v)", path, err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		die("macfile: %v", err)
+	}
+	m, err := parseMacKey(string(b))
+	if err != nil {
+		die("macfile %s: %v", path, err)
+	}
+	return m
+}
+
+func parseMacKey(text string) (*macKey, error) {
+	m := &macKey{}
+	for _, l := range strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r", ""), "\n"), "\n") {
+		k, v, ok := strings.Cut(l, "=")
+		b, err := hex.DecodeString(v)
+		switch {
+		case !ok || err != nil:
+			return nil, errors.New("a line is not name=<hex>")
+		case k == "secret" && m.secret == nil && len(b) == 32:
+			m.secret = b
+		case k == "sn" && m.sn == nil && len(b) == 9:
+			m.sn = b
+		default:
+			return nil, errors.New("only one secret=<64 hex> and one sn=<18 hex> line are taken")
+		}
+	}
+	if m.secret == nil || m.sn == nil {
+		return nil, errors.New("secret= or sn= missing")
+	}
+	return m, nil
+}
+
+// answer is the signer's reply to one line. "SIGN <purpose> <hex>" -> "SIG <hex>" (purposes are a closed list);
+// "MAC <ClientChal, 64 hex>" -> "MACR <hex>" when a macfile was given. Anything else: "ERR".
+func answer(k *ecdsa.PrivateKey, mk *macKey, line string) string {
+	f := strings.Fields(strings.TrimRight(line, "\r"))
+	if len(f) == 2 && f[0] == "MAC" {
+		cc, err := hex.DecodeString(f[1])
+		if mk == nil || err != nil || len(cc) != 32 {
+			return "ERR"
+		}
+		return "MACR " + hex.EncodeToString(checkMac(mk.secret, cc, mk.sn))
+	}
+	if len(f) != 3 || f[0] != "SIGN" {
+		return "ERR"
+	}
+	msg, err := hex.DecodeString(f[2])
+	if err != nil || !(f[1] == "owner-op" && strings.HasPrefix(string(msg), "batman-owner-op-v1") ||
+		f[1] == "owner-enc" && strings.HasPrefix(string(msg), "batman-owner-enc-v1") ||
+		f[1] == "cose" && isCoseSigStructure(msg)) {
+		return "ERR"
+	}
+	return "SIG " + hex.EncodeToString(signLowS(k, msg))
+}
+
+// cmdSign answers the node side's lines on stdin, one reply line each.
+func cmdSign(keyPath, macPath string) {
 	k := loadKey(keyPath)
+	var mk *macKey
+	if macPath != "" {
+		mk = loadMacKey(macPath)
+	}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 1<<20)
 	for in.Scan() {
-		f := strings.Fields(strings.TrimRight(in.Text(), "\r"))
-		if len(f) != 3 || f[0] != "SIGN" {
-			fmt.Println("ERR")
-			continue
-		}
-		msg, err := hex.DecodeString(f[2])
-		if err != nil || !(f[1] == "owner-op" && strings.HasPrefix(string(msg), "batman-owner-op-v1") ||
-			f[1] == "owner-enc" && strings.HasPrefix(string(msg), "batman-owner-enc-v1") ||
-			f[1] == "cose" && isCoseSigStructure(msg)) {
-			fmt.Println("ERR")
-			continue
-		}
-		fmt.Println("SIG " + hex.EncodeToString(signLowS(k, msg)))
+		fmt.Println(answer(k, mk, in.Text()))
 	}
 }
 
@@ -455,6 +520,24 @@ func (cl *client) sign(purpose string, msg []byte) []byte {
 	return b
 }
 
+// mac asks the host for the claim response over clientChal ("MAC <hex>" -> "MACR <64 hex>", #255 H0). The claim
+// secret never is on this side.
+func (cl *client) mac(clientChal []byte) []byte {
+	fmt.Printf("MAC %s\n", hex.EncodeToString(clientChal))
+	if !cl.signIn.Scan() {
+		die("signer gone")
+	}
+	f := strings.Fields(strings.TrimRight(cl.signIn.Text(), "\r"))
+	if len(f) != 2 || f[0] != "MACR" {
+		die("the host did not answer the claim challenge (no macfile for this node?)")
+	}
+	b, err := hex.DecodeString(f[1])
+	if err != nil || len(b) != 32 {
+		die("bad claim response")
+	}
+	return b
+}
+
 func (cl *client) nonce() (node, helper []byte) {
 	code, r := cl.call("nonce", cmap{{uint64(1), cl.h}})
 	if code != 0 {
@@ -541,15 +624,7 @@ func cmdNode(args []string) {
 		args = args[1:]
 	}
 	op := args[0]
-	// secrets first, as root (never stdin: stdin is the signer channel)
-	var claimSecret []byte
-	if op == "claim" || op == "claim-attacker" || op == "claim-attacker-chal" || op == "replay" {
-		b, err := os.ReadFile("/etc/batman-prov/identity/claim.secret")
-		if err != nil || len(b) != 32 {
-			die("claim.secret: %v", err)
-		}
-		claimSecret = b
-	}
+	// secrets first, as root (never stdin: stdin is the signer channel). The claim secret is not among them (#255 H0).
 	// the network values (fd 3) for net-apply: read here, as root, before the drop (254-p1-impl §4.2)
 	var netIn *netInput
 	if op == "net-apply" {
@@ -633,14 +708,14 @@ func cmdNode(args []string) {
 			die("info.cert %d", code)
 		}
 		cert, _ := r.get(1).([]byte)
-		sn, _ := r.get(2).([]byte)
+
 		nn, _ := cl.nonce()
 		bound := ownerPub
 		if op != "claim" { // the buyer's response, the attacker's owner_pub (§4.1 negative test)
 			bound = hexArg(3)
 		}
 		chal := clientChal(nn, h, cert, bound)
-		resp := checkMac(claimSecret, chal, sn)
+		resp := cl.mac(chal)
 		sigEnc := cl.sign("owner-enc", append([]byte("batman-owner-enc-v1"), encPub...))
 		req := cmap{{uint64(1), h}, {uint64(2), resp}, {uint64(3), ownerPub}, {uint64(4), encPub}, {uint64(5), sigEnc}}
 		if op == "claim-attacker-chal" {
@@ -665,9 +740,9 @@ func cmdNode(args []string) {
 			die("info.cert %d", code)
 		}
 		cert, _ := r.get(1).([]byte)
-		sn, _ := r.get(2).([]byte)
+
 		nn, nh := cl.nonce()
-		resp := checkMac(claimSecret, clientChal(nn, h, cert, ownerPub), sn)
+		resp := cl.mac(clientChal(nn, h, cert, ownerPub))
 		body := cmap{{uint64(1), resp}}
 		sig := cl.sign("owner-op", opInput(h, nh, "claim/replay", sha(cEnc(body))))
 		full := append(cmap{}, body...)
@@ -718,7 +793,11 @@ func main() {
 	case "node":
 		cmdNode(os.Args[2:])
 	case "sign":
-		cmdSign(os.Args[2])
+		mac := ""
+		if len(os.Args) > 3 {
+			mac = os.Args[3]
+		}
+		cmdSign(os.Args[2], mac)
 	case "keygen":
 		cmdKeygen(os.Args[2])
 	case "selftest":
