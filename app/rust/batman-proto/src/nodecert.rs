@@ -34,6 +34,7 @@ pub const PROVE: &str = "id/prove";
 const OID_CN: &str = "2.5.4.3";
 const OID_SERIAL_NUMBER: &str = "2.5.4.5";
 /// slot 8 of the chip
+#[cfg(feature = "dev-trust")]
 const CHIP_CERT_MAX: usize = 416;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,13 +83,11 @@ const fn hex65(s: &[u8; 130]) -> [u8; 65] {
 /// The bench dev root's public key (#255 impl §3.2, §10 Q2): compiled into a dev-trust build only. The private key
 /// stays on the developer's PC (`se-sign`); it signs the certificates burned into bench chips.
 #[cfg(all(feature = "dev-trust", not(feature = "test-vectors")))]
-const DEV_ROOT: Option<[u8; 65]> = Some(hex65(b"04d0c9f6bce3915aaaf744eb1889893c3c254386fdc0b86acc162b00887676a32ac951be7bae2d350f8ec17d6e3b700ae342825fbde69fa9c25d092dc7b40843f7"));
+const DEV_ROOT: [u8; 65] = hex65(b"04d0c9f6bce3915aaaf744eb1889893c3c254386fdc0b86acc162b00887676a32ac951be7bae2d350f8ec17d6e3b700ae342825fbde69fa9c25d092dc7b40843f7");
 /// Tests: the root of tests/vectors/219-protocol (its private key is public, gen.py) — `test-vectors` is never in an
 /// app build (test-all.sh / check-field-build.sh).
 #[cfg(all(feature = "dev-trust", feature = "test-vectors"))]
-const DEV_ROOT: Option<[u8; 65]> = Some(hex65(b"04e1e826f2911ff7fffb1e730f1111a43811b317b9b0319d297dcdff98d559dd931985691988825bca6fd605a0d16d143df4c48c04d04f661095b767a3a459a1a5"));
-#[cfg(not(feature = "dev-trust"))]
-const DEV_ROOT: Option<[u8; 65]> = None;
+const DEV_ROOT: [u8; 65] = hex65(b"04e1e826f2911ff7fffb1e730f1111a43811b317b9b0319d297dcdff98d559dd931985691988825bca6fd605a0d16d143df4c48c04d04f661095b767a3a459a1a5");
 
 /// The parts of a verified node_cert the caller keeps.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,9 +140,12 @@ pub fn dac_pub_of_der(der: &[u8]) -> Result<[u8; 65], Error> {
     dac_pub65(&c)
 }
 
+// Everything of the chip profile is compiled into a dev-trust build only: a field build has no root to check a chip
+// certificate with, refuses the chip form before looking at it, and carries none of this.
 // ---- the chip certificate: a fixed DER template --------------------------------------------------------------------
 
 /// One DER element: (tag, content, what follows). Lengths must be the shortest form; nothing longer than 65535.
+#[cfg(feature = "dev-trust")]
 fn tlv(b: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     let (&tag, r) = b.split_first()?;
     let (&l0, r) = r.split_first()?;
@@ -172,12 +174,14 @@ fn tlv(b: &[u8]) -> Option<(u8, &[u8], &[u8])> {
 }
 
 /// The next element of `it`, which must have tag `want`: its content.
+#[cfg(feature = "dev-trust")]
 fn take<'a>(it: &mut &'a [u8], want: u8) -> Option<&'a [u8]> {
     let (t, c, r) = tlv(it)?;
     *it = r;
     (t == want).then_some(c)
 }
 
+#[cfg(feature = "dev-trust")]
 fn enc(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
     let len: usize = parts.iter().map(|p| p.len()).sum();
     let mut out = vec![tag];
@@ -193,21 +197,28 @@ fn enc(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
 }
 
 /// OID ecdsa-with-SHA256 (the content of both AlgorithmIdentifiers)
+#[cfg(feature = "dev-trust")]
 const DER_ECDSA_SHA256: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
+#[cfg(feature = "dev-trust")]
 const DER_OID_CN: &[u8] = &[0x06, 0x03, 0x55, 0x04, 0x03];
 /// AlgorithmIdentifier {id-ecPublicKey, prime256v1}
+#[cfg(feature = "dev-trust")]
 const DER_SPKI_ALG: &[u8] =
     &[0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
 /// Validity: UTCTime 2020-01-01 00:00:00, GeneralizedTime 9999-12-31 23:59:59 (nobody checks time; the values are fixed)
+#[cfg(feature = "dev-trust")]
 const DER_VALIDITY: &[u8] = b"\x30\x20\x17\x0d200101000000Z\x18\x0f99991231235959Z";
 /// OID 2.999.1: the key extension (an example arc; a registered one comes with the production chip, #426)
+#[cfg(feature = "dev-trust")]
 const DER_OID_KEYS: &[u8] = &[0x06, 0x03, 0x88, 0x37, 0x01];
 
+#[cfg(feature = "dev-trust")]
 fn der_name(cn: &[u8]) -> Vec<u8> {
     enc(0x30, &[&enc(0x31, &[&enc(0x30, &[DER_OID_CN, &enc(0x13, &[cn])])])])
 }
 
 /// The to-be-signed part of the chip certificate with these contents: the profile, written down once.
+#[cfg(feature = "dev-trust")]
 fn chip_tbs(serial: &[u8], issuer_cn: &[u8], subject_pub: &[u8; 65], ext_cbor: &[u8]) -> Vec<u8> {
     let subject_cn = format!("se:{}", hex_lower(&Sha256::digest(subject_pub)[..9]));
     let mut bits = vec![0u8];
@@ -227,6 +238,7 @@ fn chip_tbs(serial: &[u8], issuer_cn: &[u8], subject_pub: &[u8; 65], ext_cbor: &
     )
 }
 
+#[cfg(feature = "dev-trust")]
 struct ChipCert {
     subject_pub: [u8; 65],
     slot0: [u8; 65],
@@ -235,6 +247,7 @@ struct ChipCert {
 }
 
 /// What the walk below reads out of the certificate; the template comparison then makes the walk's leniency harmless.
+#[cfg(feature = "dev-trust")]
 struct ChipRaw<'a> {
     tbs: &'a [u8],
     sig_der: &'a [u8],
@@ -244,6 +257,7 @@ struct ChipRaw<'a> {
     ext: &'a [u8],
 }
 
+#[cfg(feature = "dev-trust")]
 fn chip_walk(der: &[u8]) -> Option<ChipRaw<'_>> {
     let (t, body, rest) = tlv(der)?;
     if t != 0x30 || !rest.is_empty() {
@@ -288,6 +302,7 @@ fn chip_walk(der: &[u8]) -> Option<ChipRaw<'_>> {
     Some(ChipRaw { tbs, sig_der: &sigbits[1..], serial, issuer_cn, subject_pub, ext })
 }
 
+#[cfg(feature = "dev-trust")]
 fn decompress(c33: &[u8]) -> Option<[u8; 65]> {
     if c33.len() != 33 || !matches!(c33[0], 2 | 3) {
         return None;
@@ -296,9 +311,9 @@ fn decompress(c33: &[u8]) -> Option<[u8; 65]> {
     vk.to_sec1_point(false).as_bytes().try_into().ok()
 }
 
-/// The chip-form certificate: exactly the profile (secert.Parse), then the root's signature. `root` None = this build
-/// has no root to check with (Untrusted, after the profile checks).
-fn chip_cert(der: &[u8], root: Option<&[u8; 65]>) -> Result<ChipCert, Error> {
+/// The chip-form certificate: exactly the profile (secert.Parse), then the root's signature.
+#[cfg(feature = "dev-trust")]
+fn chip_cert(der: &[u8], root: &[u8; 65]) -> Result<ChipCert, Error> {
     if der.len() > CHIP_CERT_MAX {
         return Err(Error::Profile("longer than the chip's certificate slot"));
     }
@@ -327,7 +342,6 @@ fn chip_cert(der: &[u8], root: Option<&[u8; 65]>) -> Result<ChipCert, Error> {
     if chip_tbs(s, raw.issuer_cn, &subject_pub, raw.ext) != raw.tbs {
         return Err(Error::Profile("not the canonical encoding of the profile"));
     }
-    let Some(root) = root else { return Err(Error::Untrusted) };
     let sig = Signature::from_der(raw.sig_der).map_err(|_| Error::RootSignature)?;
     let vk = VerifyingKey::from_sec1_bytes(root).map_err(|_| Error::RootSignature)?;
     vk.verify(raw.tbs, &sig).map_err(|_| Error::RootSignature)?;
@@ -357,11 +371,7 @@ fn common(node_cert: &[u8], remote_static: Option<&[u8; 32]>) -> Result<Verified
     }
     let device_id = hex_lower(&sn);
     if chip {
-        let c = chip_cert(&dac_der, DEV_ROOT.as_ref())?;
-        if Sha256::digest(c.subject_pub)[..9] != sn {
-            return Err(Error::SnMismatch);
-        }
-        return Ok(Verified { device_id, dac_der, dac_pub: c.subject_pub, ecdh_pub: c.slot2, claim_sn: c.chip_sn, proof_pub: c.slot0, chip: true });
+        return chip_form(device_id, dac_der, &sn);
     }
     let c = Certificate::from_der(&dac_der).map_err(|_| Error::Malformed("DAC is not X.509 DER"))?;
     let dac_pub = dac_pub65(&c)?;
@@ -377,6 +387,21 @@ fn common(node_cert: &[u8], remote_static: Option<&[u8; 32]>) -> Result<Verified
         return Err(Error::SigEcdh);
     }
     Ok(Verified { device_id, dac_der, dac_pub, ecdh_pub, claim_sn: sn, proof_pub: dac_pub, chip: false })
+}
+
+#[cfg(feature = "dev-trust")]
+fn chip_form(device_id: String, dac_der: Vec<u8>, sn: &[u8; 9]) -> Result<Verified, Error> {
+    let c = chip_cert(&dac_der, &DEV_ROOT)?;
+    if Sha256::digest(c.subject_pub)[..9] != sn[..] {
+        return Err(Error::SnMismatch);
+    }
+    Ok(Verified { device_id, dac_der, dac_pub: c.subject_pub, ecdh_pub: c.slot2, claim_sn: c.chip_sn, proof_pub: c.slot0, chip: true })
+}
+
+/// A field build has no root: a chip certificate is refused before it is looked at.
+#[cfg(not(feature = "dev-trust"))]
+fn chip_form(_: String, _: Vec<u8>, _: &[u8; 9]) -> Result<Verified, Error> {
+    Err(Error::Untrusted)
 }
 
 /// A claimed node: the common checks and the certificate equal to the one pinned at claim time.
