@@ -19,8 +19,8 @@ func TestSL7FloorOK(t *testing.T) {
 		{"1.5.14-wsl.42+076f3e4.fw5135c92.bench", "1.5.0", 0},
 		{"1.5.14-wsl.42+076f3e4.fw5135c92.bench", "1.5.14", 0}, // same REL, a channel build: not below (B-M4 / r2)
 		{"1.5.14", "1.5.14", 0},
-		{"2.0.2-wsl.1+9e4b641.fwb96ed26.bench", "1.5.0", 0}, // #255 T55: the first chip image, the floor left at 1.5.0
-		{"2.0.2-wsl.1+9e4b641.fwb96ed26.bench", "2.0.2", 0}, // and the day the floor is raised to it (#256)
+		{"2.0.2-wsl.1+9e4b641.fwb96ed26.bench", "1.5.0", 0},   // #255 T55: the first chip image, the floor left at 1.5.0
+		{"2.0.2-wsl.1+9e4b641.fwb96ed26.bench", "2.0.2", 0},   // and the day the floor is raised to it (#256)
 		{"1.5.14-wsl.42+eb8e5ce.fw7a72755.bench", "2.0.2", 1}, // what that floor will then refuse: outcome 1's image
 		{"2.0.0-rel.3", "2.0.0", 0},
 		{"1.5.15-wsl.1", "1.5.14", 0},
