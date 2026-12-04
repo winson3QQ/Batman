@@ -100,7 +100,7 @@ func LoadSE(dev *se608.Dev) (*SE, error) {
 	if err != nil {
 		return nil, lost("slot 8", err)
 	}
-	der, err := cutDER(raw)
+	der, err := secert.Cut(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrChipCert, err)
 	}
@@ -110,24 +110,6 @@ func LoadSE(dev *se608.Dev) (*SE, error) {
 	k.cert = der
 	k.id = secert.DeviceID(k.keys.Identity)
 	return k, nil
-}
-
-// cutDER returns the certificate at the start of slot 8: one DER SEQUENCE in the long form with a two-byte length
-// (a certificate of this profile is always 256 bytes or more), followed by zeros only.
-func cutDER(raw []byte) ([]byte, error) {
-	if len(raw) < 4 || raw[0] != 0x30 || raw[1] != 0x82 {
-		return nil, errors.New("slot 8 holds no certificate")
-	}
-	n := 4 + int(raw[2])<<8 + int(raw[3])
-	if n > len(raw) {
-		return nil, errors.New("the certificate in slot 8 is cut short")
-	}
-	for _, b := range raw[n:] {
-		if b != 0 {
-			return nil, errors.New("slot 8 has bytes after the certificate")
-		}
-	}
-	return append([]byte(nil), raw[:n]...), nil
 }
 
 // SetFaultHook sets what is called when a chip operation failed and its one immediate retry failed too (§3.4: the

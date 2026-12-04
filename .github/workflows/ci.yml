@@ -163,11 +163,11 @@ jobs:
         run: |
           cd feed/batman-prov/src
           GOFLAGS=-mod=vendor GOTOOLCHAIN=local go vet -tags prov_se ./...
-          o=$(GOFLAGS=-mod=vendor GOTOOLCHAIN=local go test -count=1 -v -tags prov_se ./cmd/... ./keystore/ 2>&1) && rc=0 || rc=$?
+          o=$(GOFLAGS=-mod=vendor GOTOOLCHAIN=local go test -count=1 -v -tags prov_se ./cmd/... ./keystore/ ./seburn/ 2>&1) && rc=0 || rc=$?
           echo "$o" | grep -E '^(--- FAIL|FAIL|ok)' || true
           [ $rc = 0 ] || { echo "$o" | tail -60; exit 1; }
           # sentinel: the chip tests must have run (a tag typo would pass on nothing)
-          for t in TestChipNodeIDIsSlot1 TestEnsureIdentitySE TestLoadSE TestCheckMacClassification; do
+          for t in TestChipNodeIDIsSlot1 TestEnsureIdentitySE TestLoadSE TestCheckMacClassification TestBurnS0ToS4 TestSeBurnNeedsNewCard TestBurnFlow; do
             echo "$o" | grep -q "^--- PASS: $t " || { echo "FAIL: the prov_se test $t did not run"; exit 1; }
           done
           GOFLAGS=-mod=vendor GOTOOLCHAIN=local go test -count=1 -tags prov_se ./...
