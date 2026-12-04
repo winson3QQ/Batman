@@ -350,19 +350,21 @@ pcn(){
 	local key=$1 fd3="" f W line sig out="" cmd; shift
 	while [ "$1" != -- ]; do case "$1" in FD3=*) fd3=${1#FD3=} ;; esac; shift; done; shift
 	f=$(mktemp -d)/p; mkfifo "$f"
-	coproc SIGNP { wsl_ "$TOOLS_WSL/provclient-amd64" sign "$WSLK/$key"; }
+	local mf; mf=$(mac_arg "${1:-}" "$WSLK" "$FIP" $FRESHO)
+	coproc SIGNP { wsl_ "$TOOLS_WSL/provclient-amd64" sign "$WSLK/$key" $mf; }
 	exec {W}<>"$f"
 	cmd="PROVCLIENT_TIMEOUT_S=600 $PCD/provclient node $*"
 	[ -n "$fd3" ] && cmd="exec 4<&0; { $fd3; } | PROVCLIENT_TIMEOUT_S=600 $PCD/provclient node $* 3<&0 0<&4"
 	while IFS= read -r line; do
 		line=$(printf '%s' "$line" | tr -d '\r')
 		case "$line" in
-			SIGN\ *) echo "$line" >&"${SIGNP[1]}"; IFS= read -r -t 30 sig <&"${SIGNP[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
+			SIGN\ *|MAC\ *) echo "$line" >&"${SIGNP[1]}"; IFS= read -r -t 30 sig <&"${SIGNP[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
 			*) out="$out$line
 " ;;
 		esac
 	done < <(ssh $FRESHO root@"$FIP" "$cmd" < "$f" 2>&1)
 	exec {W}>&-; kill "${SIGNP_PID:-}" 2>/dev/null; rm -rf "${f%/p}"
+	mac_done "$mf"
 	printf '%s' "$out"
 }
 info(){ pcn owner.pem -- info | sed -n 's/^RESULT info.state code=0 state=\([a-z]*\) gen=\([0-9]*\) owners=\([0-9]*\) rm=\([a-z0-9]*\).*/state=\1 gen=\2 owners=\3 rm=\4/p'; }

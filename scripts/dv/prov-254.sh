@@ -26,6 +26,8 @@ set -u
 # shellcheck source=scripts/dv/bench-254.sh
 . "$(dirname "${BASH_SOURCE[0]}")/bench-254.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/slot-guard-254.sh"   # rb_guarded: every rollback checks boot / slot / trial on the node
+# shellcheck source=scripts/dv/mac-255.sh
+. "$(dirname "${BASH_SOURCE[0]}")/mac-255.sh"   # the host answers the claim challenge (#255 H0)
 # DUT (bench-254.sh dut): which cabled board is "04" here — 04 (default) or 47; anything else is refused
 DUT=${DUT:-04}; DUTMAC=$(dut mac) || { echo "FAIL DUT=[$DUT] is not a bench node under test (04 or 47)"; exit 2; }
 [ -n "${NODE:-}" ] || NODE=$(bench_ip "$DUT"); [ -n "${PEER:-}" ] || PEER=$(bench_ip 02)
@@ -901,7 +903,8 @@ pr_pc(){
 	# the unit says otherwise (a timeout means "outcome unknown", never a verdict on the node)
 	case " $envs " in *" PROVCLIENT_TIMEOUT_S="*) ;; *) envs="$envs PROVCLIENT_TIMEOUT_S=240" ;; esac
 	f=$(mktemp -d)/p; mkfifo "$f"
-	coproc SIGNP { wsl_ "$TOOLS_WSL/provclient-amd64" sign "$WSLK/$key"; }
+	local mf; mf=$(mac_arg "${1:-}" "$WSLK" "$NODE" $SSHO)
+	coproc SIGNP { wsl_ "$TOOLS_WSL/provclient-amd64" sign "$WSLK/$key" $mf; }
 	exec {W}<>"$f"
 	local cmd="$envs $PCD/$pcbin node $*"
 	case "${guard%%:*}" in prepare) cmd=$(prepare_guarded "$gb" "$cmd") ;; apply) cmd=$(apply_guarded "$gb" "$cmd") ;; esac
@@ -910,12 +913,13 @@ pr_pc(){
 	while IFS= read -r line; do
 		line=$(printf '%s' "$line" | tr -d '\r')
 		case "$line" in
-			SIGN\ *) echo "$line" >&"${SIGNP[1]}"; IFS= read -r -t 30 sig <&"${SIGNP[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
+			SIGN\ *|MAC\ *) echo "$line" >&"${SIGNP[1]}"; IFS= read -r -t 30 sig <&"${SIGNP[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
 			*) out="$out$line
 " ;;
 		esac
 	done < <(ssh $SSHO root@$NODE "$cmd" < "$f" 2>&1)
 	exec {W}>&-; kill "${SIGNP_PID:-}" 2>/dev/null; rm -rf "${f%/p}"   # unset when the signer already exited (a WSL failure): no set -u abort
+	mac_done "$mf"
 	printf '%s' "$out"
 }
 # pk_proof: the lab key authenticates by PUBLICKEY (a claim turns password / none off): proven on a temporary
