@@ -1,5 +1,12 @@
 package keystore
 
+import "errors"
+
+// ErrTransient: the backend could not do what was asked right now (the chip did not answer, a bus error, a chip
+// status that is not an answer to the question). The same request may work later; it says nothing about the data.
+// The file backend never returns it.
+var ErrTransient = errors.New("keystore: identity backend temporarily unavailable")
+
 // Identity is what the helper needs from a node identity backend (#255 phase 1 PR 1, scope in #255
 // issuecomment-7093091698). It has exactly the methods of today's file backend, with today's meaning; a
 // secure-element backend will implement the same interface later. Secrets never leave an implementation: only
@@ -18,8 +25,10 @@ type Identity interface {
 	ECDHPub() []byte
 	// ECDH returns the x-coordinate shared secret with peerPub65, for the helper's own use only.
 	ECDH(peerPub65 []byte) ([]byte, error)
-	// CheckMac verifies a claim response for a ClientChal the caller assembled, in constant time.
-	CheckMac(clientChal, response []byte) bool
+	// CheckMac verifies a claim response for a ClientChal the caller assembled, in constant time. false with a nil
+	// error = the response is wrong. An error (ErrTransient) = the backend could not tell: nothing is let through
+	// and the caller must not count it as a wrong response (#255 chip backend §3.4). The file backend's is always nil.
+	CheckMac(clientChal, response []byte) (bool, error)
 	// SignPurpose signs label ‖ fields for one of the fixed purposes and refuses anything else (never a bare
 	// value). The field rules are part of the contract, not of one backend (see (*Keystore).SignPurpose):
 	// PurposeStatic needs exactly s_node_pub(32) ‖ boot_id(16); PurposePeer exactly nonce_app(32) ‖

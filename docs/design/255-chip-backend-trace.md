@@ -28,26 +28,26 @@
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| T20 | §3.3 第 1 列 | 新卡 + 已燒錄 + 非試用 → 寫 `node_id` 一次、服務 | `TestEnsureIdentitySE/new-card` | Go | 待寫 |
-| T21 | §3.3 第 2 列；負向 7 | 新卡 + 試用槽 → 不寫、不服務 | `…/new-card-trial` | Go | 待寫 |
-| T22 | §3.3 第 3 列；負向 5 | 新卡 + 未燒錄或 6 次讀不到 → 不寫、不服務 | `…/new-card-blank`、`…/new-card-silent` | Go | 待寫 |
-| T23 | §3.3 第 4 列 | 未認領、`node_id` 相同 → 服務 | `…/unclaimed-same` | Go | 待寫 |
-| T24 | §3.3 第 5 列；負向 2 | 未認領、id 不同 → 旗標 → `s89Step` 把 `f1` 改成 `f5 identity`；不服務；R 沒有被寫 | `…/unclaimed-differs` + `TestS89AppliesIdentityFlag` | Go | 待寫 |
-| T25 | §3.3 第 7 列；負向 4 | R 有檔案金鑰組 → `f5 identity`、不服務、不產生任何身分、`node_id` 不變 | `…/file-node-R` | Go | 待寫 |
-| T26 | §3.3 第 8 列 | 已認領、相同、已燒錄 → 載入、服務、持晶片鎖 | `…/claimed-ok` | Go | 待寫 |
-| T27 | §3.3 第 9 列；S5 | 已認領、S89 6 次讀不到 → 不服務、判定不動 | `…/claimed-silent` | Go | 待寫 |
-| T28 | §3.3 第 10 列；S5 | 已認領、憑證不合 → 不服務、log 指向 `se-burn cert` | `…/claimed-bad-cert` | Go | 待寫 |
-| T29 | §3.3 末列 | R 讀不到 → 不服務（不像檔案映像用副本） | `…/R-unreadable` | Go | 待寫 |
-| T30 | §3.3「一個寫者」 | helper 不直接呼叫 `SetVerdict`；旗標由 `s89Step` 套用，套用後迴圈結束、不會改回 `f1` | `TestS89AppliesIdentityFlag` | Go | 待寫 |
-| T31 | §3.1；A7 | 晶片映像不建立 `/etc/batman-prov/identity/` | `…/claimed-ok` 的斷言 | Go | 待寫 |
-| T32 | §3.4 錯誤分類；負向 10 | `CheckMac` `0x01` 計入失敗次數；暫時失敗不計數、不放行、不把計數歸零 | `TestCheckMacClassification`、`TestClaimReplayTransient` | Go | 待寫 |
-| T33 | §3.4 `decryptSecrets` | `netRoot`、`openSecrets` 分得出「晶片暫時失敗」與「資料錯誤」 | `TestSecretsTransient` | Go | 待寫 |
-| T34 | §3.4 試用中 | 開始服務後晶片失敗、重試也失敗 → 刪 `provd-stable`、這次開機不再寫 | `TestStableDroppedOnChipFault` | Go | 待寫 |
-| T35 | §3.4 R101 | 已提交的槽、開機後晶片死掉 → 不碰晶片的請求照常、碰晶片的回暫時失敗、判定不變 | `TestServeWithDeadChip` | Go | 待寫 |
+| T20 | §3.3 第 1 列 | 新卡 + 已燒錄 + 非試用 → 寫 `node_id` 一次、服務 | `TestEnsureIdentitySE/new-card` | Go | ✅ 已寫、通過（切片 2） |
+| T21 | §3.3 第 2 列；負向 7 | 新卡 + 試用槽 → 不寫、不服務 | `…/new-card-trial` | Go | ✅ 已寫、通過（切片 2） |
+| T22 | §3.3 第 3 列；負向 5 | 新卡 + 未燒錄或 6 次讀不到 → 不寫、不服務 | `…/new-card-blank`、`…/new-card-silent` | Go | ✅ 已寫、通過（切片 2） |
+| T23 | §3.3 第 4 列 | 未認領、`node_id` 相同 → 服務 | `…/unclaimed-same` | Go | ✅ 已寫、通過（切片 2） |
+| T24 | §3.3 第 5 列；負向 2 | 未認領、id 不同 → 旗標 → `s89Step` 把 `f1` 改成 `f5 identity`；不服務；R 沒有被寫 | `…/unclaimed-differs` + `TestS89AppliesIdentityFlag` | Go | ✅ 已寫、通過（切片 2） |
+| T25 | §3.3 第 7 列；負向 4 | R 有檔案金鑰組 → `f5 identity`、不服務、不產生任何身分、`node_id` 不變 | `…/file-node-R` | Go | ✅ 已寫、通過（切片 2） |
+| T26 | §3.3 第 8 列 | 已認領、相同、已燒錄 → 載入、服務、持晶片鎖 | `…/claimed-ok` | Go | ✅ 已寫、通過（切片 2） |
+| T27 | §3.3 第 9 列；S5 | 已認領、S89 6 次讀不到 → 不服務、判定不動 | `…/claimed-silent` | Go | ✅ 已寫、通過（切片 2） |
+| T28 | §3.3 第 10 列；S5 | 已認領、憑證不合 → 不服務、log 指向 `se-burn cert` | `…/claimed-bad-cert` | Go | ✅ 已寫、通過（切片 2） |
+| T29 | §3.3 末列 | R 讀不到 → 不服務（不像檔案映像用副本） | `…/R-unreadable` | Go | ✅ 已寫、通過（切片 2） |
+| T30 | §3.3「一個寫者」 | helper 不直接呼叫 `SetVerdict`；旗標由 `s89Step` 套用，套用後迴圈結束、不會改回 `f1` | `TestS89AppliesIdentityFlag` | Go | ✅ 已寫、通過（切片 2） |
+| T31 | §3.1；A7 | 晶片映像不建立 `/etc/batman-prov/identity/` | `…/claimed-ok` 的斷言 | Go | ✅ 已寫、通過（切片 2） |
+| T32 | §3.4 錯誤分類；負向 10 | `CheckMac` `0x01` 計入失敗次數；暫時失敗不計數、不放行、不把計數歸零 | `TestCheckMacClassification`（`keystore`）、`TestClaimReplayTransient`、`TestClaimVerifyTransient`（`node`） | Go | ✅ 已寫、通過（切片 2） |
+| T33 | §3.4 `decryptSecrets` | `netRoot`、`openSecrets` 分得出「晶片暫時失敗」與「資料錯誤」 | `TestSecretsTransient`、`TestPsksReplayKeyTransient` | Go | ✅ 已寫、通過（切片 2） |
+| T34 | §3.4 試用中 | 開始服務後晶片失敗、重試也失敗 → 刪 `provd-stable`、這次開機不再寫 | `TestStableDroppedOnChipFault`；「立刻重試一次」在 `TestCheckMacClassification` | Go | ✅ 已寫、通過（切片 2） |
+| T35 | §3.4 R101 | 已提交的槽、開機後晶片死掉 → 不碰晶片的請求照常、碰晶片的回暫時失敗、判定不變 | `TestServeWithDeadChip` | Go | ✅ 已寫、通過（切片 2） |
 | T36 | §3.7 第 3 列 | 真節點上 `se-fail` 讓 S89 讀不到 → 不服務；恢復後重啟 helper → 服務 | DV `chip-s89-fail` | DV | 待寫（要第 2 顆晶片） |
-| T37 | 負向 1 | uid 471 開 `/dev/i2c-1` → EACCES；承租容器裡沒有這個裝置 | DV `chip-i2c-perms` | DV | 待寫 |
+| T37 | 負向 1 | uid 471 開 `/dev/i2c-1` → EACCES；承租容器裡沒有這個裝置 | DV `chip-i2c-perms` | DV | 主機那一半 2026-12-04 在 47ee 手動驗過（見「進度」）；DV 單元與容器那一半待寫 |
 | T38 | 負向 6 | 假晶片回原本的公鑰但簽不出來 → `id/prove` 失敗 | 協定 PR 3 | Go | 不在這一批（PR 3） |
-| T39 | A6 | `batpower` 不對 0x60 發任何傳輸 | 真機 E0b：`i2c` 追蹤 10 分鐘 | 真機 | 待寫 |
+| T39 | A6 | `batpower` 不對 0x60 發任何傳輸 | 真機 E0b：`i2c` 追蹤 10 分鐘 | 真機 | 追蹤做不了（bench 核心沒有 i2c 的 trace 事件）；改用原始碼與行程狀態當證據（見「進度」） |
 
 ## 切片 3：燒錄、版號與下限（§3.5、§3.6）
 
@@ -81,3 +81,4 @@
 ## 進度
 
 - **切片 1（2026-12-04，PR #472）**：T1–T6、T10 的 Go 部分（`cmd/batman-provhelper/chipid_test.go`，`-tags prov_se`；T5 在 `rstore/rstore_test.go`）、T7、T8、T13（`tests/sl2/joinwatch-sl2-255.sh`、`tests/prov-p2/joinwatch-verdict-255.sh`）已寫並通過。真機（47ee、第 1 顆晶片）：晶片版的 `--stage1` 判出 `f5 identity`、`f5 identity-lost`（鎖被佔住）、`valid`（R 的副本、`node_id` 改成晶片的 id）；節點上實際走了一次「讀不到 → 約 1 分鐘後自動重開 → 下一次開機讀到晶片、判 `f5 identity`、不再重開」（T11 的自動重開部分、T13 的真機部分）。安全審查加出兩個測試：重開前要讀得回紀錄（`jw_recorded`）、單次嘗試 2 秒上限（`TestChipNodeIDHungBus`）。**還沒做**：T9 的新增案例、T10 的每日驗證單元（要白箱晶片映像）、T11 的換卡（要晶片映像）、T12（冷開機 5 次）。
+- **切片 2（2026-12-04）**：T20–T35 的 Go 測試已寫並通過，分三處：`keystore/se_test.go`（晶片後端對假晶片：載入、拒絕的每一種、認領比對的分類與重試、連線簽章、ECDH）、`cmd/batman-provhelper/identity_se_test.go`（§3.3 每一列，R 是磁碟上真的 R）與 `s89_test.go`、`stable_test.go`（旗標、等待、`provd-stable`），`node/chipfault_test.go`（暫時失敗時節點回什麼；不需要晶片建置）。變異對照 23 個（含安全審查加出的 3 個：空的 `node_id` 檔、S11 已判 `f5` 的開機、helper 重啟後仍不寫 `provd-stable`），結果在 PR。**T37 主機那一半**：47ee（`1.5.14-wsl.42`）上 `/dev/i2c-1` 是 `crw------- root root`；以 uid 471 開它 → `Permission denied`；對照：root 開得了、uid 471 開得了 `/etc/passwd`。容器那一半沒有驗（47ee 當時沒有容器在跑）。**T39 / A6**：`batpower` 唯一的 I2C 存取是 `i2cget -y $I2C_BUS $I2C_ADDR 0x02 w`，位址來自設定、預設 `0x40`（`feed/batman-provision/files/usr/bin/batpower:44-45, 61`）；47ee 上它以 `source=none` 在跑、沒有開著任何 `/dev/i2c-*`。bench 核心沒有 i2c 的 trace 事件，所以「追蹤 10 分鐘」沒有做。**還沒做**：T36、T37 的 DV 單元、T38（PR 3）；真晶片上的切片 2（要一顆已燒錄的晶片 = 切片 3 的 `se-burn` 之後）。

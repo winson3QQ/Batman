@@ -1,3 +1,5 @@
+//go:build !prov_se
+
 package main
 
 import (
@@ -6,14 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"batman-prov/keystore"
 	"batman-prov/rstore"
 )
-
-// identityFiles: what /v2/identity/file/ holds — keystore's files and their sha256 list.
-var identityFiles = append(append([]string(nil), keystore.Files...), "sha256")
 
 // idDeps is what ensureIdentity touches; nodeIdentityDeps wires the node, tests inject fakes.
 type idDeps struct {
@@ -113,18 +111,6 @@ func ensureIdentity(d idDeps) error {
 	}
 	d.log("identity: the overlay's identity (= R's node_id) moved into R")
 	return nil
-}
-
-// readNodeID: R's /v2/identity/node_id, "" when absent.
-func readNodeID(root string) (string, error) {
-	b, err := rstore.ReadFile(filepath.Join(root, "v2", "identity", "node_id"))
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(b)), nil
 }
 
 func readSet(dir string) (map[string][]byte, error) {

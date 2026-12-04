@@ -15,7 +15,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -28,10 +27,7 @@ import (
 	"syscall"
 	"time"
 
-	"batman-prov/cbor"
-	"batman-prov/converge"
 	"batman-prov/health"
-	"batman-prov/keystore"
 	"batman-prov/node"
 	"batman-prov/provstore"
 	"batman-prov/release"
@@ -280,22 +276,6 @@ func main() {
 	daemon(p)
 }
 
-func qr(p provstore.Paths) int {
-	// SL-3 S7: the claim window is this boot's settled R verdict (f1), not the v1 overlay record
-	if code := settledCode(p.RunDir)(); code != "f1" {
-		fmt.Fprintf(os.Stderr, "qr: not in the claim window (verdict %q)\n", code)
-		return 1
-	}
-	ks, err := keystore.Load(p.Identity())
-	if err != nil {
-		return 1
-	}
-	sec, _ := os.ReadFile(filepath.Join(p.Identity(), "claim.secret"))
-	b, _ := cbor.Encode(cbor.M(1, ks.DeviceID(), 2, sec))
-	fmt.Println(hex.EncodeToString(b))
-	return 0
-}
-
 // stayUp keeps the helper alive without serving anything. It must not be `select {}`: once the S89 goroutine has
 // finished there is no other goroutine left, the Go runtime calls an empty select a deadlock and kills the process,
 // and procd starts it again every five seconds (seen on bench node 47ee, 2026-12-04: 44 starts in 239 s).
@@ -309,17 +289,14 @@ func daemon(p provstore.Paths) {
 	if seam.Marker != "" {
 		logf("%s", seam.Marker)
 	}
-	seam.Arm(logf)      // the killpoint file is read once per daemon start (prov_test builds only)
-	go runS89(p.RunDir) // #255: stage 2, converge retry, guardian start — independent of the identity below
-	if chipBuildWithoutBackend {
-		logf("chip build without its identity backend (#255 chip backend slice 1): making no identity, serving nothing")
-		stayUp()
-	}
-	// SL-3 S7 D1: the identity is R's (/v2/identity/file); the overlay copy is rewritten from it before it is loaded
-	if err := ensureIdentity(nodeIdentityDeps(p)); err != nil {
-		logf("%v", err)
-	}
-	ks, err := keystore.Load(p.Identity())
+	seam.Arm(logf) // the killpoint file is read once per daemon start (prov_test builds only)
+	gate := newIdentityGate()
+	go runS89(p.RunDir, gate) // #255: stage 2, guardian start, and the identity flag of a chip image
+	sw := &stableWriter{path: filepath.Join(p.RunDir, "provd-stable")}
+	// file image: R's key set, copied to the overlay (SL-3 S7 D1). Chip image: the chip, compared with R's node_id
+	// (docs/design/255-chip-backend.md §3.3).
+	ks, err := loadIdentity(p, sw, gate)
+	gate.done()
 	if err != nil {
 		logf("no usable identity (%v): serving nothing", err)
 		stayUp() // stay up for procd; health still matters
@@ -384,7 +361,6 @@ func daemon(p provstore.Paths) {
 	if _, err := listenRoot(p.RunDir, n.RootHandler()); err != nil { // SL-3 §9: ota-gate (batman-slot fails closed without it)
 		logf("root channel: %v", err)
 	}
-	sw := &stableWriter{path: filepath.Join(p.RunDir, "provd-stable")}
 	srv := &sock.Server{Path: filepath.Join(sockDir, "helper.sock"), PeerUID: provdUID, GID: provdGID, Idle: 30 * time.Second, Log: logf,
 		OnPeer: sw.onPeer}
 	if err := srv.Listen(); err != nil {
@@ -430,19 +406,4 @@ func version(w io.Writer, stamp string) int {
 		fmt.Fprintln(w, seam.Marker)
 	}
 	return 0
-}
-
-// nodeIdentityDeps: ensureIdentity on the node — the same helper.flock and RUNDIR mount point as the R writer (wireR),
-// which starts after it.
-func nodeIdentityDeps(p provstore.Paths) idDeps {
-	lk := &helperLock{path: filepath.Join(p.RunDir, "helper.flock")}
-	mnt := newP5Mount(converge.P5Dev, filepath.Join(p.RunDir, "p5w"), logf)
-	return idDeps{
-		overlay: p.Identity(), root: mnt.dir, lock: lk.lock,
-		mountRO:  func() (func(), error) { return mnt.mount(false) },
-		mountRW:  func() (func(), error) { return mnt.mount(true) },
-		trial:    realSys{p}.IsTrial,
-		generate: keystore.Generate,
-		log:      logf,
-	}
 }

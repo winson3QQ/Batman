@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -24,6 +25,40 @@ var (
 type stableWriter struct {
 	path string // $RUNDIR/provd-stable
 	done atomic.Bool
+	// mu orders a write against chipFault; blocked = a chip fault was seen this boot, the file is never written again
+	mu      sync.Mutex
+	blocked bool
+}
+
+// chipFault (docs/design/255-chip-backend.md §3.4): the chip failed while the helper was serving, and failed again at
+// the one immediate retry. provd-stable is removed and not written again this boot, so a trial is not confirmed on
+// a node whose chip does not work; on a committed slot the file has no reader left and nothing changes. The helper
+// is the file's only writer.
+func (w *stableWriter) chipFault() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.blocked {
+		return
+	}
+	w.blocked = true
+	// the marker makes "this boot" outlive this process: a helper that procd starts again in the same boot must not
+	// write the file either (RUNDIR is tmpfs: the marker is gone at the next boot). Security review of slice 2,
+	// finding 3.
+	merr := os.WriteFile(w.path+blockedSuffix, nil, 0o600)
+	err := os.Remove(w.path)
+	logf("chip fault while serving: provd-stable is dropped for this boot (remove: %v, marker: %v)", err, merr)
+}
+
+// blockedSuffix: $RUNDIR/provd-stable.chip-fault, written by chipFault.
+const blockedSuffix = ".chip-fault"
+
+// faulted: a chip fault was seen in this boot, by this process or an earlier one.
+func (w *stableWriter) faulted() bool {
+	if w.blocked {
+		return true
+	}
+	_, err := os.Lstat(w.path + blockedSuffix)
+	return err == nil
 }
 
 // onPeer: sock.Server.OnPeer
@@ -39,6 +74,11 @@ func (w *stableWriter) onPeer(pid, uid int, closed <-chan struct{}) {
 		case <-time.After(after):
 		}
 		if w.done.Load() || !isProvdExe(pid, exe) {
+			return
+		}
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.faulted() {
 			return
 		}
 		if err := writeStable(w.path, bootID()); err != nil {

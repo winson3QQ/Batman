@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -114,16 +115,48 @@ func readChipID(d chipIDDeps) (string, error) {
 // owner can write (0700, owned by owner) AND it could be removed. A file that cannot be removed does not count, so
 // the seam can never fire on every boot.
 func consumeOneShot(path string, owner uint32) bool {
+	_, ok := takeOneShot(path, owner)
+	return ok
+}
+
+// takeOneShot is consumeOneShot that also returns the file's first bytes (at most 16), read before it is removed.
+func takeOneShot(path string, owner uint32) ([]byte, bool) {
 	dir, err := os.Lstat(filepath.Dir(path))
 	if err != nil || !dir.IsDir() || dir.Mode().Perm() != 0o700 {
-		return false
+		return nil, false
 	}
 	if st, ok := dir.Sys().(*syscall.Stat_t); !ok || st.Uid != owner {
-		return false
+		return nil, false
 	}
 	f, err := os.Lstat(path)
 	if err != nil || !f.Mode().IsRegular() {
-		return false
+		return nil, false
 	}
-	return os.Remove(path) == nil
+	var b []byte
+	if fh, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0); err == nil {
+		buf := make([]byte, 16)
+		n, _ := fh.Read(buf)
+		fh.Close()
+		b = buf[:n]
+	}
+	if os.Remove(path) != nil {
+		return nil, false
+	}
+	return b, true
+}
+
+// seFailCount reads the content of the se-fail seam file: a decimal count of at most six digits (1 to 999999), anything else is 0.
+func seFailCount(b []byte) int {
+	n := 0
+	s := strings.TrimSpace(string(b))
+	if s == "" || len(s) > 6 {
+		return 0
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return 0
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
 }

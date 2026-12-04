@@ -1,11 +1,22 @@
 package fakechip
 
-import "batman-prov/se608"
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"errors"
+
+	"batman-prov/se608"
+	"batman-prov/secert"
+)
 
 // NewBurned returns a chip after the burn steps of docs/design/255-608b-config.md §5.2 up to S2: the final image,
 // both zones locked (every slot written as zeros, OTP zeros), keys generated in slots 0-2 and each slot locked. It
 // returns the three public keys. Slot 8 holds no certificate yet (S3). For tests outside the se608 package.
-func NewBurned() (*Chip, [3][64]byte, error) {
+func NewBurned() (*Chip, [3][64]byte, error) { return newBurned(nil) }
+
+// newBurned: claimSecret (32 bytes, or nil for zeros) goes into slot 5 before the data lock.
+func newBurned(claimSecret []byte) (*Chip, [3][64]byte, error) {
 	var pub [3][64]byte
 	chip := New()
 	d := se608.NewBurn(chip)
@@ -22,6 +33,9 @@ func NewBurned() (*Chip, [3][64]byte, error) {
 	var data [16][]byte
 	for i := range data {
 		data[i] = make([]byte, se608.SlotSize[i])
+		if i == se608.SlotClaim {
+			copy(data[i], claimSecret)
+		}
 		if se608.SlotIsPrivate(cfg, i) {
 			continue
 		}
@@ -56,4 +70,38 @@ func NewBurned() (*Chip, [3][64]byte, error) {
 		}
 	}
 	return chip, pub, nil
+}
+
+// NewProvisioned returns a completely burned chip (config §5.2 S4): NewBurned's chip with secret as the claim secret
+// in slot 5 and, in slot 8, the certificate for its three keys and serial, issued by a throwaway root. It returns
+// what the certificate binds and the certificate's DER.
+func NewProvisioned(secret [32]byte) (*Chip, secert.Keys, []byte, error) {
+	var k secert.Keys
+	chip, pub, err := newBurned(secret[:])
+	if err != nil {
+		return nil, k, nil, err
+	}
+	k = secert.Keys{Session: pub[se608.SlotSession], Identity: pub[se608.SlotIdentity], ECDH: pub[se608.SlotECDH], ChipSN: se608.Serial(chip.Config)}
+	root, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, k, nil, err
+	}
+	der, err := secert.Build(k, "T", []byte{0x01}, root)
+	if err != nil {
+		return nil, k, nil, err
+	}
+	if err := WriteCert(chip, der); err != nil {
+		return nil, k, nil, err
+	}
+	return chip, k, der, nil
+}
+
+// WriteCert writes der, padded with zeros, into slot 8 (what `se-burn cert` does).
+func WriteCert(chip *Chip, der []byte) error {
+	if len(der) > se608.SlotSize[se608.SlotCert] {
+		return errors.New("fakechip: certificate longer than slot 8")
+	}
+	b := make([]byte, se608.SlotSize[se608.SlotCert])
+	copy(b, der)
+	return se608.NewBurn(chip).WriteSlot(se608.SlotCert, b)
 }
