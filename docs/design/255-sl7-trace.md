@@ -39,25 +39,30 @@
 | M4 | 舊映像（沒有 batconverge）沒有 prov-state → 只看標記（不變） | 同上 M4；`tests/wbox/test-derive-misc.sh`（v1.6 成員分支的突變對照 8/8） | PASS（既有） |
 | R | 拿掉 `rollback_lock_gate` 與它的測試、CI 行 | CI 全綠；`slot-floor-255.sh` F1 取代 | — |
 
-## 2. 真機（兩台 bench；harness PR 先進）
+## 2. 真機（兩台 bench：02、47ee，Pi 4 Model B；2026-12-04）
 
-| 列 | 設計 | 測試 | 狀態 |
-|---|---|---|---|
-| D1 | 下限調高的映像認定後，下一次開機停用另一槽、`halow-status` 有那一行；`rollback` 拒絕。對照：下限沒調高 → 不停用、`rollback` 照做 | S7-D1（兩顆 REL 不同的測試映像） | 未做 |
-| D2 | 指定分割區開進被停用的槽 → 留下那一槽核心的 panic 紀錄、5 分鐘內回到預設槽；沒有那筆紀錄 = FAIL。對照：那一槽沒停用 → 開得起來 | S7-D2 | 量測已做（02，2026-12-04，強制 panic 16 次裡 1 次落到停用的槽、約一分鐘回來；紀錄在私有 repo）；單元未做 |
-| D3 | 下一次更新重建被停用的槽，可試用、認定 | S7-D3 | 未做 |
-| D4 | 執行中的槽讀不懂 R（只懂舊格式的測試映像）、另一槽正常 → 自動試另一槽 → 認定；標記清掉；`halow-status` 說明換過槽 | S7-D4 | 未做 |
-| D5 | 兩槽都讀不懂 → 試一次、退回、不再試（重開 3 次）；`halow-status` 顯示已試過 | S7-D5 | 未做 |
-| D6 | 擁有者 OTA 推一顆低於下限、簽章有效的映像 → 拒絕，理由 6 | S7-D6 | 未做 |
-| D7 | 每日驗證既有的 OTA、autocommit、SL 單元在最終映像上重跑 | S7-D7 | 未做 |
-| D8 | `rollback` 到讀不懂現有 R 的槽 → 判定失敗 → 自動開回原槽並認定（取代基準 §14 的 `r-format-max`） | S7-D8 | 未做 |
-| D9 | 成員節點、沒有鄰居時的換槽試用仍被認定 | S7-D9（§4.6 修正後重做） | 第一次 ✗：#255 上 autocommit 不讀 radio 模式（§4.6 的發現）|
-| D10 | §4.6：曾經入網的節點單獨時 App 更新 → 認定；對照：設旗標時連著 mesh（joined）→ 單獨試用要退回 | S7-D10 | 修正前重現 ✅（02 退回，571 s）；修正後未做 |
+映像：D1–D6、D8 在 `1.5.14-wsl.42+25401ea.fwdb5c6d4.bench`（本分支的第一個產品提交）；D7、D9、D10 在最終映像 `1.5.14-wsl.42+eb8e5ce.fw7a72755.bench`。25401ea → eb8e5ce 之間的產品改動只有 §4.6（設旗標時的 mesh 紀錄、autocommit 讀它）與 `halow-status` 的一句文字；D1–D6、D8 沒有在最終映像上重跑，離線的黑箱測試（69 例）在最終提交上重跑過。
+測試映像（只給 bench，測試金鑰簽）由最終程式的映像重新打包：T1 = 版本 1.5.13、下限 1.5.0；T2、T3 = 版本 1.5.14、下限 1.5.14；T4 = 只讀得懂 R 檔內 schema 2 的 helper。原始紀錄在私有 repo。
+
+| 列 | 設計 | 結果 |
+|---|---|---|
+| D1 | 下限調高的映像認定後，下一次開機停用另一槽；`rollback` 拒絕 | ✅ 02：T2 認定的那次開機另一槽（T1，1.5.13）仍可用；重開一次後 25 秒 `BELOW-FLOOR-DISABLED slot=B version=1.5.13… floor=1.5.14`；`halow-status` SLOTS 行說明；`rollback` rc 1、`autoboot.txt` 不變。對照（下限沒調高）：兩台在下限 1.5.0 的映像上另一槽都沒被停用 |
+| D2 | 指定分割區開進被停用的槽 → 那一槽核心的 panic 紀錄、回到預設槽 | ✅ 02：`batman-reboot 2` → 108 秒後回到 A；pstore 那一筆含 `batman_slot=B` 與找不到 root（3 行）。凍結前的量測（強制 panic 16 次裡 1 次落到被停用的槽）在私有 repo |
+| D3 | 下一次更新重建被停用的槽 | ✅ 02：擁有者 OTA T3 → B 槽 `bad=0`、試用、認定、健康 OK |
+| D4 | 讀不懂 R 的槽自動試另一槽並認定；標記清掉 | ✅ 47ee：T4 開機 25 秒 `TRYOTHER from=B to=A why=too-new` → A 試用 → 認定 → `TRYOTHER-CLEARED why=commit`；SLOTS 行說明這一槽是自動換過來的 |
+| D5 | 兩槽都讀不懂 → 試一次、退回、不再試 | ✅ 47ee：R 的一個位元組翻轉 → A `f5 broken` → 試 B → B 也 `f5 broken`、581 秒退回 → A 有標記、不再試；之後三次重開 `TRYOTHER` 紀錄仍是 2 筆；R 從備份還原（雜湊相同）→ valid、23 秒 `TRYOTHER-CLEARED why=verdict valid` |
+| D6 | 低於下限、簽章清單允許降版的更新 → 拒絕 | ✅ 02（下限 1.5.14）：推 T1（清單 key 6 列了執行中的版本）→ `update.check ok=false reason=6`，helper 記「below this image's version floor 1.5.14」；對照 T3 → `ok=true` |
+| D7 | 每日驗證的 #255 / #439 / SL-7 單元在最終映像 | ✅ 兩台：`chk_sl_verdict_255`、`chk_sl_login_255`、`chk_web_doors_439`、`chk_web_reach_439`、`chk_slot_floor_255` 都 rc 0（50 行 PASS）。整支 `daily-validation.sh` 沒有重跑（#254 時代的單元在 #255 映像上的修正列在 #255 ⑧） |
+| D8 | `rollback` 到讀不懂 R 的槽 → 自動開回 | ✅ 47ee：`rollback` 到 T4 放行（`FLOOR-GATE … ok=1`）→ 重開 → 同 D4，約 2 分鐘回到原槽並認定 |
+| D9 | 沒有鄰居時的換槽試用仍被認定 | 第一次 ✗（25401ea）：autocommit 不讀 radio 模式（§4.6 的發現）。最終映像 ✅ 47ee：02 的 mesh 介面關著、47ee 鄰居 0 → 紀錄 `A radio` → 「armed in radio-only mode」→ 107 秒認定 |
+| D10 | §4.6：曾經入網的節點單獨時更新 → 認定；對照：設旗標時連著 mesh → 單獨試用 → 退回 | 修正前重現 ✅（02，25401ea：退回，571 s，「mesh not joined/reachable」）。最終映像 ✅ 02：單獨（joinwatch `NOT_JOINED`，這次開機稍早連上過）→ `ARM-MESH mode=radio` → 認定、鄰居 0；對照 ✅：連著時 `mode=joined`，試用時鄰居被拿掉 → 572 秒退回。中間版 1fb1e74（只看「這次開機曾經連上」）在同一步驟仍退回，所以改成看設旗標當下 |
 
 ## 3. 這一版不測
 
 | 項目 | 理由 |
 |---|---|
+| 靜默中的成員走到換槽試用 | 設計 §4.2 列為開不回去的情況之一（讀程式得出）；真機沒有做 |
+| 重開被開機程式帶到被停用的槽的頻率 | 凍結前量過一次（私有 repo）；做成每次都重現的是 D2（指定分割區），頻率本身不是通過條件 |
 | 晶片身分下的換槽 | bench 映像用檔案身分；晶片後端是成果二（#255 ⑥） |
 | 量產 rom | 還沒有量產 rom（#255 ⑧） |
 | 試用到一半斷電，那一次被用掉 | 設計接受（§16）；離線 T6 驗了每一步斷電留下什麼，試用中斷電是既有的退回路徑 |
