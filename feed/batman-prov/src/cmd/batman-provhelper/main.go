@@ -296,12 +296,25 @@ func qr(p provstore.Paths) int {
 	return 0
 }
 
+// stayUp keeps the helper alive without serving anything. It must not be `select {}`: once the S89 goroutine has
+// finished there is no other goroutine left, the Go runtime calls an empty select a deadlock and kills the process,
+// and procd starts it again every five seconds (seen on bench node 47ee, 2026-12-04: 44 starts in 239 s).
+func stayUp() {
+	for {
+		time.Sleep(time.Hour)
+	}
+}
+
 func daemon(p provstore.Paths) {
 	if seam.Marker != "" {
 		logf("%s", seam.Marker)
 	}
 	seam.Arm(logf)      // the killpoint file is read once per daemon start (prov_test builds only)
 	go runS89(p.RunDir) // #255: stage 2, converge retry, guardian start — independent of the identity below
+	if chipBuildWithoutBackend {
+		logf("chip build without its identity backend (#255 chip backend slice 1): making no identity, serving nothing")
+		stayUp()
+	}
 	// SL-3 S7 D1: the identity is R's (/v2/identity/file); the overlay copy is rewritten from it before it is loaded
 	if err := ensureIdentity(nodeIdentityDeps(p)); err != nil {
 		logf("%v", err)
@@ -309,7 +322,7 @@ func daemon(p provstore.Paths) {
 	ks, err := keystore.Load(p.Identity())
 	if err != nil {
 		logf("no usable identity (%v): serving nothing", err)
-		select {} // stay up for procd; health still matters
+		stayUp() // stay up for procd; health still matters
 	}
 	stop := make(chan struct{})
 	trial := newTrialCache(5*time.Second, execIsTrial) // info.state key 5 + Committed() share it (254-p2-impl §1.3)

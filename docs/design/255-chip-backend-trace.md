@@ -1,0 +1,83 @@
+# #255 ⑥ 晶片後端：追溯表（255-chip-backend-trace）
+
+設計：`docs/design/255-chip-backend.md`（凍結 v3）。每一列是設計裡的一個狀態、轉移、契約、擁有權規則或安全宣稱，對到證明它的測試。**測試先於產品程式**：表裡標「待寫」的測試在對應的產品程式之前寫好，並先在沒有這項改動的 main 上錄一次失敗（負向對照）。
+
+層：**Go** = `go test -tags prov_se`（假晶片 `se608/fakechip`）；**sh** = shell 單元；**DV** = 每日驗證的真機單元；**真機** = 一次性、要人或要換卡。狀態：待寫／已有／不在本版。
+
+分批：**切片 1**（S11 與 joinwatch：晶片決定判定）→ **切片 2**（helper 載入身分、服務中的晶片故障）→ **切片 3**（`se-burn`、版號與下限、協定 PR 3 另列）。切片 1 可以用第 1 顆晶片在 47ee 上做真機（它的槽 1 有金鑰，§8.5 E10），不用等第 2 顆。
+
+## 切片 1：S11 判定與自動重開（§3.2、§4、§5）
+
+| # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
+|---|---|---|---|---|---|
+| T1 | §3.2 表第 1 列 | 晶片的 id = `node_id` → `valid` | `TestChipNodeIDMatches` | Go | 待寫 |
+| T2 | §3.2 表第 2 列；S3 | id 不同 → `f5 identity`，R 沒有被寫 | `TestChipNodeIDDiffers` | Go | 待寫 |
+| T3 | §3.2 表第 3 列；S4 | 讀不到 → 重試，第 10 次仍失敗才 `f5 identity-lost`；第 3 次成功 → `valid` | `TestChipNodeIDRetries`（假晶片的 `DropWakes`） | Go | 待寫 |
+| T4 | §3.2 步驟 3 | 單次嘗試有 2 秒上限；10 次總時間在 stage 1 的 60 秒內，原因不會變成 `internal` | `TestChipNodeIDBudget`（假時鐘） | Go | 待寫 |
+| T5 | §3.2；A11 | 未認領（`factory`）的 R：S11 不呼叫 `liveID` | `rstore` 既有測試 + `TestStage1FactoryDoesNotReadChip` | Go | 待寫（一條） |
+| T6 | §3.5 第 2 點 | `--stage1` 取不到晶片鎖（不阻塞）= 當作讀不到並重試 | `TestChipNodeIDLockBusy` | Go | 待寫 |
+| T7 | §3.2 joinwatch (1) | `f5 identity-lost` → `reboot_helps` 回 0；`f5 identity`、其他 `f5`、`f1` 仍回 1 | joinwatch 單元（既有測試檔加案例；把 `identity-lost` 當「不重開」的既有案例一起改） | sh | 待寫 |
+| T8 | §3.2 joinwatch (2) | `f5 identity-lost` → `jw_reboot_after` 回 `T_SHORT`；其他 `f5` 回 `T_REBOOT` | 同上 | sh | 待寫 |
+| T9 | §4 迴圈 1 | 自動重開仍受 `GAP_BOOTS`、`UNJOINED_MAX`、p6 未掛上限制 | 同上（三個 NOREBOOT 案例） | sh | 待寫 |
+| T10 | §3.7 第 4 列；負向 12 | 白箱映像：`se-fail-s11` 存在 → 這次開機 `identity-lost`、檔案被刪；下一次開機 `valid`。正式建置：同一個檔 → `valid`、檔案不動 | Go：兩個 build tag 各一條；DV：`chip-s11-lost` | Go + DV | 待寫 |
+| T11 | §3.7 第 5 列；負向 3 | 晶片節點的卡插到 02（沒有晶片）→ `f5 identity-lost`，`join.log` 有一次 `AUTOREBOOT`、之後 `NOREBOOT`；放回 → `valid`，p5 逐位元組相同 | 真機，一次 | 真機 | 待寫（步驟） |
+| T12 | A4 | I2C 在 S11 判定前可用：冷開機 5 次，每次 `chipNodeID` 第一次就成功 | 真機量測（log 行數） | 真機 | 待寫 |
+| T13 | 負向 11 | `f5 identity` 不自動重開 | T7 的一個案例 + T11 的變體（改 `node_id`） | sh + 真機 | 待寫 |
+
+## 切片 2：helper 的身分與服務中的晶片故障（§3.3、§3.4）
+
+| # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
+|---|---|---|---|---|---|
+| T20 | §3.3 第 1 列 | 新卡 + 已燒錄 + 非試用 → 寫 `node_id` 一次、服務 | `TestEnsureIdentitySE/new-card` | Go | 待寫 |
+| T21 | §3.3 第 2 列；負向 7 | 新卡 + 試用槽 → 不寫、不服務 | `…/new-card-trial` | Go | 待寫 |
+| T22 | §3.3 第 3 列；負向 5 | 新卡 + 未燒錄或 6 次讀不到 → 不寫、不服務 | `…/new-card-blank`、`…/new-card-silent` | Go | 待寫 |
+| T23 | §3.3 第 4 列 | 未認領、`node_id` 相同 → 服務 | `…/unclaimed-same` | Go | 待寫 |
+| T24 | §3.3 第 5 列；負向 2 | 未認領、id 不同 → 旗標 → `s89Step` 把 `f1` 改成 `f5 identity`；不服務；R 沒有被寫 | `…/unclaimed-differs` + `TestS89AppliesIdentityFlag` | Go | 待寫 |
+| T25 | §3.3 第 7 列；負向 4 | R 有檔案金鑰組 → `f5 identity`、不服務、不產生任何身分、`node_id` 不變 | `…/file-node-R` | Go | 待寫 |
+| T26 | §3.3 第 8 列 | 已認領、相同、已燒錄 → 載入、服務、持晶片鎖 | `…/claimed-ok` | Go | 待寫 |
+| T27 | §3.3 第 9 列；S5 | 已認領、S89 6 次讀不到 → 不服務、判定不動 | `…/claimed-silent` | Go | 待寫 |
+| T28 | §3.3 第 10 列；S5 | 已認領、憑證不合 → 不服務、log 指向 `se-burn cert` | `…/claimed-bad-cert` | Go | 待寫 |
+| T29 | §3.3 末列 | R 讀不到 → 不服務（不像檔案映像用副本） | `…/R-unreadable` | Go | 待寫 |
+| T30 | §3.3「一個寫者」 | helper 不直接呼叫 `SetVerdict`；旗標由 `s89Step` 套用，套用後迴圈結束、不會改回 `f1` | `TestS89AppliesIdentityFlag` | Go | 待寫 |
+| T31 | §3.1；A7 | 晶片映像不建立 `/etc/batman-prov/identity/` | `…/claimed-ok` 的斷言 | Go | 待寫 |
+| T32 | §3.4 錯誤分類；負向 10 | `CheckMac` `0x01` 計入失敗次數；暫時失敗不計數、不放行、不把計數歸零 | `TestCheckMacClassification`、`TestClaimReplayTransient` | Go | 待寫 |
+| T33 | §3.4 `decryptSecrets` | `netRoot`、`openSecrets` 分得出「晶片暫時失敗」與「資料錯誤」 | `TestSecretsTransient` | Go | 待寫 |
+| T34 | §3.4 試用中 | 開始服務後晶片失敗、重試也失敗 → 刪 `provd-stable`、這次開機不再寫 | `TestStableDroppedOnChipFault` | Go | 待寫 |
+| T35 | §3.4 R101 | 已提交的槽、開機後晶片死掉 → 不碰晶片的請求照常、碰晶片的回暫時失敗、判定不變 | `TestServeWithDeadChip` | Go | 待寫 |
+| T36 | §3.7 第 3 列 | 真節點上 `se-fail` 讓 S89 讀不到 → 不服務；恢復後重啟 helper → 服務 | DV `chip-s89-fail` | DV | 待寫（要第 2 顆晶片） |
+| T37 | 負向 1 | uid 471 開 `/dev/i2c-1` → EACCES；承租容器裡沒有這個裝置 | DV `chip-i2c-perms` | DV | 待寫 |
+| T38 | 負向 6 | 假晶片回原本的公鑰但簽不出來 → `id/prove` 失敗 | 協定 PR 3 | Go | 不在這一批（PR 3） |
+| T39 | A6 | `batpower` 不對 0x60 發任何傳輸 | 真機 E0b：`i2c` 追蹤 10 分鐘 | 真機 | 待寫 |
+
+## 切片 3：燒錄、版號與下限（§3.5、§3.6）
+
+| # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
+|---|---|---|---|---|---|
+| T50 | §3.5 表第 1 列；負向 9 | helper 服務中 → `se-burn`（任何模式）拒絕 | `TestSeBurnRefusesWhileServing` | Go | 待寫 |
+| T51 | §3.5 表第 2 列 | 試用槽 → 拒絕 | `TestSeBurnRefusesOnTrial` | Go | 待寫 |
+| T52 | §3.5 表第 3 列 | S0–S3 只在新卡（沒有 `node_id`）動作；已認領、或帶別的 `node_id` → 拒絕 | `TestSeBurnNeedsNewCard` | Go | 待寫 |
+| T53 | §3.5 表第 4 列；負向 9 | `se-burn cert`：槽 8 沒有合格憑證 → 寫；已認領且憑證合格 → 拒絕；未認領 → 可換 | `TestSeBurnCertGate` | Go | 待寫 |
+| T54 | §3.5；A16 | 已認領修憑證寫回原 DER 後 helper 服務、App 釘的 DER 相同 | Go + 真機（第 2 顆） | Go + 真機 | 待寫；A16 先查 |
+| T55 | §3.6 版號 | 版號 `2.0.2-wsl.N` 被 `ParseVersion` 接受；下限 `2.0.2`；`build-ab-payload.sh` 與 `check-min-version.sh` 通過 | 既有的 `tests/sl7/min-version-build-255.sh` 加案例 | sh | 待寫 |
+| T56 | §3.6；負向 8 (a) | `2.0.2` 節點上 App 推 `1.5.14-wsl.42` → helper 拒絕，另一槽沒有被寫。對照：main（下限 1.5.0）不拒絕 | Go（`node/update` 既有測試加案例）+ 真機一次 | Go + 真機 | 待寫 |
+| T57 | §3.6；負向 8 (b) | 另一槽是 `1.5.14-wsl.42` 時 `batman-slot rollback` → 拒絕 | sh（SL-7 既有測試加案例）+ 真機一次 | sh + 真機 | 待寫 |
+| T58 | A15 | `2.0.2` 的試用映像故意失敗 → 期限到退回 `1.5.14` 的舊槽，節點回得來 | 真機，**在升下限的 commit 合併之前做** | 真機 | 待寫 |
+| T59 | §3.6 表第 1、2 列 | 晶片映像裝到檔案節點（已認領、未認領各一）→ 不提交、退回 | 真機（02） | 真機 | 待寫 |
+| T60 | §3.6 表第 3 列 | 檔案映像裝到晶片節點 → helper 不服務、不產生軟體身分、退回 | Go（`ensureIdentity` 既有路徑的斷言）+ 真機 | Go + 真機 | 待寫 |
+
+## 不在這份表
+
+- 協定（`node_cert` v2、`id/prove`、App 的驗證與顯示）：晶片 PR 3 的追溯表。
+- `se-burn` 的步驟本身（S0–S4 的接續）：`255-608b-config.md` §5.2 的 F1，用第 2 顆晶片。
+- 恢復出廠對 `node_id`：⑦ 的設計。
+
+## 沒有測試、只靠文件的
+
+| 設計 | 為什麼 |
+|---|---|
+| §13 B7：匯流排上接線的人可以對晶片下任何指令 | 威脅模型已接受；晶片端擋得住什麼在 §8.5 的 E8 |
+| §3.6：root 直接 `sysupgrade` | 等於重燒；是否比下限沒有核對（設計 §3.6 ⚠️） |
+
+## 進度
+
+- **切片 1（2026-12-04，PR #472）**：T1–T6、T10 的 Go 部分（`cmd/batman-provhelper/chipid_test.go`，`-tags prov_se`；T5 在 `rstore/rstore_test.go`）、T7、T8、T13（`tests/sl2/joinwatch-sl2-255.sh`、`tests/prov-p2/joinwatch-verdict-255.sh`）已寫並通過。真機（47ee、第 1 顆晶片）：晶片版的 `--stage1` 判出 `f5 identity`、`f5 identity-lost`（鎖被佔住）、`valid`（R 的副本、`node_id` 改成晶片的 id）；節點上實際走了一次「讀不到 → 約 1 分鐘後自動重開 → 下一次開機讀到晶片、判 `f5 identity`、不再重開」（T11 的自動重開部分、T13 的真機部分）。安全審查加出兩個測試：重開前要讀得回紀錄（`jw_recorded`）、單次嘗試 2 秒上限（`TestChipNodeIDHungBus`）。**還沒做**：T9 的新增案例、T10 的每日驗證單元（要白箱晶片映像）、T11 的換卡（要晶片映像）、T12（冷開機 5 次）。

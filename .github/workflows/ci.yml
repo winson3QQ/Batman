@@ -159,6 +159,16 @@ jobs:
         with:
           go-version: '1.26'
       - run: cd feed/batman-prov/src && GOFLAGS=-mod=vendor GOTOOLCHAIN=local go vet ./... && GOFLAGS=-mod=vendor GOTOOLCHAIN=local go test ./...
+      - name: "#255 chip backend: vet and unit tests with -tags prov_se (the chip build)"
+        run: |
+          cd feed/batman-prov/src
+          GOFLAGS=-mod=vendor GOTOOLCHAIN=local go vet -tags prov_se ./...
+          o=$(GOFLAGS=-mod=vendor GOTOOLCHAIN=local go test -count=1 -v -tags prov_se ./cmd/... 2>&1) && rc=0 || rc=$?
+          echo "$o" | grep -E '^(--- FAIL|FAIL|ok)' || true
+          [ $rc = 0 ] || { echo "$o" | tail -60; exit 1; }
+          # sentinel: the chip tests must have run (a tag typo would pass on nothing)
+          echo "$o" | grep -q '^--- PASS: TestChipNodeIDIsSlot1' || { echo "FAIL: the prov_se tests did not run"; exit 1; }
+          GOFLAGS=-mod=vendor GOTOOLCHAIN=local go test -count=1 -tags prov_se ./...
       - name: "#254 v1.6 g4 PR B — provclient (vet + test, golden vectors) and the helpercheck module (the vectors through the real node.Handle)"
         run: |
           (cd tests/tools/provclient && GOFLAGS=-mod=vendor GOTOOLCHAIN=local go vet . && GOFLAGS=-mod=vendor GOTOOLCHAIN=local go test -count=1 .)
