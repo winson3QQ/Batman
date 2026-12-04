@@ -294,7 +294,7 @@ fn another_owner_key_is_refused() {
 #[test]
 fn a_bad_proof_ends_the_login_before_the_owner_signs() {
     let v = vectors();
-    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Refuse(1), Prove::ExtraKey, Prove::Short] {
+    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Refuse(1), Prove::Short] {
         let mut n = Node::new(v.clone());
         n.prove = p;
         let (e, _) = run(&mut n, TAG, h(&v["identity_file"]["dev_cert_der"]), owner(), false);

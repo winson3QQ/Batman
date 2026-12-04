@@ -469,13 +469,13 @@ pub fn verify_proof(v: &Verified, h: &[u8; 32], sig: &[u8]) -> Result<(), Error>
     Ok(())
 }
 
-/// The node's answer to id/prove on the connection whose handshake hash is `h`: {1: sig}, nothing else.
+/// The node's answer to id/prove on the connection whose handshake hash is `h`: {1: sig}. Other keys are not looked
+/// at (CDDL id-prove-resp: a response map may grow).
 pub fn check_proof_answer(v: &Verified, h: &[u8; 32], o: &Outcome) -> Result<(), Error> {
     let Outcome::Ok(b) = o else { return Err(Error::Proof("the node refused id/prove")) };
-    let Value::Map(e) = b else { return Err(Error::Proof("answer is not a map")) };
-    match (e.len(), b.get(1).and_then(Value::as_bytes)) {
-        (1, Some(sig)) => verify_proof(v, h, sig),
-        _ => Err(Error::Proof("answer is not {1: signature}")),
+    match b.get(1).and_then(Value::as_bytes) {
+        Some(sig) => verify_proof(v, h, sig),
+        None => Err(Error::Proof("answer has no signature (key 1)")),
     }
 }
 

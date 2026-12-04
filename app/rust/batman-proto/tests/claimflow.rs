@@ -304,7 +304,7 @@ fn chip_node(v: &J) -> Node {
 #[test]
 fn a_bad_proof_ends_the_claim_before_anything_is_stored() {
     let v = vectors();
-    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Refuse(1), Prove::ExtraKey, Prove::Short] {
+    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Refuse(1), Prove::Short] {
         let mut n = Node::new(v.clone(), &did(&v));
         n.prove = p;
         let (e, persisted, got) = run(&mut n, input(&v, &did(&v), k(&v)), true);
@@ -354,4 +354,15 @@ fn field_build_refuses_a_chip_node_before_writing_anything() {
     assert_eq!(e, End::CertRejected(nodecert::Error::Untrusted));
     assert!(!persisted);
     assert_eq!(got, ["msg1"]);
+}
+
+/// P35: a response map may grow — an extra key beside the signature is not looked at and the claim goes on.
+#[cfg(feature = "dev-trust")]
+#[test]
+fn an_extra_key_in_the_proof_answer_is_ignored() {
+    let v = vectors();
+    let mut n = Node::new(v.clone(), &did(&v));
+    n.prove = Prove::ExtraKey;
+    let (e, persisted, _) = run(&mut n, input(&v, &did(&v), k(&v)), true);
+    assert!(persisted && matches!(e, End::Finished(ClaimFinish::Claimed(_))), "{e:?}");
 }
