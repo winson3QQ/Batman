@@ -36,6 +36,15 @@ ck "B1 floor of two lines"                            "$(payload $V '1.5.0\n1.5.
 ck "B1 empty floor file"                              "$(payload $V '')" refused
 ck "B1 floor compared numerically (1.5.9 < 1.5.14)"   "$(payload $V '1.5.9\n')" built
 ck "B1 a rootfs without a build stamp: unchanged (built, warning)" "$(payload - -none-)" built
+# #255 chip backend (trace T55): the first chip image is 2.0.2-wsl.N and the floor stays 1.5.0 (owner 2026-12-04:
+# not raised before the first outside release, #256); the day it is raised to 2.0.2 the same image still builds
+V2=2.0.2-wsl.1+9e4b641.fwb96ed26.bench
+ck "B1 chip image 2.0.2 with the floor left at 1.5.0"     "$(payload $V2 '1.5.0
+')" built
+ck "B1 chip image 2.0.2 with the floor at 2.0.2"           "$(payload $V2 '2.0.2
+')" built
+ck "B1 chip image 2.0.2 with a floor above it (2.0.3)"     "$(payload $V2 '2.0.3
+')" refused
 
 # B2: a temp repo whose main has the floor at 1.5.0
 G=$T/repo; FL=feed/batman-provision/files/usr/share/batman/release-min-version
