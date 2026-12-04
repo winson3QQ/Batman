@@ -28,6 +28,8 @@ pub enum End {
     /// the PSK opened but the DAC is not the pinned one: disconnect and warn the user
     CertRejected(nodecert::Error),
     AuthRefused(Outcome),
+    /// the node did not answer id/prove with a signature (busy, over its quota): not a verdict on the node — try again
+    ProveRefused(Outcome),
     Broken(String),
 }
 
@@ -145,6 +147,9 @@ impl Login {
                     None
                 }
                 Ok(Some(o)) => {
+                    if let Outcome::Err { .. } = o {
+                        return self.end(End::ProveRefused(o));
+                    }
                     if let Err(e) = nodecert::check_proof_answer(&v, &conn.h(), &o) {
                         return self.end(End::CertRejected(e));
                     }

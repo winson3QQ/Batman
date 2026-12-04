@@ -320,3 +320,54 @@ func TestNodeCertMatchesVectorsV2(t *testing.T) {
 		p.c.Close()
 	}
 }
+
+// Security review 2026-12-05 (finding 3): what the helper hands over is checked before it becomes a node_cert, and a
+// helper that restarted while its identity was being read (another boot id at the end than at the start) is read
+// again from the start — never a node_cert of one helper life with the boot id of the next.
+func TestBuildNodeCertChecksWhatItRead(t *testing.T) {
+	for name, h := range map[string]func(n *int) func(string, cbor.Map) (int, cbor.Map, bool){
+		"a boot id that is not 16 bytes": func(n *int) func(string, cbor.Map) (int, cbor.Map, bool) {
+			return func(v string, a cbor.Map) (int, cbor.Map, bool) {
+				if v == "info.boot_id" {
+					return 0, cbor.M(1, "x"), true
+				}
+				return 0, nil, false
+			}
+		},
+		"a sig_ecdh that is not 64 bytes": func(n *int) func(string, cbor.Map) (int, cbor.Map, bool) {
+			return func(v string, a cbor.Map) (int, cbor.Map, bool) {
+				if v == "sign.ecdh_proof" {
+					return 0, cbor.M(1, make([]byte, 63)), true
+				}
+				return 0, nil, false
+			}
+		},
+		"a helper that restarts at every read": func(n *int) func(string, cbor.Map) (int, cbor.Map, bool) {
+			return func(v string, a cbor.Map) (int, cbor.Map, bool) {
+				if v == "info.boot_id" {
+					*n++
+					b := make([]byte, 16)
+					b[0] = byte(*n)
+					return 0, cbor.M(1, b), true
+				}
+				return 0, nil, false
+			}
+		},
+	} {
+		f := newFakeHelper(t)
+		var n int
+		handler := h(&n)
+		f.set(func(f *fakeHelper) { f.handler = handler })
+		s, err := NewServer(Config{HelperPath: f.path, Log: newLogCap(t).logf, Board: "bcm2711", FW: "1.5.14-test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		go s.Run()
+		waitFor(t, name+": identity read", func() bool { return f.count("info.boot_id") >= 1 })
+		time.Sleep(300 * time.Millisecond)
+		if s.Ready() {
+			t.Fatalf("%s: the server built a node_cert", name)
+		}
+		s.Stop()
+	}
+}

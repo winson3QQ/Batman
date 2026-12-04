@@ -121,3 +121,35 @@ func TestInfoCertBackend(t *testing.T) {
 		}
 	}
 }
+
+// Security review 2026-12-05 (finding 1): sign.session draws on its own quota only. With the shared read-only quota
+// of the connection used up (status polls of every session go through provd's one ro connection), a login's
+// sign.session is still answered. Negative control: signSession called after the shared takes -> ERate here.
+func TestSignSessionNotBehindTheSharedQuota(t *testing.T) {
+	r := newRig(t, provstore.Unclaimed)
+	now := time.Unix(8000, 0)
+	r.n.clock = func() time.Time { return now }
+	conn := r.n.NewConn()
+	req := func(verb string, a cbor.Map) int {
+		raw, _ := cbor.Encode(cbor.M(1, verb, 2, uint64(1), 3, a)) // through the wire format, as the socket does
+		dec, err := cbor.Decode(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp := conn(dec.(cbor.Map))
+		c, _ := resp.Get(2)
+		return int(c.(uint64))
+	}
+	n := 0
+	for req("info.boot_id", cbor.M()) == OK {
+		if n++; n > 100 {
+			t.Fatal("the per-connection read-only quota never ran out")
+		}
+	}
+	if c := req("info.boot_id", cbor.M()); c != ERate {
+		t.Fatalf("read-only verb with the quota used up: code %d", c)
+	}
+	if c := req("sign.session", cbor.M(1, bytes.Repeat([]byte{3}, 32))); c != OK {
+		t.Fatalf("sign.session with the shared quota used up: code %d, want OK", c)
+	}
+}

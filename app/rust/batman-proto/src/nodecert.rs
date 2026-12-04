@@ -399,6 +399,11 @@ fn chip_form(device_id: String, dac_der: Vec<u8>, sn: &[u8; 9]) -> Result<Verifi
 }
 
 /// A field build has no root: a chip certificate is refused before it is looked at.
+// security review 2026-12-05: with `test-vectors` the root above is one whose private key is public. It is for
+// `cargo test` only (the self dev-dependency in Cargo.toml); a release build with it does not compile.
+#[cfg(all(feature = "test-vectors", not(debug_assertions)))]
+compile_error!("the test-vectors feature is tests-only: it makes the app trust the public test root (nodecert.rs DEV_ROOT)");
+
 #[cfg(not(feature = "dev-trust"))]
 fn chip_form(_: String, _: Vec<u8>, _: &[u8; 9]) -> Result<Verified, Error> {
     Err(Error::Untrusted)

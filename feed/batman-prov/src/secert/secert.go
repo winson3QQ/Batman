@@ -88,6 +88,12 @@ func Build(k Keys, issuerCN string, serial []byte, root crypto.Signer) ([]byte, 
 	if len(issuerCN) < 1 || len(issuerCN) > 2 {
 		return nil, fmt.Errorf("secert: issuer CN %q must be 1 or 2 characters (size budget)", issuerCN)
 	}
+	for _, c := range []byte(issuerCN) {
+		// what the app's verifier accepts (nodecert.rs: a PrintableString of ASCII letters and digits)
+		if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z') {
+			return nil, fmt.Errorf("secert: issuer CN %q must be ASCII letters and digits", issuerCN)
+		}
+	}
 	if !serialOK(serial) {
 		return nil, errors.New("secert: serial must be 1-8 bytes, positive, without a leading zero")
 	}

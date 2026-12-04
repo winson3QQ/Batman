@@ -60,6 +60,9 @@ pub enum End {
     Msg2Undecryptable,
     /// node_cert refused: disconnect, nothing written
     CertRejected(nodecert::Error),
+    /// the node did not answer id/prove with a signature (busy, over its quota): nothing was stored, nothing is known
+    /// about the node — try again
+    ProveRefused(Outcome),
     /// claim/begin refused: nothing was committed; the pending stays (§5.2 retries from NX)
     BeginRefused(Outcome),
     /// a malformed claim/begin answer, a frame or transport failure: the connection is gone; the pending stays and the
@@ -146,7 +149,7 @@ impl Claim {
                     self.st = State::Prove { conn, v, cert };
                     None
                 }
-                Ok(Some(o)) => self.on_proof(conn, v, cert, &o),
+                Ok(Some(o)) => self.on_proof(conn, v, cert, o),
                 Err(e) => self.end(End::Broken(format!("{e:?}"))),
             },
             State::Begin { mut conn, pending, sn } => match conn.on_frame(f) {
@@ -191,8 +194,11 @@ impl Claim {
         }
     }
 
-    fn on_proof(&mut self, conn: Conn, v: nodecert::Verified, cert: Vec<u8>, o: &Outcome) -> Option<Action> {
-        if let Err(e) = nodecert::check_proof_answer(&v, &conn.h(), o) {
+    fn on_proof(&mut self, conn: Conn, v: nodecert::Verified, cert: Vec<u8>, o: Outcome) -> Option<Action> {
+        if let Outcome::Err { .. } = o {
+            return self.end(End::ProveRefused(o));
+        }
+        if let Err(e) = nodecert::check_proof_answer(&v, &conn.h(), &o) {
             return self.end(End::CertRejected(e));
         }
         let sn = v.claim_sn;

@@ -140,6 +140,8 @@ pub(crate) fn replay_next(r: &Res) -> (ReplayNext, String) {
         Res::End { end: End::Refused { verb, outcome: Outcome::Err { code, .. } }, .. } => match (*verb, *code) {
             (_, E_BUSY | E_STORAGE) => (Again, String::new()),
             ("op/nonce", E_FORBIDDEN) => (Again, String::new()),
+            // id/prove over the helper's quota (12 = E_RATE): the node said nothing about itself — again
+            ("id/prove", 12) => (Again, String::new()),
             (v, c) => (Stop, neutral(v, c)),
         },
         Res::End { end: End::Refused { verb, .. }, .. } => (Stop, format!("節點沒有接受這次恢復，已停止；紀錄先保留\u{1E}{verb}\u{1F}")),

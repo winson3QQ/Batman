@@ -11,14 +11,17 @@
 | # | 細節 | 定案與理由 |
 |---|---|---|
 | D1 | helper 的新動詞 | `sign.session`，參數 `{1: h(32)}`，回 `{1: sig(64)}`。它是**唯讀動詞**（不拿 helper 的大鎖）：登入不可以排在一個要跑幾分鐘的狀態變更後面，而它本身不改任何狀態（用途固定、內容是呼叫端給的交握雜湊）。provd 經 `ro` 通道送。`sign.static` 刪除；`sign.ecdh_proof` 保留（只有檔案後端答得出來）。 |
-| D2 | `sign.session` 的額度 | helper 全機每秒 4 次、可累積 8 次，與其他簽章的每秒 2 次分開。provd 每條連線只問一次，新連線受既有的交握上限（每分鐘 20 次）限制，正常用不到；這個額度只限制被攻陷的 provd 能讓晶片簽多快。 |
-| D3 | `id/prove` 的失敗回應 | 同一條連線第二次 → `E_FORBIDDEN`，helper 不會被問第二次。helper 暫時簽不了（晶片沒回）→ `E_BUSY`，超過額度 → `E_RATE`；這兩種都不算掉這條連線的那一次，可以再送。body 不是空的 → `E_BAD_OBJECT`。 |
+| D2 | `sign.session` 的額度 | helper 全機每秒 4 次、可累積 8 次，與其他簽章的每秒 2 次分開。provd 每條連線只問一次，新連線受既有的交握上限（每分鐘 20 次）限制，正常用不到；這個額度只限制被攻陷的 provd 能讓晶片簽多快。它**不扣**唯讀動詞共用的額度（那個額度會被所有連線的狀態輪詢用掉，登入不該因此被拒）。 |
+| D3 | `id/prove` 的失敗回應 | 同一條連線第二次 → `E_FORBIDDEN`，helper 不會被問第二次。helper 暫時簽不了（晶片沒回）→ `E_BUSY`，超過額度 → `E_RATE`；這兩種都不算掉這條連線的那一次，可以再送。body 不是空的 → `E_BAD_OBJECT`。**App 端**：節點對 `id/prove` 回錯誤不是對身分的判定——claim 與 login 以 `ProveRefused` 結束（畫面：「節點現在忙碌，請再試一次」），replay 以 `Refused{"id/prove"}` 結束（`E_BUSY`、`E_RATE` → 再試）；只有簽章不對、high-s、沒有第 1 項才是「憑證被拒」（安全審查 2026-12-05 第 1 項）。 |
 | D4 | App 的 `Verified` | 加 `chip`、`claim_sn`、`proof_pub`；刪 `sn`。`dac_pub` 在晶片樣式是槽 1 公鑰（憑證主體金鑰），與節點端 `DACPub()` 一致。 |
 | D5 | App 的錯誤與回應格式 | `nodecert::Error` 加 `Proof`（簽章不對、high-s、節點答錯誤、沒有第 1 項）、`Profile`、`RootSignature`；刪 `SigStatic`。三個流程以既有的 `End::CertRejected` 帶出，畫面沿用「憑證被拒」那一類。回應照 CDDL（`* uint => any`）：只讀第 1 項，多出來的項目不看。 |
 | D6 | field 建置 | 沒有開發根公鑰：晶片樣式一律 `Untrusted`，而且晶片憑證的解析程式整段不編進去。檔案樣式在已認領節點登入（釘住的憑證）維持今天的行為；第一次接觸與離線檢查兩種樣式都 `Untrusted`。 |
 | D7 | v1 的 7 欄 `node_cert` | 一律拒絕（`Malformed`），不做專門的「請更新節點」畫面（bench 的節點與手機一起換，Q7）。 |
 | D8 | provd 對 helper `boot_id` 的輪詢 | 保留；`node_cert` 不再含 `boot_id`，helper 重啟後仍重組一次（重新讀後端與憑證），行為與今天相同。 |
 | D9 | 畫面（Q9） | 登入後狀態頁「技術資訊」第一行：`安全晶片 有`／`安全晶片 沒有`，來自這次登入驗過的憑證樣式。只加一行文字，不動 Dart 與橋接的產生碼。 |
+| D11 | 測試根不可進產品 | `test-vectors` 這個 feature 會讓 App 信任向量的測試根（私鑰是公開的）。它只給 `cargo test` 用：release 建置開了它就編不過（`compile_error!`），`check-field-build.sh` 的對照組也要求 dev 建置裡是 bench 的根、而且沒有測試根。 |
+| D12 | provd 讀身分時的一致性 | `buildNodeCert` 開始與結束各讀一次 helper 的 `boot_id`，不同（helper 中途重啟）就整個重讀；`boot_id` 不是 16 位元組、`sig_ecdh` 不是 64 位元組都不組 `node_cert`。 |
+| D13 | 簽發者名稱 | `secert.Build` 只接受 ASCII 英數的 1–2 個字元，與 App 的驗證一致（之前 Go 會簽出 App 拒絕的名稱）。 |
 | D10 | field 建置檢查的標記 | 以「開發根公鑰的 65 個位元組」當標記（`check-field-build.sh`）；`dev:` 不再是標記（釘住的檔案憑證在每種建置都要過 dev 規則），`se:` 太短、會誤中別的字串，不用。 |
 
 ## A. 節點端（§2.1、§2.6）
@@ -28,11 +31,11 @@
 | P1 | §2.1 `SignPurpose` | 檔案後端簽 `Session`：`"batman-node-session-v1" ‖ h`，`h` 剛好 32 位元組，low-s，以憑證金鑰可驗；欄位形狀不對 → 拒絕 | `keystore` `TestGenerateLoad`（Session 一段） | Go | 有 |
 | P2 | §2.1 | 檔案後端拒絕 v1 的 static 用途；晶片後端照舊只簽 `Session` | 同上；`TestSESignPurpose`（`prov_se`） | Go | 有 |
 | P3 | §2.6；D1 | `sign.session`：只收 `{1: 32 位元組}`，回 64 位元組簽章；`sign.static` 不再有回應；大鎖被佔住時照樣回答 | `node` `TestSignSessionVerb`、`TestReadOnlyListClosed` | Go | 有 |
-| P4 | D2 | 一瞬間第 9 次 → `ERate`；一秒後多 4 次；不影響 `sign.ecdh_proof` 的額度 | `node` `TestSignSessionRate` | Go | 有 |
+| P4 | D2 | 一瞬間第 9 次 → `ERate`；一秒後多 4 次；不影響 `sign.ecdh_proof` 的額度；共用的唯讀額度用完時照樣回答 | `node` `TestSignSessionRate`、`TestSignSessionNotBehindTheSharedQuota` | Go | 有 |
 | P5 | §2.6 | `info.cert` 回 `{1: cert, 2: sn, 3: backend}`，檔案 = `"file"`，晶片 = `"se"` | `node` `TestInfoCertBackend` | Go | 有 |
 | P6 | §2.6；§3.1 | 檔案樣式的 `node_cert` 剛好是欄位 1、2、4、6、7；provd 只要了一次 `sign.ecdh_proof`，沒有 `sign.static` | `provd` `TestBuildNodeCertFile` | Go | 有 |
 | P7 | §2.6；§3.1 | 晶片樣式剛好是欄位 1、2、7；provd 沒有向 helper 要任何簽章 | `provd` `TestBuildNodeCertChip` | Go | 有 |
-| P8 | §2.6 | 不認得的 `backend`（或 helper 沒給）→ 不組 `node_cert`、不就緒，不猜樣式 | `provd` `TestBuildNodeCertUnknownBackend` | Go | 有 |
+| P8 | §2.6；D12 | 不認得的 `backend`（或 helper 沒給）→ 不組 `node_cert`、不就緒，不猜樣式；`boot_id`／`sig_ecdh` 形狀不對、helper 在讀取中途重啟 → 不組 | `provd` `TestBuildNodeCertUnknownBackend`、`TestBuildNodeCertChecksWhatItRead` | Go | 有 |
 | P9 | §2.6 `id/prove` | 匿名、候選、擁有者、會員、重新取得五種角色都可送；簽的是送出請求的那條連線的 `h` | `provd` `TestIDProveEveryRole`（假 helper）；`TestRealHelper*` 的 `proveReal`（真 helper，以憑證金鑰驗） | Go | 有 |
 | P10 | §2.6；D3 | 同一條連線第二次 → `E_FORBIDDEN`，helper 只被問一次；另一條連線有自己的一次 | `provd` `TestIDProveOncePerConnection` | Go | 有 |
 | P11 | D3 | helper 忙 → `E_BUSY`、超過額度 → `E_RATE`，之後同一條連線再送會成功；helper 端：後端暫時失敗 → `EBusy`，恢復後成功 | `provd` `TestIDProveHelperBusy`；`node` `TestSignSessionTransient` | Go | 有 |
@@ -66,7 +69,7 @@
 | P32 | §3.4 | 對另一條連線的 `h` 簽的 → 拒絕 | 同上（`Prove::OtherH`）；`v2_id_prove_vectors`（`negative_other_connection`） | Rust | 有 |
 | P33 | §3.2 low-s | high-s 的簽章 → 拒絕 | 同上（`Prove::HighS`）；`v2_id_prove_vectors`（`negative_high_s`） | Rust | 有 |
 | P34 | §3.2 | 晶片樣式的證明要用槽 0 的金鑰；用槽 1（憑證主體金鑰）或檔案金鑰簽的 → 拒絕 | `a_chip_proof_by_another_key_is_refused`、`a_chip_login_proof_by_another_key_is_refused`、`a_chip_replay_proof_by_the_identity_key_is_refused` | Rust | 有 |
-| P35 | D3、D5 | 節點對 `id/prove` 回錯誤、簽章長度不對、沒有第 1 項 → 結束；多出來的項目不影響 | 同 P31（`Prove::Refuse`、`Prove::Short`）；`v2_id_prove_vectors`；`an_extra_key_in_the_proof_answer_is_ignored` | Rust | 有 |
+| P35 | D3、D5 | 簽章長度不對、沒有第 1 項 → 憑證被拒；節點回錯誤（忙碌、超過額度）→ `ProveRefused`／`Refused`，不是憑證被拒，而且同樣什麼都沒存、沒問；多出來的項目不影響 | 同 P31（`Prove::Short`）；`a_refused_proof_is_not_a_rejected_certificate`（三個流程各一）；`v2_id_prove_vectors`；`an_extra_key_in_the_proof_answer_is_ignored` | Rust | 有 |
 | P36 | §3.2 `claim_sn`；§3.3 | 晶片節點的認領回應以**晶片序號**算（等於向量），以節點 id 算的不相等；claim 與 replay 對會檢查的假晶片節點都成功 | `v2_claim_response_uses_the_claim_serial`、`a_chip_node_is_claimed_with_the_chip_serial`、`replay_recovers_a_chip_node_with_the_chip_serial` | Rust | 有 |
 | P37 | §3.3 | 檔案節點的認領回應不變（向量 `v2.file.claim.response`） | `v2_claim_response_uses_the_claim_serial` | Rust | 有 |
 | P38 | §10 Q9；D9 | 登入後狀態頁技術資訊第一行說這台有沒有安全晶片；沒有驗過的憑證時不出現 | bridge `the_status_page_says_whether_the_node_has_a_chip`；晶片節點登入後 `Verified.chip` 為真（`login_to_a_chip_node`） | Rust | 有 |
@@ -94,7 +97,7 @@
 | P51 | §9 ④＋⑤ | 晶片節點：第一次真的認領（QR 來自 `se-sign`）、登入、畫面顯示「安全晶片 有」；認領後重開機仍登得進 | 真機，一次 | 真機 | 待做 |
 | P52 | §4.4 爭用 | 兩條會員連線反覆重連並送 `id/prove`，擁有者同時登入，在基準時間內成功 | 對端工具的腳本，晶片節點 | 真機 | 待做 |
 | P53 | §4.4；§10 Q5 | 登入時間：同一支手機，檔案節點與晶片節點各 10 次，改動前後各一組；差異交使用者決定 | 真機量測 | 真機 | 待做 |
-| P54 | §10 Q7 | 舊 App 對新節點、新 App 對舊節點：都登不進，且不留下半套狀態（手機沒有多出 pending、節點狀態不變） | 真機，各一次 | 真機 | 待做 |
+| P54 | §10 Q7 | 舊 App 對新節點、新 App 對舊節點：都登不進，且不留下半套狀態（手機沒有多出 pending、節點狀態不變）；手機上換版前留下、還沒核准的 v1 加入申請匯不進來（要重新申請）——確認畫面說得清楚 | 真機，各一次 | 真機 | 待做 |
 | P55 | 晶片後端欠的 | 第二段欠的真機項目：T36、T54、換卡、`psks`（`255-chip-backend-trace.md`） | 真機 | 真機 | 待做 |
 
 ## 不在這一輪

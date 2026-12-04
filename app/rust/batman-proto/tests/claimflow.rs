@@ -304,7 +304,7 @@ fn chip_node(v: &J) -> Node {
 #[test]
 fn a_bad_proof_ends_the_claim_before_anything_is_stored() {
     let v = vectors();
-    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Refuse(1), Prove::Short] {
+    for p in [Prove::OtherH, Prove::HighS, Prove::Short] {
         let mut n = Node::new(v.clone(), &did(&v));
         n.prove = p;
         let (e, persisted, got) = run(&mut n, input(&v, &did(&v), k(&v)), true);
@@ -365,4 +365,20 @@ fn an_extra_key_in_the_proof_answer_is_ignored() {
     n.prove = Prove::ExtraKey;
     let (e, persisted, _) = run(&mut n, input(&v, &did(&v), k(&v)), true);
     assert!(persisted && matches!(e, End::Finished(ClaimFinish::Claimed(_))), "{e:?}");
+}
+
+/// D3 (security review 2026-12-05, finding 1): a node that answers id/prove with an error (busy: 7, over its quota:
+/// 12) said nothing about its identity — the attempt ends as ProveRefused, never as a rejected certificate, and
+/// nothing is stored or asked. Negative control: without the Outcome::Err branch these end as CertRejected(Proof).
+#[cfg(feature = "dev-trust")]
+#[test]
+fn a_refused_proof_is_not_a_rejected_certificate() {
+    let v = vectors();
+    for code in [7, 12, 3] {
+        let mut n = Node::new(v.clone(), &did(&v));
+        n.prove = Prove::Refuse(code);
+        let (e, persisted, got) = run(&mut n, input(&v, &did(&v), k(&v)), true);
+        assert!(matches!(e, End::ProveRefused(Outcome::Err { code: c, .. }) if c == code), "{code}: {e:?}");
+        assert!(!persisted && got == ["msg1", "id/prove"], "{code}");
+    }
 }
