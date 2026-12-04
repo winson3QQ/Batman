@@ -23,7 +23,13 @@ func liveID(string) func() (string, error) {
 			return b, func() { _ = b.Close() }, nil
 		},
 		sleep: time.Sleep,
+		after: time.After,
 		fail:  seFailS11,
 		log:   logf,
 	})
 }
+
+// chipBuildWithoutBackend: this chip build reads the chip at S11 only (slice 1). The helper's own identity handling
+// is still the file backend's, which would make a software identity on a new card — forbidden on a chip node (R101,
+// docs/design/255-chip-backend.md §14). So daemon() serves nothing in such a build. Slice 2 removes this.
+const chipBuildWithoutBackend = true

@@ -84,5 +84,18 @@ ck "decide after: f5 identity-lost" "$(after "v1 $BID f5 identity-lost
 ")" 60
 ck "decide after: f5 identity"    "$(after "v1 $BID f5 identity
 ")" 3600
+# security review of PR 472: the reboot is taken only when its AUTOREBOOT line is really in join.log
+rec(){ PATH="/usr/bin:/bin" bash -c ". '$T/jw.sh' >/dev/null 2>&1; LOG='$1'; jw_recorded '$BID'" && echo yes || echo no; }
+: > "$T/jl"
+ck "recorded: empty join.log"            "$(rec "$T/jl")" no
+ck "recorded: no join.log at all"        "$(rec "$T/none")" no
+echo "2026-12-04T00:00:00 boot=other up=75s AUTOREBOOT | not joined for 61s" >> "$T/jl"
+ck "recorded: another boot's line"       "$(rec "$T/jl")" no
+echo "2026-12-04T00:00:00 boot=$BID up=75s NOREBOOT | a reboot cannot fix: f5 identity" >> "$T/jl"
+ck "recorded: this boot's NOREBOOT line" "$(rec "$T/jl")" no
+echo "2026-12-04T00:00:00 boot=$BID up=75s SHORT | f5 identity-lost | radio=down AUTOREBOOT" >> "$T/jl"
+ck "recorded: the word in a diagnosis line's tail" "$(rec "$T/jl")" no
+echo "2026-12-04T00:00:00 boot=$BID up=75s AUTOREBOOT | not joined for 61s — one controlled reboot" >> "$T/jl"
+ck "recorded: this boot's AUTOREBOOT line" "$(rec "$T/jl")" yes
 echo "joinwatch-sl2-255 tests: $pass ok, $bad bad"
 [ $bad = 0 ] && [ $pass -gt 0 ]

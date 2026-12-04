@@ -45,6 +45,7 @@ func (r *chipRig) deps() chipIDDeps {
 			return r.chip, func() { r.held-- }, nil
 		},
 		sleep: func(d time.Duration) { r.sleeps = append(r.sleeps, d) },
+		after: func(time.Duration) <-chan time.Time { return nil }, // never: no try times out
 		log:   func(f string, a ...any) { r.logs = append(r.logs, f) },
 	}
 }
@@ -186,5 +187,39 @@ func TestConsumeOneShot(t *testing.T) {
 	}
 	if consumeOneShot(p, me) {
 		t.Fatal("fired on a symlink")
+	}
+}
+
+// Security review of PR 472 (LOW 2), trace T4: a bus that hangs must not hang the verdict. Every try that does not
+// return is given up after its time limit; ten of them end as an error (f5 identity-lost), not as a stuck child.
+func TestChipNodeIDHungBus(t *testing.T) {
+	r := newChipRig(t)
+	d := r.deps()
+	hang := make(chan struct{})
+	defer close(hang)
+	opens := 0
+	d.open = func() (se608.Bus, func(), error) { opens++; <-hang; return nil, nil, errors.New("released") }
+	fired := make(chan time.Time)
+	close(fired) // every try's time is up at once
+	var asked []time.Duration
+	d.after = func(x time.Duration) <-chan time.Time { asked = append(asked, x); return fired }
+	id, err := chipNodeID(d)()
+	if id != "" || !errors.Is(err, errChipTimeout) {
+		t.Fatalf("id %q err %v, want the time-out error", id, err)
+	}
+	if len(asked) != chipIDTries || asked[0] != 2*time.Second || len(r.sleeps) != chipIDTries-1 {
+		t.Fatalf("tries %d (limit %v), waits %d", len(asked), asked[0], len(r.sleeps))
+	}
+	// the worst case stays inside stage 1's 60 s
+	if worst := time.Duration(chipIDTries)*chipIDAttempt + time.Duration(chipIDTries-1)*chipIDWait; worst >= 60*time.Second {
+		t.Fatalf("worst case %v does not fit stage 1's limit", worst)
+	}
+}
+
+// Slice 1 only: a chip build's helper must not go on to the file backend's identity handling (it would make a
+// software identity on a new card: R101). daemon() stops before it while this is true.
+func TestSliceOneChipBuildServesNothing(t *testing.T) {
+	if !chipBuildWithoutBackend {
+		t.Fatal("a prov_se build must stop the helper before the file backend's identity code until slice 2 replaces it")
 	}
 }

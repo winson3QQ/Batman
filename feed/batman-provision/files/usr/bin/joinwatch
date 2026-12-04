@@ -173,6 +173,11 @@ write(){ # to join.log only when the data partition is really there; always to s
 	mounted || { note warn "batdata not mounted — diagnosis kept in syslog/kmsg only"; return 0; }
 	mkdir -p "$(dirname "$LOG")"; echo "$1" >> "$LOG"; sync
 }
+# jw_recorded BOOTID: this boot's AUTOREBOOT line is really in join.log. The reboot is taken only then: the cap on
+# automatic reboots is counted from those lines, so a data partition that is mounted but cannot be written (remounted
+# read-only, full) would otherwise let a fault that does not go away reboot the node for ever (#255 chip backend:
+# f5 identity-lost is such a fault when the chip is gone; security review of PR 472).
+jw_recorded(){ [ -f "$LOG" ] && grep -q "^[^|]* boot=$1 [^|]*AUTOREBOOT |" "$LOG" 2>/dev/null; }
 # ---- boot ledger (time-free) ---------------------------------------------------------------
 # open episode = the newest SHORT/FULL boot id in join.log has no JOINED after it
 open_episode(){ awk '$4=="JOINED"{o=0} $4=="SHORT"||$4=="FULL"{o=1} END{exit !o}' "$LOG" 2>/dev/null; }
@@ -244,6 +249,10 @@ run(){
 					write "$(ts) boot=$(bid) up=${u}s NOREBOOT | /tmp/batman-autocommit.hold present (operator on this trial)"
 				else
 					write "$(ts) boot=$(bid) up=${u}s AUTOREBOOT | not joined for ${d}s — one controlled reboot (the next one only after $GAP_BOOTS more boots)"
+					if ! jw_recorded "$(bid)"; then
+						note warn "$(ts) boot=$(bid) up=${u}s NOREBOOT | the reboot could not be recorded in join.log (data partition not writable) — not taking it"
+						sleep "$POLL"; continue
+					fi
 					[ -f "$RUNDIR/shutdown.reason" ] || echo "joinwatch: not joined for ${d}s — automatic reboot" > "$RUNDIR/shutdown.reason" 2>/dev/null
 					sleep 2
 					# A/B card: controlled reboot onto the committed slot (explicit firmware partition on a Pi 4,

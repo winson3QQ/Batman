@@ -302,6 +302,10 @@ func daemon(p provstore.Paths) {
 	}
 	seam.Arm(logf)      // the killpoint file is read once per daemon start (prov_test builds only)
 	go runS89(p.RunDir) // #255: stage 2, converge retry, guardian start — independent of the identity below
+	if chipBuildWithoutBackend {
+		logf("chip build without its identity backend (#255 chip backend slice 1): making no identity, serving nothing")
+		select {} // stay up for procd, like "no usable identity" below
+	}
 	// SL-3 S7 D1: the identity is R's (/v2/identity/file); the overlay copy is rewritten from it before it is loaded
 	if err := ensureIdentity(nodeIdentityDeps(p)); err != nil {
 		logf("%v", err)

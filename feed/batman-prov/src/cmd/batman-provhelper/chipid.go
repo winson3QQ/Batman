@@ -21,18 +21,24 @@ import (
 	"batman-prov/se608"
 )
 
-// §3.2 step 3: ten tries one second apart (about 10 s, well inside stage 1's 60 s limit, so the reason never turns
-// into "internal"). One try is one open, one lock attempt, one wake and one GenKey(public); the driver's own polling
-// caps bound it.
+// §3.2 step 3: ten tries one second apart, each try given at most two seconds — at worst 10 x 2 s + 9 x 1 s = 29 s,
+// inside stage 1's 60 s limit, so a bus that hangs (SCL held low) still ends as f5 identity-lost and never as a
+// killed child and "internal". A try that ran out of time is left behind: it still holds the bus and the chip lock,
+// so the tries after it fail at the lock, and the process (the --stage1 child) ends right after.
 const (
-	chipIDTries = 10
-	chipIDWait  = time.Second
+	chipIDTries   = 10
+	chipIDWait    = time.Second
+	chipIDAttempt = 2 * time.Second
 )
+
+var errChipTimeout = errors.New("chip: no answer within the time for one try")
 
 type chipIDDeps struct {
 	// open opens the bus and takes the chip lock without blocking (§3.5); release gives both back.
 	open  func() (bus se608.Bus, release func(), err error)
 	sleep func(time.Duration)
+	// after is time.After (tests give a channel that never fires, or one that already has).
+	after func(time.Duration) <-chan time.Time
 	// fail is the white-box seam (§3.7): true = this boot answers "not readable". nil outside prov_test builds.
 	fail func() bool
 	log  func(string, ...any)
@@ -52,7 +58,7 @@ func chipNodeID(d chipIDDeps) func() (string, error) {
 		}
 		var last error
 		for i := 1; i <= chipIDTries; i++ {
-			id, err := readChipID(d)
+			id, err := readChipIDBounded(d)
 			if err == nil {
 				if i > 1 {
 					d.log("chip: identity read at try %d (earlier: %v)", i, last)
@@ -65,6 +71,25 @@ func chipNodeID(d chipIDDeps) func() (string, error) {
 			}
 		}
 		return "", fmt.Errorf("chip: no identity after %d tries: %w", chipIDTries, last)
+	}
+}
+
+// readChipIDBounded is one try with its time limit.
+func readChipIDBounded(d chipIDDeps) (string, error) {
+	type result struct {
+		id  string
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		id, err := readChipID(d)
+		done <- result{id, err}
+	}()
+	select {
+	case r := <-done:
+		return r.id, r.err
+	case <-d.after(chipIDAttempt):
+		return "", errChipTimeout
 	}
 }
 
