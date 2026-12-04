@@ -526,7 +526,8 @@ invite-kind = 0 ; in_person
 
 join-request = {              ; signed by the joining OWNER key; content type "batman/joinreq"
   1 => sha256,               ; OBJECT HASH of the invite
-  2 => node-cert,            ; joining node identity, fetched by the owner app from its own node over BLE
+  2 => node-cert / node-cert-v2, ; joining node identity, fetched by the owner app from its own node over BLE (v2 since #255;
+                             ; a v1 one is refused by the app)
   3 => p256-pub,             ; owner_pub
   4 => p256-pub,             ; owner_enc_pub
   5 => es256-sig,            ; sig_enc

@@ -59,7 +59,7 @@ pub struct Initiator {
 }
 
 /// The established session: encrypt requests, decrypt responses. `h` is the handshake hash; `rs` the node's static
-/// key from msg2, which node_cert must bind (sig_static).
+/// key from msg2, which node_cert must name (its key 2) and id/prove binds to the node's key.
 pub struct Session {
     pub h: [u8; 32],
     pub rs: [u8; 32],

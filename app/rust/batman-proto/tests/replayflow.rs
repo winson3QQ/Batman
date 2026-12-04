@@ -524,7 +524,7 @@ fn debug_shows_no_k_key_or_password() {
 #[test]
 fn a_bad_proof_ends_the_replay_before_anything_is_asked() {
     let v = vectors();
-    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::ExtraKey, Prove::Short] {
+    for p in [Prove::OtherH, Prove::HighS, Prove::Refuse(3), Prove::Short] {
         let mut n = FakeNode::claimed(v.clone());
         n.prove = p;
         let mut plat = platform();

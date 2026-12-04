@@ -534,12 +534,14 @@ fn v2_id_prove_vectors() {
         // the answer's shape
         let sig = V::Bytes(h(&p["sig"]));
         for (b, what) in [
-            (V::Map(vec![(V::Uint(1), sig.clone()), (V::Uint(2), V::Uint(0))]), "an extra key"),
             (V::Map(vec![(V::Uint(2), sig.clone())]), "another key"),
             (V::Map(vec![]), "empty"),
         ] {
             assert!(matches!(nodecert::check_proof_answer(&ver, &hh, &Outcome::Ok(b)), Err(nodecert::Error::Proof(_))), "{tag}: {what}");
         }
+        // a response map may grow (CDDL `* uint => any`): an extra key is not looked at
+        let more = V::Map(vec![(V::Uint(1), sig.clone()), (V::Uint(2), V::Uint(0))]);
+        assert_eq!(nodecert::check_proof_answer(&ver, &hh, &Outcome::Ok(more)), Ok(()), "{tag}: an extra key");
         let refused = Outcome::Err { code: 3, detail: V::Map(vec![]) };
         assert!(matches!(nodecert::check_proof_answer(&ver, &hh, &refused), Err(nodecert::Error::Proof(_))), "{tag}: refused");
     }
