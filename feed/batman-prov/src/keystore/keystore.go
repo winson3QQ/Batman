@@ -61,8 +61,8 @@ func (k *Keystore) ECDHPub() []byte { return k.ecdhKey.PublicKey().Bytes() }
 func (k *Keystore) ECDH(peerPub65 []byte) ([]byte, error) { return proto.ECDHX(k.ecdhKey, peerPub65) }
 
 // CheckMac verifies a claim response for a ClientChal the CALLER assembled from its own values, in constant time.
-func (k *Keystore) CheckMac(clientChal, response []byte) bool {
-	return proto.CheckMacOK(k.claimSec, clientChal, k.sn, response)
+func (k *Keystore) CheckMac(clientChal, response []byte) (bool, error) {
+	return proto.CheckMacOK(k.claimSec, clientChal, k.sn, response), nil
 }
 
 // Backend is "file" (608B "se" is #255).

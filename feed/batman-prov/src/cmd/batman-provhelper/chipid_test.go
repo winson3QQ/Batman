@@ -215,11 +215,3 @@ func TestChipNodeIDHungBus(t *testing.T) {
 		t.Fatalf("worst case %v does not fit stage 1's limit", worst)
 	}
 }
-
-// Slice 1 only: a chip build's helper must not go on to the file backend's identity handling (it would make a
-// software identity on a new card: R101). daemon() stops before it while this is true.
-func TestSliceOneChipBuildServesNothing(t *testing.T) {
-	if !chipBuildWithoutBackend {
-		t.Fatal("a prov_se build must stop the helper before the file backend's identity code until slice 2 replaces it")
-	}
-}

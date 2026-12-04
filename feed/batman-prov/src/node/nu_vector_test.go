@@ -145,7 +145,7 @@ func TestUpdateProtocolVector(t *testing.T) {
 	if p == nil || p.Version != 2 || p.Mesh == nil || p.Mesh.Key != nu["sae_v2"].(string) || p.Mesh.ID != "batman-test" {
 		t.Fatalf("pending after body_v2: %+v", p)
 	}
-	pt := r.n.openStoredSecrets(p.SecRaw)
+	pt, _ := r.n.openStoredSecrets(p.SecRaw)
 	if hex.EncodeToString(secretField(pt, 2)) != nu["net_root_v2"].(string) {
 		t.Fatal("the pending net_root is not the vector's v2 root")
 	}

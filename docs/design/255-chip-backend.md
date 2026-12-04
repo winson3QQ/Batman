@@ -104,7 +104,7 @@ I2C 在 S11 之前就能用 ✅：47ee（映像 `eb8e5ce`）上 `i2c_dev` 在開
 
 **判定在執行期只有一個寫者。** helper 不自己呼叫 `SetVerdict`：它把「身分不符」記在行程裡的一個旗標，由既有的第二段判定迴圈（`runS89` → `s89Step` ✅ `s89.go:32-64`）在下一輪套用——`s89Step` 先看旗標，有就 `SetVerdict(f5 identity)` 並結束。這樣不會有兩處同時寫、互相蓋掉（`SetVerdict` 本身不互斥）。套用之前的幾秒判定仍是 `f1`，helper 已經不服務，沒有東西被放行。
 
-「不服務」= 停在今天的 `select {}` ✅ `main.go:311-313`：`helper.sock`、`helper-root.sock` 都不開。後果要講明（S5 尤其）：provd 連不上 → App 連不上這台；擁有者的指令（無線電靜默、移除成員、恢復出廠）送不進來；`--ota-gate` 走 root socket，所以也不能 OTA ✅ `rootchan.go`、`batman-slot:544-556`。mesh 的狀態由判定決定，不受影響。
+「不服務」= 停在 `stayUp()`（#472 起；原本的 `select {}` 在沒有其他 goroutine 時會被 Go 執行期當成死結而結束行程）：`helper.sock`、`helper-root.sock` 都不開。後果要講明（S5 尤其）：provd 連不上 → App 連不上這台；擁有者的指令（無線電靜默、移除成員、恢復出廠）送不進來；`--ota-gate` 走 root socket，所以也不能 OTA ✅ `rootchan.go`、`batman-slot:544-556`。mesh 的狀態由判定決定，不受影響。
 
 `keystore.Load(p.Identity())` 在晶片映像換成 `keystore.LoadSE(...)`，回傳同一個 `keystore.Identity` 介面（v5 §2.1）。命令列的 `qr` 模式在晶片映像回「不支援」（v5 §2.5，沒有改；機身 QR 在燒錄時由 `se-sign` 產生）。
 
@@ -348,7 +348,7 @@ F2、F7、F8、F9 不適用：F2 在 v2.3；F7 已拿掉；F8、F9 這份設計�
 | A3 | helper 不開 socket → `provd-stable` 不寫 → 試用退回 | ✅ `main.go:311-313, 377`、`batman-autocommit:574-578` |
 | A4 | I2C 在 S11 判定之前可用 | ✅ probes/：47ee 2026-12-04，`i2c_dev` 10.6 秒、判定 15.1 秒。⚠️ 一台一次 |
 | A5 | 晶片的讀公鑰、外部簽章、明文 ECDH、CheckMac、鎖定的格式成立 | ✅ `255-608b-config.md` §8.5（第 1 顆，2026-12-04）；`se608.ProvisionalCmds = false`（PR #470） |
-| A6 | 匯流排穩定 | ✅ soak 300 輪 0 錯（§8.5）。⚠️ 47ee 上 `batpower` 在跑但當時沒有開著 `/dev/i2c-*`；它不碰 0x60 要在 E0b 確認（沒有驗證） |
+| A6 | 匯流排穩定 | ✅ soak 300 輪 0 錯（§8.5）。`batpower` 不碰 0x60：✅ 原始碼——它唯一的 I2C 存取是 `i2cget` 到設定的位址（預設 `0x40`，`batpower:44-45, 61`）；✅ 47ee 上它以 `source=none` 在跑、沒有開著 `/dev/i2c-*`（2026-12-04）。⚠️ 匯流排追蹤沒有做（bench 核心沒有 i2c 的 trace 事件） |
 | A7 | 產品裡沒有別的程式讀覆蓋層的身分檔 | ✅ grep `feed/`、`scripts/node/`：只有 `prov-sec-254.sh:23`、`prov-wbox-254.sh:74`（v1.6 的驗證腳本） |
 | A8 | joinwatch 的自動重開有上限，而且今天**不**對 `identity-lost` 重開 | ✅ `joinwatch:148-160`（`reboot_helps`）、`:228-232`（`UNJOINED_MAX`、`GAP_BOOTS`）。v1 在這裡假設錯了 |
 | A11 | `factory` 的 HEAD 上 S11 不比對身分 | ✅ `rstore/rstore.go:149-154` |
@@ -450,3 +450,21 @@ F2、F7、F8、F9 不適用：F2 在 v2.3；F7 已拿掉；F8、F9 這份設計�
 | B MINOR-7：自動重開誰觸發得了 | 負向測試 13 |
 | A、B：留著 v1 句子的地方（§7、§10、§13）、晶片設定與 impl 要同步的行、S3 未認領的出口、joinwatch 既有測試、S11 單次嘗試的上限 | 各處已改 |
 | 沒有採納 | 無 |
+
+## 18. 切片 2 實作時定下的細節（2026-12-04；結構沒有改，沒有再審）
+
+| 項目 | 定成什麼 | 為什麼 |
+|---|---|---|
+| S89 迴圈與 helper 的身分決定誰先 | 迴圈做完自己的事之後**等** helper 決定完（`identityGate`），旗標舉起才再跑一輪套用 | 讀晶片最長約 1 分鐘，而第二段判定第一輪就做完：不等的話旗標會沒人套用。上限：讀晶片 6 次、每次由驅動的輪詢上限結束 |
+| 旗標在哪些判定下套用 | 只在 `factory-pending` / `f1`；其他判定不動 | `SetVerdict` 只允許 `f5` 從這兩個（與 `f5`）來（`converge.go:541`）。所以**已認領**的 R 帶著檔案金鑰組時：不服務、不設旗標 |
+| 不服務時的晶片鎖 | 放掉（關閉匯流排）；服務時才終生持有 | 不服務的 helper 還佔著鎖，`se-burn` 就永遠拿不到 |
+| 讀晶片重試什麼 | 只有「沒回應」與「匯流排開不了（鎖被佔、裝置還沒出現）」；「未燒錄」「憑證不合」是答案，不重試 | 重試不會改變答案，只會拖 1 分鐘 |
+| 「已燒錄」的設定比對 | 最終影像，且位元組 88–89 = `F8 FF`（只有槽 0–2 的鎖定位元清掉） | `se608.DiffImage` 的註解把這條規則留給這一段 |
+| 暫時失敗回什麼碼 | `EBusy`（7） | 既有的「可重試」碼 |
+| 晶片故障時的 `provd-stable` | 不分是否試用，一律刪除並在這次開機不再寫 | 已提交的槽上這個檔案沒有讀者（只有 `batman-autocommit` 在試用時讀），少一個分支 |
+| `se-fail` 接縫 | killpoint 目錄（tmpfs）裡另一個一次性檔案 `se-fail`，內容是次數 | killpoint 檔本身只能放一個名字；`seam` 套件也不能連結晶片驅動（檔案映像的白箱建置不得帶晶片程式） |
+| 連線簽章 | 晶片後端已實作 `batman-node-session-v1 ‖ h`（槽 0、low-s）；呼叫它的 verb 在協定 PR 3。在那之前晶片節點的 `sign.*` 一律被拒絕，App 還連不上晶片節點 | v5 §2.1 |
+| 守門測試 | `secert`（憑證的結構檢查）只准晶片建置的 helper 連結；provd 與檔案建置都不准 | §3.3 的憑證比對需要它 |
+| 安全審查 1（MEDIUM）：空的 `node_id` 檔 | 新卡分支寫完後**重讀** `node_id`，不是這顆晶片的 id 就設旗標、不服務 | `EnsureIdentity` 遇到已存在的檔不寫，而空檔讀起來等於「沒有」：不補這一步，這張卡配任何晶片都會被服務，認領後下次開機就鎖死 |
+| 安全審查 2（LOW）：S11 已判 `f5` 的開機 | helper 先看這次開機已定的判定，是 `f5` 就不服務（§3.3 該列） | helper 自己重看 R 時晶片可能已恢復，會得到 `valid` |
+| 安全審查 3（LOW）：「這次開機不再寫」跨行程 | 晶片故障時在 RUNDIR 留 `provd-stable.chip-fault`（tmpfs，重開就沒有）；寫 `provd-stable` 前先看它 | 同一次開機裡 helper 被 procd 重啟後，記憶體裡的旗標就沒了 |

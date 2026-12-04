@@ -29,6 +29,7 @@ batman-slot.busy
 batman-slot.flock
 # §3.7.6 (b): written by batman-provhelper (provd's connection alive 60 s, content = boot_id); read by autocommit
 provd-stable
+provd-stable.chip-fault
 # platform-ab / storage
 ramroot
 batdata.dev

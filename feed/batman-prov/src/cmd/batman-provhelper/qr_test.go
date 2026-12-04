@@ -1,3 +1,5 @@
+//go:build !prov_se
+
 package main
 
 import (

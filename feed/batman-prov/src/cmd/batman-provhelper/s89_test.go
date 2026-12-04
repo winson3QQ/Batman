@@ -111,7 +111,7 @@ func TestNodeWiringReadsSettled(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(rd, "verdict"), []byte("v1 "+bootID()+" valid\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if c, r := nodeS89(rd).verdict(); c != rstore.F5 || r != "not-converged" {
+	if c, r := nodeS89(rd, newIdentityGate()).verdict(); c != rstore.F5 || r != "not-converged" {
 		t.Fatalf("S89 reads %s %s", c, r)
 	}
 	if c := settledCode(rd)(); c != rstore.F5 {
@@ -120,7 +120,7 @@ func TestNodeWiringReadsSettled(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(rd, "converged"), []byte(bootID()+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := nodeS89(rd).verdict(); c != rstore.Valid {
+	if c, _ := nodeS89(rd, newIdentityGate()).verdict(); c != rstore.Valid {
 		t.Fatalf("settled S89 reads %s", c)
 	}
 	if c := settledCode(rd)(); c != rstore.Valid {
@@ -218,5 +218,100 @@ func TestS89LoopFixedInterval(t *testing.T) {
 	})
 	if len(waits) != 2 || waits[0] != time.Minute || waits[1] != time.Minute {
 		t.Fatalf("waits %v", waits)
+	}
+}
+
+// #255 chip backend §3.3 "判定在執行期只有一個寫者" (trace T24, T30): the helper only raises a flag; this loop turns
+// it into f5 identity, once, and then stops — no later round makes it f1 again.
+func TestS89AppliesIdentityFlag(t *testing.T) {
+	for _, code := range []string{"f1", rstore.FactoryPending} {
+		r := &s89rec{}
+		d := deps(code, "", r)
+		d.identityFlag = func() bool { return true }
+		if done := s89Step(d); !done {
+			t.Fatalf("%s: the loop goes on after the flag was applied", code)
+		}
+		if strings.Join(r.reconv, ",") != "f5:identity" || len(r.started) != 0 {
+			t.Fatalf("%s: %+v", code, r)
+		}
+	}
+	// a verdict that is not f1 / pending is not touched (valid -> f5 is not a move SetVerdict allows; f5 stays)
+	for _, code := range []string{rstore.Valid, rstore.F5} {
+		r := &s89rec{}
+		d := deps(code, "identity-lost", r)
+		d.identityFlag = func() bool { return true }
+		if done := s89Step(d); !done || len(r.reconv) != 0 || len(r.started) != 0 {
+			t.Fatalf("%s: done %v, %+v", code, done, r)
+		}
+	}
+	// the change fails (p5 busy): tried again at the next round, never dropped
+	r := &s89rec{}
+	d := deps("f1", "", r)
+	d.identityFlag = func() bool { return true }
+	fails := 1
+	d.setVerdict = func(v rstore.Verdict) error {
+		if fails > 0 {
+			fails--
+			return errors.New("busy")
+		}
+		r.reconv = append(r.reconv, v.Code+":"+v.Reason)
+		return nil
+	}
+	rounds := 0
+	runS89Loop(d, func(time.Duration) { rounds++ })
+	if rounds != 1 || strings.Join(r.reconv, ",") != "f5:identity" {
+		t.Fatalf("rounds %d, %+v", rounds, r)
+	}
+	// no flag: the rules are the old ones (control)
+	r = &s89rec{}
+	d = deps(rstore.FactoryPending, "", r)
+	d.identityFlag = func() bool { return false }
+	s89Step(d)
+	if strings.Join(r.reconv, ",") != "f1:" {
+		t.Fatalf("without the flag: %+v", r)
+	}
+}
+
+// The helper may decide after the loop has finished its own work (reading the chip takes up to a minute while stage
+// 2 is done in the first round): the loop waits for the decision and still applies the flag. Negative control:
+// without the wait the verdict below stays f1 on a card that belongs to another chip.
+func TestS89WaitsForTheIdentityDecision(t *testing.T) {
+	code := rstore.FactoryPending
+	r := &s89rec{}
+	d := deps(code, "", r)
+	d.verdict = func() (string, string) { return code, "" }
+	d.setVerdict = func(v rstore.Verdict) error {
+		r.reconv = append(r.reconv, v.Code+":"+v.Reason)
+		code = v.Code
+		return nil
+	}
+	gate := newIdentityGate()
+	d.identityFlag, d.identityWait = gate.flagged, gate.wait
+	finished := make(chan struct{})
+	go func() { runS89Loop(d, func(time.Duration) {}); close(finished) }()
+	select {
+	case <-finished:
+		t.Fatal("the loop ended before the helper decided")
+	case <-time.After(100 * time.Millisecond):
+	}
+	gate.flag()
+	gate.done()
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the loop did not end after the decision")
+	}
+	if strings.Join(r.reconv, ",") != "f1:,f5:identity" {
+		t.Fatalf("verdict changes %v, want f1 then f5 identity", r.reconv)
+	}
+	// decided without the flag (every file image, and a chip image that serves): the loop just ends
+	r2 := &s89rec{}
+	d2 := deps(rstore.Valid, "", r2)
+	g2 := newIdentityGate()
+	d2.identityFlag, d2.identityWait = g2.flagged, g2.wait
+	g2.done()
+	runS89Loop(d2, func(time.Duration) { t.Fatal("waited") })
+	if len(r2.reconv) != 0 || len(r2.started) != 1 {
+		t.Fatalf("%+v", r2)
 	}
 }

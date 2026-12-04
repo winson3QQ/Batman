@@ -135,3 +135,48 @@ func TestStableWriterNotProvd(t *testing.T) {
 		t.Fatal("written for a process that is not provd")
 	}
 }
+
+// #255 chip backend §3.4 (trace T34): a chip fault while serving removes provd-stable and it is not written again
+// this boot, whether the fault comes before or after the 60 s. Negative control: without the blocked flag the
+// second half finds the file written again.
+func TestStableDroppedOnChipFault(t *testing.T) {
+	pid := provdChild(t, svc(os.Getpid()))
+	old := stableAfter
+	stableAfter = 150 * time.Millisecond
+	t.Cleanup(func() { stableAfter = old })
+	path := filepath.Join(t.TempDir(), "provd-stable")
+	w := &stableWriter{path: path}
+	w.onPeer(pid, provdUID, make(chan struct{}))
+	time.Sleep(400 * time.Millisecond)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("control: not written without a fault: %v", err)
+	}
+	w.chipFault()
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("provd-stable still there after a chip fault")
+	}
+	w.done.Store(false) // even a writer that would write again
+	w.onPeer(pid, provdUID, make(chan struct{}))
+	time.Sleep(400 * time.Millisecond)
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("provd-stable written again in the boot of a chip fault")
+	}
+	// security review, finding 3: "this boot" outlives the process — a helper started again in the same boot (a new
+	// stableWriter on the same RUNDIR) does not write the file either
+	w3 := &stableWriter{path: path}
+	w3.onPeer(pid, provdUID, make(chan struct{}))
+	time.Sleep(400 * time.Millisecond)
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("provd-stable written by a restarted helper in the boot of a chip fault")
+	}
+	// a fault before the file was ever written: nothing to remove, and it is never written
+	path2 := filepath.Join(t.TempDir(), "provd-stable")
+	w2 := &stableWriter{path: path2}
+	w2.chipFault()
+	w2.chipFault()
+	w2.onPeer(pid, provdUID, make(chan struct{}))
+	time.Sleep(400 * time.Millisecond)
+	if _, err := os.Stat(path2); err == nil {
+		t.Fatal("provd-stable written after an earlier chip fault")
+	}
+}

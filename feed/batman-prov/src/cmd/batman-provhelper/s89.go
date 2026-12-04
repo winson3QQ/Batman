@@ -25,12 +25,31 @@ type s89Deps struct {
 	setVerdict   func(rstore.Verdict) error
 	guardians    func(code string) []string
 	start        func(name string) error
+	// identityFlag: the helper found that the card's node_id is not this chip's (an unclaimed card of a chip image,
+	// docs/design/255-chip-backend.md §3.3). identityWait blocks until the helper has decided and returns the flag.
+	// nil = no such thing (tests of the other rules).
+	identityFlag func() bool
+	identityWait func() bool
 	log          func(string, ...any)
 }
 
 // s89Step does one round; done = nothing more to do this boot.
 func s89Step(d s89Deps) bool {
 	code, _ := d.verdict()
+	if d.identityFlag != nil && d.identityFlag() {
+		// the one place the flag becomes a verdict: f1 (or still pending) -> f5 identity, then nothing more this
+		// boot, so no later round turns it back into f1. Any other verdict is left as it is.
+		if code != rstore.FactoryPending && code != converge.F1 {
+			return true
+		}
+		v := rstore.Verdict{Code: rstore.F5, Reason: rstore.ReasonIdentity}
+		if err := d.setVerdict(v); err != nil {
+			d.log("identity flag -> %s %s: verdict change failed: %v", v.Code, v.Reason, err)
+			return false
+		}
+		d.log("identity flag -> %s %s (the card's node_id is not this chip's)", v.Code, v.Reason)
+		return true
+	}
 	switch {
 	case code == rstore.FactoryPending:
 		dec := stage2.Decide(stage2.Inputs{Code: code, ResetPending: d.resetPending(), P6Mounted: d.p6Mounted(),
@@ -66,10 +85,16 @@ func s89Step(d s89Deps) bool {
 // s89Wait: one round a minute while stage 2 waits (p6 not mounted, reset finishing).
 const s89Wait = 60 * time.Second
 
-// runS89Loop runs rounds until one is done.
+// runS89Loop runs rounds until one is done. The helper may decide about the identity after that (reading the chip
+// takes up to a minute): the loop then waits for the decision and, when the flag is up, runs again to apply it.
 func runS89Loop(d s89Deps, sleep func(time.Duration)) {
 	for !s89Step(d) {
 		sleep(s89Wait)
+	}
+	if d.identityWait != nil && d.identityWait() {
+		for !s89Step(d) {
+			sleep(s89Wait)
+		}
 	}
 }
 
@@ -87,7 +112,7 @@ func settledCode(rundir string) func() string {
 	return func() string { c, _ := converge.ReadSettled(rundir, bootID()); return c }
 }
 
-func nodeS89(rundir string) s89Deps {
+func nodeS89(rundir string, gate *identityGate) s89Deps {
 	env := nodeS89Env(rundir)
 	exists := func(p string) func() bool { return func() bool { _, err := os.Lstat(p); return err == nil } }
 	return s89Deps{
@@ -105,8 +130,10 @@ func nodeS89(rundir string) s89Deps {
 				return exec.Command("/etc/init.d/"+n, "running").Run() == nil
 			})
 		},
-		start: func(n string) error { return exec.Command("/etc/init.d/"+n, "start").Run() },
-		log:   logf,
+		start:        func(n string) error { return exec.Command("/etc/init.d/"+n, "start").Run() },
+		identityFlag: gate.flagged,
+		identityWait: gate.wait,
+		log:          logf,
 	}
 }
 
@@ -158,6 +185,6 @@ func nodeServices(v rstore.Verdict, _ bool) {
 }
 
 // runS89 runs until the step is done; a round every 60 s (design §5.2).
-func runS89(rundir string) {
-	runS89Loop(nodeS89(rundir), time.Sleep)
+func runS89(rundir string, gate *identityGate) {
+	runS89Loop(nodeS89(rundir, gate), time.Sleep)
 }

@@ -15,6 +15,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -391,7 +392,9 @@ func (n *Node) sign(verb string, a cbor.Map) (cbor.Map, *Error) {
 
 // psks: {1: [psk_owner…], 2: psk_member, 3: psk_replay}. No adv_owner / adv_member (keys 4/5) in P2: B16 is #255, and
 // a compromised provd must not get them (254-p2-impl §1.3, §8).
-func (n *Node) psks(rec *provstore.Record) cbor.Map {
+// A chip that does not answer fails the whole request (EBusy): provd keeps the set it has and asks again, where a
+// set with a key left out would have replaced it (255-608b-impl.md §2.4).
+func (n *Node) psks(rec *provstore.Record) (cbor.Map, *Error) {
 	dev := n.KS.DeviceID()
 	owners := []any{}
 	for _, o := range rec.Owners {
@@ -399,17 +402,29 @@ func (n *Node) psks(rec *provstore.Record) cbor.Map {
 	}
 	var replay, member any
 	if len(rec.Owners) == 1 {
-		if z, err := n.KS.ECDH(rec.Owners[0].EncPub); err == nil {
+		z, err := n.KS.ECDH(rec.Owners[0].EncPub)
+		if errors.Is(err, keystore.ErrTransient) {
+			return nil, chipBusy(err)
+		}
+		if err == nil {
 			replay = proto.PskReplay(z, dev)
 		}
 	}
 	if rec.Net != nil {
-		if root := n.netRoot(rec); root != nil {
+		root, err := n.netRoot(rec)
+		if err != nil {
+			return nil, chipBusy(err)
+		}
+		if root != nil {
 			member = proto.PskMember(root, rec.Net.NetID, uint32(rec.Net.Version))
 		}
 	}
-	return cbor.M(1, owners, 2, member, 3, replay)
+	return cbor.M(1, owners, 2, member, 3, replay), nil
 }
+
+// chipBusy is the answer when the identity backend could not do its part right now (keystore.ErrTransient): the
+// request may be sent again; it says nothing about the request's data.
+func chipBusy(err error) *Error { return fail(EBusy, "identity backend: %v", err) }
 
 // ---- claim (§6.1) --------------------------------------------------------------------------------------------------
 
@@ -462,7 +477,11 @@ func (n *Node) claimCheck(rec *provstore.Record, a cbor.Map) (ownerPub, encPub [
 		return nil, nil, fail(EForbidden, "no nonce for this session")
 	}
 	// the node recomputes ClientChal from ITS nonce, ITS DAC and the owner_pub about to be stored (219 §5.4)
-	if !n.KS.CheckMac(proto.ClientChal(nn, h, n.KS.Cert(), ownerPub), resp) {
+	ok, kerr := n.KS.CheckMac(proto.ClientChal(nn, h, n.KS.Cert(), ownerPub), resp)
+	if kerr != nil {
+		return nil, nil, chipBusy(kerr)
+	}
+	if !ok {
 		return nil, nil, fail(EForbidden, "CheckMac")
 	}
 	if !proto.VerifyES256(ownerPub, append([]byte(proto.LabelOwnerEnc), encPub...), sigEnc) {
@@ -529,7 +548,16 @@ func (n *Node) replayCheck(rec *provstore.Record, a cbor.Map) (provstore.Owner, 
 	if _, e := n.verifyOwnerOp(h, typ, body, [][]byte{owner.Pub}); e != nil {
 		return failOnce(e.Code, e.Reason)
 	}
-	if nn == nil || !n.KS.CheckMac(proto.ClientChal(nn, h, n.KS.Cert(), owner.Pub), resp) {
+	if nn == nil {
+		return failOnce(EForbidden, "CheckMac")
+	}
+	ok, kerr := n.KS.CheckMac(proto.ClientChal(nn, h, n.KS.Cert(), owner.Pub), resp)
+	if kerr != nil {
+		// the backend could not tell (#255 chip backend §3.4): nothing passes, and it is not one of the ten wrong
+		// answers an hour — a chip that is unsteady for a moment must not lock the owner out
+		return provstore.Owner{}, chipBusy(kerr)
+	}
+	if !ok {
 		return failOnce(EForbidden, "CheckMac")
 	}
 	return owner, nil
@@ -672,33 +700,35 @@ func ownerAddArg(body cbor.Map) (pub, enc []byte, e *Error) {
 // ---- net.apply (§4.4) --------------------------------------------------------------------------------------------------
 
 // netRoot decrypts the stored net_secrets to read net_root (kept inside the helper).
-func (n *Node) netRoot(rec *provstore.Record) []byte {
-	pt := n.openStoredSecrets(rec.Net.Secrets) // stored: not re-verified (handover, 254-wireless-txn §2)
+// An error = the identity backend could not decrypt right now (keystore.ErrTransient); nil, nil = the data is not usable.
+func (n *Node) netRoot(rec *provstore.Record) ([]byte, error) {
+	pt, err := n.openStoredSecrets(rec.Net.Secrets) // stored: not re-verified (handover, 254-wireless-txn §2)
 	if pt == nil {
-		return nil
+		return nil, err
 	}
-	return secretField(pt, 2)
+	return secretField(pt, 2), nil
 }
 
 // openSecrets verifies this node's net_secrets and opens it only when it belongs to the net_config being applied: its
 // net_id / version (the same payload values decryptSecrets uses as the KDF context) must equal netID / version — else a
 // forwarder could pair a new net_config with an older (or another network's) secrets that a removed member knows
 // (254-net-update-members.md §2.2-5, F10).
-func (n *Node) openSecrets(raw []byte, admins [][]byte, netID []byte, version uint64) cbor.Map {
+// An error = the identity backend could not decrypt right now (keystore.ErrTransient); nil, nil = not acceptable.
+func (n *Node) openSecrets(raw []byte, admins [][]byte, netID []byte, version uint64) (cbor.Map, error) {
 	x, err := cbor.Decode(raw)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	s, err := cose.VerifySign1(x, cose.CTSecrets, proto.LabelSecrets, admins)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	nid, _ := s.Payload.Get(1)
 	ver, _ := s.Payload.Get(2)
 	nidB, ok1 := nid.([]byte)
 	verU, ok2 := ver.(uint64)
 	if !ok1 || !ok2 || verU != version || subtle.ConstantTimeCompare(nidB, netID) != 1 {
-		return nil
+		return nil, nil
 	}
 	return n.decryptSecrets(s)
 }
@@ -764,7 +794,10 @@ func (n *Node) parseNet(cfgItem, secItem any, signers [][]byte) (*parsedNet, *Er
 	p.channel = fmt.Sprint(chU)
 	p.cfgRaw, _ = cbor.Encode(cfgItem)
 	p.secRaw, _ = cbor.Encode(secItem)
-	pt := n.openSecrets(p.secRaw, signers, p.netID, p.version)
+	pt, kerr := n.openSecrets(p.secRaw, signers, p.netID, p.version)
+	if kerr != nil {
+		return nil, chipBusy(kerr)
+	}
 	if pt == nil {
 		return nil, fail(EBadObject, "net_secrets")
 	}

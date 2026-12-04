@@ -1,3 +1,5 @@
+//go:build !prov_se
+
 package main
 
 // SL-3 S7 D1 (pr3-plan.md "S7 inventory"; design v7 §3): a file node's identity lives in R /v2/identity/file/ and the

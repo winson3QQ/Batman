@@ -115,7 +115,7 @@ func (n *Node) dispatchR(verb string, a cbor.Map) (cbor.Map, *Error) {
 		if !n.psksRate.take(n.now()) {
 			return nil, fail(ERate, "psks.get: 1/s")
 		}
-		return n.psks(rec), nil
+		return n.psks(rec)
 	case "claim.verify":
 		return n.claimVerifyR(rec, a)
 	case "claim.replay":
