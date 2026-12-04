@@ -224,20 +224,19 @@ func TestIdleAfterEverySequence(t *testing.T) {
 	}
 }
 
-// DataAddr reaches the right slot, block and word: after the config lock (data zone still open) a write lands in
-// the fake's slot buffer at block*32 + word*4 and reads back the same.
+// DataAddr reaches the right slot, block and word: a write lands in the fake's slot buffer at block*32 + word*4.
+// The block write is done after the config lock with the data zone still open; the 4-byte write after the data lock,
+// because the chip refuses 4-byte data writes before it (chip 1, 2026-12-04).
 func TestDataAddr(t *testing.T) {
 	d, chip, _ := newDev(t)
 	chip.LockConfigForTest()
 	pat32 := bytes.Repeat([]byte{0xC3}, 32)
 	pat4 := []byte{1, 2, 3, 4}
-	err := d.Do(func(s *se608.Session) error {
-		if err := s.Write(se608.ZoneData, se608.DataAddr(9, 1, 0), pat32); err != nil {
-			return err
-		}
-		return s.Write(se608.ZoneData, se608.DataAddr(8, 2, 5), pat4)
-	})
-	if err != nil {
+	if err := d.Do(func(s *se608.Session) error { return s.Write(se608.ZoneData, se608.DataAddr(9, 1, 0), pat32) }); err != nil {
+		t.Fatal(err)
+	}
+	chip.Config[se608.LockDataByte] = 0x00
+	if err := d.Do(func(s *se608.Session) error { return s.Write(se608.ZoneData, se608.DataAddr(8, 2, 5), pat4) }); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(chip.Data[9][32:64], pat32) || !bytes.Equal(chip.Data[9][:32], make([]byte, 32)) {

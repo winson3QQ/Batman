@@ -704,17 +704,17 @@ func TestOTPReadOnlyIsReportedNotFatal(t *testing.T) {
 	w.forGood(exitOK, []string{"-otp-fill", "ff", "lock-data"}, "lock_data_result=locked")
 }
 
-// E6's "不通過時": a chip that refuses the 4-byte tail write of a secret slot (the reading of facts §2.1 that the
-// default fake does NOT model). fill-data must say which slots failed and exit non-zero, and the data lock prepared
-// for the full content is then refused by the chip.
-func TestSecretTailWriteRefusedIsReported(t *testing.T) {
+// E6 on chip 1 (2026-12-04): before the data lock the chip refused every 4-byte data write, so the first fill-data
+// (4-byte tails) failed on 11 slots. The fake now answers like that chip, and fill-data must fill every slot, tails
+// included, and leave content the CRC-checked data lock accepts.
+func TestFillDataFillsTheTailsBeforeTheDataLock(t *testing.T) {
 	w := newWalker(t)
 	w.configLocked()
-	w.r.chip.SecretTailReadOnly = true
-	out := w.run(exitFail, []string{"fill-data"}, "slot5=FAILED", "slot3=FAILED", "slot8=written_416_bytes", "slot6=written_36_bytes")
-	if field(t, out, "fill_data_failed_slots") == "0" {
-		t.Fatalf("fill-data reported no failed slot\n%s", out)
+	out := w.run(exitOK, []string{"fill-data"}, "slot5=written_36_bytes", "slot3=written_36_bytes", "slot9=written_72_bytes", "slot8=written_416_bytes")
+	if field(t, out, "fill_data_failed_slots") != "0" {
+		t.Fatalf("fill-data left slots unfilled\n%s", out)
 	}
+	w.forGood(exitOK, []string{"lock-data"}, "lock_data_result=locked")
 }
 
 // Which policy an invocation runs under is decided in one place, from the command table and the flags: read-only

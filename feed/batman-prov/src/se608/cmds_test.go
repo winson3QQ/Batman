@@ -24,6 +24,75 @@ func TestWireFormatsConfirmed(t *testing.T) {
 	}
 }
 
+// The consumer of the second mark: the product commands' formats were the vendor library's until E4, E6, E17 and
+// E10 ran on chip 1 (255-608b-config.md §8.4, §8.5).
+func TestCommandFormatsConfirmed(t *testing.T) {
+	if se608.ProvisionalCmds {
+		t.Fatal("se608.ProvisionalCmds is still set: E4, E6, E17 and E10 must run on a real chip first")
+	}
+}
+
+// What chip 1 answered before its data lock (2026-12-04): a 4-byte data write is refused, the short last block of a
+// slot takes a whole 32-byte block, a block past the slot's end is a parse error. WriteSlot must therefore fill a
+// slot, tail included, with block writes only.
+func TestDataWritesBeforeTheDataLock(t *testing.T) {
+	chip := fakechip.New()
+	d := se608.NewBurn(chip)
+	if _, err := d.WriteConfigImage(se608.Image(true, chip.Config[17])); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := d.ReadConfig()
+	if err := d.Do(func(s *se608.Session) error { return s.LockConfig(se608.ConfigCRC(cfg)) }); err != nil {
+		t.Fatal(err)
+	}
+	status := func(addr uint16, n int) byte {
+		t.Helper()
+		var code byte
+		err := d.Do(func(s *se608.Session) error {
+			err := s.Write(se608.ZoneData, addr, make([]byte, n))
+			var se *se608.StatusError
+			if errors.As(err, &se) {
+				code = se.Code
+				return nil
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code
+	}
+	for _, c := range []struct {
+		what string
+		addr uint16
+		n    int
+		want byte
+	}{
+		{"4 bytes at the tail of slot 6 (36 bytes, not secret)", se608.DataAddr(6, 1, 0), 4, 0x0F},
+		{"4 bytes at the start of slot 6", se608.DataAddr(6, 0, 0), 4, 0x0F},
+		{"a block at the tail of slot 6", se608.DataAddr(6, 1, 0), 32, 0x00},
+		{"a block at the tail of slot 9 (72 bytes)", se608.DataAddr(9, 2, 0), 32, 0x00},
+		{"a block past the end of slot 6", se608.DataAddr(6, 2, 0), 32, 0x03},
+	} {
+		if got := status(c.addr, c.n); got != c.want {
+			t.Errorf("%s: status 0x%02x, want 0x%02x", c.what, got, c.want)
+		}
+	}
+	// WriteSlot on a 36-byte and a 72-byte slot: every byte lands, nothing spills past the slot.
+	for _, slot := range []int{6, 9} {
+		content := make([]byte, se608.SlotSize[slot])
+		for i := range content {
+			content[i] = byte(0xC0 + i)
+		}
+		if err := d.WriteSlot(slot, content); err != nil {
+			t.Fatalf("WriteSlot(%d) before the data lock: %v", slot, err)
+		}
+		if !bytes.Equal(chip.Data[slot], content) || len(chip.Data[slot]) != se608.SlotSize[slot] {
+			t.Fatalf("slot %d holds % x", slot, chip.Data[slot])
+		}
+	}
+}
+
 func cmd(op, p1 byte, p2 uint16, n int) se608.Cmd {
 	return se608.Cmd{Op: op, P1: p1, P2: p2, Data: make([]byte, n), RespLen: 1}
 }

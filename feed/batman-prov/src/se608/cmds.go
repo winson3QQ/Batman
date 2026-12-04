@@ -7,13 +7,15 @@ import (
 
 // The commands the product needs beyond Info / Read / Write (impl §2.2). Formats: cryptoauthlib lib/calib at
 // d0b9a77 (calib_nonce.c, calib_genkey.c, calib_sign.c, calib_ecdh.c, calib_checkmac.c, calib_lock.c). None of
-// these has run on a real chip yet: E4, E6, E17, E8, E10 and E14 are where they first do (255-608b-config.md §8).
+// these had run on a real chip when they were written. They have now, on chip 1 (255-608b-config.md §8.4, §8.5):
+// Lock(config) in E4 (2026-11-27); Lock(data), CheckMac and the clear data writes in E6; pass-through Nonce,
+// GenKey (create and public), external Sign and Lock(slot) in E17; ECDH with clear output in E10 (2026-12-04).
 
-// ProvisionalCmds stays true until those experiments have run and their captures are back-filled here: the formats
-// of Lock, Nonce, GenKey, Sign, ECDH and CheckMac are the vendor library's, not yet a real chip's. It is separate
-// from Provisional (the wake / packet / polling formats, confirmed by E1-E3). PR 2 must not ship a chip image while
-// this is set: its CI gets the test that fails on it (impl §2.2; code review PR D2 B-m2).
-const ProvisionalCmds = true
+// ProvisionalCmds was true while the formats of Lock, Nonce, GenKey, Sign, ECDH and CheckMac were the vendor
+// library's and not yet a real chip's. It is separate from Provisional (the wake / packet / polling formats,
+// confirmed by E1-E3). Still open and not covered by this mark: E14, the same sign sequence timed on the chip
+// image (it needs PR 2).
+const ProvisionalCmds = false
 
 // The slots the design gives each role (255-608b-config.md §3).
 const (
@@ -189,8 +191,12 @@ type slotWrite struct {
 	b    []byte
 }
 
-// WriteSlot writes content (exactly SlotSize[slot] bytes) to a data slot in clear: 32-byte blocks, then 4-byte
-// words for the tail (a 36-byte slot is one block and one word, E6), a few writes per sequence.
+// WriteSlot writes content (exactly SlotSize[slot] bytes) to a data slot in clear, always as 32-byte blocks, a few
+// writes per sequence. A slot's short last block (4 bytes of a 36-byte slot, 8 of a 72-byte one) is sent as a whole
+// block padded with zeros. Measured on chip 1 (2026-12-04, 255-608b-config.md §8.5): until the data zone is locked
+// the chip refuses every 4-byte data write (0x0F) and takes the padded block; the CRC-checked data lock then
+// passed, so only the slot's own bytes count. After the data lock the product writes slot 8 only, which is whole
+// blocks; a padded last block after the lock has not been tried on a chip.
 func (d *Dev) WriteSlot(slot int, content []byte) error {
 	if err := slotOK(slot); err != nil {
 		return err
@@ -199,12 +205,10 @@ func (d *Dev) WriteSlot(slot int, content []byte) error {
 		return fmt.Errorf("se608: slot %d content is %d bytes, want %d", slot, len(content), SlotSize[slot])
 	}
 	var ws []slotWrite
-	off := 0
-	for ; off+32 <= len(content); off += 32 {
-		ws = append(ws, slotWrite{DataAddr(slot, off/32, 0), content[off : off+32]})
-	}
-	for ; off < len(content); off += 4 {
-		ws = append(ws, slotWrite{DataAddr(slot, off/32, off%32/4), content[off : off+4]})
+	for off := 0; off < len(content); off += 32 {
+		b := make([]byte, 32)
+		copy(b, content[off:])
+		ws = append(ws, slotWrite{DataAddr(slot, off/32, 0), b})
 	}
 	for i := 0; i < len(ws); i += wordsPerSeq {
 		chunk := ws[i:min(i+wordsPerSeq, len(ws))]
