@@ -108,26 +108,20 @@ fn main() {
 /// (the join request hex, a line naming the synthetic node and the SAS)
 fn make(invite_hex: &str, name: &str) -> (String, String) {
     let inv = invite::open_invite(&invite::qr_object(invite_hex, invite::QR_INVITE).expect("an invite (qr-object kind 1)")).expect("the invite verifies");
-    // the node: its DAC, its ECDH key, a node_cert (offline-verifiable: sig_static / sig_ecdh / sn)
+    // the node: its certificate, its ECDH key, a node_cert in the v2 file form (offline-verifiable: the dev rule,
+    // sig_ecdh, sn; #255 impl §3.1)
     let dac = key();
     let ecdh = key();
     let (dac_der, device_id, sn) = dev_dac(&dac);
     let mut s_node = [0u8; 32];
-    let mut boot_id = [0u8; 16];
     getrandom::fill(&mut s_node).expect("getrandom");
-    getrandom::fill(&mut boot_id).expect("getrandom");
-    let mut a = nodecert::LABEL_STATIC.to_vec();
-    a.extend(s_node);
-    a.extend(boot_id);
     let mut b = nodecert::LABEL_ECDH.to_vec();
     b.extend(pub65(&ecdh));
     let m = |pairs: Vec<(u64, Value)>| Value::Map(pairs.into_iter().map(|(k, v)| (Value::Uint(k), v)).collect());
     let node_cert = m(vec![
         (1, Value::Array(vec![Value::Bytes(dac_der)])),
         (2, Value::Bytes(s_node.to_vec())),
-        (3, Value::Bytes(boot_id.to_vec())),
         (4, Value::Bytes(pub65(&ecdh).to_vec())),
-        (5, Value::Bytes(raw(&dac, &a).to_vec())),
         (6, Value::Bytes(raw(&dac, &b).to_vec())),
         (7, Value::Bytes(sn.to_vec())),
     ]);
@@ -137,7 +131,7 @@ fn make(invite_hex: &str, name: &str) -> (String, String) {
     let owner = key();
     let enc = key();
     let sig_enc = raw(&owner, &sig::owner_enc_input(&pub65(&enc)));
-    let payload = invite::joinreq_payload(&inv.hash, node_cert, &pub65(&owner), &pub65(&enc), &sig_enc, name);
+    let payload = invite::joinreq_payload(&inv.hash, node_cert, &pub65(&owner), &pub65(&enc), &sig_enc, name, None);
     let joinreq = cose::sign1(cose::CT_JOINREQ, &payload, &raw(&owner, &cose::sign1_tbs(cose::CT_JOINREQ, cose::LABEL_JOINREQ, &payload)));
     let jr_hash = cose::object_hash(&joinreq).expect("hash");
     batman_proto::approve::open_joinreq(&joinreq).expect("the join request opens");

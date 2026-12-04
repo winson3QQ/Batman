@@ -21,8 +21,12 @@ CARGO=${CARGO:-cargo}
 read -r -a FIELD <<< "${FIELD_CARGO_ARGS:-}"
 # byte strings of dev-gated code (2026-11-14, host release build: field 0 / dev-trust >0 each):
 #   "[IMPORT] "  bridge api/member.rs — the remote-invite import texts, behind dev_gate()
-#   "dev:"       batman-proto nodecert.rs — the dev DAC subject prefix, compared only when DEV_TRUST
-MARKERS=("[IMPORT] " "dev:")
+# #255: "dev:" is no longer one of them — the file form's dev rule also runs on a PINNED certificate, in every build
+# (docs/design/255-proto-v2-trace.md D6). What a field build must not carry instead is the bench dev root's public key
+# (batman-proto nodecert.rs DEV_ROOT, compiled only with dev-trust): 65 raw bytes, looked for with HEXMARKERS.
+MARKERS=("[IMPORT] ")
+# the hex of every 65-byte key nodecert.rs can compile in as DEV_ROOT (the bench root and the test vectors' root)
+mapfile -t HEXMARKERS < <(grep -oE 'hex65\(b"[0-9a-f]{130}"\)' batman-proto/src/nodecert.rs | grep -oE '[0-9a-f]{130}')
 fail=0
 what=${1:-all}; [ $# -gt 0 ] && shift
 
@@ -43,12 +47,14 @@ tree(){
 	done
 }
 count(){ grep -c -a -F -- "$2" "$1"; } # <file> <marker> -> lines of the file holding the byte string
+hexcount(){ python3 -c 'import sys; print(open(sys.argv[1], "rb").read().count(bytes.fromhex(sys.argv[2])))' "$1" "$2"; } # <file> <hex>
 judge(){ # <name> <lib>: PASS only if the file is a non-empty library and holds none of the markers
 	local name=$1 lib=$2 m n bad=""
 	[ -s "$lib" ] || { echo "FAIL $name: no library at $lib"; fail=1; return; }
 	for m in "${MARKERS[@]}"; do n=$(count "$lib" "$m"); [ "$n" = 0 ] || bad="$bad \"$m\"=$n"; done
+	for m in "${HEXMARKERS[@]}"; do n=$(hexcount "$lib" "$m"); [ "$n" = 0 ] || bad="$bad dev-root-key:${m:0:8}=$n"; done
 	if [ -n "$bad" ]; then echo "FAIL $name: dev-only strings in $lib:$bad"; fail=1
-	else echo "PASS $name: none of ${#MARKERS[@]} dev-only strings in $lib ($(wc -c < "$lib") bytes)"; fi
+	else echo "PASS $name: none of ${#MARKERS[@]} dev-only strings and no dev root key (of ${#HEXMARKERS[@]}) in $lib ($(wc -c < "$lib") bytes)"; fi
 }
 build(){ # <target dir> [cargo args] -> path of the built library
 	local t=$1 out; shift
@@ -62,6 +68,10 @@ so(){
 	dev=$(build "$base/dev" --features dev-trust) || { echo "FAIL field .so strings: the dev-trust control did not build"; fail=1; return; }
 	[ -s "$dev" ] || { echo "FAIL field .so strings: no control library at $dev"; fail=1; return; }
 	for m in "${MARKERS[@]}"; do n=$(count "$dev" "$m"); [ "$n" -gt 0 ] || blind="$blind \"$m\""; done
+	# the dev-trust control is built without test-vectors: it holds the bench root (exactly one of the two keys)
+	[ "${#HEXMARKERS[@]}" = 2 ] || blind="$blind dev-root-keys-in-nodecert.rs=${#HEXMARKERS[@]}"
+	n=0; for m in "${HEXMARKERS[@]}"; do [ "$(hexcount "$dev" "$m")" -gt 0 ] && n=$((n + 1)); done
+	[ "$n" = 1 ] || blind="$blind dev-root-key-in-control=$n"
 	if [ -n "$blind" ]; then echo "FAIL field .so strings: the dev-trust control lacks$blind: the check is blind"; fail=1; return; fi
 	if [ $# -gt 0 ]; then
 		for field in "$@"; do judge "field .so strings ($field)" "$field"; done

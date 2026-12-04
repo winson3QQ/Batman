@@ -390,7 +390,7 @@ fn reason_of(e: &nodecert::Error) -> &'static str {
 }
 
 /// P22: every node_cert a verifier must refuse is refused, for the reason the vector names. A field build has no
-/// root: a chip-form one that passes the profile is Untrusted there before its signature or its sn is looked at.
+/// root: a chip-form one with the right key set and static is Untrusted there before its certificate is looked at.
 /// Negative controls (mutants, never committed): each check removed from nodecert.rs turns its class's vectors into
 /// passes (recorded in the PR).
 #[test]
@@ -411,7 +411,7 @@ fn v2_every_negative_is_refused_for_its_reason() {
         let chip_form = matches!(&m, cbor::Value::Map(e) if e.len() == 3);
         let got = nodecert::verify_pinned(&nc, &rs(&v), &der).expect_err(name);
         let got = reason_of(&got);
-        let field_untrusted = !nodecert::DEV_TRUST && chip_form && matches!(want, "root-signature" | "sn") && got == "untrusted";
+        let field_untrusted = !nodecert::DEV_TRUST && chip_form && matches!(want, "profile" | "root-signature" | "sn") && got == "untrusted";
         assert!(got == want || field_untrusted, "{name}: refused as {got}, the vector says {want}");
         assert!(nodecert::verify_offline(&nc).is_err() || want == "static", "{name}: accepted offline");
         seen.insert(want);
@@ -449,6 +449,7 @@ fn v2_pinned_refuses_another_certificate() {
 /// P29: the chip certificate must be the profile byte for byte. Each mutation keeps the structure readable, so only
 /// the template comparison (or the outer length) can refuse it. Negative control (mutant, never committed): chip_cert
 /// without the `chip_tbs(..) != raw.tbs` comparison -> the string-type and validity cases end as RootSignature.
+#[cfg(feature = "dev-trust")]
 #[test]
 fn v2_chip_cert_must_be_the_profile_byte_for_byte() {
     let v = vectors();
@@ -487,6 +488,7 @@ fn v2_chip_cert_must_be_the_profile_byte_for_byte() {
 }
 
 /// a chip-form node_cert around the certificate `der` (the vector's s_node and node id)
+#[cfg(feature = "dev-trust")]
 fn v2node_nc(v: &J, der: Vec<u8>) -> Vec<u8> {
     use cbor::Value as V;
     cbor::encode(&V::Map(vec![

@@ -1458,7 +1458,13 @@ impl OwnerSession {
     #[flutter_rust_bridge::frb(sync)]
     pub fn status_view(&self, has_net: bool, has_mnet: bool) -> StatusView {
         let join = if self.page_cut_once { statuspage::JoinButton::Leaving } else { statuspage::JoinButton::of(has_net, has_mnet) };
-        status_view_of(self.page_status.as_ref(), self.page_info.as_ref(), self.page_fresh, self.page_rate, join)
+        let mut v = status_view_of(self.page_status.as_ref(), self.page_info.as_ref(), self.page_fresh, self.page_rate, join);
+        // #255 impl §10 Q9: whether this node's identity keys are in a secure element, from the node_cert verified at
+        // this login (its form), shown with the node's other technical lines
+        if let Some(n) = &self.node {
+            v.tech.insert(0, chip_line(n.chip).to_string());
+        }
+        v
     }
 
     /// The team section of the status page (254-app-team-status v2.4 §6, `team_names`) from the last status-page
@@ -2446,7 +2452,7 @@ mod tests {
         r.read_message(&i.msg1().unwrap(), &mut buf).unwrap();
         let n = r.write_message(b"cert", &mut buf).unwrap();
         let (_, sess) = i.read_msg2(&buf[..n]).unwrap();
-        let node = Verified { device_id: "aabbccddeeff00112233".into(), dac_der: vec![], dac_pub: pub65(0x55), ecdh_pub: pub65(0x43), sn: [0; 9] };
+        let node = Verified { device_id: "aabbccddeeff00112233".into(), dac_der: vec![], dac_pub: pub65(0x55), ecdh_pub: pub65(0x43), claim_sn: [0; 9], proof_pub: [4; 65], chip: false };
         let s = OwnerSession {
             st: St::Conn { conn: Conn::new(sess, FL), asked: "", op: None },
             last4: "2233".into(),
@@ -2637,6 +2643,15 @@ mod tests {
 }
 
 /// The status page view (status page v8.1 §2-§3) of the last status read (None: never read -> row 2) and info read.
+/// The line of the status page's technical list that says whether the node has a secure element (#255 impl §10 Q9).
+pub(crate) fn chip_line(chip: bool) -> &'static str {
+    if chip {
+        "安全晶片 有"
+    } else {
+        "安全晶片 沒有"
+    }
+}
+
 pub(crate) fn status_view_of(st: Option<&Result<Value, u64>>, info: Option<&Value>, fresh: bool, rate: bool, join: statuspage::JoinButton) -> StatusView {
     let empty = Value::Map(vec![]);
     let a = match st {
@@ -3592,7 +3607,7 @@ mod rm_tests {
         ])
     }
     fn node() -> Verified {
-        Verified { device_id: "aabbccddeeff00112233".into(), dac_der: vec![], dac_pub: pub65(0x55), ecdh_pub: pub65(0x43), sn: [0; 9] }
+        Verified { device_id: "aabbccddeeff00112233".into(), dac_der: vec![], dac_pub: pub65(0x55), ecdh_pub: pub65(0x43), claim_sn: [0; 9], proof_pub: [4; 65], chip: false }
     }
 
     #[test]
@@ -4225,5 +4240,22 @@ mod settings_tests {
         let v = settings_view(&b);
         assert_eq!(v.ap_ssid, statuspage::shown(&long));
         assert!(!v.ap_ssid.contains('\u{202e}') && v.ap_ssid.chars().count() <= 64, "{:?}", v.ap_ssid);
+    }
+}
+
+#[cfg(test)]
+mod chip_line_tests {
+    use super::tests::logged_in;
+
+    /// #255 trace P38: the status page's technical list says whether the node logged in to has a secure element —
+    /// from the verified node_cert's form — and says nothing when no node_cert was verified.
+    #[test]
+    fn the_status_page_says_whether_the_node_has_a_chip() {
+        let (mut s, _) = logged_in();
+        assert_eq!(s.status_view(false, false).tech.first().map(String::as_str), Some("安全晶片 沒有"));
+        s.node.as_mut().unwrap().chip = true;
+        assert_eq!(s.status_view(false, false).tech.first().map(String::as_str), Some("安全晶片 有"));
+        s.node = None;
+        assert!(!s.status_view(false, false).tech.iter().any(|l| l.contains("安全晶片")));
     }
 }
