@@ -35,7 +35,7 @@
 | P5 | §2.6 | `info.cert` 回 `{1: cert, 2: sn, 3: backend}`，檔案 = `"file"`，晶片 = `"se"` | `node` `TestInfoCertBackend` | Go | 有 |
 | P6 | §2.6；§3.1 | 檔案樣式的 `node_cert` 剛好是欄位 1、2、4、6、7；provd 只要了一次 `sign.ecdh_proof`，沒有 `sign.static` | `provd` `TestBuildNodeCertFile` | Go | 有 |
 | P7 | §2.6；§3.1 | 晶片樣式剛好是欄位 1、2、7；provd 沒有向 helper 要任何簽章 | `provd` `TestBuildNodeCertChip` | Go | 有 |
-| P8 | §2.6；D12 | 不認得的 `backend`（或 helper 沒給）→ 不組 `node_cert`、不就緒，不猜樣式；`boot_id`／`sig_ecdh` 形狀不對、helper 在讀取中途重啟 → 不組 | `provd` `TestBuildNodeCertUnknownBackend`、`TestBuildNodeCertChecksWhatItRead` | Go | 有 |
+| P8 | §2.6；D12 | 不認得的 `backend`（或 helper 沒給）→ 不組 `node_cert`、不就緒，不猜樣式；`boot_id`／`sig_ecdh` 形狀不對、helper 在讀取中途重啟 → 不組 | `provd` `TestBuildNodeCertUnknownBackend`、`TestBuildNodeCertChecksWhatItRead`、`TestBuildNodeCertRereadsAfterAHelperRestart` | Go | 有 |
 | P9 | §2.6 `id/prove` | 匿名、候選、擁有者、會員、重新取得五種角色都可送；簽的是送出請求的那條連線的 `h` | `provd` `TestIDProveEveryRole`（假 helper）；`TestRealHelper*` 的 `proveReal`（真 helper，以憑證金鑰驗） | Go | 有 |
 | P10 | §2.6；D3 | 同一條連線第二次 → `E_FORBIDDEN`，helper 只被問一次；另一條連線有自己的一次 | `provd` `TestIDProveOncePerConnection` | Go | 有 |
 | P11 | D3 | helper 忙 → `E_BUSY`、超過額度 → `E_RATE`，之後同一條連線再送會成功；helper 端：後端暫時失敗 → `EBusy`，恢復後成功 | `provd` `TestIDProveHelperBusy`；`node` `TestSignSessionTransient` | Go | 有 |

@@ -371,3 +371,34 @@ func TestBuildNodeCertChecksWhatItRead(t *testing.T) {
 		s.Stop()
 	}
 }
+
+// The same finding, the case the test above cannot tell apart (there the poll loop also drops the node_cert): a
+// helper that restarted ONCE while its identity was being read. What was read in the first pass belongs to the old
+// helper life and is thrown away; the identity is read a second time before the server is ready.
+func TestBuildNodeCertRereadsAfterAHelperRestart(t *testing.T) {
+	f := newFakeHelper(t)
+	var n int
+	f.set(func(f *fakeHelper) {
+		f.handler = func(v string, a cbor.Map) (int, cbor.Map, bool) {
+			if v == "info.boot_id" {
+				n++
+				b := make([]byte, 16)
+				if n > 1 {
+					b[0] = 1 // the first read saw the old life; every later one the new
+				}
+				return 0, cbor.M(1, b), true
+			}
+			return 0, nil, false
+		}
+	})
+	s, err := NewServer(Config{HelperPath: f.path, Log: newLogCap(t).logf, Board: "bcm2711", FW: "1.5.14-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go s.Run()
+	defer s.Stop()
+	waitFor(t, "ready after the second read", s.Ready)
+	if c := f.count("info.cert"); c < 2 {
+		t.Fatalf("info.cert read %d time(s): the identity read across a helper restart was kept", c)
+	}
+}
