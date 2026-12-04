@@ -807,6 +807,7 @@ cmd_arm() {
 		grep -qx "$bc" "$2" || die_c 15 "boot config of slot $T ($bc) is not one this release allows — a card reflash is needed"
 	fi
 	tboot_close
+	arm_mesh_record "$T" || warn "ota-armed.mesh not written (p6?) — the trial will require mesh neighbours"
 	arm_tryboot
 }
 
@@ -990,6 +991,22 @@ tryother_clear() {   # $1 why
 	otalog_k SLOT TRYOTHER-CLEARED why="$1"
 }
 
+# §4.6 (owner 2026-12-04): the node's mesh state when a trial is armed, for autocommit in that trial — the record
+# platform-ab.sh _ab_arm_mesh writes for a root sysupgrade, now also for the app update path (cmd_arm) and tryboot-other:
+# /opt/batdata/state/ota-armed.mesh "<boot_id 8> <slot> <joined|radio>". joined = joinwatch recorded a join this boot
+# ($RUNDIR/joinwatch.lastjoined), else radio: a node that was alone when the update was armed cannot show a working mesh
+# in its trial either, so the trial must only bring its radio up. rc 1 (nothing written) without p6.
+arm_mesh_record() {
+	_af=/opt/batdata/state/ota-armed.mesh
+	grep -q ' /opt/batdata ' /proc/mounts || return 1
+	_am=radio; [ -s "$RUNDIR/joinwatch.lastjoined" ] && _am=joined
+	_al="$(cut -c1-8 /proc/sys/kernel/random/boot_id) $1 $_am"
+	if ( umask 077; echo "$_al" > "$_af.tmp" && mv "$_af.tmp" "$_af" && sync ) 2>/dev/null && [ "$(cat "$_af" 2>/dev/null)" = "$_al" ]; then
+		st ARM-MESH slot="$1" mode="$_am"; return 0
+	fi
+	rm -f "$_af.tmp" 2>/dev/null; return 1
+}
+
 # rule 1: a rollback / try-other target must be at or above this image's floor (fail-closed)
 floor_gate_target() {
 	_rf=$(oneline "$ROMFLOOR") || die "this image has no readable version floor ($ROMFLOOR) — refusing to make slot $1 the default"
@@ -1036,9 +1053,7 @@ cmd_tryboot_other() {
 	vcmp "$SI_V" "$_rv" || die "slot $T runs $SI_V, older than this $_rv or not ordered with it — not trying"
 	power_ok tryother || die "supply not good enough right now — not trying slot $T"
 	grep -q ' /opt/batdata ' /proc/mounts || die "p6 not mounted (the trial could not be committed) — not trying"
-	_f=/opt/batdata/state/ota-armed.mesh; _l="$(cut -c1-8 /proc/sys/kernel/random/boot_id) $T radio"
-	( umask 077; echo "$_l" > "$_f.tmp" && mv "$_f.tmp" "$_f" && sync ) 2>/dev/null && [ "$(cat "$_f" 2>/dev/null)" = "$_l" ] \
-		|| { rm -f "$_f.tmp" 2>/dev/null; die "cannot write $_f — not trying"; }
+	arm_mesh_record "$T" || die "cannot write /opt/batdata/state/ota-armed.mesh — not trying"
 	rm -f /opt/batdata/state/autocommit-skip-once   # a real trial is always gated (precheck's rule)
 	st TRYOTHER-BEGIN from="$A" to="$T" verdict="$_v" this="$_rv" other="$SI_V" floor="$_rf"
 	arm_tryboot

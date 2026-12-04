@@ -210,6 +210,7 @@ jobs:
           F=feed/batman-provision/files
           if [ -f $F/usr/lib/batman/gate.sh ]; then
             bash tests/sl7/autocommit-sl7-255.sh $F/usr/bin/batman-autocommit   # SL-7: committed boot -> boot-tidy / tryboot-other
+            bash tests/sl7/arm-mesh-255.sh $F                                  # SL-7 §4.6: the arm record and the #255 neighbour rule
             bash tests/sl7/min-version-build-255.sh .                          # SL-7: the floor checks of the payload build and CI
             bash tests/prov-p2/gate-255.sh
             bash tests/prov-p2/firstload-gate-255.sh

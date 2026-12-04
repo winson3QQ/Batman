@@ -33,6 +33,10 @@
 | B2 | CI：下限檔存在、X.Y.Z、不低於 main 上的值；main 上還沒有 = 第一次加入 | 同上 B2 的 7 例 | FAIL（沒有腳本） |
 | G1 | OTA 閘門表：f1、factory-pending、各種 f5、空白、格式不對 → 拒絕 | `node/sl7_test.go` `TestSL7OTAGateVerdictRows` | PASS（既有行為，之前沒有測試）；突變對照：把判定條件改成也放行 f1 → FAIL |
 | G2 | OTA 閘門表其餘各列 | 既有測試：`tests/sl3/ota-gate-255.sh`、`TestS6OTAGate`、`tests/prov-p1/*`（設計 §4.3 逐列標了測試名） | 既有 |
+| M1 | §4.6：`arm_mesh_record` 寫 joined / radio；p6 沒掛不寫 | `tests/sl7/arm-mesh-255.sh` M1 的 3 例 | FAIL（沒有函式） |
+| M2 | `cmd_arm` 在設旗標前呼叫；`tryboot-other` 用同一個函式 | 同上 M2 的 2 例；`slot-floor-255.sh` T1 | FAIL |
+| M3 | #255、沒有 prov-state、有標記：radio（上一次開機、這一槽）→ 不要求鄰居；joined / 沒有 / 別次 / 別槽 / 格式錯 → 要求；沒有標記 → 不要求 | 同上 M3 的 7 例 | 6 例 FAIL；沒有標記 1 例 PASS（既有） |
+| M4 | 舊映像（沒有 batconverge）沒有 prov-state → 只看標記（不變） | 同上 M4；`tests/wbox/test-derive-misc.sh`（v1.6 成員分支的突變對照 8/8） | PASS（既有） |
 | R | 拿掉 `rollback_lock_gate` 與它的測試、CI 行 | CI 全綠；`slot-floor-255.sh` F1 取代 | — |
 
 ## 2. 真機（兩台 bench；harness PR 先進）
@@ -47,7 +51,8 @@
 | D6 | 擁有者 OTA 推一顆低於下限、簽章有效的映像 → 拒絕，理由 6 | S7-D6 | 未做 |
 | D7 | 每日驗證既有的 OTA、autocommit、SL 單元在最終映像上重跑 | S7-D7 | 未做 |
 | D8 | `rollback` 到讀不懂現有 R 的槽 → 判定失敗 → 自動開回原槽並認定（取代基準 §14 的 `r-format-max`） | S7-D8 | 未做 |
-| D9 | 成員節點、沒有鄰居時的換槽試用仍被認定（radio 模式）；對照：不寫 `ota-armed.mesh` → 退回；靜默中 → 不被認定、退回、上鎖 | S7-D9 | 未做 |
+| D9 | 成員節點、沒有鄰居時的換槽試用仍被認定 | S7-D9（§4.6 修正後重做） | 第一次 ✗：#255 上 autocommit 不讀 radio 模式（§4.6 的發現）|
+| D10 | §4.6：曾經入網的節點單獨時 App 更新 → 認定；對照：設旗標時連著 mesh（joined）→ 單獨試用要退回 | S7-D10 | 修正前重現 ✅（02 退回，571 s）；修正後未做 |
 
 ## 3. 這一版不測
 

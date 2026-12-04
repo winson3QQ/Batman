@@ -483,6 +483,22 @@ if [ -n "$pr" ]; then
 		*) : ;;   # legacy / claimed with a live key / unknown: today's rule
 	esac
 fi
+if [ -z "$pr" ] && [ "$NEED_MESH" = 1 ] && { [ -e /rom/etc/init.d/batconverge ] || [ -e /etc/init.d/batconverge ]; }; then
+	# #255 SL-7 §4.6 (owner 2026-12-04): a #255 helper writes no prov-state, so the member rule above was never reached and
+	# every node that had been in a mesh needed neighbours in a trial — an update armed while it was alone was reverted.
+	# #255 SL-7 §4.6: the member rule below as a function, for a #255 image (its helper writes no prov-state). ota-armed.mesh
+	# (the arm record) is adopted only when it names the arm boot (the second-to-last boot-reasons line) and this slot.
+	# radio = the node was not in the mesh when the trial was armed -> the radio must come up, no neighbours; anything else
+	# -> neighbours required (fail-closed). Sets NEED_MESH and RADIO_REQ.
+	armed_mode_rule(){
+		RADIO_REQ=1
+		a=$(cat "$ST/ota-armed.mesh" 2>/dev/null); ab=$(tail -n 2 /opt/batdata/log/boot-reasons.log 2>/dev/null | head -n 1 | sed -n 's/.* boot_id=\([0-9a-f]*\).*/\1/p')
+		if [ "$(echo "$a" | wc -w)" = 3 ] && [ "$(echo "$a" | cut -d' ' -f1)" = "$ab" ] && [ "$(echo "$a" | cut -d' ' -f2)" = "$SLOT" ] && [ "$(echo "$a" | cut -d' ' -f3)" = radio ]; then
+			NEED_MESH=0; log "$1: armed in radio-only mode (not joined when armed) — the radio must come up, no neighbours required"
+		else NEED_MESH=1; [ -n "$a" ] || log "$1: no usable ota-armed.mesh — neighbours required (fail-closed)"; fi
+	}
+	armed_mode_rule "#255 (no prov-state)"
+fi
 log "mesh join required: $NEED_MESH (prov=${PROV_V:-none} mesh_expect=${PROV_ME:--} radio_required=$RADIO_REQ)"
 otalog_k AC START slot=$SLOT is_trial_rc=$rc revert=$REVERT unknown=$UNKNOWN deadline=$DEADLINE need_mesh=$NEED_MESH dt_tryboot="$(dt_tryboot && echo 1 || echo 0)"
 

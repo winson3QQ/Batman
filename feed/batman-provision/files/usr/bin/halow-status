@@ -192,7 +192,14 @@ fi
 # did not help (the marker on p1), this slot reached by such a try, the other slot disabled below the version floor.
 # From the marker and the flight recorder only: halow-status takes no slot lock and mounts nothing.
 sl7s=""
-[ -f /boot/BATMAN-TRYOTHER ] && sl7s="the other slot was tried once because this slot could not use its state ($(head -c 120 /boot/BATMAN-TRYOTHER | tr -d '\r\n')) and did not help — no second try until this slot is healthy"
+# the marker on p1 during the try's own trial boot (DT tryboot = 1) means "being tried now", not "did not help"
+if [ -f /boot/BATMAN-TRYOTHER ]; then
+	if [ "$(hexdump -v -e '1/1 "%02x"' /proc/device-tree/chosen/bootloader/tryboot 2>/dev/null)" = 00000001 ]; then
+		sl7s="trying this slot once because the other could not use its state ($(head -c 120 /boot/BATMAN-TRYOTHER | tr -d '\r\n')) — committed if healthy, else back to the other slot"
+	else
+		sl7s="the other slot was tried once because this slot could not use its state ($(head -c 120 /boot/BATMAN-TRYOTHER | tr -d '\r\n')) and did not help — no second try until this slot is healthy"
+	fi
+fi
 sl7l=$(grep -E " SLOT (ARM|TRYOTHER|BELOW-FLOOR-DISABLED) " /opt/batdata/log/ota-trace.log 2>/dev/null | tail -n 1)
 sl7a=$(sed -n 's/.*batman_slot=\([AB]\).*/\1/p' /proc/cmdline)
 case "$sl7l" in
