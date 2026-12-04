@@ -58,7 +58,7 @@ fn ecdh_pub(b: u8) -> [u8; 65] {
     pub_of(&key(b))
 }
 fn joining_node() -> Verified {
-    Verified { device_id: "aabbccddeeff00112233".into(), dac_der: vec![], dac_pub: pub_of(&key(0x77)), ecdh_pub: ecdh_pub(0x42), sn: [0; 9] }
+    Verified { device_id: "aabbccddeeff00112233".into(), dac_der: vec![], dac_pub: pub_of(&key(0x77)), ecdh_pub: ecdh_pub(0x42), claim_sn: [0; 9], proof_pub: [4; 65], chip: false }
 }
 fn member(dac: u8, ecdh: u8, name: &str, state: MemberState) -> Member {
     Member {

@@ -5,6 +5,8 @@
 use batman_proto::{cbor, frame};
 use serde_json::Value as J;
 use std::path::PathBuf;
+#[path = "support/v2node.rs"]
+mod v2node;
 
 fn vectors() -> J {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/vectors/219-protocol/vectors.json");
@@ -24,7 +26,7 @@ const COVERAGE: &[(&str, &str)] = &[
     ("status_public", "tested"),
     ("legacy", "tested"),
     ("keys", "tested"),
-    ("node_cert", "tested"),
+    ("node_cert", "tested (v1_node_cert_is_refused: the 7-key form is no longer accepted, #255)"),
     ("identity_file", "tested"),
     ("hkdf", "tested"),
     ("psk_replay", "tested"),
@@ -45,7 +47,7 @@ const COVERAGE: &[(&str, &str)] = &[
     ("network_update", "tested (network_update_body_*: updflow::body rebuilds body_v2 byte for byte from its three objects; the app's cose verifies them as version 2 after cose.net_config; cose::decrypt opens v2's secrets to sae_v2 / net_root_v2; stale_body_v2's version-1 secrets are refused by the app's pre-send filter MNet::secrets_for and do not open as version 2)"),
     ("sas", "tested (tests/member.rs M1)"),
     ("adv_id", "tested"),
-    ("v2", "pending: #255 node_cert v2 and id/prove (nodecert.rs and the three handshake flows change in the protocol-switch round; until then the app refuses both v2 forms)"),
+    ("v2", "tested (v2_*: both forms, every negative for its reason, id/prove, the first transport message, the claim serial; the chip join request in tests/member.rs; the flows against v2 fake nodes in tests/claimflow.rs, loginflow.rs, replayflow.rs)"),
 ];
 
 #[test]
@@ -312,121 +314,311 @@ fn rs(v: &J) -> [u8; 32] {
     h(&v["keys"]["s_node_pub"]).try_into().unwrap()
 }
 
-/// node_cert with field `k` replaced (re-encoded deterministically)
-fn with_field(v: &J, k: u64, val: cbor::Value) -> Vec<u8> {
-    let mut m = cbor::decode(&h(&v["node_cert"]["cbor"])).unwrap();
-    if let cbor::Value::Map(entries) = &mut m {
-        for (key, value) in entries.iter_mut() {
-            if *key == cbor::Value::Uint(k) {
-                *value = val.clone();
-            }
-        }
-    }
-    cbor::encode(&m)
+// ---- node_cert v2 (#255 impl §3; docs/design/255-proto-v2-trace.md P20-P29) ------------------------------------------
+
+/// the v2 form `tag` ("file" / "chip"): its node_cert and the certificate inside
+fn v2nc(v: &J, tag: &str) -> (Vec<u8>, Vec<u8>) {
+    (h(&v["v2"][tag]["node_cert"]), h(&v["v2"][tag]["cert_der"]))
 }
 
-fn flip(mut b: Vec<u8>, i: usize) -> Vec<u8> {
-    b[i] ^= 1;
-    b
-}
-
+/// The test fixtures' keys and builders reproduce the vectors (a wrong constant in support/v2node.rs fails here).
 #[test]
-fn node_cert_pinned_and_mutations() {
+fn v2_fixture_keys_match_the_vectors() {
+    let v = vectors();
+    assert_eq!(v2node::pub_of(v2node::DEV_NODE_PRIV), h(&v["v2"]["file"]["dac_pub"]));
+    assert_eq!(v2node::pub_of(v2node::DEV_NODE_PRIV), h(&v["identity_file"]["dac_pub"]));
+    assert_eq!(v2node::pub_of(v2node::CHIP_SLOT0_PRIV), h(&v["v2"]["chip"]["slot0_pub"]));
+    assert_eq!(v2node::pub_of(v2node::CHIP_SLOT1_PRIV), h(&v["v2"]["chip"]["slot1_pub"]));
+    assert_eq!(v2node::file_node_cert(&v, rs(&v).to_vec()), h(&v["v2"]["file"]["node_cert"]));
+    assert_eq!(v2node::chip_node_cert(&v, rs(&v).to_vec()), h(&v["v2"]["chip"]["node_cert"]));
+    assert_eq!(v["v2"]["file"]["device_id"], v["identity_file"]["device_id"]);
+}
+
+/// P20: the file form. Pinned, so it verifies in both builds.
+#[test]
+fn v2_file_form_verifies() {
+    let v = vectors();
+    let (nc, der) = v2nc(&v, "file");
+    let got = nodecert::verify_pinned(&nc, &rs(&v), &der).expect("the file form verifies against its pinned certificate");
+    assert_eq!(got.device_id, v["v2"]["file"]["device_id"].as_str().unwrap());
+    assert_eq!(got.dac_der, der);
+    assert_eq!(got.dac_pub.to_vec(), h(&v["v2"]["file"]["dac_pub"]));
+    assert_eq!(got.ecdh_pub.to_vec(), h(&v["v2"]["file"]["ecdh_pub"]));
+    assert_eq!(got.claim_sn.to_vec(), h(&v["v2"]["file"]["claim"]["claim_sn"]));
+    assert_eq!(nodecert::hex_lower(&got.claim_sn), got.device_id, "file form: the claim serial is the node id");
+    assert_eq!(got.proof_pub.to_vec(), h(&v["v2"]["file"]["id_prove"]["proof_pub"]));
+    assert_eq!(got.proof_pub, got.dac_pub, "file form: the certificate key proves");
+    assert!(!got.chip);
+}
+
+/// P21: the chip form (a dev build has the root). The claim serial is the CHIP's, the proof key is slot 0, the ECDH
+/// key slot 2, the identity key slot 1.
+#[cfg(feature = "dev-trust")]
+#[test]
+fn v2_chip_form_verifies() {
+    let v = vectors();
+    let c = &v["v2"]["chip"];
+    let (nc, der) = v2nc(&v, "chip");
+    assert!(der.len() <= 416);
+    let got = nodecert::verify_pinned(&nc, &rs(&v), &der).expect("the chip form verifies against its pinned certificate");
+    assert_eq!(got.device_id, c["device_id"].as_str().unwrap());
+    assert_eq!(got.dac_pub.to_vec(), h(&c["slot1_pub"]));
+    assert_eq!(got.ecdh_pub.to_vec(), h(&c["slot2_pub"]));
+    assert_eq!(got.ecdh_pub.to_vec(), h(&c["ecdh_pub"]));
+    assert_eq!(got.proof_pub.to_vec(), h(&c["slot0_pub"]));
+    assert_eq!(got.claim_sn.to_vec(), h(&c["chip_sn"]));
+    assert_ne!(nodecert::hex_lower(&got.claim_sn), got.device_id, "chip form: the chip serial is not the node id");
+    assert!(got.chip);
+    let fc = nodecert::verify_first_contact(&nc, &rs(&v), &got.device_id).expect("first contact accepts the dev root's certificate");
+    assert_eq!(fc, got);
+    assert_eq!(nodecert::verify_offline(&nc), Ok(got));
+}
+
+/// which class of refusal an error is (the vectors' `reason`)
+fn reason_of(e: &nodecert::Error) -> &'static str {
+    use nodecert::Error as E;
+    match e {
+        E::Malformed(_) => "fields",
+        E::StaticMismatch => "static",
+        E::SigEcdh => "sig-ecdh",
+        E::SnMismatch | E::DevRule("CN is not dev:<device_id>") | E::DevRule("device_id is not SHA-256(DAC pub)[:9]") => "sn",
+        E::DevRule(_) | E::RootSignature => "root-signature",
+        E::Profile(_) => "profile",
+        E::Untrusted => "untrusted",
+        E::DeviceIdMismatch | E::NotPinned | E::Proof(_) => "other",
+    }
+}
+
+/// P22: every node_cert a verifier must refuse is refused, for the reason the vector names. A field build has no
+/// root: a chip-form one that passes the profile is Untrusted there before its signature or its sn is looked at.
+/// Negative controls (mutants, never committed): each check removed from nodecert.rs turns its class's vectors into
+/// passes (recorded in the PR).
+#[test]
+fn v2_every_negative_is_refused_for_its_reason() {
+    let v = vectors();
+    let neg = v["v2"]["negative"].as_array().unwrap();
+    assert!(neg.len() >= 22, "only {} negative vectors", neg.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for n in neg {
+        let (name, want) = (n["name"].as_str().unwrap(), n["reason"].as_str().unwrap());
+        let nc = h(&n["node_cert"]);
+        let m = cbor::decode(&nc).unwrap();
+        // pinned to the very certificate it carries: NotPinned can never be the reason
+        let der = match m.get(1) {
+            Some(cbor::Value::Array(a)) if !a.is_empty() => a[0].as_bytes().unwrap_or_default().to_vec(),
+            _ => vec![],
+        };
+        let chip_form = matches!(&m, cbor::Value::Map(e) if e.len() == 3);
+        let got = nodecert::verify_pinned(&nc, &rs(&v), &der).expect_err(name);
+        let got = reason_of(&got);
+        let field_untrusted = !nodecert::DEV_TRUST && chip_form && matches!(want, "root-signature" | "sn") && got == "untrusted";
+        assert!(got == want || field_untrusted, "{name}: refused as {got}, the vector says {want}");
+        assert!(nodecert::verify_offline(&nc).is_err() || want == "static", "{name}: accepted offline");
+        seen.insert(want);
+    }
+    assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["fields", "profile", "root-signature", "sig-ecdh", "sn", "static"]);
+}
+
+/// P23 (trace D7): the 7-key v1 node_cert is refused.
+#[test]
+fn v1_node_cert_is_refused() {
     let v = vectors();
     let cert = h(&v["node_cert"]["cbor"]);
     let dac = h(&v["keys"]["dac_cert_der"]);
-    let got = nodecert::verify_pinned(&cert, &rs(&v), &dac).expect("vector node_cert verifies against its pinned DAC");
-    assert_eq!(got.device_id, DEVICE_ID);
-    assert_eq!(got.ecdh_pub.to_vec(), h(&v["keys"]["node_ecdh_pub"]));
-    assert_eq!(got.dac_pub.to_vec(), h(&v["keys"]["dac_pub"]));
-    // one negative per check
-    let mut other_rs = rs(&v);
-    other_rs[0] ^= 1;
-    assert_eq!(nodecert::verify_pinned(&cert, &other_rs, &dac).err(), Some(nodecert::Error::StaticMismatch));
-    let sig_static = h(&v["node_cert"]["sig_static"]);
-    let c = with_field(&v, 5, cbor::Value::Bytes(flip(sig_static, 10)));
-    assert_eq!(nodecert::verify_pinned(&c, &rs(&v), &dac).err(), Some(nodecert::Error::SigStatic));
-    let c = with_field(&v, 3, cbor::Value::Bytes(vec![0u8; 16])); // another boot_id: sig_static no longer covers it
-    assert_eq!(nodecert::verify_pinned(&c, &rs(&v), &dac).err(), Some(nodecert::Error::SigStatic));
-    let sig_ecdh = h(&v["node_cert"]["sig_ecdh"]);
-    let c = with_field(&v, 6, cbor::Value::Bytes(flip(sig_ecdh, 10)));
-    assert_eq!(nodecert::verify_pinned(&c, &rs(&v), &dac).err(), Some(nodecert::Error::SigEcdh));
-    let c = with_field(&v, 4, cbor::Value::Bytes(h(&v["keys"]["owner_enc_pub"]))); // a substituted ECDH key
-    assert_eq!(nodecert::verify_pinned(&c, &rs(&v), &dac).err(), Some(nodecert::Error::SigEcdh));
-    let c = with_field(&v, 7, cbor::Value::Bytes(flip(hex::decode(DEVICE_ID).unwrap(), 8)));
-    assert_eq!(nodecert::verify_pinned(&c, &rs(&v), &dac).err(), Some(nodecert::Error::SnMismatch));
-    // not the pinned DAC (e.g. the root certificate pinned instead)
-    assert_eq!(
-        nodecert::verify_pinned(&cert, &rs(&v), &h(&v["keys"]["root_ca_cert_der"])).err(),
-        Some(nodecert::Error::NotPinned)
-    );
+    assert!(matches!(nodecert::verify_pinned(&cert, &rs(&v), &dac), Err(nodecert::Error::Malformed(_))));
+    assert!(matches!(nodecert::verify_first_contact(&cert, &rs(&v), DEVICE_ID), Err(nodecert::Error::Malformed(_))));
+    assert!(matches!(nodecert::verify_offline(&cert), Err(nodecert::Error::Malformed(_))));
+}
+
+/// P26: a valid node_cert that is not the pinned one.
+#[test]
+fn v2_pinned_refuses_another_certificate() {
+    let v = vectors();
+    let (file, file_der) = v2nc(&v, "file");
+    let (chip, chip_der) = v2nc(&v, "chip");
+    assert_eq!(nodecert::verify_pinned(&file, &rs(&v), &chip_der).err(), Some(nodecert::Error::NotPinned));
+    assert_eq!(nodecert::verify_pinned(&file, &rs(&v), &h(&v["identity_file"]["forged_dev_cert_der"])).err(), Some(nodecert::Error::NotPinned));
+    if nodecert::DEV_TRUST {
+        assert_eq!(nodecert::verify_pinned(&chip, &rs(&v), &file_der).err(), Some(nodecert::Error::NotPinned));
+    } else {
+        // trace D6: no root in a field build -> a chip certificate is Untrusted even when pinned
+        assert_eq!(nodecert::verify_pinned(&chip, &rs(&v), &chip_der).err(), Some(nodecert::Error::Untrusted));
+    }
+}
+
+/// P29: the chip certificate must be the profile byte for byte. Each mutation keeps the structure readable, so only
+/// the template comparison (or the outer length) can refuse it. Negative control (mutant, never committed): chip_cert
+/// without the `chip_tbs(..) != raw.tbs` comparison -> the string-type and validity cases end as RootSignature.
+#[test]
+fn v2_chip_cert_must_be_the_profile_byte_for_byte() {
+    let v = vectors();
+    let (_, der) = v2nc(&v, "chip");
+    let nc_with = |d: Vec<u8>| v2node_nc(&v, d);
+    let profile = |d: Vec<u8>, what: &str| {
+        let e = nodecert::verify_pinned(&nc_with(d.clone()), &rs(&v), &d).expect_err(what);
+        assert!(matches!(e, nodecert::Error::Profile(_)), "{what}: {e:?}");
+    };
+    // a byte after the certificate
+    let mut d = der.clone();
+    d.push(0);
+    profile(d, "trailing byte");
+    // the issuer CN as UTF8String instead of PrintableString (offset 46: tag of the issuer's CN value)
+    assert_eq!(der[46], 0x13);
+    let mut d = der.clone();
+    d[46] = 0x0c;
+    profile(d, "issuer CN as UTF8String");
+    // notAfter one second earlier: ...235958Z (the last digit before 'Z' of the GeneralizedTime at offset 66)
+    assert_eq!(&der[68..83], b"99991231235959Z");
+    let mut d = der.clone();
+    d[81] = b'8';
+    profile(d, "another notAfter");
+    // the subject CN names another id (one hex digit changed)
+    assert_eq!(&der[96..99], b"se:");
+    let mut d = der.clone();
+    d[99] = if d[99] == b'0' { b'1' } else { b'0' };
+    profile(d, "subject CN of another id");
+    // version 2 instead of 3
+    assert_eq!(&der[8..13], &[0xa0, 0x03, 0x02, 0x01, 0x02]);
+    let mut d = der.clone();
+    d[12] = 1;
+    profile(d, "not version 3");
+    // 417 bytes: longer than the chip's slot
+    profile(vec![0x30; 417], "longer than slot 8");
+}
+
+/// a chip-form node_cert around the certificate `der` (the vector's s_node and node id)
+fn v2node_nc(v: &J, der: Vec<u8>) -> Vec<u8> {
+    use cbor::Value as V;
+    cbor::encode(&V::Map(vec![
+        (V::Uint(1), V::Array(vec![V::Bytes(der)])),
+        (V::Uint(2), V::Bytes(rs(v).to_vec())),
+        (V::Uint(7), V::Bytes(hex::decode(v["v2"]["chip"]["device_id"].as_str().unwrap()).unwrap())),
+    ]))
+}
+
+/// id/prove at the verifier (P32-P35): the vector signature verifies over the vector connection's h under the key the
+/// certificate gives; the high-s form, a signature of another connection, the other form's signature, a short one and
+/// an answer with another shape are refused. Negative controls: verify_proof without the low-s check accepts
+/// `negative_high_s`; with proof_pub = dac_pub for the chip form it refuses the chip vector.
+#[test]
+fn v2_id_prove_vectors() {
+    use batman_proto::envelope::Outcome;
+    use cbor::Value as V;
+    let v = vectors();
+    let forms: &[&str] = if nodecert::DEV_TRUST { &["file", "chip"] } else { &["file"] };
+    for tag in forms {
+        let f = &v["v2"][*tag];
+        let (nc, der) = v2nc(&v, tag);
+        let ver = nodecert::verify_pinned(&nc, &rs(&v), &der).unwrap();
+        let hh: [u8; 32] = h(&f["handshake_hash"]).try_into().unwrap();
+        let p = &f["id_prove"];
+        let mut input = nodecert::LABEL_SESSION.to_vec();
+        input.extend(hh);
+        assert_eq!(input, h(&p["sig_input"]), "{tag}: the signed bytes");
+        assert_eq!(v["v2"]["label_session"].as_str().unwrap().as_bytes(), nodecert::LABEL_SESSION);
+        assert_eq!(nodecert::verify_proof(&ver, &hh, &h(&p["sig"])), Ok(()), "{tag}");
+        let body = cbor::decode(&h(&p["response_body"])).unwrap();
+        assert_eq!(nodecert::check_proof_answer(&ver, &hh, &Outcome::Ok(body.clone())), Ok(()), "{tag}");
+        let bad = |sig: Vec<u8>, what: &str| assert!(matches!(nodecert::verify_proof(&ver, &hh, &sig), Err(nodecert::Error::Proof(_))), "{tag}: {what}");
+        bad(h(&p["negative_high_s"]), "high-s");
+        bad(h(&p["negative_other_connection"]), "another connection's signature");
+        bad(h(&p["sig"])[..63].to_vec(), "63 bytes");
+        bad(vec![0; 64], "zeros");
+        let other = if *tag == "file" { "chip" } else { "file" };
+        bad(h(&v["v2"][other]["id_prove"]["sig"]), "the other form's signature");
+        let mut other_h = hh;
+        other_h[31] ^= 1;
+        assert!(nodecert::verify_proof(&ver, &other_h, &h(&p["sig"])).is_err(), "{tag}: another h");
+        // the answer's shape
+        let sig = V::Bytes(h(&p["sig"]));
+        for (b, what) in [
+            (V::Map(vec![(V::Uint(1), sig.clone()), (V::Uint(2), V::Uint(0))]), "an extra key"),
+            (V::Map(vec![(V::Uint(2), sig.clone())]), "another key"),
+            (V::Map(vec![]), "empty"),
+        ] {
+            assert!(matches!(nodecert::check_proof_answer(&ver, &hh, &Outcome::Ok(b)), Err(nodecert::Error::Proof(_))), "{tag}: {what}");
+        }
+        let refused = Outcome::Err { code: 3, detail: V::Map(vec![]) };
+        assert!(matches!(nodecert::check_proof_answer(&ver, &hh, &refused), Err(nodecert::Error::Proof(_))), "{tag}: refused");
+    }
+}
+
+/// P30: after msg2 the first transport message is the id/prove request, byte for byte (the Noise ephemeral is fixed
+/// in tests), and it is request 1 of the connection — what all three flows send first (their own tests show the node
+/// receives id/prove before anything else).
+#[test]
+fn v2_first_transport_message_is_id_prove() {
+    use batman_proto::conn::Conn;
+    let v = vectors();
+    let e = eph(&v);
+    for tag in ["file", "chip"] {
+        let f = &v["v2"][tag];
+        let id = f["device_id"].as_str().unwrap();
+        let mut i = noise::Initiator::with_fixed_ephemeral_for_vectors(noise::Mode::Nx, Some(id), None, &e).unwrap();
+        assert_eq!(i.msg1().unwrap(), h(&f["msg1"]), "{tag}: msg1");
+        let msg2 = h(&f["msg2"]);
+        assert_eq!(msg2.len() as u64, f["msg2_len"].as_u64().unwrap());
+        assert_eq!(msg2.len() as u64, v["v2"]["fake_msg2_len"][tag].as_u64().unwrap(), "{tag}: the fake msg2 has this length");
+        let (payload, s) = i.read_msg2(&msg2).unwrap();
+        assert_eq!(payload, h(&f["node_cert"]), "{tag}: msg2's payload is the node_cert");
+        assert_eq!(s.rs, rs(&v));
+        let mut c = Conn::new(s, 4096);
+        assert_eq!(c.h().to_vec(), h(&f["handshake_hash"]), "{tag}: h");
+        assert_eq!(sig::request(1, nodecert::PROVE, cbor::Value::Map(vec![])), h(&f["id_prove"]["request"]), "{tag}: the request");
+        let (n, frames) = c.request(nodecert::PROVE, cbor::Value::Map(vec![])).unwrap();
+        assert_eq!(n, 1, "{tag}: the connection's first request");
+        let mut rx = frame::Reassembler::new(4096, 8192);
+        let mut msg = None;
+        for fr in &frames {
+            msg = rx.push(fr).unwrap().or(msg);
+        }
+        assert_eq!(msg.unwrap(), h(&f["id_prove"]["first_transport_message"]), "{tag}: the first transport message");
+    }
+}
+
+/// P36 / P37: the claim response is over `claim_sn` — the node id for a file node, the CHIP's serial for a chip node
+/// (the node id there gives another response, which a chip refuses).
+#[test]
+fn v2_claim_response_uses_the_claim_serial() {
+    let v = vectors();
+    let k: [u8; 32] = h(&v["keys"]["claim_secret"]).try_into().unwrap();
+    let owner: [u8; 65] = h(&v["keys"]["owner_sign_pub"]).try_into().unwrap();
+    let forms: &[&str] = if nodecert::DEV_TRUST { &["file", "chip"] } else { &["file"] };
+    for tag in forms {
+        let f = &v["v2"][*tag];
+        let (nc, der) = v2nc(&v, tag);
+        let ver = nodecert::verify_pinned(&nc, &rs(&v), &der).unwrap();
+        let nonce: [u8; 32] = h(&f["claim"]["nonce"]).try_into().unwrap();
+        let hh: [u8; 32] = h(&f["handshake_hash"]).try_into().unwrap();
+        assert_eq!(claim::response(&k, &nonce, &hh, &ver.dac_der, &owner, &ver.claim_sn).to_vec(), h(&f["claim"]["response"]), "{tag}");
+        if *tag == "chip" {
+            let id: [u8; 9] = hex::decode(&ver.device_id).unwrap().try_into().unwrap();
+            let over_id = claim::response(&k, &nonce, &hh, &ver.dac_der, &owner, &id).to_vec();
+            assert_eq!(over_id, h(&f["claim"]["negative_response_over_node_id"]));
+            assert_ne!(over_id, h(&f["claim"]["response"]));
+        }
+    }
 }
 
 /// first contact (claim path): a node_cert whose s_node is not the handshake's remote static is refused with
-/// StaticMismatch in both builds, for the production vector DAC and for a dev DAC — the static check comes before the
-/// device_id and trust checks. Negative control (mutant, never committed): verify_first_contact calling
-/// `common(node_cert, None)` -> Untrusted (field build) / Ok (dev build) instead.
+/// StaticMismatch in both builds and for both forms — the static check comes before the form's, the device_id and the
+/// trust checks. Negative control (mutant, never committed): verify_first_contact calling `common(node_cert, None)`
+/// -> Untrusted (field build) / Ok (dev build) instead.
 #[test]
 fn node_cert_first_contact_other_static_is_refused() {
     let v = vectors();
     let mut other_rs = rs(&v);
     other_rs[0] ^= 1;
-    let cert = h(&v["node_cert"]["cbor"]);
-    assert_eq!(nodecert::verify_first_contact(&cert, &other_rs, DEVICE_ID).err(), Some(nodecert::Error::StaticMismatch));
-    let id = v["identity_file"]["device_id"].as_str().unwrap();
-    assert_eq!(
-        nodecert::verify_first_contact(&dev_node_cert(&v), &other_rs, id).err(),
-        Some(nodecert::Error::StaticMismatch)
-    );
+    for tag in ["file", "chip"] {
+        let id = v["v2"][tag]["device_id"].as_str().unwrap();
+        assert_eq!(nodecert::verify_first_contact(&v2nc(&v, tag).0, &other_rs, id).err(), Some(nodecert::Error::StaticMismatch), "{tag}");
+    }
 }
 
-#[test]
-fn node_cert_first_contact_production_dac_is_untrusted_today() {
-    // the vector DAC is root-signed (not dev:): no production root exists in the app yet -> both policies refuse it
-    let v = vectors();
-    let cert = h(&v["node_cert"]["cbor"]);
-    assert_eq!(nodecert::verify_first_contact(&cert, &rs(&v), DEVICE_ID).err(), Some(nodecert::Error::Untrusted));
-    assert_eq!(
-        nodecert::verify_first_contact(&cert, &rs(&v), "0123a5f0c3e1b74def").err(),
-        Some(nodecert::Error::DeviceIdMismatch)
-    );
-}
-
-/// gen.py: dev_key = p256("dev-node"), d = int(seed) mod (n - 1) + 1 (computed with plain integer arithmetic; the test
-/// checks it reproduces identity_file.dac_pub, so a wrong constant fails here, not silently)
-const DEV_NODE_PRIV: &str = "1018ee07c7a494aa6b01e3afc3da234d5f664656dddcbd5f1022c0686f571769";
-
-fn dev_signing_key(v: &J) -> p256::ecdsa::SigningKey {
-    let sk = p256::ecdsa::SigningKey::from_slice(&hex::decode(DEV_NODE_PRIV).unwrap()).unwrap();
-    let pub65 = sk.verifying_key().to_sec1_point(false).as_bytes().to_vec(); // ecdsa 0.17: uncompressed SEC1
-    assert_eq!(pub65, h(&v["identity_file"]["dac_pub"]), "the dev fixture key does not match identity_file.dac_pub");
-    sk
-}
-
-/// a node_cert signed by the dev DAC (the shape a P2 bench node sends: file keystore, self-signed dev: DAC)
+/// a node_cert as a bench node without a chip sends it (v2 file form: self-signed dev: certificate)
+#[cfg(feature = "dev-trust")]
 fn dev_node_cert(v: &J) -> Vec<u8> {
-    use p256::ecdsa::signature::Signer;
-    let sk = dev_signing_key(v);
-    let s_node = rs(v);
-    let boot_id = vec![7u8; 16];
-    let ecdh_pub = h(&v["keys"]["node_ecdh_pub"]);
-    let mut m = nodecert::LABEL_STATIC.to_vec();
-    m.extend(s_node);
-    m.extend(&boot_id);
-    let sig_static: p256::ecdsa::Signature = sk.sign(&m);
-    let mut m = nodecert::LABEL_ECDH.to_vec();
-    m.extend(&ecdh_pub);
-    let sig_ecdh: p256::ecdsa::Signature = sk.sign(&m);
-    use cbor::Value as V;
-    cbor::encode(&V::Map(vec![
-        (V::Uint(1), V::Array(vec![V::Bytes(h(&v["identity_file"]["dev_cert_der"]))])),
-        (V::Uint(2), V::Bytes(s_node.to_vec())),
-        (V::Uint(3), V::Bytes(boot_id)),
-        (V::Uint(4), V::Bytes(ecdh_pub)),
-        (V::Uint(5), V::Bytes(sig_static.to_bytes().to_vec())),
-        (V::Uint(6), V::Bytes(sig_ecdh.to_bytes().to_vec())),
-        (V::Uint(7), V::Bytes(h(&v["identity_file"]["sn"]))),
-    ]))
+    v2node::file_node_cert(v, rs(v).to_vec())
 }
 
 #[test]
@@ -450,7 +642,8 @@ fn identity_file_dev_rule() {
     assert!(matches!(nodecert::dev_rule(&forged, &pub65, id), Err(nodecert::Error::DevRule(_))));
 }
 
-/// dev build (`--features dev-trust`): the dev TOFU rule accepts a P2 bench node, refuses the forged chain and the wrong QR
+/// dev build (`--features dev-trust`): first contact accepts a bench node of either form, refuses the forged
+/// certificate and the wrong QR
 #[cfg(feature = "dev-trust")]
 #[test]
 fn first_contact_dev_build_accepts_dev_tofu() {
@@ -460,25 +653,33 @@ fn first_contact_dev_build_accepts_dev_tofu() {
     let cert = dev_node_cert(&v);
     let ok = nodecert::verify_first_contact(&cert, &rs(&v), id).expect("dev TOFU accepts");
     assert_eq!(ok.device_id, id);
-    // the forged certificate in the chain (same id, stranger's key): the node's signatures do not verify under it
+    assert_eq!(nodecert::verify_offline(&cert), Ok(ok));
+    // the forged certificate in the chain (same name, stranger's key): its key does not hash to the id
     let mut m = cbor::decode(&cert).unwrap();
     if let cbor::Value::Map(entries) = &mut m {
         entries[0].1 = cbor::Value::Array(vec![cbor::Value::Bytes(h(&v["identity_file"]["forged_dev_cert_der"]))]);
     }
     let forged = cbor::encode(&m);
-    assert_eq!(nodecert::verify_first_contact(&forged, &rs(&v), id).err(), Some(nodecert::Error::SigStatic));
-    // the wrong QR
+    assert!(matches!(nodecert::verify_first_contact(&forged, &rs(&v), id), Err(nodecert::Error::DevRule(_))));
+    // the wrong QR, for both forms
     assert_eq!(nodecert::verify_first_contact(&cert, &rs(&v), DEVICE_ID).err(), Some(nodecert::Error::DeviceIdMismatch));
+    let chip = h(&v["v2"]["chip"]["node_cert"]);
+    assert_eq!(nodecert::verify_first_contact(&chip, &rs(&v), id).err(), Some(nodecert::Error::DeviceIdMismatch));
 }
 
-/// field build (default features): every dev certificate is refused — the build cannot be told otherwise
+/// field build (default features): both forms are refused on first contact and offline — the build cannot be told
+/// otherwise (P24)
 #[cfg(not(feature = "dev-trust"))]
 #[test]
 fn first_contact_field_build_refuses_dev_certificates() {
     assert!(!nodecert::DEV_TRUST);
     let v = vectors();
-    let id = v["identity_file"]["device_id"].as_str().unwrap();
-    assert_eq!(nodecert::verify_first_contact(&dev_node_cert(&v), &rs(&v), id).err(), Some(nodecert::Error::Untrusted));
+    for tag in ["file", "chip"] {
+        let id = v["v2"][tag]["device_id"].as_str().unwrap();
+        let nc = h(&v["v2"][tag]["node_cert"]);
+        assert_eq!(nodecert::verify_first_contact(&nc, &rs(&v), id).err(), Some(nodecert::Error::Untrusted), "{tag}");
+        assert_eq!(nodecert::verify_offline(&nc).err(), Some(nodecert::Error::Untrusted), "{tag}");
+    }
 }
 
 // ---- claim / signature inputs: built byte-exact; the vectors' signatures verify under the vector public keys over the

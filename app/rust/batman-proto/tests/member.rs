@@ -19,6 +19,8 @@ use p256::ecdsa::signature::Signer;
 use serde_json::Value as J;
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
+#[path = "support/v2node.rs"]
+mod v2node;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 // gen.py: d = (int(SHA-256('batman-test-vector/'+name)) mod (n-1)) + 1
@@ -30,7 +32,6 @@ const EPH_MEMBER_PRIV: &str = "7613b01040f9bc83987ecce315bc080dda564781404eb3905
 const IV_MSECRETS: &str = "475ade4db7302bbee204a896";
 const INVITE_ID: &str = "ff38234b74011dcae0fe5cfb4b6cf8bc";
 // the dev node of tests/loginflow.rs (identity_file's self-signed dev: DAC)
-const DEV_NODE_PRIV: &str = "1018ee07c7a494aa6b01e3afc3da234d5f664656dddcbd5f1022c0686f571769";
 
 fn vectors() -> J {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/vectors/219-protocol/vectors.json");
@@ -75,26 +76,9 @@ fn sign1(k: &p256::ecdsa::SigningKey, ctype: &str, payload: &[u8]) -> Vec<u8> {
     cose::sign1(ctype, payload, &raw(k, &cose::sign1_tbs(ctype, label, payload)))
 }
 
-/// the dev node: identity_file's dev: DAC, the vectors' node ECDH key
+/// the dev node: identity_file's dev: certificate, the vectors' node ECDH key (v2 file form)
 fn dev_node_cert(v: &J) -> Vec<u8> {
-    let k = sk(DEV_NODE_PRIV);
-    let s_node = h(&v["keys"]["s_node_pub"]);
-    let boot_id = vec![7u8; 16];
-    let ecdh_pub = h(&v["keys"]["node_ecdh_pub"]);
-    let mut a = nodecert::LABEL_STATIC.to_vec();
-    a.extend(&s_node);
-    a.extend(&boot_id);
-    let mut b = nodecert::LABEL_ECDH.to_vec();
-    b.extend(&ecdh_pub);
-    cbor::encode(&m(vec![
-        (1, V::Array(vec![V::Bytes(h(&v["identity_file"]["dev_cert_der"]))])),
-        (2, V::Bytes(s_node)),
-        (3, V::Bytes(boot_id)),
-        (4, V::Bytes(ecdh_pub)),
-        (5, V::Bytes(raw(&k, &a).to_vec())),
-        (6, V::Bytes(raw(&k, &b).to_vec())),
-        (7, V::Bytes(h(&v["identity_file"]["sn"]))),
-    ]))
+    v2node::file_node_cert(v, h(&v["keys"]["s_node_pub"]))
 }
 fn dev_verified(v: &J) -> Verified {
     nodecert::verify_offline(&dev_node_cert(v)).expect("the dev node_cert passes offline in a dev-trust build")
@@ -366,10 +350,10 @@ fn m1_objects_rebuilt_from_the_vector_inputs() {
 }
 
 #[test]
-fn m1_vector_join_request_has_a_test_root_dac_untrusted_offline() {
+fn m1_vector_join_request_carries_a_v1_node_cert_and_is_refused() {
     let v = vectors();
     let r = approve::open_joinreq(&h(&v["cose"]["join_request"]));
-    assert_eq!(r, Err(Error::NodeCert(nodecert::Error::Untrusted)));
+    assert!(matches!(r, Err(Error::NodeCert(nodecert::Error::Malformed(_)))), "{r:?}");
 }
 
 // ---- M2 verify_sign1 / object_hash ------------------------------------------------------------------------------
@@ -487,6 +471,21 @@ fn m3_open_invite_refusals() {
 
 // ---- M4 request_joinreq / verify_offline -------------------------------------------------------------------------
 
+/// #255 trace P27 / P28: a join request of a CHIP node (vector v2.join_request_chip). Its node_cert has no key 4: the
+/// ECDH key the secrets go to is the slot 2 key out of the verified certificate, and the claim serial is the chip's.
+/// On main (before the switch) open_joinreq refuses it: verify_offline wants keys 1-7.
+#[test]
+fn v2_join_request_of_a_chip_node_opens_with_the_certificate_keys() {
+    let v = vectors();
+    let j = &v["v2"]["join_request_chip"];
+    let jr = approve::open_joinreq(&h(&j["object"])).expect("the chip node's join request opens");
+    assert!(jr.node.chip);
+    assert_eq!(jr.node.device_id, j["device_id"].as_str().unwrap());
+    assert_eq!(jr.node.ecdh_pub.to_vec(), h(&j["ecdh_pub"]));
+    assert_eq!(jr.node.claim_sn.to_vec(), h(&j["claim_sn"]));
+    assert_eq!(jr.node.dac_pub.to_vec(), h(&v["v2"]["chip"]["slot1_pub"]), "the secrets' target is the hash of the slot 1 key");
+}
+
 #[test]
 fn m4_request_reruns_open_invite_first() {
     let v = vectors();
@@ -554,8 +553,8 @@ fn m4_another_invite_or_unreadable_pend_overwrites_at_the_read_generation() {
 #[test]
 fn m4_verify_offline_trust_gate() {
     let v = vectors();
-    // the vectors' node_cert: a test-root DAC, not dev: -> Untrusted (no production root yet)
-    assert_eq!(nodecert::verify_offline(&h(&v["node_cert"]["cbor"])), Err(nodecert::Error::Untrusted));
+    // the vectors' v1 node_cert (7 keys): no longer a form (#255)
+    assert!(matches!(nodecert::verify_offline(&h(&v["node_cert"]["cbor"])), Err(nodecert::Error::Malformed(_))));
     // the dev node_cert: accepted only by a dev-trust build
     let r = nodecert::verify_offline(&dev_node_cert(&v));
     if nodecert::DEV_TRUST {

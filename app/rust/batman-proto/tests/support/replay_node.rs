@@ -28,13 +28,17 @@
 #![allow(dead_code)]
 
 use batman_proto::cbor::{self, Value as V};
-use batman_proto::{claim, frame, kdf, nodecert, noise, sig};
+use batman_proto::{claim, frame, kdf, noise, sig};
 use p256::elliptic_curve::sec1::ToSec1Point;
 use serde_json::Value as J;
 use std::path::PathBuf;
+#[path = "v2node.rs"]
+pub mod v2node;
+pub use v2node::Prove;
 
 pub const FL: usize = 244;
-pub const DEV_NODE_PRIV: &str = "1018ee07c7a494aa6b01e3afc3da234d5f664656dddcbd5f1022c0686f571769";
+/// gen.py p256("chip-slot2"): the chip node's ECDH key (psk_replay's node side)
+pub const CHIP_SLOT2_PRIV: &str = "7f361a6d0de19bb2de5bab1ee63e77c4c4841d61c74f0586143c9a31ba8cf86b";
 pub const NODE_ECDH_PRIV: &str = "5fc9a2c8dc0c10edeec4d50654765f2d4aee146880e072d036f584e55bbf3764";
 pub const OWNER_SIGN_PRIV: [u8; 32] = [0x11; 32];
 pub const OWNER_ENC_PRIV: [u8; 32] = [0x22; 32];
@@ -77,28 +81,26 @@ pub fn dev_node_cert(v: &J) -> Vec<u8> {
     node_cert_with_static(v, h(&v["keys"]["s_node_pub"]))
 }
 
-/// a node_cert whose s_node (key 2, signed by sig_static) is [s_node]: another static than the handshake's = review B-m4 case
+/// a node_cert whose s_node (key 2) is [s_node]: another static than the handshake's = review B-m4 case
 pub fn node_cert_with_static(v: &J, s_node: Vec<u8>) -> Vec<u8> {
-    use p256::ecdsa::signature::Signer;
-    let sk = p256::ecdsa::SigningKey::from_slice(&hex::decode(DEV_NODE_PRIV).unwrap()).unwrap();
-    let boot_id = vec![7u8; 16];
-    let ecdh_pub = h(&v["keys"]["node_ecdh_pub"]);
-    let mut msg = nodecert::LABEL_STATIC.to_vec();
-    msg.extend(&s_node);
-    msg.extend(&boot_id);
-    let sig_static: p256::ecdsa::Signature = sk.sign(&msg);
-    let mut msg = nodecert::LABEL_ECDH.to_vec();
-    msg.extend(&ecdh_pub);
-    let sig_ecdh: p256::ecdsa::Signature = sk.sign(&msg);
-    cbor::encode(&m(vec![
-        (1, V::Array(vec![V::Bytes(h(&v["identity_file"]["dev_cert_der"]))])),
-        (2, V::Bytes(s_node)),
-        (3, V::Bytes(boot_id)),
-        (4, V::Bytes(ecdh_pub)),
-        (5, V::Bytes(sig_static.to_bytes().to_vec())),
-        (6, V::Bytes(sig_ecdh.to_bytes().to_vec())),
-        (7, V::Bytes(h(&v["identity_file"]["sn"]))),
-    ]))
+    v2node::file_node_cert(v, s_node)
+}
+
+pub fn chip_device_id(v: &J) -> String {
+    v["v2"]["chip"]["device_id"].as_str().unwrap().to_string()
+}
+
+/// The pending a claim of the CHIP node left: its certificate, the slot 2 key
+pub fn pending_chip(v: &J) -> batman_proto::claimflow::Pending {
+    batman_proto::claimflow::Pending {
+        device_id: chip_device_id(v),
+        k: h(&v["keys"]["claim_secret"]).try_into().unwrap(),
+        node_cert: v2node::chip_node_cert(v, h(&v["keys"]["s_node_pub"])),
+        dac_der: h(&v["v2"]["chip"]["cert_der"]),
+        ecdh_pub: h(&v["v2"]["chip"]["ecdh_pub"]).try_into().unwrap(),
+        owner_pub: owner_sign_pub(),
+        owner_enc_pub: owner_enc_pub(),
+    }
 }
 
 /// The pending record fields a claim of this node left (claimflow::Pending's order)
@@ -142,6 +144,8 @@ struct Sess {
     begin_owner: Vec<u8>,
     helper_nonce: Option<[u8; 32]>,
     refusals: u32,
+    /// id/prove was answered on this connection (once per connection, #255 impl §2.6)
+    proved: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -178,6 +182,10 @@ pub struct FakeNode {
     pub defer_helper: bool,
     /// the node_cert names another static key than the one in the handshake (sig_static valid over it)
     pub cert_wrong_static: bool,
+    /// a chip node: the chip-form node_cert, the slot 2 ECDH key, CheckMac over the chip's own serial
+    pub chip: bool,
+    /// how id/prove is answered
+    pub prove: Prove,
     /// seconds, driven by the test
     pub now: u64,
     pub password: String,
@@ -192,6 +200,27 @@ pub struct FakeNode {
 }
 
 impl FakeNode {
+    /// A CHIP node claimed by OWNER_SIGN / OWNER_ENC.
+    pub fn claimed_chip(v: J) -> FakeNode {
+        let mut n = FakeNode::claimed(v);
+        n.chip = true;
+        n.prove = Prove::Chip;
+        n
+    }
+    pub fn id(&self) -> String {
+        if self.chip { chip_device_id(&self.v) } else { device_id(&self.v) }
+    }
+    fn cert_der(&self) -> Vec<u8> {
+        if self.chip { h(&self.v["v2"]["chip"]["cert_der"]) } else { h(&self.v["identity_file"]["dev_cert_der"]) }
+    }
+    /// what the node's CheckMac uses as the serial: the file helper its sn, the chip its own serial
+    fn claim_sn(&self) -> [u8; 9] {
+        if self.chip { h(&self.v["v2"]["chip"]["chip_sn"]) } else { h(&self.v["identity_file"]["sn"]) }.try_into().unwrap()
+    }
+    fn node_cert(&self, s_node: Vec<u8>) -> Vec<u8> {
+        if self.chip { v2node::chip_node_cert(&self.v, s_node) } else { v2node::file_node_cert(&self.v, s_node) }
+    }
+
     /// A node claimed by OWNER_SIGN / OWNER_ENC with password "pw-0".
     pub fn claimed(v: J) -> FakeNode {
         FakeNode {
@@ -206,6 +235,8 @@ impl FakeNode {
             set_password: SetPassword::Ok,
             defer_helper: false,
             cert_wrong_static: false,
+            chip: false,
+            prove: Prove::File,
             now: 0,
             password: "pw-0".into(),
             generation: 0,
@@ -248,6 +279,7 @@ impl FakeNode {
             begin_owner: vec![],
             helper_nonce: None,
             refusals: 0,
+            proved: false,
         }));
         self.sessions.len() - 1
     }
@@ -298,13 +330,13 @@ impl FakeNode {
     }
 
     fn psk_replay(&self) -> [u8; 32] {
-        let z = ecdh_x(&hex::decode(NODE_ECDH_PRIV).unwrap(), &owner_enc_pub());
-        kdf::psk_replay(&z, &device_id(&self.v))
+        let z = ecdh_x(&hex::decode(if self.chip { CHIP_SLOT2_PRIV } else { NODE_ECDH_PRIV }).unwrap(), &owner_enc_pub());
+        kdf::psk_replay(&z, &self.id())
     }
 
     /// The length the real node's msg2 has (N2): e 32 + s 32+16 + node_cert + 16
     pub fn msg2_len(&self) -> usize {
-        32 + 48 + dev_node_cert(&self.v).len() + 16
+        32 + 48 + self.node_cert(vec![0; 32]).len() + 16
     }
 
     /// frames from the phone on connection `c` -> the node's answer
@@ -345,13 +377,13 @@ impl FakeNode {
             return Reply::Closed;
         }
         self.hs_times.push(now);
-        let cert = if self.cert_wrong_static { node_cert_with_static(&self.v, vec![9; 32]) } else { dev_node_cert(&self.v) };
+        let cert = self.node_cert(if self.cert_wrong_static { vec![9; 32] } else { h(&self.v["keys"]["s_node_pub"]) });
         let mut buf = vec![0u8; 65535];
         let (hs, role) = if self.presents_unclaimed() {
             if msg1.len() != 32 {
                 return self.fake_msg2(c);
             }
-            let did = device_id(&self.v);
+            let did = self.id();
             let hs = snow::Builder::new("Noise_NX_25519_ChaChaPoly_SHA256".parse().unwrap())
                 .prologue(&noise::prologue(noise::Mode::Nx, Some(&did)))
                 .unwrap()
@@ -420,8 +452,9 @@ impl FakeNode {
         let role = self.sessions[c].as_ref().unwrap().role;
         // N4: the role table (session.go:75-84) answers 3 before anything else: not counted, the session stays
         let allowed = match role {
-            Role::Nx => matches!(verb.as_str(), "info" | "claim/begin" | "claim/finish"),
-            Role::Reacquire => matches!(verb.as_str(), "info" | "claim/begin" | "op/nonce" | "claim/replay"),
+            // id/prove: every role (#255 impl §2.6)
+            Role::Nx => matches!(verb.as_str(), "id/prove" | "info" | "claim/begin" | "claim/finish"),
+            Role::Reacquire => matches!(verb.as_str(), "id/prove" | "info" | "claim/begin" | "op/nonce" | "claim/replay"),
             Role::Owner => !matches!(verb.as_str(), "claim/begin" | "claim/finish" | "claim/replay"),
             Role::None => false,
         };
@@ -430,6 +463,22 @@ impl FakeNode {
             return Reply::Frames(f);
         }
         let reply = match verb.as_str() {
+            "id/prove" => {
+                // once per connection; the second is 3 and the helper is not asked again
+                let (p, chip) = (self.prove, self.chip);
+                let s = self.sessions[c].as_mut().unwrap();
+                if s.proved {
+                    err(3)
+                } else {
+                    match v2node::prove_answer(p, chip, &s.hh) {
+                        Ok(b) => {
+                            s.proved = true;
+                            ok(b)
+                        }
+                        Err(code) => err(code),
+                    }
+                }
+            }
             "claim/begin" => {
                 // N13: claim/begin takes its nonce through the ops channel: busy -> 7 at once
                 if self.ops_busy || self.deferred.is_some() {
@@ -481,7 +530,7 @@ impl FakeNode {
                     return self.replay_done(d);
                 }
             }
-            "info" => ok(m(vec![(1, V::Text(device_id(&self.v)))])),
+            "info" => ok(m(vec![(1, V::Text(self.id()))])),
             _ => err(2),
         };
         let f = self.encode(c, &reply);
@@ -572,8 +621,7 @@ impl FakeNode {
         // CheckMac over this session's nonce and h, with the STORED owner_pub
         let Some(nonce) = d.nonce else { return fail(self, 3) };
         let k: [u8; 32] = h(&self.v["keys"]["claim_secret"]).try_into().unwrap();
-        let sn: [u8; 9] = h(&self.v["identity_file"]["sn"]).try_into().unwrap();
-        let want = claim::response(&k, &nonce, &d.hh, &h(&self.v["identity_file"]["dev_cert_der"]), &owner_sign_pub(), &sn);
+        let want = claim::response(&k, &nonce, &d.hh, &self.cert_der(), &owner_sign_pub(), &self.claim_sn());
         if resp != want || d.owner_pub[..] != owner_sign_pub()[..] {
             return fail(self, 3);
         }
@@ -609,9 +657,10 @@ impl FakeNode {
             return err(9);
         }
         let k: [u8; 32] = h(&self.v["keys"]["claim_secret"]).try_into().unwrap();
-        let sn: [u8; 9] = h(&self.v["identity_file"]["sn"]).try_into().unwrap();
         let op: [u8; 65] = s.begin_owner.clone().try_into().unwrap();
-        let want = claim::response(&k, &nonce, &s.hh, &h(&self.v["identity_file"]["dev_cert_der"]), &op, &sn);
+        let hh = s.hh;
+        let want = claim::response(&k, &nonce, &hh, &self.cert_der(), &op, &self.claim_sn());
+        let s = self.sessions[c].as_mut().unwrap();
         if body.get(1).and_then(|x| x.as_bytes()) != Some(&want[..]) {
             return err(9);
         }
