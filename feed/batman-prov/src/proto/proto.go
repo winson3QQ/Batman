@@ -21,18 +21,20 @@ import (
 
 // Purpose labels (219-protocol §3.6).
 const (
-	LabelNodeStatic = "batman-node-static-v1"
-	LabelNodeECDH   = "batman-node-ecdh-v1"
-	LabelPeer       = "batman-peer-v1"
-	LabelOwnerAuth  = "batman-owner-auth-v1"
-	LabelOwnerOp    = "batman-owner-op-v1"
-	LabelPskReplay  = "batman-psk-replay-v1"
-	LabelClaim      = "batman-claim-v1"
-	LabelNetcfg     = "batman-netcfg-v1"
-	LabelMembers    = "batman-members-v1"
-	LabelSecrets    = "batman-secrets-v1"
-	LabelSwitch     = "batman-network-switch-v1"
-	LabelOwnerEnc   = "batman-owner-enc-v1"
+	// LabelNodeSession: id/prove — the node signs label ‖ h, h being this connection's 32-byte handshake hash
+	// (#255 impl §2.1, §3.2). It replaced the v1 "batman-node-static-v1" signature inside node_cert.
+	LabelNodeSession = "batman-node-session-v1"
+	LabelNodeECDH    = "batman-node-ecdh-v1"
+	LabelPeer        = "batman-peer-v1"
+	LabelOwnerAuth   = "batman-owner-auth-v1"
+	LabelOwnerOp     = "batman-owner-op-v1"
+	LabelPskReplay   = "batman-psk-replay-v1"
+	LabelClaim       = "batman-claim-v1"
+	LabelNetcfg      = "batman-netcfg-v1"
+	LabelMembers     = "batman-members-v1"
+	LabelSecrets     = "batman-secrets-v1"
+	LabelSwitch      = "batman-network-switch-v1"
+	LabelOwnerEnc    = "batman-owner-enc-v1"
 )
 
 // OtherData of the 608B CheckMac mode 0 (§5.4).

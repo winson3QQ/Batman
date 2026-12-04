@@ -8,10 +8,12 @@ package node
 // helper-wide 10/s burst 40 and per connection 5/s burst 20; over -> ERate, the connection stays.
 
 import (
+	"errors"
 	"sync"
 	"time"
 
 	"batman-prov/cbor"
+	"batman-prov/keystore"
 	"batman-prov/proto"
 	"batman-prov/provstore"
 )
@@ -19,7 +21,10 @@ import (
 // readOnlyVerbs is the closed list; every other verb takes the mutex.
 var readOnlyVerbs = map[string]bool{"health.get": true, "info.boot_id": true, "info.cert": true, "info.ecdh_pub": true,
 	"info.state": true, "info.net": true, "info.owners": true, "status.get": true,
-	"settings.get": true, "update.status": true, "adv.id": true}
+	"settings.get": true, "update.status": true, "adv.id": true,
+	// #255 impl §2.6: id/prove's signature. Not under n.mu: a login must not wait behind a state change, and it
+	// changes nothing (the purpose is fixed, the content is the caller's 32-byte handshake hash).
+	"sign.session": true}
 
 const (
 	roGlobalRate, roGlobalBurst = 10, 40
@@ -99,6 +104,34 @@ func (n *Node) recordRO() (*provstore.Record, *Error) {
 	return rec, nil
 }
 
+// sessSignRate: sign.session has its own helper-wide quota (the 2/s of the other signatures is buildNodeCert's).
+// provd asks once per app connection and new connections are limited to 20 a minute, so this only bounds how fast a
+// compromised provd can make the identity backend (the chip) sign.
+const sessSignRate, sessSignBurst = 4, 8
+
+// signSession is id/prove's signature: "batman-node-session-v1" ‖ h by the identity backend (the file backend's
+// certificate key, the chip's session key). A backend that cannot answer right now is EBusy, never a signature.
+func (n *Node) signSession(a cbor.Map, now time.Time) (cbor.Map, *Error) {
+	if e := onlyKeys(a, 1); e != nil {
+		return nil, e
+	}
+	h, e := bytesArg(a, 1, 32)
+	if e != nil {
+		return nil, e
+	}
+	if !n.sessSign.take(now) {
+		return nil, fail(ERate, "sign.session: helper-wide quota")
+	}
+	sig, err := n.KS.SignPurpose(keystore.PurposeSession, h)
+	if errors.Is(err, keystore.ErrTransient) {
+		return nil, fail(EBusy, "identity backend: %v", err)
+	}
+	if err != nil {
+		return nil, fail(ESchema, "%v", err)
+	}
+	return cbor.M(1, sig), nil
+}
+
 func (n *Node) readOnly(verb string, a cbor.Map, conn, statusConn *bucket) (cbor.Map, *Error) {
 	now := n.now()
 	if conn != nil && !conn.take(now) {
@@ -112,6 +145,9 @@ func (n *Node) readOnly(verb string, a cbor.Map, conn, statusConn *bucket) (cbor
 	}
 	if verb == "settings.get" {
 		return n.settingsGet(a)
+	}
+	if verb == "sign.session" {
+		return n.signSession(a, now)
 	}
 	if verb == "update.status" {
 		if e := onlyKeys(a); e != nil {
@@ -141,7 +177,8 @@ func (n *Node) readOnly(verb string, a cbor.Map, conn, statusConn *bucket) (cbor
 	}
 	switch verb {
 	case "info.cert":
-		return cbor.M(1, n.KS.Cert(), 2, n.KS.SN()), nil
+		// 3 = the identity backend ("file" / "se"): provd builds node_cert in that form (#255 impl §2.6)
+		return cbor.M(1, n.KS.Cert(), 2, n.KS.SN(), 3, n.KS.Backend()), nil
 	case "info.ecdh_pub":
 		return cbor.M(1, n.KS.ECDHPub()), nil
 	case "info.boot_id":

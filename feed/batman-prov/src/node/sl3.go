@@ -106,7 +106,7 @@ func (n *Node) dispatchR(verb string, a cbor.Map) (cbor.Map, *Error) {
 		return cbor.M(1, rec.ClaimedCounter), nil
 	case "nonce":
 		return n.newNonce(a)
-	case "sign.static", "sign.ecdh_proof", "sign.peer":
+	case "sign.ecdh_proof", "sign.peer":
 		return n.sign(verb, a)
 	case "psks.get":
 		if e := onlyKeys(a); e != nil {

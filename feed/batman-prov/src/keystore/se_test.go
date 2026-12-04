@@ -210,7 +210,7 @@ func TestSESignPurpose(t *testing.T) {
 		}
 	}
 	ops := len(chip.Ops)
-	for _, p := range []string{PurposeStatic, PurposeECDH, PurposePeer, "", "batman-node-session-v2"} {
+	for _, p := range []string{"batman-node-static-v1", PurposeECDH, PurposePeer, "", "batman-node-session-v2"} {
 		if _, err := k.SignPurpose(p, h); err == nil || errors.Is(err, ErrTransient) {
 			t.Fatalf("purpose %q: %v", p, err)
 		}

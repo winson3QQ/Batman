@@ -70,18 +70,18 @@ func (k *Keystore) Backend() string { return "file" }
 
 // Purposes the DAC may sign; the signed bytes are label ‖ fields, assembled by SignPurpose.
 const (
-	PurposeStatic = proto.LabelNodeStatic // s_node_pub(32) ‖ boot_id(16)
-	PurposeECDH   = proto.LabelNodeECDH   // ecdh_pub(65) — fields ignored, the key is our own
-	PurposePeer   = proto.LabelPeer       // nonce_app(32) ‖ nonce_node(32) ‖ h(32)
+	PurposeSession = proto.LabelNodeSession // h(32): this connection's handshake hash (id/prove)
+	PurposeECDH    = proto.LabelNodeECDH    // ecdh_pub(65) — fields ignored, the key is our own
+	PurposePeer    = proto.LabelPeer        // nonce_app(32) ‖ nonce_node(32) ‖ h(32)
 )
 
 // SignPurpose signs label ‖ fields for one of the fixed purposes; it refuses anything else (never a bare value).
 func (k *Keystore) SignPurpose(purpose string, fields ...[]byte) ([]byte, error) {
 	msg := []byte(purpose)
 	switch purpose {
-	case PurposeStatic:
-		if len(fields) != 2 || len(fields[0]) != 32 || len(fields[1]) != 16 {
-			return nil, errors.New("keystore: static wants s_node_pub(32), boot_id(16)")
+	case PurposeSession:
+		if len(fields) != 1 || len(fields[0]) != 32 {
+			return nil, errors.New("keystore: session wants h(32)")
 		}
 	case PurposeECDH:
 		fields = [][]byte{k.ECDHPub()}

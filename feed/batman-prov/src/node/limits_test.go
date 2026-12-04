@@ -12,15 +12,15 @@ import (
 func TestSigningRateGlobal2PerSecond(t *testing.T) {
 	r := claimedRig(t)
 	for i := 0; i < 2; i++ {
-		if _, e := r.n.sign("sign.static", cbor.M()); e != nil && e.Code == ERate {
+		if _, e := r.n.sign("sign.ecdh_proof", cbor.M()); e != nil && e.Code == ERate {
 			t.Fatalf("call %d within the limit refused for rate", i+1)
 		}
 	}
-	if _, e := r.n.sign("sign.static", cbor.M()); e == nil || e.Code != ERate {
+	if _, e := r.n.sign("sign.ecdh_proof", cbor.M()); e == nil || e.Code != ERate {
 		t.Fatalf("third signature within one second: %v (want E_RATE %d)", e, ERate)
 	}
 	r.sys.now = r.sys.now.Add(time.Second)
-	if _, e := r.n.sign("sign.static", cbor.M()); e != nil && e.Code == ERate {
+	if _, e := r.n.sign("sign.ecdh_proof", cbor.M()); e != nil && e.Code == ERate {
 		t.Fatal("still rate-limited one second later")
 	}
 }

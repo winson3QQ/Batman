@@ -2,8 +2,10 @@ package provd
 
 import (
 	"crypto/ecdh"
+	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -61,6 +63,10 @@ func TestRealHelperClaimAuthReplay(t *testing.T) {
 	if !p.handshake(did, nil) {
 		t.Fatal("NX handshake")
 	}
+	proveReal(t, p, "anonymous") // #255 trace P9: the real helper's key signs this connection's h
+	if code, _ := p.do("id/prove", cbor.M()); code != EForbidden {
+		t.Fatalf("a second id/prove: %d", code)
+	}
 	_, b := p.do("claim/begin", cbor.M(1, pub))
 	if code, _ := p.do("claim/finish", cbor.M(1, randB(32), 2, encPub, 3, sigEnc)); code != EClaimFailed {
 		t.Fatalf("a wrong response: %d (want E_CLAIM_FAILED)", code)
@@ -87,6 +93,7 @@ func TestRealHelperClaimAuthReplay(t *testing.T) {
 	if !q.handshake("", proto.PskOwner(tag, did)) {
 		t.Fatal("psk_owner handshake")
 	}
+	proveReal(t, q, "candidate")
 	if code, _ := q.do("auth/owner", cbor.M(1, kidOf(pub), 2, authSig(t, sk, q.h, kidOf(pub)))); code != 0 || q.s.Role() != RoleOwner {
 		t.Fatalf("auth/owner %d", code)
 	}
@@ -109,6 +116,7 @@ func TestRealHelperClaimAuthReplay(t *testing.T) {
 	if !r.handshake("", proto.PskReplay(z, did)) || r.s.Role() != RoleReacquire {
 		t.Fatal("psk_replay handshake")
 	}
+	proveReal(t, r, "re-acquire")
 	_, b = r.do("claim/begin", cbor.M(1, pub))
 	nn, _ := b.Get(1)
 	_, b = r.do("op/nonce", cbor.M())
@@ -168,6 +176,10 @@ func TestRealHelperOwnerOpRelayedToAnotherSession(t *testing.T) {
 	p := dial(t, s)
 	if !p.handshake(did, nil) {
 		t.Fatal("NX handshake")
+	}
+	proveReal(t, p, "anonymous") // #255 trace P9: the real helper's key signs this connection's h
+	if code, _ := p.do("id/prove", cbor.M()); code != EForbidden {
+		t.Fatalf("a second id/prove: %d", code)
 	}
 	_, b := p.do("claim/begin", cbor.M(1, pub))
 	nv, _ := b.Get(1)
@@ -232,5 +244,34 @@ func TestRealHelperOwnerOpRelayedToAnotherSession(t *testing.T) {
 	}
 	if now, _ := sys.AuthorizedKeys(); !slices.Equal(now, []string{line}) {
 		t.Fatalf("the accepted owner-op did not set the keys: %v", now)
+	}
+}
+
+// proveReal: id/prove against the REAL helper — the answer is a signature over this connection's h by the key of the
+// certificate in the node_cert this handshake carried (file form: the certificate key), and the node_cert is the v2
+// file form.
+func proveReal(t *testing.T, p *phone, role string) {
+	t.Helper()
+	if got := certKeys(p.cert); !sameKeys(got, []uint64{1, 2, 4, 6, 7}) {
+		t.Fatalf("%s: node_cert keys %v, want the file form 1 2 4 6 7", role, got)
+	}
+	cv, _ := p.cert.Get(1)
+	chain, _ := cv.([]any)
+	if len(chain) != 1 {
+		t.Fatalf("%s: node_cert key 1 is not one certificate", role)
+	}
+	c, err := x509.ParseCertificate(chain[0].([]byte))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := c.PublicKey.(*ecdsa.PublicKey).Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body := p.do("id/prove", cbor.M())
+	sv, _ := body.Get(1)
+	sig, _ := sv.([]byte)
+	if code != 0 || len(body) != 1 || !proto.VerifyES256(pub, append([]byte(proto.LabelNodeSession), p.h...), sig) {
+		t.Fatalf("%s: id/prove %d %v: not a signature over this connection's h by the certificate key", role, code, body)
 	}
 }

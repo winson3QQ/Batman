@@ -100,7 +100,7 @@ type Node struct {
 	P       provstore.Paths
 	KS      keystore.Identity
 	Sys     Sys
-	BootID  []byte // 16 B, this helper's per-boot id (sig_static input)
+	BootID  []byte // 16 B, this helper's per-boot id (provd notices a helper restart by it)
 	nonces  map[string]*nonce
 	signLog []time.Time
 	replayF []time.Time
@@ -122,6 +122,7 @@ type Node struct {
 	// until a later settings.set succeeds
 	settingsRestoreBad atomic.Bool
 	roGlobal           bucket // read-only verbs, helper-wide (readonly.go)
+	sessSign           bucket // sign.session, helper-wide (readonly.go)
 	// 254-p3-impl §3.7.4: the update verbs (SetUpdateSource; nil = E_UNSUPPORTED)
 	upd            *updater
 	bulk           BulkSys     // §3.8.2 (nil = no bulk verbs, no http field)
@@ -150,7 +151,7 @@ func New(p provstore.Paths, ks keystore.Identity, sys Sys, log func(string, ...a
 	b := make([]byte, 16)
 	rand.Read(b)
 	return &Node{P: p, KS: ks, Sys: sys, BootID: b, nonces: map[string]*nonce{}, Log: log,
-		roGlobal: bucket{rate: roGlobalRate, burst: roGlobalBurst}, psksRate: bucket{rate: 1, burst: 1}}
+		roGlobal: bucket{rate: roGlobalRate, burst: roGlobalBurst}, sessSign: bucket{rate: sessSignRate, burst: sessSignBurst}, psksRate: bucket{rate: 1, burst: 1}}
 }
 
 func rnd(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
@@ -345,19 +346,6 @@ func (n *Node) sign(verb string, a cbor.Map) (cbor.Map, *Error) {
 	}
 	n.signLog = append(keep, now)
 	switch verb {
-	case "sign.static":
-		if e := onlyKeys(a, 1); e != nil {
-			return nil, e
-		}
-		sp, e := bytesArg(a, 1, 32)
-		if e != nil {
-			return nil, e
-		}
-		sig, err := n.KS.SignPurpose(keystore.PurposeStatic, sp, n.BootID)
-		if err != nil {
-			return nil, fail(ESchema, "%v", err)
-		}
-		return cbor.M(1, sig, 2, n.BootID), nil
 	case "sign.ecdh_proof":
 		if e := onlyKeys(a); e != nil {
 			return nil, e

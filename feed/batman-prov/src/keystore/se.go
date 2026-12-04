@@ -20,10 +20,6 @@ import (
 	"batman-prov/secert"
 )
 
-// PurposeSession is the one purpose the chip's session key signs: label ‖ h, h being the 32-byte handshake hash
-// (impl §2.1; the verb that asks for it comes with the protocol change, chip PR 3).
-const PurposeSession = "batman-node-session-v1"
-
 var (
 	// ErrNotBurned: the chip answered and is not a chip burned for this design (blank, half burned, another image).
 	ErrNotBurned = errors.New("keystore: the chip is not burned")

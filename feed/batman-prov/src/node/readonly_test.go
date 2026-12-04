@@ -44,12 +44,13 @@ func TestReadOnlyWhileMutexHeld(t *testing.T) {
 	}
 }
 
-// the read-only list is closed: nonce / sign.* / psks.get / claim.* stay under the mutex
+// the read-only list is closed: nonce / sign.ecdh_proof / sign.peer / psks.get / claim.* stay under the mutex
 func TestReadOnlyListClosed(t *testing.T) {
 	want := map[string]bool{"health.get": true, "info.boot_id": true, "info.cert": true, "info.ecdh_pub": true,
 		"info.state": true, "info.net": true, "info.owners": true, "status.get": true,
 		"settings.get": true, "update.status": true, // update.status: caches and files only (254-p3-impl §3.7.4)
-		"adv.id": true} // #329: a nonce and its tag, never the key
+		"adv.id":       true, // #329: a nonce and its tag, never the key
+		"sign.session": true} // #255: id/prove's signature — a fixed purpose over the caller's handshake hash
 	if len(readOnlyVerbs) != len(want) {
 		t.Fatalf("read-only verbs %v", readOnlyVerbs)
 	}

@@ -31,8 +31,9 @@ type Identity interface {
 	CheckMac(clientChal, response []byte) (bool, error)
 	// SignPurpose signs label ‖ fields for one of the fixed purposes and refuses anything else (never a bare
 	// value). The field rules are part of the contract, not of one backend (see (*Keystore).SignPurpose):
-	// PurposeStatic needs exactly s_node_pub(32) ‖ boot_id(16); PurposePeer exactly nonce_app(32) ‖
-	// nonce_node(32) ‖ h(32); PurposeECDH ignores the caller's fields and signs the backend's own ECDHPub.
+	// PurposeSession needs exactly h(32), this connection's handshake hash (id/prove; the one purpose the chip
+	// backend signs, with its session key); PurposePeer exactly nonce_app(32) ‖ nonce_node(32) ‖ h(32);
+	// PurposeECDH ignores the caller's fields and signs the backend's own ECDHPub (file backend only).
 	SignPurpose(purpose string, fields ...[]byte) ([]byte, error)
 	// Backend names the implementation ("file").
 	Backend() string
