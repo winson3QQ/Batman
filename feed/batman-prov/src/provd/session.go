@@ -57,7 +57,7 @@ const (
 	CtlError      = 0xC2 // reply: 0xC2 ‖ ATT error code (0x0E: not fresh)
 )
 
-var knownTypes = map[string]bool{"info": true, "claim/begin": true, "claim/finish": true, "auth/owner": true,
+var knownTypes = map[string]bool{"id/prove": true, "info": true, "claim/begin": true, "claim/finish": true, "auth/owner": true,
 	"owner/add": true, "owner/remove": true, "settings/get": true, "settings/set": true, "network/join": true,
 	"network/update": true, "network/leave": true, "status": true, "peers/challenge": true, "diag/summary": true,
 	"diag/bundle": true, "update/check": true, "update/prepare": true, "update/apply": true, "update/status": true,
@@ -74,15 +74,15 @@ var secretTypes = map[string]bool{"claim/finish": true, "claim/replay": true, "r
 	"owner/add": true, "bulk/open": true}
 
 var allowed = map[Role]map[string]bool{
-	RoleAnon:      {"info": true, "claim/begin": true, "claim/finish": true},
-	RoleCandidate: {"info": true, "auth/owner": true},
-	RoleOwner: {"info": true, "op/nonce": true, "network/join": true, "network/update": true, "network/leave": true,
+	RoleAnon:      {"id/prove": true, "info": true, "claim/begin": true, "claim/finish": true},
+	RoleCandidate: {"id/prove": true, "info": true, "auth/owner": true},
+	RoleOwner: {"id/prove": true, "info": true, "op/nonce": true, "network/join": true, "network/update": true, "network/leave": true,
 		"ssh_keys/set": true, "root_password/reset": true, "status": true, "settings/get": true,
 		"settings/set": true, "update/check": true, "update/prepare": true, "update/apply": true,
 		"update/status": true, "bulk/open": true, "bulk/close": true, "silence/enter": true, "silence/exit": true,
 		"network/switch": true, "maint/enter": true, "maint/exit": true},
-	RoleMember:    {"info": true, "network/update": true, "network/switch": true, "status": true},
-	RoleReacquire: {"info": true, "claim/begin": true, "op/nonce": true, "claim/replay": true},
+	RoleMember:    {"id/prove": true, "info": true, "network/update": true, "network/switch": true, "status": true},
+	RoleReacquire: {"id/prove": true, "info": true, "claim/begin": true, "op/nonce": true, "claim/replay": true},
 }
 
 // owner-op verbs forwarded as the whole envelope: type -> helper verb
@@ -122,6 +122,7 @@ type Session struct {
 	recv, send *noise.CipherState
 	handshake  bool // msg1 seen, not complete (real or fake path)
 	fake       bool
+	proved     bool // id/prove answered on this connection (once: #255 impl §2.6)
 	lastID     uint64
 	haveID     bool
 	nonceNode  []byte
@@ -659,6 +660,8 @@ func (ss *Session) route(id uint64, typ string, body cbor.Map, idem, raw []byte)
 		return errEnv(id, EForbidden, nil)
 	}
 	switch typ {
+	case "id/prove":
+		return ss.idProve(id, h, body)
 	case "info":
 		return okEnv(id, ss.srv.info(role))
 	case "claim/begin":
@@ -753,6 +756,42 @@ func (ss *Session) becomeOwner(pub []byte) {
 	}
 	ss.mu.Unlock()
 	ss.srv.killOthers(ss)
+}
+
+// idProve (#255 impl §2.6, §3.2): the node proves on THIS connection that it holds the key its node_cert names — the
+// helper signs "batman-node-session-v1" ‖ h. Every role may ask, once per connection (a second request is
+// E_FORBIDDEN and the helper is not asked again). It goes over ro, not ops: a login must not wait behind a state
+// change. A helper that cannot sign right now is E_BUSY (E_RATE: its quota) and does not use up the one request.
+func (ss *Session) idProve(id uint64, h []byte, body cbor.Map) cbor.Map {
+	if len(body) != 0 {
+		return errEnv(id, EBadObject, nil)
+	}
+	ss.mu.Lock()
+	if ss.proved {
+		ss.mu.Unlock()
+		return errEnv(id, EForbidden, nil)
+	}
+	ss.proved = true
+	ss.mu.Unlock()
+	again := func(code int) cbor.Map {
+		ss.mu.Lock()
+		ss.proved = false
+		ss.mu.Unlock()
+		return errEnv(id, code, nil)
+	}
+	r, err := ss.srv.roCall("sign.session", cbor.M(1, h))
+	if err != nil {
+		return again(EBusy)
+	}
+	if r.Code == hERate {
+		return again(ERate)
+	}
+	sv, _ := r.Body.Get(1)
+	sig, _ := sv.([]byte)
+	if r.Code != hOK || len(sig) != 64 {
+		return again(EBusy)
+	}
+	return okEnv(id, cbor.M(1, sig))
 }
 
 func (ss *Session) claimBegin(id uint64, h []byte, body cbor.Map) cbor.Map {

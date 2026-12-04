@@ -301,8 +301,15 @@ func (s *Server) sleep(d time.Duration) bool {
 	}
 }
 
-// identity: info.cert / info.ecdh_pub / info.boot_id (ctl, read-only), then sign.static + sign.ecdh_proof (ops,
-// back to back: the helper allows 2/s, F-P24; ERate -> 1 s later).
+// buildNodeCert makes node_cert v2 (#255 impl §2.6, §3.1) in the form the helper's identity backend calls for
+// (info.cert key 3):
+//
+//	file  {1: [cert], 2: s_node, 4: ecdh_pub, 6: sig_ecdh, 7: sn}  — sign.ecdh_proof on ops (ERate -> 1 s later)
+//	se    {1: [cert], 2: s_node, 7: sn}                            — read-only requests only: the chip signs nothing
+//	                                                                 here (its ECDH key is in the certificate)
+//
+// Possession of the key is proved per connection by id/prove, not inside node_cert. An unknown backend is an error:
+// the form is never guessed.
 func (s *Server) buildNodeCert() error {
 	r, err := s.ctlCall("info.cert", nil)
 	if err != nil || r.Code != hOK {
@@ -310,54 +317,59 @@ func (s *Server) buildNodeCert() error {
 	}
 	cv, _ := r.Body.Get(1)
 	snv, _ := r.Body.Get(2)
+	bkv, _ := r.Body.Get(3)
 	cert, _ := cv.([]byte)
 	sn, _ := snv.([]byte)
+	backend, _ := bkv.(string)
 	r, err = s.ctlCall("info.ecdh_pub", nil)
 	if err != nil || r.Code != hOK {
 		return fmt.Errorf("info.ecdh_pub: %v code %d", err, r.Code)
 	}
 	ev, _ := r.Body.Get(1)
 	ecdh, _ := ev.([]byte)
-	sign := func(verb string, args cbor.Map) (cbor.Map, error) {
-		for i := 0; i < 5; i++ {
-			r, err := s.opsIdem(verb, args, SignWait)
-			if err == nil && r.Code == hERate || err == ErrBusy {
+	r, err = s.ctlCall("info.boot_id", nil)
+	if err != nil || r.Code != hOK {
+		return fmt.Errorf("info.boot_id: %v code %d", err, r.Code)
+	}
+	bv, _ := r.Body.Get(1)
+	bid, _ := bv.([]byte)
+	if len(cert) == 0 || len(sn) != 9 || len(ecdh) != 65 {
+		return fmt.Errorf("identity fields: cert %d sn %d ecdh %d", len(cert), len(sn), len(ecdh))
+	}
+	var fields cbor.Map
+	switch backend {
+	case "se":
+		fields = cbor.M(1, []any{cert}, 2, s.static.Public, 7, sn)
+	case "file":
+		var sigE any
+		for i := 0; ; i++ {
+			r, err := s.opsIdem("sign.ecdh_proof", nil, SignWait)
+			if (err == nil && r.Code == hERate || err == ErrBusy) && i < 4 {
 				if !s.sleep(time.Second) {
-					return nil, ErrGone
+					return ErrGone
 				}
 				continue
 			}
 			if err != nil || r.Code != hOK {
-				return nil, fmt.Errorf("%s: %v code %d", verb, err, r.Code)
+				return fmt.Errorf("sign.ecdh_proof: %v code %d", err, r.Code)
 			}
-			return r.Body, nil
+			sigE, _ = r.Body.Get(1)
+			break
 		}
-		return nil, fmt.Errorf("%s: rate", verb)
+		fields = cbor.M(1, []any{cert}, 2, s.static.Public, 4, ecdh, 6, sigE, 7, sn)
+	default:
+		return fmt.Errorf("info.cert: identity backend %q is neither \"file\" nor \"se\"", backend)
 	}
-	b, err := sign("sign.static", cbor.M(1, s.static.Public))
-	if err != nil {
-		return err
-	}
-	sigS, _ := b.Get(1)
-	bid, _ := b.Get(2)
-	b, err = sign("sign.ecdh_proof", nil)
-	if err != nil {
-		return err
-	}
-	sigE, _ := b.Get(1)
-	if len(cert) == 0 || len(sn) != 9 || len(ecdh) != 65 {
-		return fmt.Errorf("identity fields: cert %d sn %d ecdh %d", len(cert), len(sn), len(ecdh))
-	}
-	nc, err := cbor.Encode(cbor.M(1, []any{cert}, 2, s.static.Public, 3, bid, 4, ecdh, 5, sigS, 6, sigE, 7, sn))
+	nc, err := cbor.Encode(fields)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	s.nodeCert = nc
 	s.c.cert, s.c.sn, s.c.ecdhPub, s.c.deviceID = cert, sn, ecdh, hex.EncodeToString(sn)
-	s.c.bootID, _ = bid.([]byte)
+	s.c.bootID = bid
 	s.mu.Unlock()
-	s.logf("node_cert ready (%d B)", len(nc))
+	s.logf("node_cert ready (%d B, %s form)", len(nc), backend)
 	s.notify()
 	return nil
 }

@@ -103,9 +103,24 @@ func TestGenerateLoadTamper(t *testing.T) {
 		}
 	}
 	// signatures verify with the DAC key; unknown purpose refused
-	sig, err := k.SignPurpose(PurposeStatic, make([]byte, 32), make([]byte, 16))
-	if err != nil || !proto.VerifyES256(k.DACPub(), append([]byte(PurposeStatic), make([]byte, 48)...), sig) {
-		t.Fatal("static signature")
+	// #255 trace P1: the session purpose (id/prove) — label ‖ h, h exactly 32 bytes, low-s (VerifyES256 refuses
+	// high-s), by the certificate key
+	h := bytes.Repeat([]byte{0x5a}, 32)
+	sig, err := k.SignPurpose(PurposeSession, h)
+	if err != nil || len(sig) != 64 || !proto.VerifyES256(k.DACPub(), append([]byte("batman-node-session-v1"), h...), sig) {
+		t.Fatalf("session signature: %v", err)
+	}
+	if proto.VerifyES256(k.DACPub(), append([]byte("batman-node-session-v1"), make([]byte, 32)...), sig) {
+		t.Fatal("the session signature verifies over another h")
+	}
+	for _, f := range [][][]byte{{}, {h[:31]}, {append(h, 0)}, {h, h}} {
+		if _, err := k.SignPurpose(PurposeSession, f...); err == nil {
+			t.Fatalf("session purpose signed %d field(s) of the wrong shape", len(f))
+		}
+	}
+	// P2: the v1 static purpose is gone
+	if _, err := k.SignPurpose("batman-node-static-v1", make([]byte, 32), make([]byte, 16)); err == nil {
+		t.Fatal("the file backend still signs the v1 static purpose")
 	}
 	if _, err := k.SignPurpose("anything-else", []byte("x")); err == nil {
 		t.Fatal("signed an unknown purpose")

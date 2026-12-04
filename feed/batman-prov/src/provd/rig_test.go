@@ -35,16 +35,19 @@ type fakeHelper struct {
 	mu    sync.Mutex
 	calls []call
 	// state the read-only verbs report
-	state   string
-	gen     uint64
-	trial   bool
-	owners  [][]byte
-	psks    cbor.Map
-	health  string
-	bootID  []byte
-	unfin   bool
-	netID   []byte
-	netVer  uint64
+	state  string
+	gen    uint64
+	trial  bool
+	owners [][]byte
+	psks   cbor.Map
+	health string
+	bootID []byte
+	unfin  bool
+	netID  []byte
+	netVer uint64
+	// #255: the identity backend info.cert names ("file" / "se"), and the key sign.session signs with
+	backend string
+	idKey   *ecdsa.PrivateKey
 	handler func(verb string, args cbor.Map) (int, cbor.Map, bool) // overrides; false = default
 }
 
@@ -52,7 +55,8 @@ func newFakeHelper(t *testing.T) *fakeHelper {
 	dir := t.TempDir()
 	f := &fakeHelper{t: t, path: filepath.Join(dir, "helper.sock"), state: "unclaimed", gen: 1,
 		health: "boot_id=b ts=1 bluetoothd=1 hci0_powered=1 adv_registered_once=0 privacy=1 sc=1 sc_file=1 bondable=0 num_instances=0\n",
-		bootID: make([]byte, 16)}
+		bootID: make([]byte, 16), backend: "file"}
+	f.idKey, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	ln, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: f.path, Net: "unixpacket"})
 	if err != nil {
 		t.Fatal(err)
@@ -116,15 +120,21 @@ func (f *fakeHelper) def(verb string, args cbor.Map) (int, cbor.Map) {
 	defer f.mu.Unlock()
 	switch verb {
 	case "info.cert":
-		return 0, cbor.M(1, make([]byte, 300), 2, []byte{1, 2, 3, 4, 5, 6, 7, 8, 9})
+		return 0, cbor.M(1, make([]byte, 300), 2, []byte{1, 2, 3, 4, 5, 6, 7, 8, 9}, 3, f.backend)
 	case "info.ecdh_pub":
 		p := make([]byte, 65)
 		p[0] = 4
 		return 0, cbor.M(1, p)
 	case "info.boot_id":
 		return 0, cbor.M(1, f.bootID)
-	case "sign.static":
-		return 0, cbor.M(1, make([]byte, 64), 2, f.bootID)
+	case "sign.session": // "batman-node-session-v1" ‖ h by the identity key (a v2 helper has no sign.static)
+		hv, _ := args.Get(1)
+		h, _ := hv.([]byte)
+		sig, err := proto.SignES256(f.idKey, append([]byte(proto.LabelNodeSession), h...))
+		if err != nil || len(h) != 32 {
+			return hESchema, cbor.M()
+		}
+		return 0, cbor.M(1, sig)
 	case "sign.ecdh_proof":
 		return 0, cbor.M(1, make([]byte, 64))
 	case "health.get":
