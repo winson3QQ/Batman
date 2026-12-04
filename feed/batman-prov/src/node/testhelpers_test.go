@@ -61,6 +61,8 @@ type netv struct {
 	noCC      bool              // no key 5
 	secNid    []byte            // net_secrets key 1
 	secVer    uint64            // net_secrets key 2
+	secTarget []byte            // net_secrets key 3 (this node's DAC hash when nil)
+	secSigner *ecdsa.PrivateKey // signs the net_secrets (signer when nil)
 	memSigner *ecdsa.PrivateKey // signs the member_list (signer when nil)
 	memNid    []byte            // member_list key 1
 	memVer    uint64            // member_list key 2
@@ -122,7 +124,14 @@ func (r *rig) mkNet(v *netv) *netv {
 	ep := eph.PublicKey().Bytes()
 	enc := cbor.Tag{Num: 96, V: []any{prot, cbor.M(5, iv), aead.Seal(nil, iv, pt, aad),
 		[]any{[]any{rprot, cbor.M(int64(-1), cbor.M(1, uint64(2), int64(-1), uint64(1), int64(-2), ep[1:33], int64(-3), ep[33:])), []byte{}}}}}
-	v.secrets = sign1(t, v.signer, cose.CTSecrets, proto.LabelSecrets, cbor.M(1, snid, 2, sver, 3, dacHash[:], 4, enc))
+	tgt, ss := dacHash[:], v.signer
+	if v.secTarget != nil {
+		tgt = v.secTarget
+	}
+	if v.secSigner != nil {
+		ss = v.secSigner
+	}
+	v.secrets = sign1(t, ss, cose.CTSecrets, proto.LabelSecrets, cbor.M(1, snid, 2, sver, 3, tgt, 4, enc))
 	return v
 }
 
