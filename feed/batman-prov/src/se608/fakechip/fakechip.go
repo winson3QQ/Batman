@@ -91,16 +91,12 @@ type Chip struct {
 	// ZeroCountNext: the next response's count byte reads 0x00.
 	ZeroCountNext bool
 	// OTPReadOnly: the OTP zone refuses writes between the config lock and the data lock (the other reading of
-	// F§16 U13; E5 settles which one the real chip is).
+	// F§16 U13). E5 on chip 1 (2026-12-04): the real chip takes the write and stores it, so the default is the
+	// measured behaviour and this knob is the one that was not seen.
 	OTPReadOnly bool
 	// LockLies: Lock answers success but locks nothing (a chip or bus fault no document describes: the tool must
 	// believe the chip's lock bytes, not the status).
 	LockLies bool
-	// SecretTailReadOnly: a 4-byte write to a slot with IsSecret set is refused. facts §2.1 (from the 508A table)
-	// says IsSecret prohibits 4-byte reads and writes; whether that holds in the window between the two locks — where
-	// "most write restrictions are ignored" — no source says, and the default fake accepts it. So fill-data passing
-	// on the default fake says nothing about E6; this knob is the other answer (code review PR D2 A-m12).
-	SecretTailReadOnly bool
 	// LockThenRefuse: a Lock locks and still answers 0x0F (a chip or bus fault no document describes: the tool must
 	// report what the bytes say, not only the status).
 	LockThenRefuse bool
@@ -449,8 +445,13 @@ func (c *Chip) write(p1 byte, p2 uint16, data []byte) []byte {
 		if !c.configLocked() {
 			return status(stExec)
 		}
-		slot, off, ok := dataOff(p2, n)
-		if !ok {
+		// Measured on chip 1 (2026-12-04, 255-608b-config.md §8.5), data zone not yet locked: a 32-byte write to
+		// a slot's short last block is taken (0x00); a 32-byte write to a block past the slot's end is a parse
+		// error (0x03). That a block write to the short last block is also taken after the data lock is inferred,
+		// not measured.
+		slot, block, word := int(p2>>3)&0xF, int(p2>>8), int(p2&7)
+		off := block*32 + word*4
+		if (n == 32 && (word != 0 || off >= se608.SlotSize[slot])) || (n == 4 && off+4 > se608.SlotSize[slot]) {
 			return status(stParse)
 		}
 		// A slot-locked slot cannot be written even while the data zone is unlocked; a private-key slot is never
@@ -458,7 +459,10 @@ func (c *Chip) write(p1 byte, p2 uint16, data []byte) []byte {
 		if c.slotLocked(slot) || c.private(slot) {
 			return status(stExec)
 		}
-		if c.SecretTailReadOnly && n == 4 && c.secret(slot) {
+		// Measured on chip 1: before the data lock every 4-byte data write is refused, secret slot or not (slot 6
+		// of the variant is not secret and answered 0x0F). The vendor library says the same (calib_write.c: "If
+		// data zone is unlocked, only 32-byte writes are allowed to slots and OTP").
+		if !c.dataLocked() && n == 4 {
 			return status(stExec)
 		}
 		// After the data lock the slot's WriteConfig decides: only "Always" (0) takes a clear write.
