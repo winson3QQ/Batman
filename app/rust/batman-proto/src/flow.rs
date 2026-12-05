@@ -69,6 +69,9 @@ pub enum ClaimFinish {
     TryReplay,
     /// 7, any other code, or no reply -> keep the pending -> §5.2
     Unknown,
+    /// 11 (#255 owner reset §5, state R1): the node committed a reset and waits for its reboot; nothing was
+    /// committed for this claim -> as Unknown for everything except the words (keep the pending)
+    NotReady,
 }
 
 pub fn claim_finish(o: &Outcome) -> ClaimFinish {
@@ -84,6 +87,7 @@ pub fn claim_finish(o: &Outcome) -> ClaimFinish {
         Outcome::Err { code: E_FORBIDDEN, .. } => ClaimFinish::BeginAgain,
         Outcome::Err { code: E_BAD_OBJECT, .. } => ClaimFinish::AppBug,
         Outcome::Err { code: E_CLAIM_FAILED, .. } => ClaimFinish::TryReplay,
+        Outcome::Err { code: E_REJECTED, .. } => ClaimFinish::NotReady,
         Outcome::Err { .. } => ClaimFinish::Unknown,
     }
 }

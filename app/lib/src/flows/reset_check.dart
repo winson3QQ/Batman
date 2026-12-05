@@ -64,6 +64,9 @@ class ResetCheck {
   static const scanRetry = Duration(seconds: 2);
   static const openRetry = Duration(seconds: 2);
 
+  /// The last two characters of an address: enough to tell tries apart in a log, never the address.
+  static String _tail(String a) => a.length < 2 ? a : '…${a.substring(a.length - 2)}';
+
   Future<void> _sleep(Duration d) {
     final c = Completer<void>();
     after(d, () => c.isCompleted ? null : c.complete());
@@ -95,6 +98,7 @@ class ResetCheck {
     final want = id.substring(id.length - 4).toLowerCase();
     final plain = <String>{}; // addresses whose last advert was not one of this phone's claimed nodes
     final tried = <String, int>{};
+    final cls = <String, bool>{}; // what each address was last logged as
     GateScan? scan;
     try {
       while (live()) {
@@ -102,10 +106,13 @@ class ResetCheck {
         if (s == null || !s.open) {
           try {
             scan = await gate.scan(lease.token, (a, mfr) {
-              if (hint(mfr) == null) {
-                plain.add(a);
-              } else {
-                plain.remove(a);
+              final mine = hint(mfr) != null;
+              mine ? plain.remove(a) : plain.add(a);
+              // one line per address and change: which adverts the search may try (the field's size only, never
+              // its bytes). This line showed a node that kept sending its old field after a reset (2026-12-05)
+              if (cls[a] != mine) {
+                cls[a] = mine;
+                log?.call('reset check: ${_tail(a)} advertises ${mine ? 'as a node of this phone' : 'as no node of this phone'} (${mfr?.length ?? 0} B)');
               }
             });
           } on Refused {
@@ -129,7 +136,10 @@ class ResetCheck {
           continue;
         }
         tried[next] = now();
-        if (await _one(lease, next, rec, want)) return true;
+        final t0 = now();
+        final ok = await _one(lease, next, rec, want);
+        log?.call('reset check: ${_tail(next)} ${ok ? 'proven' : 'no'} after ${now() - t0} ms (${plain.length} to try)');
+        if (ok) return true;
       }
       return false;
     } finally {
@@ -161,7 +171,10 @@ class ResetCheck {
       final (st, l4) = status(await l.read(Char.status));
       if (result.isCompleted) return;
       // not unclaimed, or another node: no handshake is spent on it
-      if (st != 'unclaimed' || (l4 ?? '').toLowerCase() != want) return done(false);
+      if (st != 'unclaimed' || (l4 ?? '').toLowerCase() != want) {
+        log?.call('reset check: ${_tail(addr)} is $st, ${(l4 ?? '').toLowerCase() == want ? 'this node' : 'another node'}');
+        return done(false);
+      }
       final mtu = await l.requestMtu(517);
       if (result.isCompleted) return;
       final fl = await frameLimit(await l.read(Char.ctrl), mtu);
@@ -188,7 +201,7 @@ class ResetCheck {
     }
 
     unawaited(work().catchError((Object e) {
-      if (e is! Refused) log?.call('reset check: ${e.runtimeType}');
+      log?.call('reset check: ${_tail(addr)} ${e is Refused ? 'refused by the gate ($e)' : e.runtimeType}');
       done(false);
     }));
     final ok = await result.future; // never completes with an error

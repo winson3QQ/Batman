@@ -344,6 +344,9 @@ impl ClaimSession {
                     ClaimFinish::TryReplay => TRY_REPLAY_TEXT,
                     // 254-app-replay §2: a 7 may have committed (N5) -> the next 「認領」 finds it claimed and recovers
                     ClaimFinish::Unknown => "節點忙碌或結果不明，請再按一次「認領」（這次的紀錄先保留）",
+                    // #255 owner reset §5 (R1: reset committed, the reboot has not happened): claim/finish gets
+                    // E_REJECTED (seen on a node, 2026-12-06: this showed the Unknown line)
+                    ClaimFinish::NotReady => NOT_READY_TEXT,
                 };
                 let code = match &f {
                     ClaimFinish::Claimed(_) => "Claimed".to_string(),
@@ -518,6 +521,18 @@ mod tests {
         assert!(st.detail.starts_with("節點還沒準備好，約一分鐘後再試；一直不行請拔電再上電"), "{}", st.detail);
         let st = s.step(Some(Action::Done(End::BeginRefused(o(3))))).unwrap();
         assert!(st.detail.starts_with("節點拒絕開始認領"), "{}", st.detail);
+    }
+
+    /// #255 owner reset A7, the claim/finish half (a node in R1 accepts claim/begin and refuses claim/finish with
+    /// E_REJECTED). Negative control: the E_REJECTED arm of claim_finish removed -> the Unknown line, this fails.
+    #[test]
+    fn a7_finish_rejected_says_not_ready_yet() {
+        let q = ClaimQr { device_id: "e61551410cfd538e24".into(), k: vec![7; 32] };
+        let (mut s, _) = ClaimSession::start(&q, vec![4; 65], vec![4; 65], vec![1; 64], 244, false).unwrap();
+        let o = batman_proto::envelope::Outcome::Err { code: 11, detail: Value::Map(vec![]) };
+        let st = s.step(Some(Action::Done(End::Finished(batman_proto::flow::claim_finish(&o))))).unwrap();
+        assert!(st.kind == StepKind::Ended);
+        assert!(st.detail.starts_with("節點還沒準備好，約一分鐘後再試；一直不行請拔電再上電"), "{}", st.detail);
     }
 
     // D16 (Rust): finish answered 7 -> no T1, and the words ask for another 「認領」 (it may have committed, N5)
