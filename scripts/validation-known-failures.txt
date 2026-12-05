@@ -54,3 +54,4 @@ prov-status-diag-254	^FAIL prov-status-diag-254: SD6: image without whole-team s
 sl-verdict-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
 sl-boot-nowrite-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
 sl-drift-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
+reset-refuse-255	^FAIL pre-owner-reset image: 	255	expires=2026-12-31
