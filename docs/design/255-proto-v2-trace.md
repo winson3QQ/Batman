@@ -173,4 +173,41 @@
 | M8 | — | 節點沒有要求（舊映像，或已在維護模式）→ 不送任何 `maint/*` | `t8_no_maintenance_request_when_the_node_did_not_ask_for_it` | 有 |
 | M9 | §10 | 真機：手機 App 更新晶片節點，從選檔到套用重開 | 真機（第三台、S20，2026-12-05）：`update.check: refused, reason 26` → `maintenance mode entered` → `accepted` →（設手機 Wi-Fi、節點重開）→ 再進入 → 上傳 121.5 MB → `written and verified` → 套用 → 新映像試用開機，上次關機 `CLEAN … trigger=app update`；白箱映像不提交，退回後 App 顯示「更新沒有成功，已回到原本的版本」 | 有 |
 
-沒有做：App 畫面上「維護中」的標示（`status` 第 12 項）——節點頁還沒有顯示它的地方，列在 #255 ⑦。
+「維護中」的標示（`status` 第 12 項）：已補，見 H 段 S2。
+
+## H. 真機發現的 7 個問題（F 段第二輪與換卡列出的；本 PR）
+
+每一列：問題在真機上怎麼出現、原因（讀程式確認）、改了什麼、哪個測試證明、拿掉修正時哪個測試 FAIL（負對照）、真機結果。
+
+| # | 問題（真機） | 原因 | 改動 | 測試 | 負對照 | 真機 |
+|---|---|---|---|---|---|---|
+| S1 | 換卡後 App 對舊紀錄只說「可能沒開機、還在開機，或離手機太遠」；節點其實開著、就在旁邊，只是不再認得這支手機 | 登入結果「解不開」只記成「這個位址不是它」，一輪結束時沒有候選位址 → 「沒找到」；畫面不知道附近有裝置回應過 | `NodeState.strangers`：這一輪結束是「沒找到」而且掃到的裝置裡有對這筆紀錄回過「解不開」的 → 節點頁多一句「附近有節點有回應，但不認得這支手機。如果這台節點被重設過或換過記憶卡，請回首頁按「新增節點」，用它的認領碼重新認領。」手機分不出那是這台還是別人的節點，所以寫成一種可能 | `test/nodelink/strangers_test.dart`（4 項）、`more_pages_test.dart`「連不到, …」2 項 | D1、D2 | ✅ 47ee（檔案映像 wsl.2）把 R 清成新卡狀態後重開（新的身分），手機 A1E1 頁 13:00 顯示這一句；之後還原 R，13:25 A1E1 讀取成功 |
+| S2 | 節點頁看不出維護模式開著 | App 沒有讀 `status` 第 12 項 | `statuspage::maint_line` → `StatusView.maint_note`；節點頁在這次讀取還新鮮時顯示「維護模式開著（可以更新韌體）— … 後自動關閉，重新開機也會關閉」 | `settings_tests::the_maintenance_line_follows_status_key_12`、`more_pages_test.dart`「maintNote …」3 項 | M6、D3 | ✅ 第三台（晶片，5B63）：維護模式開著時節點頁「維護模式開著（可以更新韌體）— 23 小時 58 分後自動關閉，重新開機也會關閉」；節點重開後這一行消失 |
+| S3 | `batman-slot bootinfo B \| head -1` 之後另一槽的開機分割區留在 `/mnt/slotboot.<pid>`，每個槽位動作都回 rc 14，直到重開 | ash 只在 `exit` 時跑 EXIT trap；被 SIGPIPE（或 ^C、斷線的 HUP）結束時不跑 | PIPE、INT、HUP 都走和 TERM 同一個清理（`exit 141／130／129`） | `scripts/test-slot-traps-255.sh`（ash 與 dash 各 11 項，CI lint） | `SLOT_SRC=<main 的 batman-slot>`：6 項 FAIL | ✅ 第三台：舊腳本 10 次留下掛載 10 次；新腳本（先從 /tmp 跑，再用裝好的 wsl.6 映像）10 次留下 0 次，之後 `active`／`is-trial` 正常 |
+| S4 | helper 活著但不服務時（檔案映像裝在晶片節點、晶片開機時故障），provd 每十秒被重啟一次，直到試用結束或有人處理 | helper 不服務時沒有建它的 socket 目錄；provd 的 jail 只掛載啟動當下存在的目錄，沒有就結束、等 procd 用新的 jail 再起 | 不服務的 helper 也建（空的）socket 目錄 → provd 停在它本來就有的「等 helper」狀態（和 helper 被停掉時相同，`prov-p2-254.sh helper-down`）。這個狀態現在可以一直持續，所以「connect failed」只在退避時間還在增加時每次記，到上限後每十分鐘一行 | `provd/helperlog_test.go`、`TestIdleSockDir`（要 root） | 每次都記 → FAIL | ✅ 第三台（晶片）裝檔案映像當試用。新映像 wsl.5：helper「serving nothing」，socket 目錄在（`root:provd 0750`、空的），provd 只在開機時結束 1 次，之後開機後 40–581 秒都是同一個行程，「connect failed」5 行（1、2、4、8、10 秒）之後不再出現；601 秒 `AC REVERT`，節點自己回到晶片映像。對照（同一台、舊檔案映像 wsl.2）：沒有 socket 目錄，「exiting for a respawn」每 10 秒一次（開機後 310 秒 28 次、493 秒 47 次），每次取樣行程號都不同。沒在真機看到的：到上限後「每十分鐘一行」那一行（試用只有 10 分鐘，第一行要等更久），靠單元測試 |
+| S5 | 一次開機 log 有兩行「provd stable … written」 | provd 的幾條連線同一秒滿 60 秒，各自的 goroutine 都在第一個寫入前通過了 `done` 檢查 | 拿到鎖之後再看一次 `done` | `TestStableWrittenOnceForSeveralConnections` | 拿掉第二次檢查 → 寫 3 次 | ⚠️ 第三台 wsl.6 開機後只有 1 行；但同一台的舊映像這次開機也只有 1 行（兩行的情況要幾條連線同一秒滿 60 秒），真機上分不出新舊，證明靠單元測試與它的負對照 |
+| S6 | 改手機 Wi-Fi 後畫面說「手機請用新的名稱「」和密碼連線」 | #255 的節點把設定寫進紀錄、重開後才套用，`settings/set` 回的是 `{4: op, 5: 幾秒後重開, 6: 預計離線}`，裡面沒有設定；App 把「非空的回答」當成讀到設定，每個值都是空的（還把空值記成目前的設定） | `SettingsView.reboot_s`；沒有任何設定欄位的回答不算讀到；頁面改說「已送出。節點會自己重新開機來套用；開機後手機請用新的名稱「<送出的名稱>」和密碼連線。」國家頁同理；主控台文字同理 | `settings_tests::a_255_node_answers_a_set_with_its_reboot_and_no_setting`、`settings_pages_test.dart` 3 項 | M4、M5、D4–D7 | ✅ 47ee 與第三台各改一次手機 Wi-Fi：畫面「已送出。節點會自己重新開機來套用；開機後手機請用新的名稱「bench-47ee」／「BCM2711-6c89」和密碼連線。」，節點 log `previous shutdown: CLEAN … trigger=sl3 change`、`sl3: settings generation N reported ok` |
+| S7 | 進入維護模式後重送的 `update/check` 碰到節點的頻率限制（10 秒一次），畫面多等 10 秒 | 流程先送一次 `update/check` 才知道要進維護模式，第二次檢查落在同一個 10 秒內 | 流程一開始讀的 `status` 第 12 項已經說「不在維護模式」→ 選檔後先送 `maint/enter`，再送第一次 `update/check`；`status` 沒說的節點照舊（回 26 才進） | `t8_a_node_that_says_it_is_not_in_maintenance_mode_is_asked_before_the_first_check` 等 5 項 | M1、M2、M3、M7 | ✅ 第三台 App 更新到 wsl.6：節點 log 同一秒內先 `maintenance mode entered` 再 `update.check: … accepted`，畫面沒有「10 秒後再試」。⚠️ 另一條路沒改：更新流程中途節點重開（新節點第一次更新要先設手機 Wi-Fi，設完節點重開）→ 流程以為維護模式還開著，`bulk.open` 被拒後才進維護模式，畫面「節點忙碌中，10 秒後再試…」一次，之後照常完成 |
+
+**這兩個介面各有誰在讀（REVIEW.md 的讀者規則）**
+
+| 介面 | 讀者 | 測試 |
+|---|---|---|
+| `status` 第 12 項（owner 才有） | App 更新流程 `swupd.rs on_status` | S7 的 5 項 |
+| | App 節點頁 `statuspage::maint_line` | S2 |
+| `settings/set` 的回答（`{4, 5, 6}`） | App 設定頁（手機 Wi-Fi、國家）`settings_view` | S6 |
+| | App 主控台文字（`owner.rs` 的回答文字） | S6（同一個測試的 `detail`） |
+| | 驗證工具 `provclient`／`peer`：只印出回答，不解讀 | — |
+| helper 的 socket 目錄（S4：不服務時也存在） | provd（jail 掛載、連線退避） | `prov-p2-254.sh helper-down`（既有）、S4 |
+| | `batman-autocommit`（讀 `provd-stable`，不讀目錄） | 真機 S4：試用照樣被退回 |
+
+**S4 讓 helper 的「活著但不服務」多了一個要外力才結束的鄰居狀態，依賴它的元件各一列**
+
+| 元件 | 這段期間做什麼 | 怎麼結束 | 測試 |
+|---|---|---|---|
+| provd | 活著、不廣播、每 10 秒試連一次（ctl、ro；ops 60 秒），log 每十分鐘一行 | helper 重新啟動並服務 → 10 秒內連上 | `helperlog_test.go`、真機 S4 |
+| autocommit（試用中） | 沒有 `provd-stable` → `UNHEALTHY` → 期限到 `REVERT` | 試用期限（600 秒） | 真機 S4 |
+| App | 掃不到這台的廣播 → 「手機連不到這台節點」 | 節點恢復服務 | 既有（`core_test.dart`） |
+| joinwatch、meshled、batpower | 不讀 helper 的 socket | — | 不適用 |
+
+**測試用假元件與真元件的差別**：`swupd.rs` 的測試照劇本餵回答，不會自己執行節點「`update/check` 10 秒一次」的限制（`node/update.go` `updCheckEvery`）——S7 就是這樣漏掉的。這次的測試以「整段只送了一次 `update/check`、沒有任何等待」來斷言；限制本身在真機 S7 驗。
