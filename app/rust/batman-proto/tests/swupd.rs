@@ -1540,6 +1540,46 @@ fn t8_no_maintenance_request_when_the_node_did_not_ask_for_it() {
 }
 
 #[test]
+fn t8_a_reboot_in_the_middle_ends_maintenance_mode_and_the_flow_opens_it_again() {
+    // seen on the bench chip node (2026-12-05): the first Wi-Fi setup reboots the node, maintenance mode ends with the
+    // reboot, and 「設好了，繼續」 met "26" on bulk/open — the update must go on, not stop at "not in maintenance mode"
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    r.reply(Reply::Ok(m(vec![])));
+    r.reply(w("check-ok"));
+    assert_eq!(verb(&r.press(Button::Start)), Verb::BulkOpen);
+    assert_eq!(verb(&r.reply(refused(26))), Verb::MaintEnter);
+    assert_eq!(verb(&r.reply(Reply::Ok(m(vec![])))), Verb::BulkOpen);
+    assert!(matches!(r.reply(w("bulk-open-ok")), Action::Upload { .. }));
+    assert_eq!(r.verbs.iter().filter(|v| **v == "maint/enter").count(), 2);
+}
+
+#[test]
+fn t8_at_most_three_maintenance_requests_for_one_pick() {
+    // a node that accepts maint/enter, answers the next request, and then says "26" again and again
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    r.reply(Reply::Ok(m(vec![])));
+    r.reply(w("check-ok"));
+    r.press(Button::Start);
+    for n in 2..=3 {
+        assert_eq!(verb(&r.reply(refused(26))), Verb::MaintEnter, "request {n}");
+        assert_eq!(verb(&r.reply(Reply::Ok(m(vec![])))), Verb::BulkOpen);
+        // the window opens, the upload is cut, and the next bulk/open is refused again
+        r.reply(w("bulk-open-ok"));
+        let a = r.put(Put::Other);
+        let a = r.after(&a);
+        assert_eq!(verb(&a), Verb::UpdStatus);
+        let a = r.reply(w("status-idle"));
+        let a = if matches!(a, Action::Wait { .. }) { r.after(&a) } else { a };
+        assert_eq!(verb(&a), Verb::BulkOpen, "after the cut upload {n}");
+    }
+    let a = r.reply(refused(26));
+    assert!(text(&a).contains("沒有進入維護模式"), "the fourth 26 is shown: {}", text(&a));
+    assert_eq!(r.verbs.iter().filter(|v| **v == "maint/enter").count(), 3);
+}
+
+#[test]
 fn t8_26_on_a_later_step_opens_it_again_once() {
     // maintenance mode ended between the check and the upload (24 h, a reboot): bulk/open says 26
     let mut r = Run::new(true);

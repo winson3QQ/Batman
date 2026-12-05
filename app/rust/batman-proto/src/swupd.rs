@@ -94,6 +94,7 @@ pub const T_CANCELLED: &str = "已取消，目前版本不變";
 /// 24 h without an update request ends it
 pub const T_MAINT: &str = "正在讓節點進入維護模式（只有維護模式才接受更新；重開機後自動結束）…";
 pub const T_MAINT_EXIT: &str = "正在結束節點的維護模式…";
+const MAINT_TRIES: u32 = 3;
 pub const T_BAD_WINDOW: &str = "節點的回應不完整，已停止 — 請再試一次";
 pub const T_STATUS_UNREAD: &str = "讀不到節點的狀態 — 請重新整理";
 pub const E_BUSY_TEXT: &str = "節點正在處理另一個更新（可能是另一支擁有者手機）— 請稍後再試";
@@ -589,10 +590,15 @@ pub struct Flow {
     /// the upload phase (D5: the Specifier network is kept until it ends)
     uploading: bool,
     keepalive: bool,
-    /// #255 maintenance mode: maint/enter was sent for the files picked now (once: a second "26" is shown, never a
-    /// loop); this flow opened it and has not seen it end (a cancel closes it again); the verb to send again once it
-    /// is open; what to show after maint/exit (the text, and whether the flow is over)
-    maint_tried: bool,
+    /// #255 maintenance mode. `maint_tries`: maint/enter requests for the files picked now (at most MAINT_TRIES: the
+    /// node reboots for a first Wi-Fi setup and maintenance mode ends with every reboot, so "26" can come again later
+    /// in one update). `maint_fresh`: the request in flight is the one sent right after maint/enter was accepted — a
+    /// "26" to it means the node does not keep maintenance mode, and is shown, never answered with another enter.
+    /// Then: this flow opened it and has not seen it end (a cancel closes it again); the verb to send again once it is
+    /// open; what to show after maint/exit (the text, and whether the flow is over)
+    maint_tries: u32,
+    maint_fresh: bool,
+    maint_fresh_reply: bool,
     maint_on: bool,
     maint_then: Option<Verb>,
     maint_after: Option<(String, bool)>,
@@ -629,7 +635,9 @@ impl Flow {
             link_since: None,
             uploading: false,
             keepalive: false,
-            maint_tried: false,
+            maint_tries: 0,
+            maint_fresh: false,
+            maint_fresh_reply: false,
             maint_on: false,
             maint_then: None,
             maint_after: None,
@@ -739,7 +747,7 @@ impl Flow {
             Ok((p, m)) => {
                 self.payload = p;
                 self.mf = Some(m);
-                self.maint_tried = false;
+                self.maint_tries = 0;
                 self.written_sha = None;
                 self.put_fails = 0;
                 self.bad = 0;
@@ -886,6 +894,9 @@ impl Flow {
             return None;
         }
         let Out::Req(verb, read) = self.out else { return None };
+        // the answer to the request that followed an accepted maint/enter: only that one is "fresh"
+        let fresh = std::mem::take(&mut self.maint_fresh);
+        self.maint_fresh_reply = fresh;
         Some(match (verb, read) {
             (Verb::Status, _) => self.on_status(r),
             (Verb::Info, _) => self.on_info(r),
@@ -904,13 +915,19 @@ impl Flow {
     /// #255 §10: the node refused with reason 26 (not in maintenance mode). The owner asked for this update, so the
     /// flow opens maintenance mode itself (an owner-op) and then sends `then` again — once per pick.
     fn enter_maint(&mut self, then: Verb) -> Action {
-        self.maint_tried = true;
+        self.maint_tries += 1;
         self.maint_then = Some(then);
         self.send(Verb::MaintEnter, None, T_MAINT)
     }
 
+    /// may this "26" be answered with maint/enter? Not when it answers the request sent right after an accepted
+    /// maint/enter, and not more than MAINT_TRIES times for one pick.
+    fn may_enter(&self) -> bool {
+        !self.maint_fresh_reply && self.maint_tries < MAINT_TRIES
+    }
+
     fn refused_26(&self, detail: &Value) -> bool {
-        !self.maint_tried && detail.get(2).and_then(Value::as_uint) == Some(26)
+        self.may_enter() && detail.get(2).and_then(Value::as_uint) == Some(26)
     }
 
     fn on_maint(&mut self, r: Reply) -> Action {
@@ -918,6 +935,7 @@ impl Flow {
         match r {
             Reply::Ok(_) => {
                 self.maint_on = true;
+                self.maint_fresh = true;
                 match then {
                     Some(Verb::BulkOpen) => self.open(),
                     Some(Verb::Prepare) => self.send(Verb::Prepare, None, T_WRITING),
@@ -1183,7 +1201,7 @@ impl Flow {
                     return self.screen(format!("可以從 {from} 更新到 {v}\n{T_CONFIRM}"), String::new(), vec![Button::Start, Button::Cancel]);
                 }
                 let reason = b.get(2).and_then(Value::as_uint);
-                if reason == Some(26) && !self.maint_tried {
+                if reason == Some(26) && self.may_enter() {
                     return self.enter_maint(Verb::Check);
                 }
                 let c = self.ctx(false);
@@ -1229,7 +1247,7 @@ impl Flow {
                 }
                 // the pending is gone (expired / another boot): back to U2
                 Some(15) => self.check(),
-                Some(26) if !self.maint_tried => self.enter_maint(Verb::BulkOpen),
+                Some(26) if self.may_enter() => self.enter_maint(Verb::BulkOpen),
                 _ => {
                     let c = self.ctx(false);
                     let t = error_text(E_REJECTED, &detail, c);
