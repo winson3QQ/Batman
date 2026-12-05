@@ -27,7 +27,7 @@
 /v2/gen-<N>/    MANIFEST（含 parent）、auth.cbor、cfg.cbor
 /v2/lkg         LKG 世代號
 /v2/wtxn        進行中的多步驟操作
-/v2/reset-progress  恢復原廠收尾進度（含 kind、當下 prov-state 的雜湊）
+/v2/reset-progress  恢復原廠收尾進度（三行文字：格式版本、kind、提交時的 boot id；不含擁有者的資料。#255 ⑦）
 ```
 - 第 1 行 n = 1 → 讀；n > 1 → 太新；sum 不符或其他 → 壞掉。**R 格式有任何改變就提高 n。**
 - 世代號只增不減：新號 = max（HEAD 的 N、`last_gen`、磁碟上所有 `gen-*`）+ 1。
@@ -42,7 +42,7 @@
 ## 5. 判定
 **第一段（S11，只讀 R）**：`gen` 且驗得過 → valid；`factory`，或沒有 HEAD 而 p5 有 v1.6 紀錄（v1.6 紀錄一律不讀不搬）→ factory-pending（上鎖；第二段照樣看 p6 見證，見證是 claimed / member 就 F5）；沒有 HEAD 也沒有 v1.6 紀錄 → F5 missing；n > 1 → F5 太新；其他 → F5。factory-pending、F1、F5 的存取面相同（全關）。
 
-**第二段（S89 helper，p6 已掛）**：只在 factory-pending 時執行；`reset-progress` 存在時不執行（收尾中）。p6 的 `prov-state` 不存在或是 unclaimed → F1；是 claimed / member 或壞掉 → F5 出廠不可信（不換槽）；p6 沒掛 → 維持 pending；batdata-mount 判定 p6 修不了 → F5。第二段定案前，helper 拒絕認領。
+**第二段（S89 helper，p6 已掛）**：只在 factory-pending 時執行；**#255 ⑦ 修訂（`255-owner-reset.md` §3.4、§3.5）**：不再讀 p6 的 `prov-state`（「F5 出廠不可信」拿掉）。順序是：batdata-mount 判定 p6 修不了 → F5（先於收尾中）；`reset-progress` 存在（收尾中）或 p6 沒掛 → 維持 pending；其餘 → F1。第二段定案前，helper 拒絕認領。
 
 ## 6. converge（S11）與服務閘門
 - 新 init `batconverge`（S11，早於 rpcd、dropbear、network）。移除 `batman-prov-lock`、`halow-keyguard`（規則併入）。converge 開機時不 start 服務。
@@ -91,8 +91,9 @@
 **OTA 閘門**（`batman-slot node_checks`）：保留開錯槽、試用中；刪 `.seeded` 與 `p5_freshness_gate`；改看 `verdict = valid` 且沒有 `wtxn`。
 
 ## 8. 恢復原廠（T8）與轉讓
-- `reset` 動詞（helper 自查：已提交槽、不是 member、tryboot 沒 arm、沒有 wtxn、主人簽章綁定目前 HEAD）→ 寫 `reset-progress` → HEAD rename 成 `factory`（提交點）→ `batman-slot reboot committed`。
-- 收尾（每步先確認執行中是已提交槽；進度記在 R，可續做）：清目前槽 overlay → 另一槽標 BAD → 刪 p5 殘留的 v1.6 紀錄→ 比對 prov-state 雜湊 → p6 清除（只留 `apps/` 的映像與 rom 內建設定、`lost+found`、`.faketime`）→ 回收世代 → F1。
+**#255 ⑦ 做的是最小版（`255-owner-reset.md`，以那份為準）：節點只忘記擁有者，不是清除。**下面兩點改成：
+- `reset` 動詞（helper 自查：已提交槽、不是 member、沒有靜默、沒有更新待套用或變更等重開、擁有者簽章 + 一次性 nonce；不綁 HEAD）→ 寫 `reset-progress` → HEAD rename 成 `factory N`（提交點）→ `batman-slot reboot committed`。提交到重開之間，會改狀態的動詞一律被拒。
+- 收尾（下一次開機，helper；試用槽上不做；每一步可以重做）：回收 p5 的全部世代與提交留下的暫存檔 → p6 `log/`、`crash/` 的內容與網路標記（不跟符號連結、不跨掛載點）→ 刪 `reset-progress` → F1。**不清 overlay、不動另一槽、不動承租資料**；完整清除（原本這一點寫的那些）排在 #256（v3.0）。
 - **邏輯重置**：被刪的資料可能被救援工具救回；曾給過別人 root 的節點，T8 也不能恢復信任。app 的轉讓檢查清單：管理員換 mesh 密碼、隊伍撤銷 TAK 憑證、提醒換重複使用的密碼、當面交 QR；**轉讓給不信任的人請換一張新卡**。
 
 ## 9. 擁有權
@@ -102,13 +103,13 @@
 | RUNDIR `verdict`、`converged`、工作副本 | helper | 閘門、batman-slot、autocommit、halow-status |
 | RUNDIR `batman-storage.crit` | batdata-mount（95 與它產生的 init，經 `/usr/lib/batman/p6.sh`；每次開機重判，SL-4：`255-sl4-p6-crit.md`） | helper、autocommit、halow-status、meshled |
 | 承載鍵 | converge（S11）；執行期的無線寫入者與處置見 §6.1 | 系統服務、無線閘門 |
-| p6 `state/prov-state` 第 3 欄（last_known_state，第二段判定的旁證） | helper：認領提交、SL-3 起 R 提交之後 | 第二段判定 |
+| p6 `state/prov-state` 第 3 欄（last_known_state，第二段判定的旁證） | #255 ⑦ 起沒有人寫（`SetLastKnown` 已移除） | #255 ⑦ 起沒有人讀（第二段不再讀見證） |
 | p6 `state/prov-state` 其他欄 | 99zz（S10）與 helper 的對帳：第 3 欄照抄，沒有格式正確的行就不寫 | autocommit |
 | p6 清除 | helper | — |
 | p1 BAD、autoboot | batman-slot | 韌體 |
 
 ## 10. v1.6 轉換（拿掉）
-使用者 2026-12-01：v3.0 之前不 release、不真佈署，沒有 v1.6 節點要帶過來。p5 只有 v1.6 紀錄 → factory-pending（§5）；bench 節點走遠端升級：在 v1.6 槽上備份 p5 與 p6 `state/prov-state`，清掉 p6 的見證（否則第二段判 F5 出廠不可信）→ OTA 試用 → lab 金鑰 ssh → bench owner 遠端認領 → 健康才提交，否則自動退回。
+使用者 2026-12-01：v3.0 之前不 release、不真佈署，沒有 v1.6 節點要帶過來。p5 只有 v1.6 紀錄 → factory-pending（§5）；bench 節點走遠端升級：在 v1.6 槽上備份 p5 與 p6 `state/prov-state`，清掉 p6 的見證（#255 ⑦ 之前的映像：否則第二段判 F5 出廠不可信；⑦ 起第二段不讀它）→ OTA 試用 → lab 金鑰 ssh → bench owner 遠端認領 → 健康才提交，否則自動退回。
 
 ## 11. F5 與換槽、防降版
 - 讀取錯誤類、太新 → `batman-slot tryboot-other`（新子命令，只試一次）；內部錯誤 → 不換槽；S11 內對暫時性原因有上限地重來，仍失敗由 joinwatch 自動重開帳本處理（§6.1）；出廠不可信、p6 壞、身分不符 → 不換槽。F5 不接受推送。
@@ -128,7 +129,7 @@ N3 讀取單元、N4 上鎖、N5 漂移蓋回、N6 斷電迴圈（真 p5）、N7
 
 ## 14. 凍結時留給實作的修正（逐項先查證、附測試）
 - 主機金鑰：認領提交時由 helper 產生並寫進 R（N31，量產 rom）。
-- `reset-progress` 格式帶 prov-state 雜湊，TF 也記；缺或壞 → fail-closed。
+- ~~`reset-progress` 格式帶 prov-state 雜湊，TF 也記；缺或壞 → fail-closed。~~ #255 ⑦：格式是三行文字，不帶雜湊；只看它在不在，讀不到當成在；TF 不做（`255-owner-reset.md` §11）。
 - `batman-storage.crit` 也涵蓋「未知檔案系統、這次不掛」的情況。
 - 換到舊槽後的延續值處理；跨 R 格式的 rollback 限制（rom `r-format-max`）。
 - `morse.sh` 也會產生含密碼的 AP 設定檔（不只 `hostapd.sh`）；改 umask 027。
