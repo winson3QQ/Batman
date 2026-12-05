@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'rekey.dart';
 import 'swupdate.dart';
 
-// These functions are ignored because they are not marked as `pub`: `addr_answer`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `reason_text`, `request_tagged`, `request`, `settings_text`, `settings_view`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
+// These functions are ignored because they are not marked as `pub`: `addr_answer`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `reason_text`, `request_tagged`, `request`, `reset_step`, `settings_text`, `settings_view`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AddrThen`, `Rec`, `St`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `drop`, `eq`, `eq`, `fmt`, `fmt`
 
@@ -183,6 +183,10 @@ abstract class OwnerSession implements RustOpaqueInterface {
     required List<int> mnetPlain,
     required BigInt mnetGen,
   });
+
+  /// 「恢復出廠設定」 (255-owner-reset.md §3.6): the owner-op `reset` {}. The Answer carries `reset_search_s`; the
+  /// phone's node record is never written or removed here (that happens only after `ResetProbe` proved the node).
+  OwnerStep requestReset();
 
   /// 「把新密碼送給節點」(remove-member §3.2) to this (own, verified) node from an opened record: the admin's net
   /// record (`member` false; `admin_pub` signs the node's fresh secrets) or a member's mnet (`member` true). Never
@@ -461,6 +465,11 @@ class OwnerStep {
   /// error answer, any other verb). The phone AP passphrase is never part of it (the node never sends it).
   final SettingsView? settings;
 
+  /// #255 owner reset (255-owner-reset.md §3.6): the Answer to `request_reset`. 0 = the record stays, `detail` is the
+  /// line to show. Otherwise search for the node as unclaimed for this many seconds (`ResetProbe`); `detail` is the
+  /// line to show when the search ends without proof. An OK is never proof by itself.
+  final BigInt resetSearchS;
+
   const OwnerStep({
     required this.kind,
     required this.frames,
@@ -485,6 +494,7 @@ class OwnerStep {
     required this.loginEnd,
     required this.loginCode,
     this.settings,
+    required this.resetSearchS,
   });
 
   @override
@@ -511,7 +521,8 @@ class OwnerStep {
       note.hashCode ^
       loginEnd.hashCode ^
       loginCode.hashCode ^
-      settings.hashCode;
+      settings.hashCode ^
+      resetSearchS.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -540,7 +551,8 @@ class OwnerStep {
           note == other.note &&
           loginEnd == other.loginEnd &&
           loginCode == other.loginCode &&
-          settings == other.settings;
+          settings == other.settings &&
+          resetSearchS == other.resetSearchS;
 }
 
 /// A sealed record and the AAD Kotlin opens it with.

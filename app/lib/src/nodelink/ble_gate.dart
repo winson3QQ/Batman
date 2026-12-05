@@ -32,7 +32,9 @@ abstract class BleBackend {
 }
 
 /// The provd service's characteristics (the node's BLE contract; ids in ble_backend.dart).
-enum Char { rx, tx, ctrl }
+/// `status`: readable without a handshake (state and, on an unclaimed node, the id's last four). Read only by the
+/// reset check (#255 owner reset §3.6), so it does not spend a handshake on a node that cannot be the one.
+enum Char { rx, tx, ctrl, status }
 
 class Refused implements Exception {
   Refused(this.why);

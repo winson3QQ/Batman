@@ -79,15 +79,15 @@
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
 | A1 | §3.6；§11 | `reset` 的請求與 OK 的編解碼，與節點端同一筆向量 | FR-A1 | App（Rust）、向量 | 已寫：Rust `batman-proto/tests/reset.rs` `a1_protocol_vector`（與 provd `TestResetProtocolVector` 同一筆向量） |
-| A2 | §3.6 | 五個碼各一句；`E_BUSY`、`E_REJECTED`、不認得的碼先跑找法。負對照：把 `E_BUSY` 當成沒發生 → 已提交的假節點案例失敗 | FR-A2 | App | 部分：Rust `tests/reset.rs` `a2_every_code_has_its_outcome`、`not_sent_never_searches`（碼 → 結果、句子、哪些先找）；App 流程用假節點的案例待寫 |
-| A3 | §3.6 | 只憑 OK 不移除；證據成立才走既有的移除；時間到 → 紀錄不動。負對照：只憑 OK 就移除 → 失敗 | FR-A3 | App | 部分：Rust `tests/reset.rs` `a3_ok_and_no_reply_both_search`（OK 與沒回覆都只是「去找」）；移除紀錄的流程待寫 |
-| A4 | §3.6 三個證據；安全 | 正例 + 負例：只有後四碼相同、仍以已認領廣播、DAC 不同、`id/prove` 不對 | FR-A4 | App | 待寫 |
-| A5 | §3.6 | 節點頁「再確認一次」：先問才移除；移除失敗 → 既有的句子、紀錄不動 | FR-A5 | App | 待寫 |
-| A6 | §3.6；§8 F4 | 成員節點：不送請求、顯示「請先離開網路」 | FR-A6 | App | 待寫 |
-| A7 | §3.6；§5 | 認領時對未認領節點收到 `E_REJECTED` → 「還沒準備好…」 | FR-A7 | App | 待寫 |
-| A8 | §5 R3 | 節點已被別的手機認領：兩種握手都不成立 → 「不確定」+ 手動移除的說明 | FR-A8 | App | 待寫 |
-| A9 | §15 假設 A5；§7 的限制 | 假節點守真節點的限制（關連線的時機、nonce、握手每分鐘 20 次、`id/prove` 每連線一次、匿名閒置 30 秒），每個值註明出處；找法 5 秒一次 | 假節點自己的測試 | App | 待寫 |
-| A10 | §3.6 | 確認對話框、完成畫面、說明頁的文字（「這不是清除」、拔電提示） | 畫面測試（既有的文字快照方式） | App | 待寫 |
+| A2 | §3.6 | 五個碼各一句；`E_BUSY`、`E_REJECTED`、不認得的碼先跑找法。負對照：把 `E_BUSY` 當成沒發生 → 已提交的假節點案例失敗 | FR-A2 | App | 已寫：Rust `batman-proto/tests/reset.rs` `a2_every_code_has_its_outcome`、`not_sent_never_searches`；bridge `api::owner::reset_tests::a2_codes`、`not_sent_never_searches`；Dart `test/flows/reset_flow_test.dart`「A2: …」三項、`owner_console_reset_test.dart`。負對照 MB2、MD2（把 `E_BUSY` 當成沒發生）→ 測試失敗 |
+| A3 | §3.6 | 只憑 OK 不移除；證據成立才走既有的移除；時間到 → 紀錄不動。負對照：只憑 OK 就移除 → 失敗 | FR-A3 | App | 已寫：bridge `reset_tests::a3_ok_is_a_search_never_a_removal`、`a_broken_link_after_the_write_is_no_reply`；Dart `reset_flow_test.dart`「A3: …」三項、`test/ui/reset_page_test.dart`「A3: sent, the node proved itself …」。負對照 MB1、MB3、MD1（只憑 OK 就移除）、MD4（沒找到也移除）→ 測試失敗 |
+| A4 | §3.6 三個證據；安全 | 正例 + 負例：只有後四碼相同、仍以已認領廣播、DAC 不同、`id/prove` 不對 | FR-A4 | App | 已寫：Rust `batman-proto/tests/resetprobe.rs`（正例檔案型與晶片型；負例：後四碼相同的別台、仍已認領、DAC 不同、重放憑證配別的靜態金鑰、`id/prove` 不對、`id/prove` 被拒、亂碼）；Dart `test/flows/reset_check_test.dart`（誰拿得到握手）。負對照 MP1–MP4、ME1、ME2 → 測試失敗 |
+| A5 | §3.6 | 節點頁「再確認一次」：先問才移除；移除失敗 → 既有的句子、紀錄不動 | FR-A5 | App | 已寫：Dart `reset_flow_test.dart`「A5: …」三項、`reset_page_test.dart`「A5: …」三項與節點頁按鈕兩項。負對照 MD3、MW2（不問就移除）、MW5（節點頁沒有按鈕）→ 測試失敗 |
+| A6 | §3.6；§8 F4 | 成員節點：不送請求、顯示「請先離開網路」 | FR-A6 | App | 已寫：`reset_page_test.dart`「A6: a node that is in a network …」。負對照 MW1 → 測試失敗 |
+| A7 | §3.6；§5 | 認領時對未認領節點收到 `E_REJECTED` → 「還沒準備好…」 | FR-A7 | App | 已寫：bridge `api::claim::tests::a7_begin_rejected_says_not_ready_yet`。負對照 MB5 → 測試失敗 |
+| A8 | §5 R3 | 節點已被別的手機認領：兩種握手都不成立 → 「不確定」+ 手動移除的說明 | FR-A8 | App | 已寫：`reset_page_test.dart`「A8: …」、「A5 / A8: …」；`reset_flow_test.dart`「A5 / A8: …」；`reset_check_test.dart`「strangers get no handshake」（別的手機的已認領節點）。負對照 MW3、ME1 → 測試失敗 |
+| A9 | §15 假設 A5；§7 的限制 | 假節點守真節點的限制（關連線的時機、nonce、握手每分鐘 20 次、`id/prove` 每連線一次、匿名閒置 30 秒），每個值註明出處；找法 5 秒一次 | 假節點自己的測試 | App | 部分：`reset_check_test.dart` 的假節點守：握手每分鐘 20 次（`provd/server.go:37`）、一次一條連線、連線中不廣播；找法 5 秒一次有斷言（負對照 ME3、ME4 → 失敗）。假節點沒有守的：nonce 一次性、`id/prove` 每連線一次、匿名閒置 30 秒、斷線後約 5 秒不廣播——App 這段每條連線只送一次握手與一次 `id/prove`、最長 18 秒就關；這四項由真機 N1、N3、N8 涵蓋（待做） |
+| A10 | §3.6 | 確認對話框、完成畫面、說明頁的文字（「這不是清除」、拔電提示） | 畫面測試（既有的文字快照方式） | App | 已寫：`reset_page_test.dart`「A10: the question says …」、「A10: the help page …」；`test/flows/reset_src_test.dart`（完成句與「不確定」句和 Rust 同一份）。負對照 MW4、MW6 → 測試失敗 |
 
 ## 真機（設計 §19；結果進私有 repo）
 

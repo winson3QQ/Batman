@@ -13,6 +13,7 @@ import 'home_logic.dart';
 import 'home_page.dart' show askBlePermission, nodeInfo, openSystemSettings;
 import '../src/flows/net_index.dart' show NetEntry;
 import 'more_pages.dart' show MorePage;
+import 'reset_page.dart' show ResetPage;
 import 'join_choice.dart' show NetMode;
 import 'send_key.dart';
 import 'team_hub.dart' show PickNetPage;
@@ -180,6 +181,18 @@ class _NodePageState extends State<NodePage> {
         _ => null,
       };
 
+  /// #255 owner reset §3.6: a node whose record is here but that is not found (it may have been reset, with the
+  /// answer lost on the way): 「再確認一次」 looks for it as unclaimed, makes it prove itself, and asks before the
+  /// record is removed. Null = no button.
+  List<Widget>? _recheck(AppLink a, NodeInfo n) => n.shownWhy == Why.notFound
+      ? [
+          BatButton('再確認一次',
+              key: const Key('node-recheck'),
+              kind: BtnKind.text,
+              onPressed: () => _open(ResetPage(app: a, ui: widget.ui, id: widget.id, recheck: true)))
+        ]
+      : null;
+
   /// #329 PR 7 T9 (PR 2 review B-m12): 「網路：…」 under the status area, only for a fresh read of a node that is not
   /// 「已認領，還沒加入網路」 (k1 = 1: the verdict already says it). The name is this phone's record of that network.
   String? _membership(AppLink a, NodeInfo n) {
@@ -227,7 +240,7 @@ class _NodePageState extends State<NodePage> {
           next: next.isEmpty ? null : next.join('\n'),
           time: n.readWall == null ? null : (n.fresh ? '讀取於 ${hhmmss(n.readWall!)}' : meta),
           onRefresh: a.link.refresh,
-          extra: _radioButton(a),
+          extra: _radioButton(a) ?? _recheck(a, n),
         ),
         if (_membership(a, n) case final m?)
           Padding(

@@ -44,7 +44,7 @@ OwnerStep st(OwnerKind kind,
         sw: sw,
         note: '',
         loginEnd: 0,
-        loginCode: BigInt.zero,
+        loginCode: BigInt.zero, resetSearchS: BigInt.zero,
         settings: settings);
 
 StatusView page(String sentence) => StatusView(

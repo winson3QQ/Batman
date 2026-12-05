@@ -195,6 +195,8 @@ impl ClaimStep {
 }
 
 const BROKEN: &str = "連線或資料出錯，這次的紀錄先保留";
+/// #255 owner reset §3.6: claim/begin answered E_REJECTED by a node that advertises as unclaimed
+pub(crate) const NOT_READY_TEXT: &str = "節點還沒準備好，約一分鐘後再試；一直不行請拔電再上電";
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct ClaimSession {
@@ -352,6 +354,11 @@ impl ClaimSession {
             Action::Done(End::Msg2Undecryptable) => ClaimStep::ended("連到的不是這台節點，或 QR 碼不對", "Msg2Undecryptable", String::new()),
             Action::Done(End::CertRejected(e)) => ClaimStep::ended("節點的身分證明沒有通過檢查，已停止", "CertRejected", format!("{e:?}")),
             Action::Done(End::ProveRefused(o)) => ClaimStep::ended("節點現在忙碌，請再按一次「認領」", "ProveRefused", format!("{o:?}")),
+            // #255 owner reset §3.6 / §5: a node between a reset's commit and the end of its clean-up advertises as
+            // unclaimed and refuses the claim with E_REJECTED; it opens by itself (about a minute, one reboot)
+            Action::Done(End::BeginRefused(batman_proto::envelope::Outcome::Err { code: batman_proto::flow::E_REJECTED, .. })) => {
+                ClaimStep::ended(NOT_READY_TEXT, "BeginRefused", "11".into())
+            }
             Action::Done(End::BeginRefused(o)) => ClaimStep::ended("節點拒絕開始認領", "BeginRefused", format!("{o:?}")),
             Action::Done(End::Broken(s)) => ClaimStep::ended(BROKEN, "Broken", s),
         })
@@ -497,6 +504,20 @@ mod tests {
         }
         let legacy = Outcome::Err { code: 6, detail: Value::Map(vec![(Value::Uint(1), Value::Text("claim".into())), (Value::Uint(2), Value::Uint(10))]) };
         assert_eq!(run(2, Some(End::Finished(claim_finish(&legacy)))), (false, false), "legacy node");
+    }
+
+    /// #255 owner reset A7: claim/begin refused with E_REJECTED says "not ready yet"; any other code keeps the old line.
+    /// Negative control (mutant, never committed): the E_REJECTED arm removed -> the first assert fails.
+    #[test]
+    fn a7_begin_rejected_says_not_ready_yet() {
+        let q = ClaimQr { device_id: "e61551410cfd538e24".into(), k: vec![7; 32] };
+        let (mut s, _) = ClaimSession::start(&q, vec![4; 65], vec![4; 65], vec![1; 64], 244, false).unwrap();
+        let o = |code| batman_proto::envelope::Outcome::Err { code, detail: Value::Map(vec![]) };
+        let st = s.step(Some(Action::Done(End::BeginRefused(o(11))))).unwrap();
+        assert!(st.kind == StepKind::Ended);
+        assert!(st.detail.starts_with("節點還沒準備好，約一分鐘後再試；一直不行請拔電再上電"), "{}", st.detail);
+        let st = s.step(Some(Action::Done(End::BeginRefused(o(3))))).unwrap();
+        assert!(st.detail.starts_with("節點拒絕開始認領"), "{}", st.detail);
     }
 
     // D16 (Rust): finish answered 7 -> no T1, and the words ask for another 「認領」 (it may have committed, N5)

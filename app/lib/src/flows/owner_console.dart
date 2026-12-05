@@ -67,6 +67,17 @@ const countryRefusedLine = '[REQ_FAIL] 這個國家不在可選清單，沒有�
 /// #329 PR 6 D2: an ssh_keys/set whose outcome is unknown; the same set may be sent again (it replaces, idempotent).
 const sshUnclearLine = '[REQ_FAIL] 結果不明 — 可以再送一次同一組（會整組取代）';
 
+/// #255 owner reset (255-owner-reset.md §3.6): `reset` was written and no answer came. The same words as Rust's
+/// flow::Reset::NoReply and the same 150 s as flow::RESET_DOWN_DEFAULT_S (test/flows/reset_src_test.dart holds both).
+const resetUnclearLine = '[RESET_UNSURE] 不確定有沒有完成，請靠近節點再確認一次';
+const resetDownDefault = Duration(seconds: 150);
+
+/// The search after a node page's 「再確認一次」 (flow::RESET_PROBE_SHORT_S).
+const resetRecheck = Duration(seconds: 30);
+
+/// The node proved it is in the factory state and the phone's record is gone (Rust's flow::RESET_DONE).
+const resetDoneLine = '[RESET_DONE] 這台節點已恢復出廠，不再屬於這支手機。燈號沒有變化的話請拔電再上電';
+
 /// The update request's unclear mark (nodes.dart:1598 `_swUnanswered`): a lost link ends it at once; never shown.
 const swUnansweredMark = '[SW_LOST]';
 
@@ -603,6 +614,19 @@ class OwnerConsole {
     _keyError = false;
     return _ask((s) => s.requestSetAp(ssid: ssid, passphrase: passphrase),
         wait: joinWait, unclear: settingsUnclearLine, endedAfterSent: true);
+  }
+
+  /// 「恢復出廠設定」 (255-owner-reset.md §3.6): the owner-op `reset`, never re-sent. An answer's value is the number of
+  /// seconds to search for the node as unclaimed (0 = the record stays; the text is then the line to show, else the
+  /// line for a search that found nothing). A write that got no answer ends `unclear` with [resetUnclearLine]: the
+  /// caller searches [resetDownDefault]. This never touches the phone's record.
+  Future<ConsoleReply> reset() {
+    _keyError = false;
+    return _ask((s) => s.requestReset(),
+        wait: const Duration(seconds: 30),
+        unclear: resetUnclearLine,
+        endedAfterSent: true,
+        derive: (s, st) => st.resetSearchS.toInt());
   }
 
   /// 「離開網路」 (leave v4.1 §3): the call policy comes from `sendLeave` (wait, unclear); never re-sent.

@@ -32,7 +32,7 @@ OwnerStep step(OwnerKind kind, {int loginEnd = 0, int code = 0}) => OwnerStep(
     sw: false,
     note: '',
     loginEnd: loginEnd,
-    loginCode: BigInt.from(code));
+    loginCode: BigInt.from(code), resetSearchS: BigInt.zero);
 
 StatusView view(String row, String color) => StatusView(
     color: color,

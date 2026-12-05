@@ -26,6 +26,7 @@ pub mod netrec;
 pub mod nodecert;
 pub mod noise;
 pub mod rekey;
+pub mod resetprobe;
 pub mod replayflow;
 pub mod status;
 pub mod statuspage;

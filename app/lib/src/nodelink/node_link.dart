@@ -195,6 +195,10 @@ class NodeLink implements LeaseListener {
     }
   }
 
+  /// #255 owner reset §3.6: which of this phone's nodes an advert belongs to (null = none of them, or no data). The
+  /// reset check skips those: a node that still advertises as claimed by this phone has not been reset.
+  String? hintOf(Uint8List? mfr) => _hint(mfr);
+
   static String mask(String s) => s
       .replaceAllMapped(RegExp(r'[0-9a-fA-F]{8,}'), (m) => '…${m[0]!.substring(m[0]!.length - 4)}')
       .replaceAllMapped(RegExp(r'(?:[0-9A-Fa-f]{2}:){5}([0-9A-Fa-f]{2})'), (m) => '…${m[1]}');
