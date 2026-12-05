@@ -219,9 +219,6 @@ func TestS4JoinCommitsR(t *testing.T) {
 		t.Fatalf("cfg %+v", cf)
 	}
 	s.waitReboots(t, 1)
-	if r.sys.lastKnown != provstore.Member {
-		t.Fatalf("p6 last_known_state %q", r.sys.lastKnown)
-	}
 	noV1S4(t, r)
 }
 
@@ -293,9 +290,6 @@ func TestS4LeaveKeepsCfgN70(t *testing.T) {
 	}
 	if len(s.radios) != 1 || s.radios[0] {
 		t.Fatalf("radio: %v (want the mesh radio down)", s.radios)
-	}
-	if r.sys.lastKnown != provstore.Claimed {
-		t.Fatalf("p6 %q", r.sys.lastKnown)
 	}
 	if v := rstore.Stage1(s.root, func() (string, error) { return r.ks.DeviceID(), nil }); v.Code != rstore.Valid {
 		t.Fatalf("stage 1 after leave: %+v", v)

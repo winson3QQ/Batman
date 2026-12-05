@@ -5,20 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"batman-prov/stage2"
 )
 
-// Security re-review r3 (#455 A MAJOR, reproduced on 47ee build 41): prov-state field 3 (last_known_state) is #255
-// stage 2's witness of the state BEFORE this boot. SL-3 S7: the only prov-state writer left at boot is the helper's
-// R-fed writeProvState (boot.Run and 99zz are gone); it keeps field 3 and never creates the line — else stage 2 reads
-// a witness made from this boot and opens the node to any claimer (F1) instead of F5 factory-untrusted.
+// SL-3 S7: the only prov-state writer left is the helper's R-fed writeProvState (fields 4 and 6, read by autocommit on
+// cards that have the line). It keeps field 3 and never creates the line. Stage 2 no longer reads the file
+// (#255 ⑦, docs/design/255-owner-reset.md §3.5): field 3 has no reader and no writer any more.
 func TestProvStateWitnessKeptByTheBootWriter(t *testing.T) {
 	const claimedLine = "0ld helper claimed claimed - today\n"
-	decide := func(st string) stage2.Kind {
-		return stage2.Decide(stage2.Inputs{Code: "factory-pending", P6Mounted: true,
-			ProvState: func() ([]byte, error) { return os.ReadFile(filepath.Join(st, "prov-state")) }}).Kind
-	}
 	st := t.TempDir()
 	os.WriteFile(filepath.Join(st, "prov-state"), []byte(claimedLine), 0o600)
 	v, me := provStateOf("f1", "", func() string { return "" })
@@ -29,19 +22,13 @@ func TestProvStateWitnessKeptByTheBootWriter(t *testing.T) {
 	if f := strings.Fields(string(b)); len(f) != 6 || f[0] != "thisboot" || f[1] != "helper" || f[2] != "claimed" || f[3] != "unclaimed" || f[5] != "0" {
 		t.Fatalf("line %q: want this boot, helper, field 3 kept (claimed), this boot's verdict and mesh_expect", b)
 	}
-	if k := decide(st); k != stage2.F5 {
-		t.Fatalf("stage 2 after the boot writer: %v, want F5", k)
-	}
 
 	empty := t.TempDir()
 	if err := writeProvState(empty, "thisboot", "unclaimed", "0"); err == nil {
 		t.Fatal("no error without a line")
 	}
 	if _, err := os.Stat(filepath.Join(empty, "prov-state")); !os.IsNotExist(err) {
-		t.Fatalf("created a prov-state on a new card (%v): stage 2 must see none -> F1", err)
-	}
-	if k := decide(empty); k != stage2.F1 {
-		t.Fatalf("stage 2 on a new card: %v, want F1", k)
+		t.Fatalf("created a prov-state on a new card (%v)", err)
 	}
 	for _, bad := range []string{"", "a b c\n", "a helper claimed claimed - today\nextra\n", "a helper claimed claimed - today"} {
 		os.WriteFile(filepath.Join(empty, "prov-state"), []byte(bad), 0o600)

@@ -180,8 +180,10 @@ func Commit(root, base string, a *Auth, c *Cfg) (uint64, error) {
 		return 0, err
 	}
 	if hs.isGen {
-		if err := removeIfExists(filepath.Join(v2, "reset-progress")); err != nil {
-			return 0, err
+		for _, n := range []string{"reset-progress", "reset-progress.tmp"} { // a reset cut before its commit point
+			if err := removeIfExists(filepath.Join(v2, n)); err != nil {
+				return 0, err
+			}
 		}
 	}
 

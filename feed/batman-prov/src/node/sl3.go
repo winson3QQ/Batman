@@ -68,7 +68,7 @@ const expectedDown = 150 * time.Second
 // state-changing verbs on R (S3 claim.verify, S4 the rest)
 var rVerbs = map[string]bool{"claim.verify": true, "claim.replay": true, "net.apply": true, "network.leave": true,
 	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true,
-	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true}
+	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true, "reset": true}
 
 // rRecord: the record of R's effective state; a factory HEAD is an unclaimed node.
 func (n *Node) rRecord() (*provstore.Record, *Error) {
@@ -93,6 +93,15 @@ func (n *Node) dispatchR(verb string, a cbor.Map) (cbor.Map, *Error) {
 			return n.newNonce(a)
 		}
 		return nil, fail(EStorage, "#255: R is not readable yet")
+	}
+	// docs/design/255-owner-reset.md §3.3 (the one new rule): after a factory reset's commit and before its reboot,
+	// HEAD is factory while this boot's verdict is still valid. The record reads unclaimed and the verdict gate lets
+	// everything through, so a claim would put a generation back on a node about to lock itself. Nothing that changes
+	// state or needs an owner answers. Both facts are read now (the store's HEAD, RUNDIR's verdict), no flag is kept:
+	// a restarted helper refuses the same way.
+	if (stateChanging[verb] || ownerOpType[verb] != "") && n.R2Verdict != nil && n.r.Store.FactoryHead() &&
+		n.R2Verdict() == "valid" {
+		return nil, fail(EState, "factory reset committed, waiting for the reboot — %s refused", verb)
 	}
 	rec, e := n.rRecord()
 	if e != nil && verb != "nonce" {
@@ -121,7 +130,7 @@ func (n *Node) dispatchR(verb string, a cbor.Map) (cbor.Map, *Error) {
 	case "claim.replay":
 		return n.claimReplayR(rec, a)
 	case "net.apply", "network.leave", "owner.add", "owner.remove", "settings.set", "root_password.reset",
-		"ssh_keys.set", "silence.enter", "silence.exit", "maint.enter", "maint.exit",
+		"ssh_keys.set", "silence.enter", "silence.exit", "maint.enter", "maint.exit", "reset",
 		"diag.bundle", "update.prepare", "update.apply", "bulk.open", "bulk.close":
 		return n.ownerOpR(verb, rec, a)
 	}
@@ -194,10 +203,6 @@ func (n *Node) claimVerifyR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error
 		return nil, rErr(err)
 	}
 	n.Log("claim committed to R generation %d; rebooting in %s", rep.Gen, rep.RebootIn)
-	// baseline §9: p6 last_known_state follows the commit (stage 2's witness)
-	if err := n.Sys.SetLastKnown(string(provstore.Claimed)); err != nil {
-		n.Log("claim: p6 last_known_state not updated: %v", err)
-	}
 	return cbor.M(1, tag, 2, adv, 3, pw, 4, op[:], 5, uint64(rep.RebootIn/time.Second), 6,
 		uint64(expectedDown/time.Second)), nil
 }

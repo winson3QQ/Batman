@@ -50,12 +50,6 @@ prov_meta_status() {
 	prov_cbor_ok "$1" "$5" || { echo bad; return 0; }
 	echo "ok $3"
 }
-# prov_last_known_state: field 3 of p6 prov-state when p6 is mounted, else "-"
-prov_last_known_state() {
-	grep -q ' /opt/batdata ' /proc/mounts 2>/dev/null || { echo -; return 0; }
-	_k=$(awk 'NR==1 {print $3}' /opt/batdata/state/prov-state 2>/dev/null)
-	case "$_k" in legacy|unclaimed|claimed|member) echo "$_k" ;; *) echo - ;; esac
-}
 # prov_lock_decision <p5_read 0|1> <meta_status word> <meta_state|-> <last_known_state|-> [any]: prints LOCK or TODAY
 #   p5 readable: meta ok + state claimed/member -> LOCK; meta present but bad (or too new) -> LOCK (fail-secure,
 #   it may be claimed/member); meta absent -> TODAY.

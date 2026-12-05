@@ -21,10 +21,12 @@ type s89Deps struct {
 	resetPending func() bool
 	p6Mounted    func() bool
 	crit         func() bool
-	provState    func() ([]byte, error)
-	setVerdict   func(rstore.Verdict) error
-	guardians    func(code string) []string
-	start        func(name string) error
+	// finish: the owner reset's finisher (reset.go; docs/design/255-owner-reset.md §3.4), run before stage 2 in a
+	// factory-pending round. nil = none (tests of the other rules).
+	finish     func() finishResult
+	setVerdict func(rstore.Verdict) error
+	guardians  func(code string) []string
+	start      func(name string) error
 	// identityFlag: the helper found that the card's node_id is not this chip's (an unclaimed card of a chip image,
 	// docs/design/255-chip-backend.md §3.3). identityWait blocks until the helper has decided and returns the flag.
 	// nil = no such thing (tests of the other rules).
@@ -52,8 +54,13 @@ func s89Step(d s89Deps) bool {
 	}
 	switch {
 	case code == rstore.FactoryPending:
+		// a reset to finish comes first; a round that cannot finish it ends here, without a verdict (the one
+		// exception is crit, which the finisher reports as finCrit: stage 2 then says f5 p6-broken)
+		if d.finish != nil && d.finish() == finWait {
+			return false
+		}
 		dec := stage2.Decide(stage2.Inputs{Code: code, ResetPending: d.resetPending(), P6Mounted: d.p6Mounted(),
-			Crit: d.crit(), ProvState: d.provState})
+			Crit: d.crit()})
 		var v rstore.Verdict
 		switch dec.Kind {
 		case stage2.F1:
@@ -123,7 +130,7 @@ func nodeS89(rundir string, gate *identityGate) s89Deps {
 			return strings.Contains(string(b), " /opt/batdata ")
 		},
 		crit:       exists(filepath.Join(rundir, "batman-storage.crit")),
-		provState:  func() ([]byte, error) { return os.ReadFile("/opt/batdata/state/prov-state") },
+		finish:     func() finishResult { return resetFinish(nodeResetFinish(rundir)) },
 		setVerdict: func(v rstore.Verdict) error { return converge.SetVerdict(env, v) },
 		guardians: func(code string) []string {
 			return stage2.GuardiansToStart("/", rundir, code, func(n string) bool {

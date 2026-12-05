@@ -145,27 +145,6 @@ func (s realSys) IsTrial() bool { rc, _ := run(nil, "batman-slot", "is-trial"); 
 
 const provLockLib = "/usr/lib/batman/prov-lock.sh"
 
-// SetLastKnown rewrites ONLY field 3 (last_known_state) of p6 prov-state after a claim / replay commit, keeping
-// every other field (field 6 mesh_expect is read by autocommit's OTA gate); tmp + rename, 0600. No file, or a
-// malformed one, is left alone (boot.Run writes it at the next start).
-func (s realSys) SetLastKnown(state string) error {
-	f := filepath.Join(s.p.State, "prov-state")
-	b, err := os.ReadFile(f)
-	if err != nil {
-		return err
-	}
-	fl := strings.Fields(strings.SplitN(string(b), "\n", 2)[0])
-	if len(fl) < 6 {
-		return fmt.Errorf("prov-state has %d fields", len(fl))
-	}
-	fl[2] = state
-	t := f + ".helper"
-	if err := os.WriteFile(t, []byte(strings.Join(fl, " ")+"\n"), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(t, f)
-}
-
 // CryptPassword: SHA-512 crypt in Go (shacrypt), salt from crypto/rand — no external command (§5.1).
 func (s realSys) CryptPassword(pw string) (string, error) { return shacrypt.New512([]byte(pw)) }
 
@@ -303,6 +282,9 @@ func daemon(p provstore.Paths) {
 		logf("%s", seam.Marker)
 	}
 	seam.Arm(logf) // the killpoint file is read once per daemon start (prov_test builds only)
+	// docs/design/255-owner-reset.md §3.3 / §6: before stage 2 and before the identity is loaded — a p5 mount a killed
+	// helper left, a factory reset whose reboot never happened, a RUNDIR marker the finisher did not get to remove
+	resetStartup(nodeResetStart(p.RunDir))
 	gate := newIdentityGate()
 	go runS89(p.RunDir, gate) // #255: stage 2, guardian start, and the identity flag of a chip image
 	sw := &stableWriter{path: filepath.Join(p.RunDir, "provd-stable")}
