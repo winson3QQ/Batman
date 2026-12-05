@@ -54,7 +54,7 @@ Most whole-machine bugs so far came from components that are each correct in iso
 | #274 | Three parties owned container start/stop: docker's restart policy, procd, and the guardian. An OTA fell in the gap between them. |
 | #280 | Many scripts trusted `/tmp` as if only root could write there. |
 | #265 | A canary latched its first success, assuming that a pass once means a pass for the rest of the boot. |
-| #255 (bench, 2026-12-05) | The node side changed what it answers (an update is accepted only in maintenance mode), and every node-side row had its test. The App, which reads those answers, was on no row: it could not update any such node, and after a phone Wi-Fi change its message showed an empty new name. The App's update flow, fixed the same day, then ran into the node's rate limit on the request it sends twice (`docs/design/255-proto-v2-trace.md` § F, findings 1, 5, 6). |
+| #255 (bench, 2026-12-05) | The node side changed what it answers (an update is accepted only in maintenance mode), and every node-side row had its test. The App, which reads those answers, was on no row: it could not update any such node, and after a phone Wi-Fi change its message showed an empty new name. The App's update flow, fixed the same day, then ran into the node's rate limit on the request it sends twice. And the helper gained a state "up but serving nothing", in which the daemon that depends on it was started again every few seconds until the trial ended; no row said what that daemon does while the state lasts (`docs/design/255-proto-v2-trace.md` § F, findings 1, 3, 5, 6). |
 
 Unit-level tests cannot catch this class of bug. Only a design that writes the contracts down can.
 
@@ -81,11 +81,14 @@ Two lessons came from #274:
    - power loss;
    - restart of the component itself;
    - restart of each component it depends on (dockerd, procd service, network);
+   - each component it depends on running but not serving (alive, and refusing or silent) for the whole boot;
    - crash or crash loop;
    - downgrade to an image without the change;
    - each supported board: bcm2711 (Pi 4); bcm2710 only while its build is kept (`docs/boards-and-builds.md`; the Pi 3A+ product was excluded 2026-11-17); CM4 once its image exists (#413): eMMC instead of an SD card, rpiboot rescue (#415), OTP.
 
    Mark any row that does not apply with the reason.
+
+   **A new state for others.** When the change gives its own component a state it can rest in until something outside ends it (a reboot, an owner action, a repair), not a step that ends by itself (examples: it stays up but serves nothing, it refuses a class of requests), the matrix also carries one row per component that depends on it (every reader named in item 2, every client of its socket, every service started after it that needs it): what that component does for as long as the state lasts, and the test. A behaviour of the dependent that was written for a short moment (a retry, an exit for a respawn, a back-off) is judged again for the long case.
 4. **Assumptions about other code.** List every behaviour of another component the change relies on, upstream ones included (procd, docker, busybox, OpenWrt sysupgrade). Each needs evidence: `file:line` in the source, or output captured on a node. "Should be" is not evidence. Unverified assumptions are checked with a read-only probe on a node before the design is approved.
 
    **Test doubles.** A fake of another component used in the tests (a fake node for the App, a stub helper, a stub tool) enforces that component's limits: anything by which the real component refuses or delays a well-formed request (rate limits, quotas, the number of connections it opens or admits). The scope is the requests the change sends and the paths it exercises. Each value in the fake cites where it was taken from: the constant's `file:line` in the component, or the node capture. A limit the fake leaves out is listed here as an assumption, with the real-device test that covers it (that test runs with the implementation; the probe rule above does not apply to it).
@@ -115,6 +118,7 @@ The weight of the review depends on how much shared state the change touches, no
 - Reviews the **whole** design, not only the newest revision. The first task is to find rows missing from the lifecycle matrix and resources missing from the ownership list.
 - Starts from what happens in the field, not from the list of points the author asks about.
 - Checks each claimed assumption against the source, or against read-only output from a node.
+- For every such state the change gives its component (item 3), asks what each component that depends on it does for as long as the state lasts. A dependent with no row is a MAJOR.
 - For every interface the change adds or alters, asks who reads it on the other side and where that reader's test is; and for every test double, which limits of the real component it does not enforce. A reader without a test and without a "missing" row that names its test and PR, or a dropped limit without a real-device test, is a MAJOR.
 - Attacks the design as each actor in item 5, especially a local non-root process and a compromised tenant.
 - Checks that every claim has a test with a negative control, meaning a test that would fail without the change.
