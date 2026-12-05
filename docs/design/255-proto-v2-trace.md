@@ -18,7 +18,7 @@
 | D6 | field 建置 | 沒有開發根公鑰：晶片樣式一律 `Untrusted`，而且晶片憑證的解析程式整段不編進去。檔案樣式在已認領節點登入（釘住的憑證）維持今天的行為；第一次接觸與離線檢查兩種樣式都 `Untrusted`。 |
 | D7 | v1 的 7 欄 `node_cert` | 一律拒絕（`Malformed`），不做專門的「請更新節點」畫面（bench 的節點與手機一起換，Q7）。 |
 | D8 | provd 對 helper `boot_id` 的輪詢 | 保留；`node_cert` 不再含 `boot_id`，helper 重啟後仍重組一次（重新讀後端與憑證），行為與今天相同。 |
-| D9 | 畫面（Q9） | 登入後狀態頁「技術資訊」第一行：`安全晶片 有`／`安全晶片 沒有`，來自這次登入驗過的憑證樣式。只加一行文字，不動 Dart 與橋接的產生碼。 |
+| D9 | 畫面（Q9） | 登入後狀態頁「技術資訊」裡：`安全晶片 有`／`安全晶片 沒有`，來自這次登入驗過的憑證樣式。只加一行文字，不動 Dart 與橋接的產生碼。 |
 | D11 | 測試根不可進產品 | `test-vectors` 這個 feature 會讓 App 信任向量的測試根（私鑰是公開的）。它只給 `cargo test` 用：release 建置開了它就編不過（`compile_error!`），`check-field-build.sh` 的對照組也要求 dev 建置裡是 bench 的根、而且沒有測試根。 |
 | D12 | provd 讀身分時的一致性 | `buildNodeCert` 開始與結束各讀一次 helper 的 `boot_id`，不同（helper 中途重啟）就整個重讀；`boot_id` 不是 16 位元組、`sig_ecdh` 不是 64 位元組都不組 `node_cert`。 |
 | D13 | 簽發者名稱 | `secert.Build` 只接受 ASCII 英數的 1–2 個字元，與 App 的驗證一致（之前 Go 會簽出 App 拒絕的名稱）。 |
@@ -43,7 +43,7 @@
 | P13 | §3.4 | 兩種樣式的 msg2 與向量逐位元組相同；第一則 transport 訊息解開是 `id/prove` 請求；假 msg2 的長度等於真的（向量 `fake_msg2_len`） | `provd` `TestRespondNXVectorV2` | Go | 有 |
 | P14 | §2.6 | `peers/challenge` 照舊被拒 | `provd` 既有的路由測試 | Go | 有 |
 | P15 | §3.1 向量 | helper 後面放向量的身分時，provd 組出的兩種 `node_cert` 與向量逐位元組相同（第 2 欄是 provd 自己的靜態金鑰，換成向量的再比） | `provd` `TestNodeCertMatchesVectorsV2` | Go | 有 |
-| P16 | §2.6 末段 | 晶片節點開機後有廣播，且 `provd-stable` 出現時 `node_cert ready` 已在 log。負向對照 = 2026-12-04 的晶片映像（provd 一直在身分退避） | 真機（第三台） | 真機 | 待做 |
+| P16 | §2.6 末段 | 晶片節點開機後有廣播，且 `provd-stable` 出現時 `node_cert ready` 已在 log。負向對照 = 2026-12-04 的晶片映像（provd 一直在身分退避） | 真機（第三台） | 真機 | 有（真機 2026-12-05：第三台、`2.0.2-wsl.3`，`node_cert ready (443 B, se form)` → `adv registered` → 之後才 `provd-stable`） |
 
 ## B. App 的 `nodecert`（§3.1、§3.2、§3.4）
 
@@ -82,21 +82,21 @@
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
 | P40 | §4.3 | `tests/tools/peer`（`nodecert.py`、`peer_core.py`、`netobj.py`、`gatt.py` 的假節點）依欄位組合認 v2 的兩種樣式、交握後先送 `id/prove` | `tests/tools/peer` 的 `--selftest`：`nodecert.py`（33 項，向量 `v2` 的兩種樣式、22 個負向全拒絕、沒有開發根就不收晶片樣式）、`peer.py`（66 項：假節點是活的交握，回答 `id/prove`；憑證對但證明是別把金鑰 → 不是目標；被拒的 `id/prove` 另報）、`netobj.py`、`gatt.py` | sh | 有 |
-| P41 | §4.3 | `provclient` 走 helper 的 socket，不講 provd 的協定：加一個指令直接問 `sign.session` 並以 `info.cert` 的憑證驗（真節點上確認 helper 這一半） | `tests/tools/provclient` `TestVerifySessionVectors`、`TestProveResultLines`（指令 `provclient node prove`）；真節點上跑一次在 P50／P51 | Go | 有（真機待做） |
+| P41 | §4.3 | `provclient` 走 helper 的 socket，不講 provd 的協定：加一個指令直接問 `sign.session` 並以 `info.cert` 的憑證驗（真節點上確認 helper 這一半） | `tests/tools/provclient` `TestVerifySessionVectors`、`TestProveResultLines`（指令 `provclient node prove`）；真節點上跑一次在 P50／P51 | Go | 有（真機 2026-12-05：檔案節點 47ee、02 各 3/3 `ok=1`；晶片節點 14/14 `ok=1 backend=se`） |
 | P42 | §4.3 | `app/tools/synth-joinreq` 產生 v2 檔案樣式的加入申請，App 的離線檢查接受 | 它自己的測試（已改；main 上原本少一個參數編不過，一併修） | Rust | 有 |
 | P43 | §4.3 | 向量閘門照舊（268 項、v2 68 項）；App 的 `COVERAGE` 把 `v2` 從 pending 改 tested | `ci-check.sh`；`every_vector_group_is_accounted_for` | vec + Rust | 有 |
-| P44 | §4.1 | log 洩漏檢查搬到主機端：logread 複製回主機比對，執行紀錄裡不得出現任何秘密 | `scripts/test-mac-canary-255.sh`（8 項：搜不了要回 ERR，不能回 0）；`prov-claim-254.sh` 第 8 步與 `node/prov-p1-254.sh` 第 6 步在真節點上跑一次在 P50／P51 | sh | 有（真機待做） |
+| P44 | §4.1 | log 洩漏檢查搬到主機端：logread 複製回主機比對，執行紀錄裡不得出現任何秘密 | `scripts/test-mac-canary-255.sh`（8 項：搜不了要回 ERR，不能回 0）；`prov-claim-254.sh` 第 8 步與 `node/prov-p1-254.sh` 第 6 步在真節點上跑一次在 P50／P51 | sh | 有（真機 2026-12-05，47ee：節點 log 14126 行命中 0、含秘密前 16 碼的對照文字命中 1、沒有 macfile 回 ERR；`prov-claim-254.sh` 整支沒跑——bench 沒有未認領的檔案節點） |
 | P45 | §4.1 | preflight 讀節點的 `BATMAN_PROV_BACKEND`（沒有 = file），與這次執行預期的不同就拒絕（預期 = `DV_CHIP_NODES` 列出的是晶片節點，其餘是檔案節點；H0 沒有另建節點清單檔） | `scripts/test-dv-preflight.sh` 新增 4 項（`DV_CHIP_NODES`；晶片映像在被當成檔案節點的節點上、反過來、不認得的值、兩種並存） | sh | 有 |
-| P46 | §4.2 表 | 檔案節點上等「re-signing node_cert」的單元不受影響（那行 log 還在）；晶片節點上能跑的單元照 §4.2 表調整 | 沒有改動：`helper boot_id changed: re-signing node_cert` 這行 log 仍在（`provd/server.go`）；檔案節點的 DV 在 P50，晶片節點的在 P51 | DV | 真機待做 |
+| P46 | §4.2 表 | 檔案節點上等「re-signing node_cert」的單元不受影響（那行 log 還在）；晶片節點上能跑的單元照 §4.2 表調整 | 沒有改動：`helper boot_id changed: re-signing node_cert` 這行 log 仍在（`provd/server.go`）；檔案節點的 DV 在 P50，晶片節點的在 P51 | DV | 部分（檔案節點 47ee、02 在 v2 映像上入網、自己提交；`prov-p2-254` 沒跑） |
 
 ## E. 真機（第三台 Pi 4 = 晶片節點；02 或 47ee = 檔案節點）
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| P50 | §9 ④＋⑤ | 檔案節點（v2 映像）：對端工具認領、登入、`claim/replay`；手機 App（v2）認領與登入 | DV 的 prov 單元 + 手動一次 | DV + 真機 | 待做 |
-| P51 | §9 ④＋⑤ | 晶片節點：第一次真的認領（QR 來自 `se-sign`）、登入、畫面顯示「安全晶片 有」；認領後重開機仍登得進 | 真機，一次 | 真機 | 待做 |
-| P52 | §4.4 爭用 | 兩條會員連線反覆重連並送 `id/prove`，擁有者同時登入，在基準時間內成功 | 對端工具的腳本，晶片節點 | 真機 | 待做 |
-| P53 | §4.4；§10 Q5 | 登入時間：同一支手機，檔案節點與晶片節點各 10 次，改動前後各一組；差異交使用者決定 | 真機量測 | 真機 | 待做 |
+| P50 | §9 ④＋⑤ | 檔案節點（v2 映像）：對端工具認領、登入、`claim/replay`；手機 App（v2）認領與登入 | DV 的 prov 單元 + 手動一次 | DV + 真機 | 部分（真機 2026-12-05：47ee、02 經擁有者更新路徑換成 `2.0.2-wsl.2`，自己提交、判定 valid、身分不變、`node_cert ready (file form)`。**沒做**：檔案節點的認領／登入／`claim/replay` 與手機 App——兩台都已由 bench 測試擁有者認領，目前沒有恢復出廠，要一張新燒的卡） |
+| P51 | §9 ④＋⑤ | 晶片節點：第一次真的認領（QR 來自 `se-sign`）、登入、畫面顯示「安全晶片 有」；認領後重開機仍登得進 | 真機，一次 | 真機 | 有（真機 2026-12-05：手機 App 掃 `se-sign` 的 QR 認領 5B63；節點 `state=claimed owners=1`、`claim generation 1 reported ok`、重開後判定 valid、卡上只有 `node_id`；App 重開後自己連回並登入；技術資訊顯示「安全晶片 有」。對端工具經 BLE 以 bench 開發根驗過晶片憑證與 `id/prove`） |
+| P52 | §4.4 爭用 | 兩條會員連線反覆重連並送 `id/prove`，擁有者同時登入，在基準時間內成功 | 對端工具的腳本，晶片節點 | 真機 | 待做（要節點先入網才有會員連線） |
+| P53 | §4.4；§10 Q5 | 登入時間：同一支手機，檔案節點與晶片節點各 10 次，改動前後各一組；差異交使用者決定 | 真機量測 | 真機 | 部分（真機 2026-12-05，晶片節點、S20：App 自己記的時間，10 次登入全程 1861–3617 ms、平均 2261 ms；其中 1 次 BLE 連線失敗後自動重連（3617 ms），其餘 9 次平均 2110 ms；連上之後（交握＋`id/prove`＋登入＋讀狀態）約 1.5–1.7 s。**沒做**：檔案節點的對照組與改動前的一組——沒有由這支手機認領的 v2 檔案節點） |
 | P54 | §10 Q7 | 舊 App 對新節點、新 App 對舊節點：都登不進，且不留下半套狀態（手機沒有多出 pending、節點狀態不變）；手機上換版前留下、還沒核准的 v1 加入申請匯不進來（要重新申請）——確認畫面說得清楚 | 真機，各一次 | 真機 | 待做 |
 | P55 | 晶片後端欠的 | 第二段欠的真機項目：T36、T54、換卡、`psks`（`255-chip-backend-trace.md`） | 真機 | 真機 | 待做 |
 
@@ -108,3 +108,19 @@
 | 「沒晶片的節點不能加入有晶片的網路」 | #52（v2.5） | §10 Q9：成果二只做顯示 |
 | field APK 的分 flavor 建置 | #256 | #255 不建 field APK（§3.2） |
 | 版本下限升到 2.0.2 與 A15 | #256 | 使用者 2026-12-04 |
+
+## F. 真機結果（2026-12-05，bench）
+
+映像：檔案 `2.0.2-wsl.2+6b89e61.fw62beb95.bench`、晶片 `2.0.2-wsl.3+6b89e61.fw58e3b5f.bench`（都由 main `6b89e61b` 的 feed 建置；#481 沒有動 `feed/`）。節點：47ee、02（檔案身分，已由 bench 測試擁有者認領，同一個 mesh）、第三台 Pi 4（第 2 顆 608B，燒成、原本未認領）。手機：S20，App 由 main `3a3b68ea` 建的 `dev` 版。
+
+| 項目 | 結果 |
+|---|---|
+| root 直接 `sysupgrade` | 被擋：`no OTA now: not in maintenance mode`（成果一的閘門；節點沒有變） |
+| 擁有者更新路徑（維護模式 → 檢查 → 上傳 → 套用），47ee、02 | 兩台都到新映像，試用開機後約 125 秒自己提交（`slot … committed (services 3x10s, mesh samples 4)`） |
+| 晶片映像裝到檔案節點 02（T59，已認領那一半） | 試用開機沒有網路金鑰、不入網，`AC UNHEALTHY`；開機 102 秒由「60 秒沒入網」的重開回到檔案映像（不是等 600 秒期限）；身分、成員狀態、憑證指紋不變 |
+| 晶片節點的技術資訊 | 畫面上「安全晶片 有」排在「後四碼」「版本」兩行之後。bridge 把它放在技術清單的第一項（`chip_line_tests` 驗的是這個）；前兩行不在那份清單裡（推測是頁面另外加的，沒有查程式）。P38 寫的「第一行」指的是清單，不是畫面 |
+| `sign.session` 限流 | 真晶片上連打 9 次沒有觸發（晶片每簽一次的時間就讓它打不到每秒 4 次以上）；限流只在 `TestSignSessionRate` 驗 |
+
+沒有做的：P52（爭用）、P54（新舊互不相通）、P55（換卡等）、T60、T59 未認領那一半、P50 的認領與登入、P53 的對照組。原因都寫在各列。
+
+`scripts/node/prov-p1-254.sh`（v1.6 的節點判定）在這些映像上 5 項 FAIL（找 `prov.meta`、`batman-config-save`）；以 #481 之前的版本在同一台跑，同樣 5 項、訊息相同——是判定本身對現在的狀態配置過時，成果二的全套驗證前要處理（#255）。
