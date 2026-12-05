@@ -1121,7 +1121,11 @@ impl OwnerSession {
                     let t = match *asked {
                         "status" => status_text(&b),
                         "settings/get" => format!("目前設定：{}", settings_text(&b)),
-                        "settings/set" => format!("設定已更新：{}", settings_text(&b)),
+                        // a #255 node applies the change at a reboot and answers with that, not with the settings
+                        "settings/set" => match settings_view(&b).reboot_s {
+                            r if r >= 0 => format!("設定已送出：節點會在 {r} 秒後自己重新開機來套用"),
+                            _ => format!("設定已更新：{}", settings_text(&b)),
+                        },
                         "ssh_keys/set" => "[SSH_DONE] SSH 金鑰已設定".into(),
                         v => format!("{}：完成", verb_text(v)),
                     };
@@ -4239,6 +4243,12 @@ mod settings_tests {
         let open = Value::Map(vec![(Value::Uint(4), Value::Bytes(vec![7; 32])), (Value::Uint(5), Value::Uint(5)), (Value::Uint(6), Value::Uint(90))]);
         let v = settings_view(&open);
         assert_eq!((v.read, v.reboot_s, v.ap_ssid.as_str(), v.channel), (false, 5, "", -1));
+        // the same answer through a session: the text says the reboot, not 「讀不到任何設定」
+        let (mut s, mut n) = super::tests::logged_in();
+        let st = s.request_set_country("US".into()).unwrap();
+        let (_, _, a) = run(&mut s, &mut n, st, &[("op/nonce", nonce()), ("settings/set", Ok(open.clone()))]);
+        assert_eq!(a.detail, "設定已送出：節點會在 5 秒後自己重新開機來套用");
+        assert_eq!(a.settings.map(|v| (v.read, v.reboot_s)), Some((false, 5)));
         // a read carries no reboot
         assert_eq!((settings_view(&body()).read, settings_view(&body()).reboot_s), (true, -1));
         // key 5 without the op hash is not that answer
