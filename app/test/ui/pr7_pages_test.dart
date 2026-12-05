@@ -52,7 +52,7 @@ StatusView view(String color, {int nodeState = 2, String netId = 'ab12', String 
     rateNote: '',
     unfinished: '',
     unfinishedUnderVerdict: false,
-    canLeave: false);
+    maintNote: '', canLeave: false);
 
 void read(AppLink a, String node, StatusView v) {
   a.link.core.states[node]!

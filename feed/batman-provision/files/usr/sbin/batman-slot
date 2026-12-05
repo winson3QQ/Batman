@@ -178,12 +178,18 @@ eeprom_floor_warn() {
 # Fixed per-invocation path (created once here, so command substitutions share it), read once uncached.
 MBR_FILE=$(tmpf batman-slot.mbr)
 # One EXIT trap for everything this invocation owns: the MBR read cache and a boot FAT it mounted itself. "Write in
-# progress" is the flock above (ab-autocommit v2.2's busy marker is gone, #254 S5). TERM runs the same cleanup; a
-# SIGKILL cannot, which is why nothing depends on it (the lock dies with the process, the helper's own calls run in
-# a private mount namespace).
+# progress" is the flock above (ab-autocommit v2.2's busy marker is gone, #254 S5). TERM, PIPE, INT and HUP run the
+# same cleanup: ash runs the EXIT trap only on an exit, not when a signal kills it, and a reader that closes the pipe
+# early (`batman-slot bootinfo B | head -1`), a ^C or a dropped ssh session otherwise left the other slot's boot FAT
+# mounted at /mnt/slotboot.<pid>, which makes every later slot verb refuse with rc 14 until a reboot (seen on a bench
+# node, 2026-12-05). A SIGKILL cannot run it, which is why nothing depends on it (the lock dies with the process,
+# the helper's own calls run in a private mount namespace).
 MOUNTED_HERE=0; BM=""
 trap 'rm -f "$MBR_FILE"; [ "$MOUNTED_HERE" = 1 ] && { sync; umount "$BM" 2>/dev/null; rmdir "$BM" 2>/dev/null; }' EXIT
 trap 'exit 143' TERM
+trap 'exit 141' PIPE
+trap 'exit 130' INT
+trap 'exit 129' HUP
 mbr_load() {
 	[ -s "$MBR_FILE" ] && return 0
 	raw_read "$DISK" 0 1 > "$MBR_FILE"
@@ -878,10 +884,11 @@ addr_defer_release() {
 	# HUP ignored BEFORE the fork (#254 claim-lock fix §5.5): between the fork and the child's setsid() the child is
 	# still in a PTY session's foreground group, and a `batman-slot commit` typed in a PTY ends with a hangup —
 	# measured on 04: the child survived 2-3/50 without this, 50/50 with it. SIG_IGN survives the exec of env and
-	# setsid; openmanetd itself is forked by procd and does not inherit it. batman-slot has no HUP trap of its own.
+	# setsid; openmanetd itself is forked by procd and does not inherit it. Afterwards batman-slot's own HUP trap (the
+	# cleanup at the top) is put back.
 	trap '' HUP
 	env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin setsid /etc/init.d/openmanetd start </dev/null >/dev/null 2>&1 9>&- &
-	trap - HUP
+	trap 'exit 129' HUP
 	return 0
 }
 

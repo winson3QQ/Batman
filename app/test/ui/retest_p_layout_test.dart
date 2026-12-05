@@ -60,7 +60,7 @@ StatusView sv(String color, {int nodeState = 2, bool canLeave = false, bool long
     rateNote: '',
     unfinished: long ? longUnfinished : '',
     unfinishedUnderVerdict: false,
-    canLeave: canLeave);
+    maintNote: '', canLeave: canLeave);
 
 KeyAbilities keys() => KeyAbilities.from(ka.answer());
 

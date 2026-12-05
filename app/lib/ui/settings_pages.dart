@@ -70,6 +70,19 @@ String opLine(OpReply r) => switch (r.end) {
 String readFailLine(String what, OpReply r) => r.end == OpEnd.login && r.found ? '$what。${opLine(r)}' : '$what（${opLine(r)}）';
 
 /// The settings when the operation succeeded (Rust gave them), else null.
+/// #255: a node that applies a settings change at a reboot answers with the reboot, not with the settings
+/// (SettingsView.rebootS >= 0).
+const rebootLine = '節點會自己重新開機來套用';
+
+/// The line after a phone Wi-Fi change that the node accepted. [sent] is the name this page sent: the answer of a
+/// node that reboots to apply carries no settings, and one whose settings could not be read back carries no name —
+/// the line never shows an empty 「」 (bench, 2026-12-05).
+String apSetLine(SettingsView v, String sent) {
+  if (v.rebootS >= 0) return '已送出。$rebootLine；開機後手機請用新的名稱「$sent」和密碼連線。';
+  if (!v.read) return '已更新；目前的名稱要重新讀取才看得到。';
+  return '已更新。手機請用新的名稱「${v.apSsid.isEmpty ? sent : v.apSsid}」和密碼連線。';
+}
+
 SettingsView? okSettings(OpReply r) => r.end == OpEnd.done && r.reply!.kind == ReplyKind.answer ? r.reply!.settings : null;
 
 // ---- the node's rules for the phone AP (plan P7 / D1: settingsset.go:60-78, 254-p3-impl §3.3) ----------------------
@@ -185,8 +198,8 @@ class _WifiPageState extends State<WifiPage> {
           _now = v;
           _d.memo.put(widget.id, v);
         }
-        _line = v.read ? '已更新。手機請用新的名稱「${v.apSsid}」和密碼連線。' : '已更新；目前的名稱要重新讀取才看得到。';
-        _again = !v.read;
+        _line = apSetLine(v, ssid);
+        _again = !v.read && v.rebootS < 0;
       } else {
         _line = opLine(r);
         _again = r.end == OpEnd.failed || (r.end == OpEnd.done && r.reply!.kind == ReplyKind.unclear);
@@ -375,7 +388,7 @@ class _CountryPageState extends State<CountryPage> {
           _cc = v.country;
           _d.memo.put(widget.id, v);
         }
-        _line = '已更新。';
+        _line = v.rebootS >= 0 ? '已送出。$rebootLine，新的國家在重新開機後生效。' : '已更新。';
       } else {
         _line = opLine(r);
         // code review A m2 / B m8: an outcome not known (as 5.6) -> 重新讀取

@@ -18,7 +18,7 @@ import 'owner_console_test.dart' show Rig, Session;
 // frames: the request's write is n, the node's answer n + 1 (EchoRadio)
 const fGet = 70, fSet = 72, fSetNonce = 74, fLeave = 76, fPage = 78, fSw = 80, fSsh = 82;
 
-const view = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, apSsid: 'node-ap');
+const view = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, apSsid: 'node-ap');
 
 OwnerStep st(OwnerKind kind,
         {int? frame, String detail = '', bool sent = false, bool left = false, bool sw = false, SettingsView? settings}) =>
@@ -61,7 +61,7 @@ StatusView page(String sentence) => StatusView(
     rateNote: '',
     unfinished: '',
     unfinishedUnderVerdict: false,
-    canLeave: false);
+    maintNote: '', canLeave: false);
 
 class P4Session extends Session {
   P4Session(super.rust);
@@ -73,6 +73,7 @@ class P4Session extends Session {
   String leaveMode = 'left'; // left / refused (a non-zero reply, read as NotLeft)
   bool pageSilent = false; // the status page read is never answered
   SettingsView now = view; // #329 PR 6 T6-9: what settings/get answers (a node set to TW)
+  SettingsView setView = view; // what an accepted settings/set answers (#255: a node that reboots to apply)
   String getDetail = '目前設定：名稱 BCM2711-6c89'; // #329 PR 6: what settings/get says
   String sshDetail = '[SSH_DONE] SSH 金鑰已設定'; // #329 PR 6 D2: what ssh_keys/set answers
 
@@ -125,7 +126,7 @@ class P4Session extends Session {
   OwnerStep? onFrame({required List<int> frame}) => switch (frame[0]) {
         const (fGet + 1) => st(OwnerKind.answer, detail: getDetail, settings: now),
         const (fSet + 1) => switch (setAnswer) {
-            'ok' => st(OwnerKind.answer, detail: '設定已更新：名稱 BCM2711-6c89', settings: view),
+            'ok' => st(OwnerKind.answer, detail: '設定已更新：名稱 BCM2711-6c89', settings: setView),
             'ended' => st(OwnerKind.ended, detail: '連線出錯\u001ex\u001f'),
             _ => st(OwnerKind.answer, detail: '[REQ_FAIL] 設定沒有成功：節點不接受這個值\u001e代碼 2，原因 13\u001f' /* #329 PR 6 D7: Rust's shape */),
           },

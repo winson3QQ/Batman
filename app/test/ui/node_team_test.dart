@@ -38,7 +38,7 @@ StatusView view({int nodeState = 2, String netId = 'aa11'}) => StatusView(
     rateNote: '',
     unfinished: '',
     unfinishedUnderVerdict: false,
-    canLeave: false);
+    maintNote: '', canLeave: false);
 
 void read(AppLink a, StatusView v) => a.link.core.states[id]!
   ..kind = Kind.read

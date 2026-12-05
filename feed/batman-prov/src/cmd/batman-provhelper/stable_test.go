@@ -121,6 +121,26 @@ func TestStableWriter(t *testing.T) {
 	}
 }
 
+// provd's three connections (ctl, ro, ops) reach 60 s together: the file is written once, not once per connection
+func TestStableWrittenOnceForSeveralConnections(t *testing.T) {
+	pid := provdChild(t, svc(os.Getpid()))
+	old := stableAfter
+	stableAfter = 200 * time.Millisecond
+	t.Cleanup(func() { stableAfter = old })
+	path := filepath.Join(t.TempDir(), "provd-stable")
+	w := &stableWriter{path: path}
+	for i := 0; i < 3; i++ {
+		w.onPeer(pid, provdUID, make(chan struct{}))
+	}
+	time.Sleep(900 * time.Millisecond)
+	if b, err := os.ReadFile(path); err != nil || string(b) != bootID()+"\n" {
+		t.Fatalf("provd-stable = %q %v, want this boot_id", b, err)
+	}
+	if n := w.writes.Load(); n != 1 {
+		t.Fatalf("provd-stable written %d times for three connections of one provd, want 1", n)
+	}
+}
+
 // a connection of something that is not provd (uid 471 but another exe) never writes it
 func TestStableWriterNotProvd(t *testing.T) {
 	provdChild(t, svc(os.Getpid()))
@@ -178,5 +198,25 @@ func TestStableDroppedOnChipFault(t *testing.T) {
 	time.Sleep(400 * time.Millisecond)
 	if _, err := os.Stat(path2); err == nil {
 		t.Fatal("provd-stable written after an earlier chip fault")
+	}
+}
+
+// a helper that serves nothing still makes the socket dir provd's jail needs (root only: the dir is root:provd 0750)
+func TestIdleSockDir(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root (the socket dir is chowned to root:provd)")
+	}
+	dir := filepath.Join(t.TempDir(), "batman-prov")
+	idleSockDir(dir, provdGID)
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o750 {
+		t.Fatalf("socket dir: %v %v, want a 0750 directory", fi, err)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Fatalf("an idle helper left %d entries in the socket dir, want none (no socket: nothing is served)", len(ents))
+	}
+	idleSockDir(dir, provdGID) // a helper started again finds the dir: kept, not an error
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal(err)
 	}
 }

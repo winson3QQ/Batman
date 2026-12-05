@@ -25,6 +25,8 @@ var (
 type stableWriter struct {
 	path string // $RUNDIR/provd-stable
 	done atomic.Bool
+	// writes counts the writes of the file by this process (one per boot is the rule; the test reads it)
+	writes atomic.Int32
 	// mu orders a write against chipFault; blocked = a chip fault was seen this boot, the file is never written again
 	mu      sync.Mutex
 	blocked bool
@@ -78,13 +80,17 @@ func (w *stableWriter) onPeer(pid, uid int, closed <-chan struct{}) {
 		}
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		if w.faulted() {
+		// provd holds several connections (ctl, ro, ops) opened in the same second: each has its own goroutine here
+		// and all of them pass the check above before the first one writes. Looked at again under the lock, so the
+		// file is written once (two "written" lines for one boot on the bench nodes, 2026-12-05).
+		if w.done.Load() || w.faulted() {
 			return
 		}
 		if err := writeStable(w.path, bootID()); err != nil {
 			logf("provd-stable: %v", err)
 			return
 		}
+		w.writes.Add(1)
 		w.done.Store(true)
 		logf("provd stable for %s: %s written", after, w.path)
 	}()

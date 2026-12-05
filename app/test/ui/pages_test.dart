@@ -69,7 +69,7 @@ StatusView sv(String color, {int nodeState = 2}) => StatusView(
     rateNote: '',
     unfinished: '',
     unfinishedUnderVerdict: false,
-    canLeave: false);
+    maintNote: '', canLeave: false);
 
 KeyAbilities keys({bool claim = true}) => KeyAbilities.from({
       'RECORD_AES': 1,
@@ -253,7 +253,7 @@ void main() {
       ..extra = StatusView(
           color: 'green', row: '3', sentence: marker, lagNote: marker, warning: '', note: '', nodeState: 2, netId: marker,
           version: marker, tech: const [marker], fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false,
-          canLeave: false)
+          maintNote: '', canLeave: false)
       ..last = Concl.read;
     a.link.readWall[id] = DateTime.utc(2026);
     await t.pumpWidget(host(HomePage(app: a, ui: ui, devTrust: false, keys: keys())));

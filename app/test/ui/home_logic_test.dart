@@ -21,7 +21,7 @@ StatusView sv({String color = 'green', int nodeState = 2, String warning = '', S
     rateNote: '',
     unfinished: '',
     unfinishedUnderVerdict: false,
-    canLeave: false);
+    maintNote: '', canLeave: false);
 
 /// A node: read and fresh with [v], or unreachable for [why], or not read yet.
 NodeInfo node(String id, {StatusView? v, Why? why, bool fresh = true, Concl? last}) {

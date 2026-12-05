@@ -5406,15 +5406,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SettingsView dco_decode_settings_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return SettingsView(
       read: dco_decode_bool(arr[0]),
-      name: dco_decode_String(arr[1]),
-      country: dco_decode_String(arr[2]),
-      channel: dco_decode_i_64(arr[3]),
-      bwMhz: dco_decode_i_64(arr[4]),
-      apSsid: dco_decode_String(arr[5]),
+      rebootS: dco_decode_i_64(arr[1]),
+      name: dco_decode_String(arr[2]),
+      country: dco_decode_String(arr[3]),
+      channel: dco_decode_i_64(arr[4]),
+      bwMhz: dco_decode_i_64(arr[5]),
+      apSsid: dco_decode_String(arr[6]),
     );
   }
 
@@ -5437,8 +5438,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StatusView dco_decode_status_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return StatusView(
       color: dco_decode_String(arr[0]),
       row: dco_decode_String(arr[1]),
@@ -5455,6 +5456,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       unfinished: dco_decode_String(arr[12]),
       unfinishedUnderVerdict: dco_decode_bool(arr[13]),
       canLeave: dco_decode_bool(arr[14]),
+      maintNote: dco_decode_String(arr[15]),
     );
   }
 
@@ -6656,6 +6658,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SettingsView sse_decode_settings_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_read = sse_decode_bool(deserializer);
+    var var_rebootS = sse_decode_i_64(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_country = sse_decode_String(deserializer);
     var var_channel = sse_decode_i_64(deserializer);
@@ -6663,6 +6666,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_apSsid = sse_decode_String(deserializer);
     return SettingsView(
       read: var_read,
+      rebootS: var_rebootS,
       name: var_name,
       country: var_country,
       channel: var_channel,
@@ -6706,6 +6710,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_unfinished = sse_decode_String(deserializer);
     var var_unfinishedUnderVerdict = sse_decode_bool(deserializer);
     var var_canLeave = sse_decode_bool(deserializer);
+    var var_maintNote = sse_decode_String(deserializer);
     return StatusView(
       color: var_color,
       row: var_row,
@@ -6722,6 +6727,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       unfinished: var_unfinished,
       unfinishedUnderVerdict: var_unfinishedUnderVerdict,
       canLeave: var_canLeave,
+      maintNote: var_maintNote,
     );
   }
 
@@ -7841,6 +7847,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_settings_view(SettingsView self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.read, serializer);
+    sse_encode_i_64(self.rebootS, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_String(self.country, serializer);
     sse_encode_i_64(self.channel, serializer);
@@ -7876,6 +7883,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.unfinished, serializer);
     sse_encode_bool(self.unfinishedUnderVerdict, serializer);
     sse_encode_bool(self.canLeave, serializer);
+    sse_encode_String(self.maintNote, serializer);
   }
 
   @protected

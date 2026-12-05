@@ -213,7 +213,10 @@ class _NodePageState extends State<NodePage> {
       if (n.fresh && v != null && lineOf(v).isNotEmpty) lineOf(v), // 329-takeover.md §1.3: the warning, else the note
       if (n.fresh && v != null && v.unfinished.isNotEmpty && !v.unfinishedUnderVerdict) v.unfinished,
       if (n.fresh && v != null && v.lagNote.isNotEmpty) v.lagNote,
+      // #255: the node says it is in maintenance mode (status key 12) — the owner sees a mode they opened is still on
+      if (n.fresh && v != null && v.maintNote.isNotEmpty) v.maintNote,
       if (n.shownWhy != null) whyNext(n.shownWhy!),
+      if (n.shownWhy == Why.notFound && n.state.strangers) strangersNext,
     ];
     return BatPage(
       title: n.name,

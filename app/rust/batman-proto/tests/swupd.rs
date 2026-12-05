@@ -1539,6 +1539,89 @@ fn t8_no_maintenance_request_when_the_node_did_not_ask_for_it() {
     assert!(!r.verbs.iter().any(|v| v.starts_with("maint/")), "{:?}", r.verbs);
 }
 
+/// entry with the node's status saying key 12 = {1: `on`} (an owner's status on a #255 node)
+fn enter_k12(r: &mut Run, on: bool) -> Action {
+    assert!(matches!(r.start(), Action::Send { verb: Verb::Status, .. }));
+    let st = m(vec![(1, V::Uint(2)), (12, m(vec![(1, V::Bool(on))])), (15, V::Map(vec![(V::Text("trust".into()), V::Text(TRUST.into()))]))]);
+    assert!(matches!(r.reply(Reply::Ok(st)), Action::Send { verb: Verb::Info, .. }));
+    assert!(matches!(r.reply(Reply::Ok(m(vec![(4, V::Text("2.0.2-wsl.3+6b89e61".into()))]))), Action::Send { verb: Verb::UpdStatus, .. }));
+    r.reply(w("status-idle"))
+}
+
+#[test]
+fn t8_a_node_that_says_it_is_not_in_maintenance_mode_is_asked_before_the_first_check() {
+    // the node's status already says so: no update/check is spent on learning "26", and the one sent after
+    // maint/enter is the first in its 10 s (no 「太快了」 wait)
+    let mut r = Run::new(true);
+    assert!(buttons(&enter_k12(&mut r, false)).contains(&Button::Pick));
+    let (fs, _, _) = files();
+    assert_eq!(verb(&r.pick(&fs)), Verb::MaintEnter);
+    assert_eq!(verb(&r.reply(Reply::Ok(m(vec![(1, V::Uint(86400))])))), Verb::Check);
+    assert_eq!(buttons(&r.reply(w("check-ok"))), vec![Button::Start, Button::Cancel]);
+    assert_eq!(r.verbs, vec!["status", "info", "update/status", "maint/enter", "update/check"]);
+    assert!(r.waits.is_empty(), "no wait on the way: {:?}", r.waits);
+    // it was this flow that opened it: a cancel closes it again
+    assert_eq!(verb(&r.press(Button::Cancel)), Verb::MaintExit);
+    // … and with it closed, the next pick asks first again (not a check that can only answer "26")
+    assert!(buttons(&r.reply(Reply::Ok(m(vec![])))).contains(&Button::Pick));
+    assert_eq!(verb(&r.pick(&fs)), Verb::MaintEnter);
+}
+
+#[test]
+fn t8_a_node_already_in_maintenance_mode_is_not_asked() {
+    let mut r = Run::new(true);
+    assert!(buttons(&enter_k12(&mut r, true)).contains(&Button::Pick));
+    let (fs, _, _) = files();
+    assert_eq!(verb(&r.pick(&fs)), Verb::Check);
+    r.reply(w("check-ok"));
+    assert!(!r.verbs.iter().any(|v| v.starts_with("maint/")), "{:?}", r.verbs);
+}
+
+#[test]
+fn t8_asked_first_and_still_26_is_shown_and_never_loops() {
+    let mut r = Run::new(true);
+    enter_k12(&mut r, false);
+    let (fs, _, _) = files();
+    assert_eq!(verb(&r.pick(&fs)), Verb::MaintEnter);
+    assert_eq!(verb(&r.reply(Reply::Ok(m(vec![])))), Verb::Check);
+    let a = r.reply(check_no(26));
+    assert!(text(&a).contains("維護模式"), "{}", text(&a));
+    assert_eq!(r.verbs.iter().filter(|v| **v == "maint/enter").count(), 1, "{:?}", r.verbs);
+    // the next pick does not ask a second time on the old status either: the flow saw maint/enter accepted
+    assert_eq!(verb(&r.pick(&fs)), Verb::Check);
+}
+
+#[test]
+fn t8_once_open_the_next_pick_does_not_ask_again() {
+    // maintenance mode is open (this flow opened it) and the file is refused for another reason: picking another
+    // file goes straight to update/check — a second maint/enter would write one more audit record on the node
+    let mut r = Run::new(true);
+    enter_k12(&mut r, false);
+    let (fs, _, _) = files();
+    assert_eq!(verb(&r.pick(&fs)), Verb::MaintEnter);
+    assert_eq!(verb(&r.reply(Reply::Ok(m(vec![])))), Verb::Check);
+    assert!(buttons(&r.reply(check_no(6))).contains(&Button::Pick));
+    assert_eq!(verb(&r.pick(&fs)), Verb::Check);
+    // … and later in the same flow too (the answer before this pick is not the one right after maint/enter)
+    assert_eq!(buttons(&r.reply(w("check-ok"))), vec![Button::Start, Button::Cancel]);
+    assert_eq!(verb(&r.press(Button::Start)), Verb::BulkOpen);
+    let a = r.reply(refused(21));
+    assert!(buttons(&a).contains(&Button::Pick), "{a:?}");
+    assert_eq!(verb(&r.pick(&fs)), Verb::Check);
+    assert_eq!(r.verbs.iter().filter(|v| **v == "maint/enter").count(), 1, "{:?}", r.verbs);
+}
+
+#[test]
+fn t8_a_refused_first_maint_enter_says_why_and_sends_no_check() {
+    let mut r = Run::new(true);
+    enter_k12(&mut r, false);
+    let (fs, _, _) = files();
+    assert_eq!(verb(&r.pick(&fs)), Verb::MaintEnter);
+    let a = r.reply(refused(27));
+    assert!(text(&a).contains("電"), "{}", text(&a));
+    assert!(!r.verbs.contains(&"update/check"), "{:?}", r.verbs);
+}
+
 #[test]
 fn t8_a_reboot_in_the_middle_ends_maintenance_mode_and_the_flow_opens_it_again() {
     // seen on the bench chip node (2026-12-05): the first Wi-Fi setup reboots the node, maintenance mode ends with the
