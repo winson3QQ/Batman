@@ -1,0 +1,219 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 2044" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif">
+<defs><marker id="ak" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#222"/></marker><marker id="ab" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#1565c0"/></marker><marker id="ar" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#c62828"/></marker></defs>
+<rect width="1240" height="2044" fill="#fff"/>
+<text x="20" y="28" font-size="18" font-weight="bold" fill="#222">擁有者恢復出廠（最小）— 階梯圖 v3（2026-12-05，凍結）</text>
+<text x="20" y="48" font-size="12" fill="#444">黑 = 既有的訊息；藍 = 這次新增；紅 = 失敗、拒絕或惡意。[B5] 手機↔provd、[B6] provd↔helper、[B8] 讀卡機↔卡（255-threat-model.md §2）。</text>
+<text x="20" y="70" font-size="15" font-weight="bold" fill="#222">L1 順利完成（節點在 R0：已認領、不在網路）</text>
+<text x="150" y="98" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">手機 App</text>
+<text x="440" y="98" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">provd（uid 471，jail）</text>
+<text x="730" y="98" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">helper（root）</text>
+<text x="1040" y="98" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">開機程序（S11 + 第二段）</text>
+<line x1="150" y1="104" x2="150" y2="654" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="440" y1="104" x2="440" y2="654" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="730" y1="104" x2="730" y2="654" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="1040" y1="104" x2="1040" y2="654" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="150" y1="122" x2="440" y2="122" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="160" y="117" font-size="11.5" fill="#222">Noise NXpsk0 握手、id/prove　[B5]</text>
+<line x1="440" y1="146" x2="150" y2="146" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="160" y="141" font-size="11.5" fill="#222">節點憑證 + 身分證明 → App 驗過才繼續</text>
+<line x1="150" y1="170" x2="440" y2="170" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="160" y="165" font-size="11.5" fill="#222">op/nonce　[B5]</text>
+<line x1="440" y1="194" x2="730" y2="194" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="450" y="189" font-size="11.5" fill="#222">nonce　[B6]</text>
+<line x1="730" y1="218" x2="150" y2="218" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="160" y="213" font-size="11.5" fill="#222">nonce（60 s、一次）</text>
+<line x1="150" y1="242" x2="440" y2="242" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="160" y="237" font-size="11.5" fill="#1565c0">reset {31: owner-op{verb, 簽章}}　[B5]</text>
+<line x1="440" y1="266" x2="730" y2="266" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="450" y="261" font-size="11.5" fill="#1565c0">reset（原封轉送；只有擁有者連線可以送）　[B6]</text>
+<rect x="663.1999999999999" y="276" width="556.8000000000001" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="730" cy="276" r="3" fill="#1565c0"/>
+<text x="672.1999999999999" y="290" font-size="11.5" fill="#1565c0">驗擁有者簽章與 nonce；查 Claimed、非試用、沒在靜默、沒有待套用更新、沒有待重開</text>
+<rect x="580.5999999999999" y="300" width="639.4000000000001" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="730" cy="300" r="3" fill="#1565c0"/>
+<text x="589.5999999999999" y="314" font-size="11.5" fill="#1565c0">①寫 reset-progress ②HEAD=factory N（提交點）、紀錄清空 ③排 5 s 重開</text>
+<line x1="730" y1="338" x2="440" y2="338" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="450" y="333" font-size="11.5" fill="#1565c0">OK {5: reboot_in_s=5, 6: expected_down_s=150}　[B6]</text>
+<rect x="420" y="348" width="580.4000000000001" height="19" fill="#fff" stroke="#222" stroke-width="1"/>
+<circle cx="440" cy="348" r="3" fill="#222"/>
+<text x="429" y="362" font-size="11.5" fill="#222">既有：回覆送回之前就讓快取失效（session.go:694），0.5 s 內重問 helper</text>
+<line x1="440" y1="386" x2="730" y2="386" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="450" y="381" font-size="11.5" fill="#222">info.state / info.owners / psks.get　[B6]</text>
+<line x1="730" y1="410" x2="440" y2="410" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="450" y="405" font-size="11.5" fill="#222">照實：未認領、世代 0、沒有擁有者</text>
+<rect x="420" y="420" width="344.40000000000003" height="19" fill="#fff" stroke="#222" stroke-width="1"/>
+<circle cx="440" cy="420" r="3" fill="#222"/>
+<text x="429" y="434" font-size="11.5" fill="#222">既有：狀態與世代變了 → 關掉擁有者連線、改以未認領廣播</text>
+<line x1="440" y1="458" x2="150" y2="458" stroke="#c62828" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="160" y="453" font-size="11.5" fill="#c62828">OK 可能送到，也可能來不及（與關連線在搶）——設計不靠它</text>
+<rect x="130" y="468" width="651.2" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="150" cy="468" r="3" fill="#1565c0"/>
+<text x="139" y="482" font-size="11.5" fill="#1565c0">收到 OK 或沒有回覆都一樣：顯示「正在確認…」，在 expected_down_s（150 s）內找這一台</text>
+<line x1="150" y1="506" x2="440" y2="506" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="160" y="501" font-size="11.5" fill="#1565c0">未認領的握手：prologue 帶完整節點 id　[B5]</text>
+<line x1="440" y1="530" x2="150" y2="530" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="160" y="525" font-size="11.5" fill="#1565c0">節點憑證 + id/prove（helper 簽）</text>
+<rect x="130" y="540" width="804.6" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="150" cy="540" r="3" fill="#1565c0"/>
+<text x="139" y="554" font-size="11.5" fill="#1565c0">三個證據：握手成功 + verify_pinned（DAC 等於釘住的）+ id/prove 驗過 → 走既有的移除流程 → 顯示完成</text>
+<line x1="730" y1="578" x2="1040" y2="578" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="740" y="573" font-size="11.5" fill="#1565c0">batman-slot reboot committed</text>
+<rect x="734.0" y="588" width="486.0" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="1040" cy="588" r="3" fill="#1565c0"/>
+<text x="743.0" y="602" font-size="11.5" fill="#1565c0">S11：factory-pending + reset-pending → 上鎖</text>
+<rect x="568.8" y="612" width="651.2" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="730" cy="612" r="3" fill="#1565c0"/>
+<text x="577.8" y="626" font-size="11.5" fill="#1565c0">（新開機）收尾：鎖下刪 gen-* → 清 p6 → 鎖下刪 reset-progress → 第二段 f1</text>
+<text x="20" y="650" font-size="12" font-weight="bold" fill="#666">結尾：App 認為「這台不是我的了」（自己驗到的）；實際節點在 R1 → R3。兩邊一致。</text>
+<text x="20" y="682" font-size="15" font-weight="bold" fill="#222">L2 節點拒絕（F4 網路成員、試用槽、更新待套用、靜默中、判定不是 valid）</text>
+<text x="150" y="710" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">手機 App</text>
+<text x="440" y="710" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">provd（uid 471，jail）</text>
+<text x="730" y="710" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">helper（root）</text>
+<text x="1040" y="710" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">開機程序（S11 + 第二段）</text>
+<line x1="150" y1="716" x2="150" y2="906" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="440" y1="716" x2="440" y2="906" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="730" y1="716" x2="730" y2="906" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="1040" y1="716" x2="1040" y2="906" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="150" y1="734" x2="440" y2="734" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="160" y="729" font-size="11.5" fill="#222">握手、id/prove、op/nonce（同 L1）　[B5]</text>
+<line x1="150" y1="758" x2="440" y2="758" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="160" y="753" font-size="11.5" fill="#1565c0">reset {owner-op}　[B5]</text>
+<line x1="440" y1="782" x2="730" y2="782" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="450" y="777" font-size="11.5" fill="#1565c0">reset　[B6]</text>
+<line x1="730" y1="806" x2="440" y2="806" stroke="#c62828" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="450" y="801" font-size="11.5" fill="#c62828">helper 的碼：EForbidden／EBusy／EStorage／EState；什麼都不寫</text>
+<rect x="420" y="816" width="710.2" height="19" fill="#fff" stroke="#222" stroke-width="1"/>
+<circle cx="440" cy="816" r="3" fill="#222"/>
+<text x="429" y="830" font-size="11.5" fill="#222">provd 轉換（session.go:595-610）：EState → E_REJECTED（沒有原因）；其餘原樣</text>
+<line x1="440" y1="854" x2="150" y2="854" stroke="#c62828" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="160" y="849" font-size="11.5" fill="#c62828">App 收到 E_FORBIDDEN／E_BUSY／E_STORAGE／E_REJECTED</text>
+<rect x="130" y="864" width="769.2" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="150" cy="864" r="3" fill="#1565c0"/>
+<text x="139" y="878" font-size="11.5" fill="#1565c0">E_BUSY／E_REJECTED 先跑一次找法（provd 自己的 E_BUSY 可能在提交之後）；其餘每個碼一句話、紀錄不動</text>
+<text x="20" y="902" font-size="12" font-weight="bold" fill="#666">結尾：App 認為「還是我的」；實際節點沒變。兩邊一致。</text>
+<text x="20" y="934" font-size="15" font-weight="bold" fill="#222">L3 沒有回應，而且找不到節點（藍牙斷線、手機走遠）</text>
+<text x="150" y="962" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">手機 App</text>
+<text x="440" y="962" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">provd（uid 471，jail）</text>
+<text x="730" y="962" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">helper（root）</text>
+<text x="1040" y="962" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">開機程序（S11 + 第二段）</text>
+<line x1="150" y1="968" x2="150" y2="1178" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="440" y1="968" x2="440" y2="1178" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="730" y1="968" x2="730" y2="1178" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="1040" y1="968" x2="1040" y2="1178" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="150" y1="986" x2="440" y2="986" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="160" y="981" font-size="11.5" fill="#1565c0">reset {owner-op}　[B5]</text>
+<line x1="440" y1="1010" x2="730" y2="1010" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="450" y="1005" font-size="11.5" fill="#1565c0">reset　[B6]</text>
+<rect x="710" y="1020" width="273.6" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="730" cy="1020" r="3" fill="#1565c0"/>
+<text x="719" y="1034" font-size="11.5" fill="#1565c0">提交（HEAD=factory N）、排重開</text>
+<rect x="420" y="1044" width="167.4" height="19" fill="#fff" stroke="#c62828" stroke-width="1"/>
+<circle cx="440" cy="1044" r="3" fill="#c62828"/>
+<text x="429" y="1058" font-size="11.5" fill="#c62828">回覆送不到手機（連線已斷）</text>
+<rect x="130" y="1068" width="415.20000000000005" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="150" cy="1068" r="3" fill="#1565c0"/>
+<text x="139" y="1082" font-size="11.5" fill="#1565c0">等不到回覆 → 紀錄不動 → 150 s 內反覆找這一台、驗三個證據</text>
+<rect x="130" y="1092" width="521.4000000000001" height="19" fill="#fff" stroke="#c62828" stroke-width="1"/>
+<circle cx="150" cy="1092" r="3" fill="#c62828"/>
+<text x="139" y="1106" font-size="11.5" fill="#c62828">只看到後四碼相同、DAC 不同、id/prove 不對、或節點仍以已認領廣播 → 不算</text>
+<rect x="130" y="1116" width="391.6" height="19" fill="#fff" stroke="#c62828" stroke-width="1"/>
+<circle cx="150" cy="1116" r="3" fill="#c62828"/>
+<text x="139" y="1130" font-size="11.5" fill="#c62828">時間到 → 「不確定有沒有完成，請靠近節點再確認一次」；紀錄不動</text>
+<text x="20" y="1154" font-size="12" font-weight="bold" fill="#666">結尾：App 認為「還是我的」，實際節點是 R1 或 F1：不一致。</text>
+<text x="20" y="1174" font-size="12" font-weight="bold" fill="#666">　　　處理：節點頁「再確認一次」做同一段找法；請求在提交前遺失 → 節點沒變（仍以已認領廣播），再送照常。</text>
+<text x="20" y="1206" font-size="15" font-weight="bold" fill="#222">L4 對方中途重啟</text>
+<text x="150" y="1234" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">手機 App</text>
+<text x="440" y="1234" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">provd（uid 471，jail）</text>
+<text x="730" y="1234" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">helper（root）</text>
+<text x="1040" y="1234" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">開機程序（S11 + 第二段）</text>
+<line x1="150" y1="1240" x2="150" y2="1450" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="440" y1="1240" x2="440" y2="1450" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="730" y1="1240" x2="730" y2="1450" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="1040" y1="1240" x2="1040" y2="1450" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<rect x="557.0" y="1244" width="663.0" height="19" fill="#fff" stroke="#c62828" stroke-width="1"/>
+<circle cx="730" cy="1244" r="3" fill="#c62828"/>
+<text x="566.0" y="1258" font-size="11.5" fill="#c62828">(a) 提交後、重開前 helper 被結束（TERM 是立刻結束，main.go:386）：重開的計時器沒了</text>
+<rect x="391.79999999999995" y="1268" width="828.2" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="730" cy="1268" r="3" fill="#1565c0"/>
+<text x="400.79999999999995" y="1282" font-size="11.5" fill="#1565c0">procd 再啟動 helper → 啟動時（第二段迴圈與身分載入之前）看到「HEAD=factory ｜ 判定 valid」→ 補排重開</text>
+<rect x="627.8" y="1292" width="592.2" height="19" fill="#fff" stroke="#c62828" stroke-width="1"/>
+<circle cx="730" cy="1292" r="3" fill="#c62828"/>
+<text x="636.8" y="1306" font-size="11.5" fill="#c62828">(b) 重開指令兩次都失敗 → 放棄；節點帶著舊設定跑、以未認領廣播、不能認領，到有人拔電（R1）</text>
+<rect x="757.5999999999999" y="1316" width="462.40000000000003" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="1040" cy="1316" r="3" fill="#1565c0"/>
+<text x="766.5999999999999" y="1330" font-size="11.5" fill="#1565c0">(c) 提交後斷電 → 開機 → R2 → 收尾 → F1（同 L1 後半）</text>
+<rect x="420" y="1340" width="474.20000000000005" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="440" cy="1340" r="3" fill="#1565c0"/>
+<text x="429" y="1354" font-size="11.5" fill="#1565c0">(d) provd 重啟：連線斷 → App 本來就在找節點，照 L1 的後半</text>
+<rect x="616.0" y="1364" width="604.0" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="730" cy="1364" r="3" fill="#1565c0"/>
+<text x="625.0" y="1378" font-size="11.5" fill="#1565c0">(e) 收尾做到一半斷電或被結束：reset-progress 還在 → 下次整段重做（每步可重做）</text>
+<rect x="130" y="1388" width="438.8" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="150" cy="1388" r="3" fill="#1565c0"/>
+<text x="139" y="1402" font-size="11.5" fill="#1565c0">(f) App 被關掉：紀錄還在 → 節點頁顯示「未知」→「再確認一次」</text>
+<text x="20" y="1426" font-size="12" font-weight="bold" fill="#666">結尾：節點到 R3、或停在 R1／R2c 等人。(b) 時 App 已顯示完成：「擁有者已忘記」是對的，「節點已上鎖」不是</text>
+<text x="20" y="1446" font-size="12" font-weight="bold" fill="#666">　　　→ 完成畫面與認領畫面都寫「燈號沒有變化請拔電再上電」。</text>
+<text x="20" y="1478" font-size="15" font-weight="bold" fill="#222">L5 對方有惡意（格式正確的請求）</text>
+<text x="150" y="1506" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">手機 App</text>
+<text x="440" y="1506" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">provd（uid 471，jail）</text>
+<text x="730" y="1506" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">helper（root）</text>
+<text x="1040" y="1506" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">開機程序（S11 + 第二段）</text>
+<line x1="150" y1="1512" x2="150" y2="1726" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="440" y1="1512" x2="440" y2="1726" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="730" y1="1512" x2="730" y2="1726" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="1040" y1="1512" x2="1040" y2="1726" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="150" y1="1530" x2="440" y2="1530" stroke="#c62828" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="160" y="1525" font-size="11.5" fill="#c62828">[B5] 沒有擁有者金鑰的手機送 reset</text>
+<line x1="440" y1="1554" x2="150" y2="1554" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="160" y="1549" font-size="11.5" fill="#1565c0">provd：不是擁有者連線 → E_FORBIDDEN，不轉給 helper</text>
+<line x1="440" y1="1578" x2="730" y2="1578" stroke="#c62828" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="450" y="1573" font-size="11.5" fill="#c62828">[B6] 被入侵的 provd 自己送 reset（沒有擁有者簽章）、或重放錄下的 reset</text>
+<line x1="730" y1="1602" x2="440" y2="1602" stroke="#1565c0" stroke-width="1.6" marker-end="url(#ab)"/>
+<text x="450" y="1597" font-size="11.5" fill="#1565c0">EForbidden：helper 自己驗簽，nonce 用過或過期也拒絕</text>
+<line x1="440" y1="1626" x2="150" y2="1626" stroke="#c62828" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="160" y="1621" font-size="11.5" fill="#c62828">[B6→B5] 被入侵的 provd 假回 OK</text>
+<rect x="130" y="1636" width="214.60000000000002" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="150" cy="1636" r="3" fill="#1565c0"/>
+<text x="139" y="1650" font-size="11.5" fill="#1565c0">沒有用：App 不把 OK 當證據</text>
+<rect x="130" y="1660" width="320.8" height="19" fill="#fff" stroke="#222" stroke-width="1"/>
+<circle cx="150" cy="1660" r="3" fill="#222"/>
+<text x="139" y="1674" font-size="11.5" fill="#222">[B6→B5] 其餘的情況與接受的殘餘風險：私有附錄</text>
+<rect x="639.5999999999999" y="1684" width="580.4000000000001" height="19" fill="#fff" stroke="#c62828" stroke-width="1"/>
+<circle cx="1040" cy="1684" r="3" fill="#c62828"/>
+<text x="648.5999999999999" y="1698" font-size="11.5" fill="#c62828">[B8] 拿得到卡的人手寫 HEAD=factory：節點變 F1（等同重燒卡，既有的接受範圍）</text>
+<text x="20" y="1722" font-size="12" font-weight="bold" fill="#666">結尾：沒有擁有者金鑰就不能讓節點恢復出廠；假的 OK 沒有作用。</text>
+<text x="20" y="1754" font-size="15" font-weight="bold" fill="#222">L6 新手機來認領，節點還在 R1 / R2 / R2c（都以未認領廣播）</text>
+<text x="150" y="1782" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">手機 App</text>
+<text x="440" y="1782" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">provd（uid 471，jail）</text>
+<text x="730" y="1782" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">helper（root）</text>
+<text x="1040" y="1782" text-anchor="middle" font-size="12" font-weight="bold" fill="#222">開機程序（S11 + 第二段）</text>
+<line x1="150" y1="1788" x2="150" y2="1930" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="440" y1="1788" x2="440" y2="1930" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="730" y1="1788" x2="730" y2="1930" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="1040" y1="1788" x2="1040" y2="1930" stroke="#bbb" stroke-width="1" stroke-dasharray="4 3"/>
+<line x1="150" y1="1806" x2="440" y2="1806" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="160" y="1801" font-size="11.5" fill="#222">掃到未認領的節點 → NX 握手、id/prove、claim/begin、claim/finish　[B5]</text>
+<line x1="440" y1="1830" x2="730" y2="1830" stroke="#222" stroke-width="1.6" marker-end="url(#ak)"/>
+<text x="450" y="1825" font-size="11.5" fill="#222">claim.verify　[B6]</text>
+<line x1="730" y1="1854" x2="440" y2="1854" stroke="#c62828" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="450" y="1849" font-size="11.5" fill="#c62828">EState（R1：factory｜valid 的規則；R2、R2c：判定不是 f1，既有 node.go:249-256）</text>
+<line x1="440" y1="1878" x2="150" y2="1878" stroke="#c62828" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="160" y="1873" font-size="11.5" fill="#c62828">E_REJECTED（沒有原因）</text>
+<rect x="130" y="1888" width="486.0" height="19" fill="#fff" stroke="#1565c0" stroke-width="1"/>
+<circle cx="150" cy="1888" r="3" fill="#1565c0"/>
+<text x="139" y="1902" font-size="11.5" fill="#1565c0">認領畫面：「節點還沒準備好，約一分鐘後再試；一直不行請拔電再上電」（新增的句子）</text>
+<text x="20" y="1926" font-size="12" font-weight="bold" fill="#666">結尾：新手機認為「還不能認領」；實際是收尾中（幾秒）或卡在 R1／R2c（到有人重開）。一致，但分不出是哪一種。</text>
+<text x="20" y="1958" font-size="15" font-weight="bold" fill="#222">每條線自己的限制（出處）</text>
+<text x="20" y="1982" font-size="11" fill="#222">連線逾時 15 s / 20 s（claim.dart:353,360）</text>
+<text x="20" y="1998" font-size="11" fill="#222">握手回覆 8 s（node_link.dart:224）</text>
+<text x="20" y="2014" font-size="11" fill="#222">沒有回覆時找節點：expected_down_s（150 s）</text>
+<text x="310" y="1982" font-size="11" fill="#222">握手 10 s、已登入閒置 300 s；等 helper 330 s、nonce 55 s</text>
+<text x="310" y="1998" font-size="11" fill="#222">每 4 s 問 helper 狀態；自己的動詞回覆後 0.5 s 內就問</text>
+<text x="310" y="2014" font-size="11" fill="#222">狀態或世代變了就關連線（server.go:469,700-741）</text>
+<text x="600" y="1982" font-size="11" fill="#222">nonce 60 s、只能用一次（node.go:299,604-623）</text>
+<text x="600" y="1998" font-size="11" fill="#222">重開：5 s 後，失敗再試一次（rwrite.go:372-401）</text>
+<text x="600" y="2014" font-size="11" fill="#222">預告斷線 150 s（sl3.go:66）</text>
+<text x="910" y="1982" font-size="11" fill="#222">重開到判定 f1：實測 38 s</text>
+<text x="910" y="1998" font-size="11" fill="#222">（probes/fr-probe-check1.txt）</text>
+<text x="910" y="2014" font-size="11" fill="#222">第二段與收尾每 60 s 一輪（s89.go:86）</text>
+</svg>
