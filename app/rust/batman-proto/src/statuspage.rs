@@ -424,6 +424,21 @@ pub fn can_leave(k1: Option<u64>, info: Option<&Value>) -> bool {
     info_k10(info) || k1 == Some(2) || info_k11(info) == Some(true)
 }
 
+/// #255 (255-sl3-write-side §8, §10): status key 12 = {1: true, 2: seconds left, …} — the node is in maintenance mode
+/// (it takes a firmware update; a reboot or 24 h without one ends it). "" when it is not, or the node does not say
+/// (an older image, a member's status). The owner otherwise has no way to see that a mode they opened is still on.
+pub fn maint_line(a: Answer) -> String {
+    let Answer::Body(v) = a else { return String::new() };
+    let Some(m) = v.get(12) else { return String::new() };
+    if m.get(1) != Some(&Value::Bool(true)) {
+        return String::new();
+    }
+    match m.get(2).and_then(Value::as_uint) {
+        Some(left) => format!("維護模式開著（可以更新韌體）— {}後自動關閉，重新開機也會關閉", duration_zh(left)),
+        None => "維護模式開著（可以更新韌體）— 重新開機或 24 小時後自動關閉".into(),
+    }
+}
+
 pub const TECH_NOTES: [&str; 3] = [
     "SNR 門檻暫定；SNR 是最強那個站台的訊號（不一定是隊員，也可能是已離開的站台），雜訊讀不到時可能偏高",
     "隊員離開或關機後，『已連上』最多還會維持約 4 分鐘（節點約 200 秒才移除鄰居，再加上判定與快取）；站台數可能包含已離開的隊員",

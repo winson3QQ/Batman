@@ -507,6 +507,8 @@ pub struct StatusView {
     pub unfinished_under_verdict: bool,
     /// the leave button shows (key 10, or status key 1 = 2, or key 11 true)
     pub can_leave: bool,
+    /// #255: status key 12 says the node is in maintenance mode — the line the node page shows; "" = not (or not said)
+    pub maint_note: String,
 }
 
 const LEAVE: &str = "network/leave";
@@ -800,11 +802,16 @@ fn settings_text(b: &Value) -> String {
 
 /// #329 PR 4 §2.1: the settings a page shows as current values. Every string passed through `statuspage::shown`
 /// (display_name + 64 characters: a node string, plan §5); a missing value is "" / -1. `read` = false: the answer was an
-/// empty map (the node's settings cache was unreadable, settingsset.go settingsAfterSet). No passphrase (the node never
-/// sends one, 254-p3-impl §3.3).
+/// empty map (the node's settings cache was unreadable, settingsset.go settingsAfterSet) or carried no setting at all.
+/// No passphrase (the node never sends one, 254-p3-impl §3.3).
+/// `reboot_s`: a #255 node writes a settings change to its record and applies it at a reboot; its answer to
+/// settings/set is then {4: op, 5: seconds until the reboot, 6: expected downtime} with no setting in it
+/// (sl3verbs.go openReply). -1 = the answer announced no reboot. Such an answer is `read` = false: before this, its
+/// non-empty map was taken for a read with every value empty (bench, 2026-12-05: 「手機請用新的名稱「」」).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsView {
     pub read: bool,
+    pub reboot_s: i64,
     pub name: String,
     pub country: String,
     pub channel: i64,
@@ -817,7 +824,8 @@ fn settings_view(b: &Value) -> SettingsView {
     let num = |v: Option<&Value>| v.and_then(Value::as_uint).and_then(|n| i64::try_from(n).ok()).unwrap_or(-1);
     let halow = b.get(10);
     SettingsView {
-        read: matches!(b, Value::Map(m) if !m.is_empty()),
+        read: [1, 2, 10, 20].iter().any(|k| b.get(*k).is_some()),
+        reboot_s: if b.get(4).is_some() { num(b.get(5)) } else { -1 },
         name: text(b.get(1)),
         country: text(b.get(2)),
         channel: num(halow.and_then(|h| h.get(1))),
@@ -2671,6 +2679,7 @@ pub(crate) fn status_view_of(st: Option<&Result<Value, u64>>, info: Option<&Valu
         unfinished: unf.map(|(l, _)| l).unwrap_or("").into(),
         unfinished_under_verdict: unf.is_some_and(|(_, u)| u),
         can_leave: statuspage::can_leave(statuspage::node_state(a), info),
+        maint_note: statuspage::maint_line(a),
         color: v.color.name().into(),
         row: v.row.label().into(),
         sentence: v.sentence,
@@ -4177,7 +4186,7 @@ mod settings_tests {
     }
 
     fn view(name: &str, country: &str, channel: i64, bw: i64, ssid: &str) -> SettingsView {
-        SettingsView { read: true, name: name.into(), country: country.into(), channel, bw_mhz: bw, ap_ssid: ssid.into() }
+        SettingsView { read: true, reboot_s: -1, name: name.into(), country: country.into(), channel, bw_mhz: bw, ap_ssid: ssid.into() }
     }
 
     #[test]
@@ -4220,6 +4229,40 @@ mod settings_tests {
         let (_, _, a) = run(&mut s, &mut n, st, &[("op/nonce", nonce()), ("settings/set", Ok(Value::Map(vec![])))]);
         let v = a.settings.expect("a set that succeeded with an unreadable cache still succeeded");
         assert_eq!((v.read, v.name.as_str(), v.channel, v.ap_ssid.as_str()), (false, "", -1, ""));
+        assert_eq!(v.reboot_s, -1);
+    }
+
+    #[test]
+    fn a_255_node_answers_a_set_with_its_reboot_and_no_setting() {
+        // sl3verbs.go openReply: {4: op hash, 5: reboot in s, 6: expected downtime s}. Not a read: nothing in it is a
+        // current value, and the page must not show (or remember) empty ones
+        let open = Value::Map(vec![(Value::Uint(4), Value::Bytes(vec![7; 32])), (Value::Uint(5), Value::Uint(5)), (Value::Uint(6), Value::Uint(90))]);
+        let v = settings_view(&open);
+        assert_eq!((v.read, v.reboot_s, v.ap_ssid.as_str(), v.channel), (false, 5, "", -1));
+        // a read carries no reboot
+        assert_eq!((settings_view(&body()).read, settings_view(&body()).reboot_s), (true, -1));
+        // key 5 without the op hash is not that answer
+        assert_eq!(settings_view(&Value::Map(vec![(Value::Uint(5), Value::Uint(5))])).reboot_s, -1);
+    }
+
+    #[test]
+    fn the_maintenance_line_follows_status_key_12() {
+        let st = |k12: Option<Value>| {
+            let mut m = vec![(Value::Uint(1), Value::Uint(2))];
+            if let Some(v) = k12 {
+                m.push((Value::Uint(12), v));
+            }
+            Ok(Value::Map(m))
+        };
+        let note = |s: Result<Value, u64>| status_view_of(Some(&s), None, true, false, statuspage::JoinButton::of(false, false)).maint_note;
+        let on = Value::Map(vec![(Value::Uint(1), Value::Bool(true)), (Value::Uint(2), Value::Uint(23 * 3600)), (Value::Uint(3), Value::Bytes(vec![1; 32]))]);
+        let n = note(st(Some(on)));
+        assert!(n.starts_with("維護模式開著") && n.contains("23 小時"), "{n}");
+        assert_eq!(note(st(Some(Value::Map(vec![(Value::Uint(1), Value::Bool(false))])))), "");
+        assert_eq!(note(st(None)), "", "an older image / a member's status says nothing");
+        assert_eq!(note(Err(12)), "");
+        // on, without the time left: still said
+        assert!(note(st(Some(Value::Map(vec![(Value::Uint(1), Value::Bool(true))])))).starts_with("維護模式開著"));
     }
 
     #[test]

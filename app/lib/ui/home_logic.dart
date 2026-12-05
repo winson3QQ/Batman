@@ -232,6 +232,10 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   return (Look.busy, '正在找節點…', meta);
 }
 
+/// Under [whyNext] of [Why.notFound] when [NodeState.strangers]: a device nearby answered and does not know this
+/// phone's record. It may be this node after a reset or a new card (the claim code still works), or somebody else's.
+const strangersNext = '附近有節點有回應，但不認得這支手機。如果這台節點被重設過或換過記憶卡，請回首頁按「新增節點」，用它的認領碼重新認領。';
+
 /// The next step for each reason a node is not read (node page; PR 2 review A-M3): an identity mismatch is a
 /// security warning, never "it will retry".
 String whyNext(Why w) => switch (w) {

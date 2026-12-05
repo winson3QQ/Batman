@@ -41,7 +41,7 @@ class TeamSession extends HintSession {
       rateNote: '',
       unfinished: '',
       unfinishedUnderVerdict: false,
-      canLeave: false);
+      maintNote: '', canLeave: false);
 
   @override
   TeamView teamView({List<int>? recordPlain, required bool member}) {

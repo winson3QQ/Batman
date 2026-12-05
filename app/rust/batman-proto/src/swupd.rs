@@ -602,6 +602,10 @@ pub struct Flow {
     maint_on: bool,
     maint_then: Option<Verb>,
     maint_after: Option<(String, bool)>,
+    /// the node's own status said it (key 12 = {1: false}, an owner's status on a #255 node): maintenance mode is
+    /// asked for before the first update/check, not after its "26" — the node takes one update/check per 10 s, so
+    /// the check sent again right after maint/enter met E_RATE and the owner waited 10 s (bench, 2026-12-05)
+    maint_off: bool,
 }
 
 impl Flow {
@@ -641,6 +645,7 @@ impl Flow {
             maint_on: false,
             maint_then: None,
             maint_after: None,
+            maint_off: false,
         }
     }
 
@@ -755,7 +760,11 @@ impl Flow {
                 self.rate_once = false;
                 self.rechecked = false;
                 self.written = false;
-                self.check()
+                if self.maint_off && self.may_enter() {
+                    self.enter_maint(Verb::Check)
+                } else {
+                    self.check()
+                }
             }
             Err(e) => self.text_with_pick(pick_text(e), String::new()),
         })
@@ -935,6 +944,7 @@ impl Flow {
         match r {
             Reply::Ok(_) => {
                 self.maint_on = true;
+                self.maint_off = false;
                 self.maint_fresh = true;
                 match then {
                     Some(Verb::BulkOpen) => self.open(),
@@ -959,6 +969,7 @@ impl Flow {
             return if over { self.done(text) } else { self.screen(text, String::new(), vec![Button::Pick, Button::Refresh]) };
         }
         self.maint_on = false;
+        self.maint_off = true; // this flow closes the mode it opened: the next pick asks first again
         self.maint_after = Some((text, over));
         self.send(Verb::MaintExit, None, T_MAINT_EXIT)
     }
@@ -976,6 +987,7 @@ impl Flow {
         match r {
             Reply::Ok(b) => {
                 self.tak = runs_tak(&b);
+                self.maint_off = b.get(12).and_then(|m| m.get(1)) == Some(&Value::Bool(false));
                 match gate(&b, self.dev_trust) {
                     Gate::Open(t) => {
                         self.trust = t;

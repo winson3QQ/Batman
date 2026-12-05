@@ -100,6 +100,12 @@ class NodeState {
   int same = 0; // consecutive 不變 (full rounds only)
   int notYetRun = 0; // consecutive 還沒輪到 (§4.3.5 「連續兩輪以上」)
 
+  /// The last round that reached this node ended 沒找到 while a device it scanned had answered a login made with
+  /// this record without recognising it (a 「不是 Y」 memo on a scanned address). Seen on the bench (2026-12-05): a
+  /// node whose card was re-flashed is up and next to the phone, it only no longer knows this phone — and the page
+  /// said 「可能沒開機…或離手機太遠」. The phone cannot tell that node from another team's; the page adds the possibility.
+  bool strangers = false;
+
   /// #329 PR 7 T8: rounds of this run that ended normally and reached this node (any conclusion but 排隊中; a
   /// cancelled round never ends, so it does not count). Only grows; [NodeLinkCore.startup] sets it to 0.
   int roundsEnded = 0;
@@ -684,6 +690,7 @@ class NodeLinkCore {
       // (the round looked for it among the devices it saw; its sentence is the one shown after the first rounds)
       if (c != Concl.queued) s.roundsEnded++;
       s.notYetRun = c == Concl.notYet ? s.notYetRun + 1 : (c == Concl.queued ? s.notYetRun : 0);
+      if (c != Concl.queued) s.strangers = c == Concl.notFound && r.seen.any((a) => isNot(a, id));
       switch (c) {
         case Concl.read:
           break;

@@ -28,11 +28,11 @@
 // Section: imports
 
 use crate::api::member::*;
-use crate::api::owner::*;
-use crate::api::rekey::*;
-use crate::api::replay::*;
 use crate::api::swupdate::*;
-use crate::api::claim::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::owner::*;
+use crate::api::claim::*;
+use crate::api::rekey::*;
+use crate::api::replay::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -2294,12 +2294,13 @@ return crate::api::owner::SealedRecord{generation: var_generation, sealed: var_s
                 impl SseDecode for crate::api::owner::SettingsView {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_read = <bool>::sse_decode(deserializer);
+let mut var_rebootS = <i64>::sse_decode(deserializer);
 let mut var_name = <String>::sse_decode(deserializer);
 let mut var_country = <String>::sse_decode(deserializer);
 let mut var_channel = <i64>::sse_decode(deserializer);
 let mut var_bwMhz = <i64>::sse_decode(deserializer);
 let mut var_apSsid = <String>::sse_decode(deserializer);
-return crate::api::owner::SettingsView{read: var_read, name: var_name, country: var_country, channel: var_channel, bw_mhz: var_bwMhz, ap_ssid: var_apSsid};}
+return crate::api::owner::SettingsView{read: var_read, reboot_s: var_rebootS, name: var_name, country: var_country, channel: var_channel, bw_mhz: var_bwMhz, ap_ssid: var_apSsid};}
                 }
                 
                 impl SseDecode for crate::api::simple::StatusInfo {
@@ -2329,7 +2330,8 @@ let mut var_rateNote = <String>::sse_decode(deserializer);
 let mut var_unfinished = <String>::sse_decode(deserializer);
 let mut var_unfinishedUnderVerdict = <bool>::sse_decode(deserializer);
 let mut var_canLeave = <bool>::sse_decode(deserializer);
-return crate::api::owner::StatusView{color: var_color, row: var_row, sentence: var_sentence, lag_note: var_lagNote, warning: var_warning, note: var_note, node_state: var_nodeState, net_id: var_netId, version: var_version, tech: var_tech, fresh: var_fresh, rate_note: var_rateNote, unfinished: var_unfinished, unfinished_under_verdict: var_unfinishedUnderVerdict, can_leave: var_canLeave};}
+let mut var_maintNote = <String>::sse_decode(deserializer);
+return crate::api::owner::StatusView{color: var_color, row: var_row, sentence: var_sentence, lag_note: var_lagNote, warning: var_warning, note: var_note, node_state: var_nodeState, net_id: var_netId, version: var_version, tech: var_tech, fresh: var_fresh, rate_note: var_rateNote, unfinished: var_unfinished, unfinished_under_verdict: var_unfinishedUnderVerdict, can_leave: var_canLeave, maint_note: var_maintNote};}
                 }
                 
                 impl SseDecode for crate::api::claim::StepKind {
@@ -3208,6 +3210,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::owner::SealedRecord> for crat
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     [
                     self.read.into_into_dart().into_dart(),
+self.reboot_s.into_into_dart().into_dart(),
 self.name.into_into_dart().into_dart(),
 self.country.into_into_dart().into_dart(),
 self.channel.into_into_dart().into_dart(),
@@ -3258,7 +3261,8 @@ self.fresh.into_into_dart().into_dart(),
 self.rate_note.into_into_dart().into_dart(),
 self.unfinished.into_into_dart().into_dart(),
 self.unfinished_under_verdict.into_into_dart().into_dart(),
-self.can_leave.into_into_dart().into_dart()
+self.can_leave.into_into_dart().into_dart(),
+self.maint_note.into_into_dart().into_dart()
                 ].into_dart()
                 }
             }
@@ -3977,6 +3981,7 @@ crate::api::replay::ReplayNext::Recovered => { 5 }
                 impl SseEncode for crate::api::owner::SettingsView {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<bool>::sse_encode(self.read, serializer);
+<i64>::sse_encode(self.reboot_s, serializer);
 <String>::sse_encode(self.name, serializer);
 <String>::sse_encode(self.country, serializer);
 <i64>::sse_encode(self.channel, serializer);
@@ -4009,7 +4014,8 @@ crate::api::replay::ReplayNext::Recovered => { 5 }
 <String>::sse_encode(self.rate_note, serializer);
 <String>::sse_encode(self.unfinished, serializer);
 <bool>::sse_encode(self.unfinished_under_verdict, serializer);
-<bool>::sse_encode(self.can_leave, serializer);}
+<bool>::sse_encode(self.can_leave, serializer);
+<String>::sse_encode(self.maint_note, serializer);}
                 }
                 
                 impl SseEncode for crate::api::claim::StepKind {
@@ -4158,11 +4164,11 @@ crate::api::rekey::UpdateState::AlreadyImported => { 2 }
 // Section: imports
 
 use crate::api::member::*;
-use crate::api::owner::*;
-use crate::api::rekey::*;
-use crate::api::replay::*;
 use crate::api::swupdate::*;
-use crate::api::claim::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::owner::*;
+use crate::api::claim::*;
+use crate::api::rekey::*;
+use crate::api::replay::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -4270,11 +4276,11 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 // Section: imports
 
 use crate::api::member::*;
-use crate::api::owner::*;
-use crate::api::rekey::*;
-use crate::api::replay::*;
 use crate::api::swupdate::*;
-use crate::api::claim::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::owner::*;
+use crate::api::claim::*;
+use crate::api::rekey::*;
+use crate::api::replay::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

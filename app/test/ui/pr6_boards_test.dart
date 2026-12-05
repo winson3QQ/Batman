@@ -64,7 +64,7 @@ void main() {
 
   /// The node set to [cc] (what settings/get answers).
   void country(Fx f, String cc) => (f.rigs[0].session as P4Session).now =
-      SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, apSsid: 'node-ap');
+      SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, apSsid: 'node-ap');
 
   KeyAbilities soft() => KeyAbilities.from({
         'RECORD_AES': 1, 'OWNER_SIGN': 1, 'ADMIN_SIGN': 1, 'OWNER_ENC': 0, 'appUsable': true, 'claim': true,
@@ -99,7 +99,7 @@ void main() {
       a.link.core.states[id]!.extra = StatusView(
           color: 'green', row: '3', sentence: 'x', lagNote: '', warning: '', note: '', nodeState: 2, netId: '', version: '',
           tech: const ['軟體版本 1.4.12', 'image openmanet-24.10 bcm2711', 'mesh bm-0123456789ab', '回覆\u001e代碼 7\u001f'],
-          fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false, canLeave: false);
+          fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false, maintNote: '', canLeave: false);
       return DiagPage(app: a, keys: soft());
     }, check: (t) {
       expect(find.text('1.6.0+12'), findsOneWidget);

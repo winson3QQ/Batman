@@ -40,7 +40,7 @@ class Rust extends nus.FakeRust {
   }
 }
 
-StatusView view({String netId = '', bool canLeave = true, String unfinished = '', bool under = false, String warning = '', String lagNote = ''}) =>
+StatusView view({String netId = '', bool canLeave = true, String unfinished = '', bool under = false, String warning = '', String lagNote = '', String maintNote = ''}) =>
     StatusView(
         color: 'green',
         row: '3',
@@ -55,7 +55,7 @@ StatusView view({String netId = '', bool canLeave = true, String unfinished = ''
         rateNote: '',
         unfinished: unfinished,
         unfinishedUnderVerdict: under,
-        canLeave: canLeave);
+        maintNote: maintNote, canLeave: canLeave);
 
 void read(AppLink a, StatusView v, {bool fresh = true}) => a.link.core.states[id]!
   ..kind = Kind.read
@@ -87,7 +87,7 @@ class RateSession extends P4Session {
         rateNote: '節點忙碌，顯示的是先前的狀態',
         unfinished: v.unfinished,
         unfinishedUnderVerdict: v.unfinishedUnderVerdict,
-        canLeave: v.canLeave);
+        maintNote: '', canLeave: v.canLeave);
   }
 }
 
@@ -123,6 +123,37 @@ void main() {
         expect(find.textContaining('約 4 分鐘後才會更新'), fresh ? findsOneWidget : findsNothing);
       });
     }
+    // #255 (card swap on the bench): 沒找到 while a device near answered without knowing this phone -> the page adds
+    // what that may mean; without such a device only the sentence as before
+    for (final strangers in [true, false]) {
+      testWidgets('連不到, ${strangers ? 'a device near did not know this phone -> the re-claim line' : 'nothing answered -> no re-claim line'}', (t) async {
+        final a = app();
+        a.link.core.states[id]!
+          ..kind = Kind.unreachable
+          ..why = Why.notFound
+          ..last = Concl.notFound
+          ..strangers = strangers;
+        await t.pumpWidget(host(NodePage(app: a, id: id, ui: UiState(MemStore()))));
+        expect(find.textContaining('節點可能沒開機、還在開機，或離手機太遠'), findsOneWidget);
+        expect(find.textContaining('不認得這支手機'), strangers ? findsOneWidget : findsNothing);
+        expect(find.textContaining('重新認領'), strangers ? findsOneWidget : findsNothing);
+      });
+    }
+    // #255: status key 12 (Rust: statuspage::maint_line) — shown while the read is fresh, never on old data
+    for (final fresh in [true, false]) {
+      testWidgets('maintNote: ${fresh ? 'shown on a fresh read' : 'not shown on old data'}', (t) async {
+        final a = app();
+        read(a, view(maintNote: '維護模式開著（可以更新韌體）'), fresh: fresh);
+        await t.pumpWidget(host(NodePage(app: a, id: id, ui: UiState(MemStore()))));
+        expect(find.textContaining('維護模式開著'), fresh ? findsOneWidget : findsNothing);
+      });
+    }
+    testWidgets('maintNote: nothing when the node does not say it', (t) async {
+      final a = app();
+      read(a, view());
+      await t.pumpWidget(host(NodePage(app: a, id: id, ui: UiState(MemStore()))));
+      expect(find.textContaining('維護模式'), findsNothing);
+    });
     for (final (under, order) in [(true, ['未完成', '注意']), (false, ['注意', '未完成'])]) {
       testWidgets('T-N2: the unfinished-change line ${under ? 'right under the verdict' : 'after the ⚠️ line'}', (t) async {
         final a = app();
