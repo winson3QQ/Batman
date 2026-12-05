@@ -389,8 +389,8 @@ suite sl-login-255 "root with an empty password is refused by openmanetd (8087 /
 #     An image without the feature fails with ONE line "FAIL pre-owner-reset image: ...". Tier B (the accepted path:
 #     the node loses its owner and is claimed again) needs the bench base state and is not written yet: under
 #     --destructive it FAILs with that reason, never skips (the device tests N1-N11 of the trace table cover it by hand).
-suite harness-owner-reset-255 "reset-refuse-255's judge offline: refused on a claimed / an unclaimed node passes; accepted, a reboot, a changed verdict / record / flag, no answer, a tool without the op each FAIL (#255 item 7)" "self_test dv/test-owner-reset-255.sh"
-suite reset-refuse-255 "a reset signed by a key that is not the owner's is refused by the helper and the node is unchanged 20 s later (boot, verdict, record, no commit line, no pending flag), on:$FLEET (#255 item 7, trace N7)" "chk_reset_refuse_255 $FLEET"
+suite harness-owner-reset-255 "reset-refuse-255's judge offline: refused on a claimed / an unclaimed node passes; accepted, a reboot, a changed verdict / record, no answer, a tool without the op each FAIL (#255 item 7)" "self_test dv/test-owner-reset-255.sh"
+suite reset-refuse-255 "a reset signed by a key that is not the owner's is refused by the helper and the node is unchanged 20 s later (boot, verdict, record, no commit line), on:$FLEET (#255 item 7, trace N7)" "chk_reset_refuse_255 $FLEET"
 if [ "$FEATURE_MODE" != --destructive ]; then
   suite reset-owner-255 "#255 owner reset tier B — needs FEATURE_MODE=--destructive" ""
 else

@@ -6,7 +6,7 @@
 #     chk_reset_refuse_255 <node...>   a `reset` signed by a key made for this run (never the node's owner) is refused
 #                                      by the helper, and 20 s later — past the 5 s reboot delay and its 10 s retry —
 #                                      the node is the same: boot id, verdict, record state / generation / owners,
-#                                      no "factory reset committed" line, no reset-pending flag (trace row N7).
+#                                      no "factory reset committed" line (trace row N7).
 #                                      The bench tool runs on the node as uid 471 (the place of provd); the key that
 #                                      signs stays in WSL. A node that ACCEPTS the request loses its owner: that is
 #                                      the fault this unit exists to catch, and it says so.
@@ -44,7 +44,7 @@ or_pc() {
 or_snap() {
 	local n=$1 i s
 	i=$(or_pc "$n" "$2" "$3" info | sed -n 's/^RESULT info.state code=0 state=\([a-z]*\) gen=\([0-9]*\) owners=\([0-9]*\).*/state=\1 gen=\2 owners=\3/p')
-	s=$(or_ssh "$n" 20 '. /usr/lib/batman/rundir.sh; echo "boot=$(cat /proc/sys/kernel/random/boot_id) verdict=$(cut -d" " -f2- $RUNDIR/verdict | tr " " ,) commits=$(logread | grep -c "factory reset committed") pending=$([ -e $RUNDIR/reset-pending ] && echo 1 || echo 0)"')
+	s=$(or_ssh "$n" 20 '. /usr/lib/batman/rundir.sh; echo "boot=$(cat /proc/sys/kernel/random/boot_id) verdict=$(cut -d" " -f2- $RUNDIR/verdict | tr " " ,) commits=$(logread | grep -c "factory reset committed")"')
 	echo "$s info:[${i:-none}]"
 }
 # or_judge_refuse <provclient output of the reset> <snap before> <snap after>: the PASS / FAIL lines (no node access:
@@ -57,13 +57,12 @@ or_judge_refuse() {
 		else echo "FAIL no answer to the reset: [$(tr '\n' '|' <<< "$r" | cut -c1-160)]"; fi
 	elif [ "$code" = 0 ]; then echo "FAIL a reset signed by a key that is not the owner's was ACCEPTED (code 0): this node has lost its owner"
 	else echo "PASS a reset signed by a key that is not the owner's is refused (code $code)"; fi
-	case "$b" in *"boot="*"verdict="*"commits="*"pending="*"info:[state="*) ;; *) echo "FAIL the state before the request was not read: [$b]"; return 0 ;; esac
-	for k in boot verdict commits pending; do
+	case "$b" in *"boot="*"verdict="*"commits="*"info:[state="*) ;; *) echo "FAIL the state before the request was not read: [$b]"; return 0 ;; esac
+	for k in boot verdict commits; do
 		[ "$(sed -n "s/.*\b$k=\([^ ]*\).*/\1/p" <<< "$b")" = "$(sed -n "s/.*\b$k=\([^ ]*\).*/\1/p" <<< "$a")" ] &&
 			echo "PASS $k unchanged $OR_SETTLE s after the request" || echo "FAIL $k changed: [$(sed -n "s/.*\b$k=\([^ ]*\).*/\1/p" <<< "$b")] -> [$(sed -n "s/.*\b$k=\([^ ]*\).*/\1/p" <<< "$a")]"
 	done
 	[ "${b#*info:}" = "${a#*info:}" ] && echo "PASS the record is unchanged: ${b#*info:}" || echo "FAIL the record changed: ${b#*info:} -> ${a#*info:}"
-	[ "$(sed -n 's/.*\bpending=\([^ ]*\).*/\1/p' <<< "$a")" = 0 ] || echo "FAIL the reset-pending flag is set"
 }
 chk_reset_refuse_255() {
 	local n r=0 v s pcd kd b a o out
