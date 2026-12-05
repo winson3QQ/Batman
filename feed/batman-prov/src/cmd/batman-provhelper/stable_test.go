@@ -121,6 +121,26 @@ func TestStableWriter(t *testing.T) {
 	}
 }
 
+// provd's three connections (ctl, ro, ops) reach 60 s together: the file is written once, not once per connection
+func TestStableWrittenOnceForSeveralConnections(t *testing.T) {
+	pid := provdChild(t, svc(os.Getpid()))
+	old := stableAfter
+	stableAfter = 200 * time.Millisecond
+	t.Cleanup(func() { stableAfter = old })
+	path := filepath.Join(t.TempDir(), "provd-stable")
+	w := &stableWriter{path: path}
+	for i := 0; i < 3; i++ {
+		w.onPeer(pid, provdUID, make(chan struct{}))
+	}
+	time.Sleep(900 * time.Millisecond)
+	if b, err := os.ReadFile(path); err != nil || string(b) != bootID()+"\n" {
+		t.Fatalf("provd-stable = %q %v, want this boot_id", b, err)
+	}
+	if n := w.writes.Load(); n != 1 {
+		t.Fatalf("provd-stable written %d times for three connections of one provd, want 1", n)
+	}
+}
+
 // a connection of something that is not provd (uid 471 but another exe) never writes it
 func TestStableWriterNotProvd(t *testing.T) {
 	provdChild(t, svc(os.Getpid()))
