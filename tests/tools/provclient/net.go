@@ -343,6 +343,11 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 		}
 		fmt.Println(resultLine(verb, code, r, extra))
 		sl3Line(verb, r)
+	case "reset": // #255 owner reset (docs/design/255-owner-reset.md): owner-op, no arguments; the node forgets its owner and reboots
+		env := cl.ownerOp("reset", cmap{})
+		code, r := cl.call("reset", cmap{{uint64(1), cl.h}, {uint64(2), env}})
+		fmt.Println(resultLine("reset", code, r, ""))
+		sl3Line("reset", r)
 	case "owner-add": // owner-add <pub> <enc_pub> <sig_enc>: sig_enc made by the NEW owner's key on the host
 		env := cl.ownerOp("owner/add", cmap{{uint64(1), hexArg(1)}, {uint64(2), hexArg(2)}, {uint64(3), hexArg(3)}})
 		code, _ := cl.call("owner.add", cmap{{uint64(1), cl.h}, {uint64(2), env}})
