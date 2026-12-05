@@ -32,7 +32,7 @@ or_pc() {
 	while IFS= read -r line; do
 		line=$(printf '%s' "$line" | tr -d '\r')
 		case "$line" in
-			SIGN\ *) echo "$line" >&"${ORSIGN[1]}"; IFS= read -r -t 30 sig <&"${ORSIGN[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
+			SIGN\ *|MAC\ *) echo "$line" >&"${ORSIGN[1]}"; IFS= read -r -t 30 sig <&"${ORSIGN[0]}" || sig=ERR; printf '%s\n' "$sig" | tr -d '\r' >&"$W" ;;
 			*) out="$out$line
 " ;;
 		esac
