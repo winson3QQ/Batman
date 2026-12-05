@@ -194,6 +194,8 @@ void main() {
     expect(k.f.acq, isEmpty, reason: 'no request, no login');
     expect(find.byKey(const Key('remove-title')), findsOneWidget);
     expect(find.textContaining('節點回報它已經恢復出廠。'), findsOneWidget);
+    expect(find.textContaining('要再新增，用機身上的 QR 碼。'), findsOneWidget);
+    expect(find.textContaining('重新燒錄'), findsNothing, reason: 'a reset node needs no re-flash');
     await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('取消')));
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
     await t.pumpAndSettle();

@@ -15,6 +15,7 @@
 //   ME1 no STATUS check before the handshake        -> 'strangers get no handshake' fails
 //   ME2 a probe that ended without proof counts      -> 'an impostor ... is never a yes' fails
 //   ME3 adverts of this phone's claimed nodes tried  -> 'while the node still advertises as claimed ...' fails
+//   ME5 an error opening the record ends the search     -> 'the record does not open at first ...' fails
 //   ME4 no 5 s between tries of one address          -> 'an impostor ...' fails (the node's limit is hit: 9 refused)
 import 'dart:async';
 import 'dart:convert';
@@ -170,7 +171,14 @@ class Rig {
     check = ResetCheck(
       gate: gate,
       hint: (mfr) => mfr == null ? null : 'own',
-      openRecord: (i) async => record,
+      openRecord: (i) async {
+        opens++;
+        if (openErrs > 0) {
+          openErrs--;
+          throw StateError('keystore busy');
+        }
+        return record;
+      },
       status: (raw) {
         final p = utf8.decode(raw).split('|');
         return (p[0], p[1].isEmpty ? null : p[1]);
@@ -195,6 +203,7 @@ class Rig {
   late final Lease lease;
   late final ResetCheck check;
   Uint8List? record = Uint8List(8);
+  int openErrs = 0, opens = 0; // the next [openErrs] openings of the record throw
   final probes = <FakeProbe>[];
   final logs = <String>[];
 
@@ -300,6 +309,27 @@ void main() {
     expect(ok, isFalse);
     expect(took, lessThan(10000));
     expect((r.gate.links, r.gate.scans), (0, 0));
+  });
+
+  // found on a phone (N3 run 7, 2026-12-05): one error opening the record right after the node's OK ended the search
+  test('the record does not open at first (the key is busy): tried again, and the node is still proven', () async {
+    final r = Rig()..openErrs = 2;
+    r.air.add(Node('aa'));
+    final (ok, took) = await r.search(150);
+    expect(ok, isTrue);
+    expect(r.opens, 3);
+    expect(took, inInclusiveRange(4000, 12000), reason: 'two waits of 2 s, then the search');
+    expect(r.logs.where((l) => l.contains('the record did not open (StateError)')).length, 2);
+  });
+
+  test('the record never opens: no when the time is up, and the radio is not used', () async {
+    final r = Rig()..openErrs = 1000;
+    r.air.add(Node('aa'));
+    final (ok, took) = await r.search(30);
+    expect(ok, isFalse);
+    expect(took, inInclusiveRange(30000, 33000));
+    expect(r.air.scans, 0);
+    expect(r.opens, inInclusiveRange(10, 17), reason: 'every 2 s, not a spin');
   });
 
   test('a record that does not open: no, and the radio is not used', () async {

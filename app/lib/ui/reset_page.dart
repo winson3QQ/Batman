@@ -58,7 +58,12 @@ Future<bool> askRemoveNode(BuildContext context, String name, {String? extra}) a
       backgroundColor: t.surf,
       title: Text(nameIn('要從這支手機移除', name, '嗎？') /* #329 PR 7 T16 (p1p2-check 5.7) */,
           key: const Key('remove-title'), style: TextStyle(fontSize: Fs.title, fontWeight: FontWeight.w700, color: t.ink)),
-      content: Text('${extra == null ? '' : '$extra\n'}這支手機會忘記它，之後不能再管理它。要再新增，只能請維修人員重新燒錄。',
+      // after a reset the node is in the factory state: its QR adds it again (seen on a phone, 2026-12-05: the
+      // re-flash sentence was shown for a node that had just been reset)
+      content: Text(
+          extra == null
+              ? '這支手機會忘記它，之後不能再管理它。要再新增，只能請維修人員重新燒錄。'
+              : '$extra\n這支手機會忘記它，之後不能再管理它。要再新增，用機身上的 QR 碼。',
           style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.ink)),
       actions: [
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -166,7 +171,12 @@ class _ResetPageState extends State<ResetPage> {
   }
 
   ResetFlowDeps get _flow => ResetFlowDeps(
-        send: () => OpSession.once(_d.op, widget.id, '恢復出廠設定', (c, gone) => c.reset(), gone: () => !mounted),
+        send: () async {
+          final op = await OpSession.once(_d.op, widget.id, '恢復出廠設定', (c, gone) => c.reset(), gone: () => !mounted);
+          // which end the request had (an answer with its search seconds, no reply, not sent): no node data
+          debugPrint('BMAPP reset sent: ${op.end.name} ${op.reply?.kind.name ?? '-'} ${op.reply?.value ?? '-'}');
+          return op;
+        },
         search: (budget) => _d.search(budget, () => !mounted),
         remove: _d.remove,
         onSearch: (budget) {

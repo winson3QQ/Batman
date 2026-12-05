@@ -62,6 +62,7 @@ class ResetCheck {
   static const proofMax = Duration(seconds: 10);
   static const idle = Duration(milliseconds: 300);
   static const scanRetry = Duration(seconds: 2);
+  static const openRetry = Duration(seconds: 2);
 
   Future<void> _sleep(Duration d) {
     final c = Completer<void>();
@@ -75,12 +76,20 @@ class ResetCheck {
   Future<bool> run(Lease lease, String id, Duration budget, {bool Function()? gone}) async {
     final end = now() + budget.inMilliseconds;
     bool live() => lease.valid && !(gone?.call() ?? false) && now() < end;
-    final Uint8List? rec;
-    try {
-      rec = await openRecord(id);
-    } catch (e) {
-      log?.call('reset check: the record did not open (${e.runtimeType})');
-      return false;
+    // The record is opened with the phone's key, which another reader may be using at this moment (seen on a phone,
+    // 2026-12-05: one PlatformException right after the node's OK ended the whole search). An error is tried again
+    // for as long as the search may run; a record that is not there (null) ends it at once.
+    Uint8List? rec;
+    while (true) {
+      try {
+        rec = await openRecord(id);
+        break;
+      } catch (e) {
+        log?.call('reset check: the record did not open (${e.runtimeType})');
+        if (!live()) return false;
+        await _sleep(openRetry);
+        if (!live()) return false;
+      }
     }
     if (rec == null || id.length < 4) return false;
     final want = id.substring(id.length - 4).toLowerCase();
