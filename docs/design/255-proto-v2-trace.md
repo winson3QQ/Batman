@@ -93,11 +93,11 @@
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| P50 | §9 ④＋⑤ | 檔案節點（v2 映像）：對端工具認領、登入、`claim/replay`；手機 App（v2）認領與登入 | DV 的 prov 單元 + 手動一次 | DV + 真機 | 部分（真機 2026-12-05：47ee、02 經擁有者更新路徑換成 `2.0.2-wsl.2`，自己提交、判定 valid、身分不變、`node_cert ready (file form)`。**沒做**：檔案節點的認領／登入／`claim/replay` 與手機 App——兩台都已由 bench 測試擁有者認領，目前沒有恢復出廠，要一張新燒的卡） |
+| P50 | §9 ④＋⑤ | 檔案節點（v2 映像）：對端工具認領、登入、`claim/replay`；手機 App（v2）認領與登入 | DV 的 prov 單元 + 手動一次 | DV + 真機 | 有（真機 2026-12-05：47ee、02 經擁有者更新路徑換成 `2.0.2-wsl.2`；47ee 重設成未認領後由手機 App 認領（約 4 秒），重開後判定 valid、密碼登入關閉，技術資訊「安全晶片 沒有」。對端工具的 `claim/replay` 沒有對檔案節點跑） |
 | P51 | §9 ④＋⑤ | 晶片節點：第一次真的認領（QR 來自 `se-sign`）、登入、畫面顯示「安全晶片 有」；認領後重開機仍登得進 | 真機，一次 | 真機 | 有（真機 2026-12-05：手機 App 掃 `se-sign` 的 QR 認領 5B63；節點 `state=claimed owners=1`、`claim generation 1 reported ok`、重開後判定 valid、卡上只有 `node_id`；App 重開後自己連回並登入；技術資訊顯示「安全晶片 有」。對端工具經 BLE 以 bench 開發根驗過晶片憑證與 `id/prove`） |
-| P52 | §4.4 爭用 | 兩條會員連線反覆重連並送 `id/prove`，擁有者同時登入，在基準時間內成功 | 對端工具的腳本，晶片節點 | 真機 | 待做（要節點先入網才有會員連線） |
-| P53 | §4.4；§10 Q5 | 登入時間：同一支手機，檔案節點與晶片節點各 10 次，改動前後各一組；差異交使用者決定 | 真機量測 | 真機 | 部分（真機 2026-12-05，晶片節點、S20：App 自己記的時間，10 次登入全程 1861–3617 ms、平均 2261 ms；其中 1 次 BLE 連線失敗後自動重連（3617 ms），其餘 9 次平均 2110 ms；連上之後（交握＋`id/prove`＋登入＋讀狀態）約 1.5–1.7 s。**沒做**：檔案節點的對照組與改動前的一組——沒有由這支手機認領的 v2 檔案節點） |
-| P54 | §10 Q7 | 舊 App 對新節點、新 App 對舊節點：都登不進，且不留下半套狀態（手機沒有多出 pending、節點狀態不變）；手機上換版前留下、還沒核准的 v1 加入申請匯不進來（要重新申請）——確認畫面說得清楚 | 真機，各一次 | 真機 | 待做 |
+| P52 | §4.4 爭用 | 兩條會員連線反覆重連並送 `id/prove`，擁有者同時登入，在基準時間內成功 | 對端工具的腳本，晶片節點 | 真機 | 有（真機 2026-12-05：兩個程式不停叫 `sign.session`，230 秒 1076 次、29 次被限流、139 次被連線數上限擋下；同時手機登入 11 次，10 次成功（1977–2331 ms），1 次被以忙碌拒絕（`refusedOther`）、8 秒後自動重試成功。用的是 helper 這一層的爭用，不是會員連線——節點沒有入網） |
+| P53 | §4.4；§10 Q5 | 登入時間：同一支手機，檔案節點與晶片節點各 10 次，改動前後各一組；差異交使用者決定 | 真機量測 | 真機 | 有（真機 2026-12-05，同一支 S20、同一輪各 10 次，全部成功：檔案節點全程平均 2007 ms（1829–2315）、連上之後平均 1531 ms；晶片節點全程平均 2114 ms（1781–2427）、連上之後平均 1571 ms。沒有「改動前」那一組：舊 App 連不上新節點） |
+| P54 | §10 Q7 | 舊 App 對新節點、新 App 對舊節點：都登不進，且不留下半套狀態（手機沒有多出 pending、節點狀態不變）；手機上換版前留下、還沒核准的 v1 加入申請匯不進來（要重新申請）——確認畫面說得清楚 | 真機，各一次 | 真機 | 有（真機 2026-12-05：新 App 對舊節點（47ee，`1.5.14-wsl.42`，未認領）與舊 App（11 月的 `dev2`）對新節點（47ee，`2.0.2-wsl.2`，未認領）都停在「認領沒有完成：節點的身分證明沒有通過檢查」；節點仍未認領、R 沒有寫入，App 清單沒有多出節點。「手機上還沒核准的 v1 加入申請」那一項沒做——手機上沒有這樣的申請） |
 | P55 | 晶片後端欠的 | 第二段欠的真機項目：T36、T54、換卡、`psks`（`255-chip-backend-trace.md`） | 真機 | 真機 | 待做 |
 
 ## 不在這一輪
@@ -124,3 +124,41 @@
 沒有做的：P52（爭用）、P54（新舊互不相通）、P55（換卡等）、T60、T59 未認領那一半、P50 的認領與登入、P53 的對照組。原因都寫在各列。
 
 `scripts/node/prov-p1-254.sh`（v1.6 的節點判定）在這些映像上 5 項 FAIL（找 `prov.meta`、`batman-config-save`）；以 #481 之前的版本在同一台跑，同樣 5 項、訊息相同——是判定本身對現在的狀態配置過時，成果二的全套驗證前要處理（#255）。
+
+### 第二輪（2026-12-05，同一天）
+
+| 項目 | 結果 |
+|---|---|
+| T60：檔案映像裝到晶片節點（已由手機認領） | 試用開機時 helper 不服務、provd 每 5 秒重啟一次、卡上與 R 都沒有產生軟體身分（R 的 identity 只有 `node_id`）；`AC UNHEALTHY first_why=batman-provd not stable`，601 秒 `AC REVERT`，回到晶片映像、判定 valid |
+| T59 另一半：晶片映像裝到未認領的檔案節點（47ee） | 判定 `f5 identity`，不提交，601 秒 `AC REVERT`；R 仍是 `factory 0`、身分檔不變 |
+| T36：白箱映像（`--wbox test --se`）在晶片節點上 | `se-fail seam: the next 999 chip sequences fail` → helper 活著、沒有 socket、`provclient` 連不上；重啟 helper → `identity: chip … (valid)`、`serving`、`prove ok=1`。沒有寫入晶片 |
+| 降版保護 | 較舊的 build 交給晶片節點：`update.check: refused, reason 6`，App 顯示「不允許降回這個版本」；清單的降版許可要寫去掉 build 資訊的版本（`2.0.2-wsl.3`） |
+| root 更新（bench 映像的 `allow-no-maint`） | 可以更新沒有擁有者金鑰在手邊的節點；這條路的重開在下一次開機記成 `SYSUPGRADE-REBOOT … UNCLEAN`（擁有者路徑記成 `CLEAN … trigger=app update`） |
+
+這一輪發現的問題（都不是協定 v2 造成的）：
+
+1. **App 不會進入維護模式，所以更新不了任何 #255 映像的節點**（`update.check` 回原因 26，App 顯示「更新沒有成功」）。已補：見 G 段。
+2. `batman-slot bootinfo` 的輸出被管線中途關掉時（`| head`），它掛載的另一槽開機分割區留在 `/mnt/slotboot.<pid>`，之後每一次更新都被 `precheck` 拒絕，直到重開或手動卸載。
+3. 檔案映像在晶片節點上（T60）、以及任何 helper 不服務的時候，provd 每 5 秒被 procd 重啟一次，直到試用結束。
+4. `provd-stable` 有兩個寫入者：log 出現兩次「written」，一次 `rename … provd-stable.tmp: no such file or directory`（標記檔仍寫出）。
+5. App 改手機 Wi-Fi 後的訊息裡新名稱是空的（「手機請用新的名稱「」和密碼連線」）。
+6. 進入維護模式後馬上重送 `update/check` 會碰到頻率限制，畫面多等 10 秒（「太快了，10 秒後再送一次」）。
+7. `sl3: prov-state: no well-formed line to keep field 3 of — not written` 每次開機都出現（p6 見證檔的既有問題，在 #255 ⑦）。
+
+## G. App 進入維護模式（255-sl3-write-side §10；本 PR）
+
+節點與協定已有 `maint/enter`／`maint/exit`（owner-op、body 空）；App 的更新流程原本不送。
+
+| # | 規格 | 要成立的事 | 測試（`app/rust/batman-proto/tests/swupd.rs`） | 狀態 |
+|---|---|---|---|---|
+| M1 | §10 進入 | `maint/enter`、`maint/exit` 是 owner-op，body 是空 map | `t8_the_maintenance_verbs_are_owner_ops_with_an_empty_body` | 有 |
+| M2 | §10 只在維護模式中 | `update/check` 回原因 26 → 送 `maint/enter` → 再送 `update/check` | `t8_check_26_opens_maintenance_mode_and_checks_again` | 有 |
+| M3 | — | 剛進入後的下一個請求又回 26 → 顯示原因，不再送（不會繞圈） | `t8_a_second_26_is_shown_and_never_loops` | 有 |
+| M4 | §10 結束：任何重開 | 更新途中節點重開（第一次設手機 Wi-Fi 會重開）→ 後面的 `bulk/open`／`update/prepare`／`update/apply` 回 26 → 再進入一次，更新繼續 | `t8_a_reboot_in_the_middle_ends_maintenance_mode_and_the_flow_opens_it_again`、`t8_26_on_a_later_step_opens_it_again_once` | 有 |
+| M5 | — | 同一次選檔最多 3 次 `maint/enter`；重新選檔重新計 | `t8_at_most_three_maintenance_requests_for_one_pick` | 有 |
+| M6 | §10 條件 | `maint/enter` 被拒：27（供電）、28（靜默）、26 各有說明；沒有回答、連不上各有畫面 | `t8_a_refused_maint_enter_says_why` | 有 |
+| M7 | §10「用完關」 | 這次流程開的維護模式，使用者取消時送 `maint/exit`（上傳視窗開著時先 `bulk/close`）；節點不回答不影響畫面 | `t8_a_cancel_closes_the_maintenance_mode_this_flow_opened` | 有 |
+| M8 | — | 節點沒有要求（舊映像，或已在維護模式）→ 不送任何 `maint/*` | `t8_no_maintenance_request_when_the_node_did_not_ask_for_it` | 有 |
+| M9 | §10 | 真機：手機 App 更新晶片節點，從選檔到套用重開 | 真機（第三台、S20，2026-12-05）：`update.check: refused, reason 26` → `maintenance mode entered` → `accepted` →（設手機 Wi-Fi、節點重開）→ 再進入 → 上傳 121.5 MB → `written and verified` → 套用 → 新映像試用開機，上次關機 `CLEAN … trigger=app update`；白箱映像不提交，退回後 App 顯示「更新沒有成功，已回到原本的版本」 | 有 |
+
+沒有做：App 畫面上「維護中」的標示（`status` 第 12 項）——節點頁還沒有顯示它的地方，列在 #255 ⑦。

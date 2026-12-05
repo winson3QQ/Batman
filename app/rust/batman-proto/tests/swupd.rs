@@ -1577,6 +1577,10 @@ fn t8_at_most_three_maintenance_requests_for_one_pick() {
     let a = r.reply(refused(26));
     assert!(text(&a).contains("沒有進入維護模式"), "the fourth 26 is shown: {}", text(&a));
     assert_eq!(r.verbs.iter().filter(|v| **v == "maint/enter").count(), 3);
+    // picking the files again is a new update: the count starts again
+    let (fs, _, _) = files();
+    assert_eq!(verb(&r.pick(&fs)), Verb::Check);
+    assert_eq!(verb(&r.reply(check_no(26))), Verb::MaintEnter, "a new pick may open maintenance mode again");
 }
 
 #[test]
