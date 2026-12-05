@@ -13,9 +13,11 @@
 #   tier B (the node loses its owner; D):
 #     chk_reset_owner_255 <node>       the accepted path, end to end, with keys made for this run (trace row N1):
 #                                      claim the node -> `reset` signed by that owner -> the node reboots, the finisher
-#                                      runs -> unclaimed (`f1`), no owner in the record, p6 `log/` holds only
-#                                      factory-reset.log and its last line is this run's `kind=owner` -> the same card
-#                                      can be claimed again -> reset again, so the node ends as it began.
+#                                      runs -> unclaimed (`f1`), no owner in the record, nothing in p6 `log/` is older
+#                                      than this boot (the node rewrites the same filenames within a minute, so only
+#                                      age is evidence) and factory-reset.log's last line is this run's `kind=owner`
+#                                      -> the same card can be claimed again -> reset again, so the node ends as it
+#                                      began.
 #                                      Base state: an UNCLAIMED node (`f1`) whose claim secret is on the card (a file
 #                                      node; a chip node's claim code is only on its label, so it is driven by hand).
 #                                      Nothing here is undone by the unit: it is destructive on purpose and the node is
@@ -89,16 +91,22 @@ or_image_ok() {
 	[ -n "$v" ] || { echo "FAIL $1: not reachable"; return 1; }
 	[ "$(sed -n 2p <<< "$v")" -ge 1 ] 2>/dev/null || { echo "FAIL pre-owner-reset image: $1 runs $(head -1 <<< "$v")"; return 1; }
 }
-# or_prep <node> <arm64 hash>: the tool on the node and a key directory in WSL, printing "<node dir> <WSL dir>".
-# The tool goes in a directory of its own made by mktemp (#280), root 0711, and its hash is checked ON the node; the
-# keys are made in WSL, 0600 in a 0700 directory of its own. Prints a FAIL line and nothing else when a step fails.
-or_prep() {
-	local n=$1 s=$2 pcd kd
+# or_prep_node <node> <arm64 hash>: the tool on the node, in a directory of its own made by mktemp (#280), root 0711,
+# its hash checked ON the node. Prints the directory, or a FAIL line and nothing else.
+or_prep_node() {
+	local n=$1 s=$2 pcd
 	pcd=$(or_ssh "$n" 20 'mkdir -p -m 0700 /tmp/run/batman-dv && d=$(mktemp -d /tmp/run/batman-dv/orpc.XXXXXX) && chmod 0711 $d && echo $d')
 	case "$pcd" in /tmp/run/batman-dv/orpc.??????) ;; *) echo "FAIL $n: no directory for the bench tool [$pcd]"; return 1 ;; esac
 	timeout 120 ssh "${OR_SSHO[@]}" "root@$n" "cat > $pcd/provclient && chmod 0755 $pcd/provclient" < "$OR_TOOLS/provclient-arm64"
 	[ "$(or_ssh "$n" 20 "sha256sum < $pcd/provclient | cut -c1-64")" = "$s" ] || {
 		echo "FAIL $n: the bench tool did not arrive whole"; or_ssh "$n" 20 "rm -rf $pcd"; return 1; }
+	echo "$pcd"
+}
+# or_prep <node> <arm64 hash>: or_prep_node plus a key directory in WSL (0600 keys in a 0700 directory of its own),
+# printing "<node dir> <WSL dir>". Prints a FAIL line and nothing else when a step fails.
+or_prep() {
+	local n=$1 s=$2 pcd kd
+	pcd=$(or_prep_node "$n" "$s"); case "$pcd" in /tmp/*) ;; *) echo "$pcd"; return 1 ;; esac
 	kd=$(or_wsl sh -c 'umask 077; mkdir -p ~/.batman-dv && mktemp -d ~/.batman-dv/or.XXXXXX' | tr -d '\r')
 	case "$kd" in /home/*/.batman-dv/or.??????) ;; *) echo "FAIL $n: no key directory in WSL [$kd]"; or_ssh "$n" 20 "rm -rf $pcd"; return 1 ;; esac
 	echo "$pcd $kd"
@@ -134,15 +142,22 @@ $(or_unprep "$n" "$pcd" "$kd")"
 
 # --- tier B: the accepted path (trace row N1) -------------------------------------------------------------------
 # or_wait <node> <verdict word> <seconds>: waits for the node to answer with that verdict (it reboots in between, so
-# "not reachable" is expected for a while). Prints the verdict it ended on and how long it took.
+# "not reachable" is expected for a while). Prints the verdict it ended on and how long it took; the PASS / FAIL word
+# is or_judge_wait's, not this function's. RUNDIR/verdict is "<format> <boot id> <word>", so the word is field 3.
 or_wait() {
 	local n=$1 want=$2 t=$3 i=0 v=
 	while [ "$i" -lt "$t" ]; do
-		v=$(or_ssh "$n" 10 '. /usr/lib/batman/rundir.sh; cut -d" " -f2- $RUNDIR/verdict 2>/dev/null' 2>/dev/null)
+		v=$(or_ssh "$n" 10 '. /usr/lib/batman/rundir.sh; cut -d" " -f3 $RUNDIR/verdict 2>/dev/null' 2>/dev/null)
 		[ "$v" = "$want" ] && { echo "$want after ${i}s"; return 0; }
 		sleep 5; i=$((i+5))
 	done
 	echo "${v:-no answer} after ${i}s (wanted $want)"; return 1
+}
+# or_node_tool <node> <arm64 hash>: the tool again after a reboot. The node's own directory is under /tmp, which is a
+# tmpfs: every reboot in this unit takes the tool with it, and a missing tool must never read as a refused request.
+or_node_tool() {
+	local p; p=$(or_prep_node "$1" "$2"); case "$p" in /tmp/*) printf '%s' "$p"; return 0 ;; esac
+	echo "FAIL the bench tool could not be put back after the reboot: $p" >&2; return 1
 }
 # or_state <node> <node dir> <key>: "state=<s> gen=<g> owners=<n>" from the record, or "none"
 or_state() {
@@ -156,72 +171,134 @@ or_judge_code() {
 	elif [ "$code" = 0 ]; then echo "PASS $w: $v code 0"
 	else echo "FAIL $w: $v was refused (code $code)"; fi
 }
-# or_judge_r3 <verdict line> <state line> <p6 log listing> <last line of factory-reset.log> <helper log lines>:
-# the node after the finisher — unclaimed, no owner, p6 emptied, this run's reset recorded
+# or_judge_wait <what> <or_wait's line> <its rc>: a wait that ended on the wanted verdict
+or_judge_wait() {
+	[ "$3" = 0 ] && echo "PASS $1 ($2)" || echo "FAIL $1: $2"
+}
+# or_judge_r3 <verdict line> <state line> <p6 log/ ages> <how many files before> <factory-reset.log before>
+# <... after> <this boot's helper lines>: the node after the finisher.
+# p6 `log/` is NOT bare by the time this runs — within a minute of the reboot the node writes boot-reasons.log and the
+# rest again, under the same names — so a name that is back proves nothing. What is judged is AGE: the finisher ran in
+# this boot, so nothing in log/ may be older than this boot. The ages come from the node as "uptime=<s>" and one
+# "age=<s> <name>" per file (OR_AGE_SLACK seconds of slack for the clock the node sets while booting).
 or_judge_r3() {
-	local v=$1 s=$2 l=$3 fr=$4 lg=$5
+	local v=$1 s=$2 ag=$3 nb=$4 frb=$5 fra=$6 lg=$7 up old= a f
 	case "$v" in "f1 after"*) echo "PASS the node is unclaimed after the reboot ($v)" ;; *) echo "FAIL the node did not reach f1: $v" ;; esac
 	case "$s" in *"state=unclaimed"*"owners=0"*) echo "PASS the record has no owner ($s)" ;; *) echo "FAIL the record still has an owner: [${s:-none}]" ;; esac
-	[ "$(echo $l)" = factory-reset.log ] && echo "PASS p6 log/ holds only factory-reset.log" || echo "FAIL p6 log/ holds [$(echo $l | cut -c1-120)]"
-	case "$fr" in *"factory-reset kind=owner"*) echo "PASS factory-reset.log records this reset (kind=owner)" ;; *) echo "FAIL factory-reset.log's last line is [${fr:-empty}]" ;; esac
-	grep -q "factory reset committed" <<< "$lg" && grep -q "factory reset finished" <<< "$lg" &&
-		echo "PASS the helper logged the commit and the finish" || echo "FAIL the helper's lines are [$(tr '\n' '|' <<< "$lg" | cut -c1-160)]"
+	up=$(sed -n 's/^uptime=\([0-9]*\).*/\1/p' <<< "$ag" | head -1)
+	if [ -z "$up" ] || ! grep -q '^age=' <<< "$ag"; then echo "FAIL p6 log/ could not be read: [$(tr '\n' '|' <<< "$ag" | cut -c1-120)]"
+	else
+		while read -r a f; do a=${a#age=}; [ -n "$f" ] || continue
+			[ "$a" -gt $((up + ${OR_AGE_SLACK:-20})) ] 2>/dev/null && old="$old $f(${a}s)"
+		done < <(grep '^age=' <<< "$ag")
+		[ -z "$old" ] && echo "PASS p6 log/ was emptied: $nb file(s) before, nothing in it now is older than this boot (${up}s)" ||
+			echo "FAIL p6 log/ still holds a file from before the reset (this boot is ${up}s old):$old"
+	fi
+	case "$fra" in *"factory-reset kind=owner"*)
+		[ "$fra" != "$frb" ] && echo "PASS factory-reset.log records THIS reset (kind=owner, a new line)" ||
+			echo "FAIL factory-reset.log's last line did not change: [$fra]" ;;
+	*) echo "FAIL factory-reset.log's last line is [${fra:-empty}]" ;; esac
+	grep -q "factory reset finished" <<< "$lg" && echo "PASS the helper logged the finish in this boot" ||
+		echo "FAIL the helper's lines of this boot are [$(tr '\n' '|' <<< "$lg" | cut -c1-160)]"
 }
 # chk_reset_owner_255 <node>: tier B. Base state = an unclaimed file node; the node is left unclaimed.
+# OR_KD is where the keys of the run are: if the run ends with the node still claimed, the directory is KEPT and said
+# out loud, because the key in it is the only thing that can reset that node — without it the card has to be reflashed.
 chk_reset_owner_255() {
-	local n=$1 s p pcd kd v st g1 o out=""
+	local n=$1 s p out=""
 	[ $# = 1 ] || { echo "FAIL chk_reset_owner_255 takes one node"; return 1; }
 	s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; return 1; }
 	out=$(or_image_ok "$n") || { echo "$out"; return 1; }
 	p=$(or_prep "$n" "$s"); case "$p" in FAIL*) echo "$p"; return 1 ;; esac
-	pcd=${p% *}; kd=${p#* }
-	out=$(or_run_owner_255 "$n" "$pcd" "$kd")
-	out="$out
-$(or_unprep "$n" "$pcd" "$kd")"
+	OR_PCD=${p% *}; OR_KD=${p#* }
+	out=$(or_run_owner_255 "$n" "$OR_PCD" "$OR_KD" "$s")
+	# the runner puts the tool back after every reboot (/tmp is a tmpfs), so the directory to remove is its last one
+	case "$(sed -n 's/^OR-PCD //p' <<< "$out" | tail -1)" in /tmp/run/batman-dv/orpc.??????) OR_PCD=$(sed -n 's/^OR-PCD //p' <<< "$out" | tail -1) ;; esac
+	out=$(grep -v '^OR-PCD ' <<< "$out")
+	if grep -q 'OR-STILL-CLAIMED' <<< "$out"; then
+		out="${out//OR-STILL-CLAIMED/}
+FAIL the node is left CLAIMED: its only owner key is $OR_KD/*.pem in WSL — reset the node with it (or the card has to be reflashed), then remove the directory"
+		or_ssh "$n" 20 "rm -rf $OR_PCD"
+	else
+		out="$out
+$(or_unprep "$n" "$OR_PCD" "$OR_KD")"
+	fi
 	out=$(grep -v '^$' <<< "$out")
 	echo "$out" | sed -E "s/^(FAIL|PASS) /\1 $n: /"
 	grep -q '^FAIL' <<< "$out" && return 1; grep -q '^PASS' <<< "$out" || return 1
 	return 0
 }
-# or_run_owner_255 <node> <node dir> <WSL key dir>: the steps, with the tool already in place
+# or_run_owner_255 <node> <node dir> <WSL key dir> <arm64 hash>: the steps, with the tool already in place.
+# Every reboot empties /tmp, so the tool is put back after each one (or_node_tool). A step that leaves the node claimed
+# prints OR-STILL-CLAIMED, which is what keeps the key directory alive.
 or_run_owner_255() {
-	local n=$1 pcd=$2 kd=$3 ow en st v g1 g2 o
+	local n=$1 kd=$3 s=$4 ow en st v rc g1 g2 o lb frb
+	OR_PCD=$2   # a global: every reboot makes a new one and the caller removes the last
 	# 1. the keys of this run: made in WSL, used for the claim and for the owner-op that follows it
 	or_wsl bash -c "umask 077; '$OR_TOOLS_WSL/provclient-amd64' keygen '$kd/owner.pem' > '$kd/owner.pub' && '$OR_TOOLS_WSL/provclient-amd64' keygen '$kd/enc.pem' > '$kd/enc.pub'" >/dev/null 2>&1
 	ow=$(or_wsl cat "$kd/owner.pub" | tr -d '\r'); en=$(or_wsl cat "$kd/enc.pub" | tr -d '\r')
 	case "$ow$en" in [0-9a-f]*) ;; *) echo "FAIL no keys for this run (provclient keygen)"; return 0 ;; esac
 	# the base state: unclaimed. A claimed node would lose its owner's claim without being asked.
-	st=$(or_state "$n" "$pcd" "$kd/owner.pem")
+	st=$(or_state "$n" "$OR_PCD" "$kd/owner.pem")
 	case "$st" in *"state=unclaimed"*) echo "PASS the base state is an unclaimed node ($st)" ;;
 		*) echo "FAIL chk_reset_owner_255 needs an unclaimed node: this one reads [${st:-none}]"; return 0 ;; esac
 	# 2. claim it (the node's own claim secret answers the challenge; a chip node has none, so it is driven by hand)
-	o=$(or_pc "$n" "$pcd" "$kd/owner.pem" claim "$ow" "$en")
+	o=$(or_pc "$n" "$OR_PCD" "$kd/owner.pem" claim "$ow" "$en")
 	or_judge_code claim.verify "the claim with this run's key" "$o"
 	grep -q '^RESULT claim.verify code=0' <<< "$o" || { echo "FAIL the node was not claimed: nothing to reset"; return 0; }
-	echo "PASS the claim reboots the node: $(or_wait "$n" valid "$OR_BOOTWAIT")"
-	g1=$(or_state "$n" "$pcd" "$kd/owner.pem"); echo "PASS claimed: $g1"
+	v=$(or_wait "$n" valid "$OR_BOOTWAIT"); rc=$?
+	or_judge_wait "the claim reboots the node and it comes back valid" "$v" $rc
+	OR_PCD=$(or_node_tool "$n" "$s") || { echo "OR-STILL-CLAIMED"; return 0; }
+	echo "OR-PCD $OR_PCD"
+	g1=$(or_state "$n" "$OR_PCD" "$kd/owner.pem")
+	case "$g1" in *"state=claimed"*"owners=1"*) echo "PASS the node is claimed by this run's owner ($g1)" ;;
+		*) echo "FAIL after the claim the record reads [${g1:-none}]"; echo "OR-STILL-CLAIMED"; return 0 ;; esac
+	# what the finisher will have to delete, read before the reset
+	lb=$(or_ssh "$n" 20 'ls /opt/batdata/log/ 2>/dev/null'); frb=$(or_ssh "$n" 20 'tail -1 /opt/batdata/log/factory-reset.log 2>/dev/null')
 	# 3. the owner's reset
-	o=$(or_pc "$n" "$pcd" "$kd/owner.pem" reset)
+	o=$(or_pc "$n" "$OR_PCD" "$kd/owner.pem" reset)
 	or_judge_code reset "the owner's reset" "$o"
+	grep -q '^RESULT reset code=0' <<< "$o" || { echo "OR-STILL-CLAIMED"; return 0; }
+	grep -q "factory reset committed" <<< "$(or_ssh "$n" 20 'logread | grep "factory reset" | tail -3')" &&
+		echo "PASS the helper logged the commit before the reboot" || echo "FAIL the commit was not logged before the reboot"
 	# 4. the reboot and the finisher
-	v=$(or_wait "$n" f1 "$OR_BOOTWAIT"); st=$(or_state "$n" "$pcd" "$kd/owner.pem")
+	v=$(or_wait "$n" f1 "$OR_BOOTWAIT"); rc=$?
+	OR_PCD=$(or_node_tool "$n" "$s") || { echo "FAIL the tool could not be put back: the record cannot be read"; return 0; }
+	echo "OR-PCD $OR_PCD"
+	st=$(or_state "$n" "$OR_PCD" "$kd/owner.pem")
+	# the ages come from `date -r <file>`, NOT `stat`: the node's BusyBox ash has no stat applet (2026-12-06 on 47ee,
+	# "ash: stat: not found" left the whole probe silent and the judge read it as "log/ could not be read")
 	or_judge_r3 "$v" "$st" \
-		"$(or_ssh "$n" 20 'ls /opt/batdata/log/ 2>/dev/null')" \
-		"$(or_ssh "$n" 20 'tail -1 /opt/batdata/log/factory-reset.log 2>/dev/null')" \
+		"$(or_ssh "$n" 25 'u=$(cut -d" " -f1 /proc/uptime | cut -d. -f1); t=$(date +%s); echo "uptime=$u"; for f in /opt/batdata/log/*; do [ -e "$f" ] && echo "age=$((t - $(date -r "$f" +%s))) ${f##*/}"; done')" \
+		"$(grep -c . <<< "$lb")" "$frb" "$(or_ssh "$n" 20 'tail -1 /opt/batdata/log/factory-reset.log 2>/dev/null')" \
 		"$(or_ssh "$n" 20 'logread | grep "factory reset" | tail -4')"
-	# 5. the same card can be claimed again, with a different owner — and reset again, so the node ends unclaimed
+	[ "$rc" = 0 ] || return 0
+	# 5. the same card can be claimed again, by another owner — and reset again, so the node ends where it began
 	or_wsl bash -c "umask 077; '$OR_TOOLS_WSL/provclient-amd64' keygen '$kd/owner2.pem' > '$kd/owner2.pub' && '$OR_TOOLS_WSL/provclient-amd64' keygen '$kd/enc2.pem' > '$kd/enc2.pub'" >/dev/null 2>&1
 	ow=$(or_wsl cat "$kd/owner2.pub" | tr -d '\r'); en=$(or_wsl cat "$kd/enc2.pub" | tr -d '\r')
-	o=$(or_pc "$n" "$pcd" "$kd/owner2.pem" claim "$ow" "$en")
+	o=$(or_pc "$n" "$OR_PCD" "$kd/owner2.pem" claim "$ow" "$en")
 	or_judge_code claim.verify "the second claim, by another owner" "$o"
-	grep -q '^RESULT claim.verify code=0' <<< "$o" || { echo "FAIL the node cannot be claimed again: it is left unclaimed"; return 0; }
-	echo "PASS the second claim reboots the node: $(or_wait "$n" valid "$OR_BOOTWAIT")"
-	g2=$(or_state "$n" "$pcd" "$kd/owner2.pem")
-	[ "${g2#*gen=}" != "${g1#*gen=}" ] && echo "PASS the second claim made a new generation ($g1 -> $g2)" ||
-		echo "FAIL the generation did not change: $g1 -> $g2"
-	o=$(or_pc "$n" "$pcd" "$kd/owner2.pem" reset)
+	grep -q '^RESULT claim.verify code=0' <<< "$o" || { echo "FAIL the card cannot be claimed again; the node is left unclaimed"; return 0; }
+	v=$(or_wait "$n" valid "$OR_BOOTWAIT"); rc=$?
+	or_judge_wait "the second claim reboots the node and it comes back valid" "$v" $rc
+	OR_PCD=$(or_node_tool "$n" "$s") || { echo "OR-STILL-CLAIMED"; return 0; }
+	echo "OR-PCD $OR_PCD"
+	g2=$(or_state "$n" "$OR_PCD" "$kd/owner2.pem")
+	# NOT judged: a bump of info.state's gen. That field is provstore.Record.Generation (node/readonly.go info.state,
+	# key 2) and no writer ever sets it — the claim builds its record without it (node/sl3.go, provstore.Record{State:
+	# Claimed, RadioManaged, ClaimedCounter, Owners, AdvOwnerKey}) — so it reads 0 on every claim. What does count the
+	# claims is Record.ClaimedCounter, served by `info.counter`, which the bench provclient has no op for. The claim
+	# generation in the helper's own log line ("claim committed to R generation N") is rstore's, not this field.
+	# What IS judged here: the card takes a second, different owner, and that owner's key alone can reset it below.
+	case "$g2" in *"state=claimed"*"owners=1"*) echo "PASS the card is claimed again, by this run's second owner ($g1 -> $g2)" ;;
+		*) echo "FAIL after the second claim the record reads [${g2:-none}] (it was $g1)" ;; esac
+	o=$(or_pc "$n" "$OR_PCD" "$kd/owner2.pem" reset)
 	or_judge_code reset "the second owner's reset" "$o"
-	v=$(or_wait "$n" f1 "$OR_BOOTWAIT"); st=$(or_state "$n" "$pcd" "$kd/owner2.pem")
-	case "$v $st" in "f1 after"*"state=unclaimed"*) echo "PASS the node is left as it was found: unclaimed ($v)" ;;
-		*) echo "FAIL the node is not left unclaimed: $v [${st:-none}]" ;; esac
+	grep -q '^RESULT reset code=0' <<< "$o" || { echo "OR-STILL-CLAIMED"; return 0; }
+	v=$(or_wait "$n" f1 "$OR_BOOTWAIT"); rc=$?
+	OR_PCD=$(or_node_tool "$n" "$s") || { echo "FAIL the tool could not be put back: the record cannot be read"; return 0; }
+	echo "OR-PCD $OR_PCD"
+	st=$(or_state "$n" "$OR_PCD" "$kd/owner2.pem")
+	case "$rc:$st" in 0:*"state=unclaimed"*) echo "PASS the node is left as it was found: unclaimed ($v)" ;;
+		*) echo "FAIL the node is not left unclaimed: $v [${st:-none}]"; echo "OR-STILL-CLAIMED" ;; esac
 }
