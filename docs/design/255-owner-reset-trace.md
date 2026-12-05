@@ -78,9 +78,9 @@
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| A1 | §3.6；§11 | `reset` 的請求與 OK 的編解碼，與節點端同一筆向量 | FR-A1 | App（Rust）、向量 | 待寫 |
-| A2 | §3.6 | 五個碼各一句；`E_BUSY`、`E_REJECTED`、不認得的碼先跑找法。負對照：把 `E_BUSY` 當成沒發生 → 已提交的假節點案例失敗 | FR-A2 | App | 待寫 |
-| A3 | §3.6 | 只憑 OK 不移除；證據成立才走既有的移除；時間到 → 紀錄不動。負對照：只憑 OK 就移除 → 失敗 | FR-A3 | App | 待寫 |
+| A1 | §3.6；§11 | `reset` 的請求與 OK 的編解碼，與節點端同一筆向量 | FR-A1 | App（Rust）、向量 | 已寫：Rust `batman-proto/tests/reset.rs` `a1_protocol_vector`（與 provd `TestResetProtocolVector` 同一筆向量） |
+| A2 | §3.6 | 五個碼各一句；`E_BUSY`、`E_REJECTED`、不認得的碼先跑找法。負對照：把 `E_BUSY` 當成沒發生 → 已提交的假節點案例失敗 | FR-A2 | App | 部分：Rust `tests/reset.rs` `a2_every_code_has_its_outcome`、`not_sent_never_searches`（碼 → 結果、句子、哪些先找）；App 流程用假節點的案例待寫 |
+| A3 | §3.6 | 只憑 OK 不移除；證據成立才走既有的移除；時間到 → 紀錄不動。負對照：只憑 OK 就移除 → 失敗 | FR-A3 | App | 部分：Rust `tests/reset.rs` `a3_ok_and_no_reply_both_search`（OK 與沒回覆都只是「去找」）；移除紀錄的流程待寫 |
 | A4 | §3.6 三個證據；安全 | 正例 + 負例：只有後四碼相同、仍以已認領廣播、DAC 不同、`id/prove` 不對 | FR-A4 | App | 待寫 |
 | A5 | §3.6 | 節點頁「再確認一次」：先問才移除；移除失敗 → 既有的句子、紀錄不動 | FR-A5 | App | 待寫 |
 | A6 | §3.6；§8 F4 | 成員節點：不送請求、顯示「請先離開網路」 | FR-A6 | App | 待寫 |

@@ -316,3 +316,95 @@ pub fn link_state(status: &Value, secs_since_join: u64) -> LinkState {
         _ => LinkState::NotYet,
     }
 }
+
+/// How long the node says it is away after an owner-op that reboots it, when the answer does not say (key 6 missing
+/// or unreadable): `node/sl3.go` expected_down_s.
+pub const RESET_DOWN_DEFAULT_S: u64 = 150;
+/// The search after an answer whose outcome is unknown (E_BUSY, E_REJECTED, an unknown code).
+pub const RESET_PROBE_SHORT_S: u64 = 30;
+/// The longest search an answer may ask for: key 6 comes from the node, and a wrong value must not keep the phone
+/// searching for hours.
+pub const RESET_DOWN_MAX_S: u64 = 600;
+
+/// The outcome of 「恢復出廠設定」 — the owner-op `reset` (docs/design/255-owner-reset.md §3.6, §11). An OK is NOT
+/// proof that the node forgot its owner: the phone's record goes only when the node itself is found unclaimed and
+/// proves it is the same node (`needs_probe`). The refusals that leave the record alone can only come before the
+/// node's commit; E_BUSY / E_REJECTED / an unknown code may come after it (provd answers E_BUSY by itself when the
+/// helper's connection ends), so those search first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reset {
+    /// answered 0; `down_s`: how long to look for the node (key 6, bounded; 150 when missing)
+    Accepted { down_s: u64 },
+    /// the request was written and no answer came (the link ended, a time-out)
+    NoReply,
+    /// E_FORBIDDEN: not this node's owner, or the node is in a network
+    Forbidden,
+    /// E_STORAGE
+    Storage,
+    /// E_UNSUPPORTED: an image without the owner reset
+    Unsupported,
+    /// E_BUSY: outcome unknown until the search ends
+    Busy,
+    /// E_REJECTED: outcome unknown until the search ends
+    Rejected,
+    /// any other code: outcome unknown until the search ends
+    Other(u64),
+    /// not written: op/nonce was refused (`code`) or the phone's signature failed (None). Nothing happened.
+    NotSent { code: Option<u64> },
+}
+
+/// `sent`: the `reset` request was written (else op/nonce or the signature failed, `code`); `answer`: its response
+/// (None = none came).
+pub fn reset_outcome(sent: bool, code: Option<u64>, answer: Option<&Outcome>) -> Reset {
+    if !sent {
+        return Reset::NotSent { code };
+    }
+    match answer {
+        None => Reset::NoReply,
+        Some(Outcome::Ok(b)) => {
+            let down = b.get(6).and_then(Value::as_uint).unwrap_or(RESET_DOWN_DEFAULT_S);
+            Reset::Accepted { down_s: down.clamp(RESET_PROBE_SHORT_S, RESET_DOWN_MAX_S) }
+        }
+        Some(Outcome::Err { code, .. }) => match *code {
+            E_FORBIDDEN => Reset::Forbidden,
+            E_STORAGE => Reset::Storage,
+            E_UNSUPPORTED => Reset::Unsupported,
+            E_BUSY => Reset::Busy,
+            E_REJECTED => Reset::Rejected,
+            c => Reset::Other(c),
+        },
+    }
+}
+
+impl Reset {
+    /// Seconds to look for the node unclaimed before deciding (None = no search: nothing was committed).
+    pub fn needs_probe(&self) -> Option<u64> {
+        match self {
+            Reset::Accepted { down_s } => Some(*down_s),
+            Reset::NoReply => Some(RESET_DOWN_DEFAULT_S),
+            Reset::Busy | Reset::Rejected | Reset::Other(_) => Some(RESET_PROBE_SHORT_S),
+            Reset::Forbidden | Reset::Storage | Reset::Unsupported | Reset::NotSent { .. } => None,
+        }
+    }
+
+    /// The line shown when the phone's record stays: at once for the outcomes without a search, and after a search
+    /// that did not find the node unclaimed for the others.
+    pub fn text(&self) -> String {
+        match self {
+            Reset::Accepted { .. } => "[RESET_UNSURE] 節點回報已恢復出廠，但還沒確認到，請靠近節點再確認一次".into(),
+            Reset::NoReply => "[RESET_UNSURE] 不確定有沒有完成，請靠近節點再確認一次".into(),
+            Reset::Forbidden => "[REQ_FAIL] 恢復出廠沒有成功：這支手機不是這台的擁有者，或節點還在網路裡\u{1E}代碼 3\u{1F}".into(),
+            Reset::Storage => "[REQ_FAIL] 恢復出廠沒有成功：節點的儲存有問題\u{1E}代碼 10\u{1F}".into(),
+            Reset::Unsupported => "[REQ_FAIL] 這台節點的版本還沒有恢復出廠，請先更新\u{1E}代碼 6\u{1F}".into(),
+            Reset::Busy => "[REQ_FAIL] 恢復出廠沒有成功：節點正在更新或有變更等重開，稍後再試\u{1E}代碼 7\u{1F}".into(),
+            Reset::Rejected => "[REQ_FAIL] 節點現在不能恢復出廠（例如靜默中）\u{1E}代碼 11\u{1F}".into(),
+            Reset::Other(c) => format!("[REQ_FAIL] 節點現在不能恢復出廠（例如靜默中）\u{1E}代碼 {c}\u{1F}"),
+            Reset::NotSent { code: Some(E_BUSY) } => "[REQ_FAIL] 節點正在處理別的請求 — 沒有送出，稍後再試".into(),
+            Reset::NotSent { code: Some(c) } => format!("[REQ_FAIL] 沒有送出 — 請重新連線後再試\u{1E}代碼 {c}\u{1F}"),
+            Reset::NotSent { code: None } => "[REQ_FAIL] 沒有送出（手機簽章失敗）— 請再按一次".into(),
+        }
+    }
+}
+
+/// The line when the search found the node unclaimed and it proved to be the same node: the record is removed.
+pub const RESET_DONE: &str = "[RESET_DONE] 這台節點已恢復出廠，不再屬於這支手機。燈號沒有變化的話請拔電再上電";
