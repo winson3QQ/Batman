@@ -243,8 +243,18 @@ func TestResetInMaintenanceMode(t *testing.T) {
 	if c, res := r.factoryReset(r.owner); c != OK {
 		t.Fatalf("reset in maintenance mode: %d %v", c, res)
 	}
-	if b := s.base(t); b[:8] != "factory " {
-		t.Fatalf("HEAD %q", b)
+	after := s.base(t)
+	if after[:8] != "factory " || !s.progress() {
+		t.Fatalf("HEAD %q reset-progress %v", after, s.progress())
+	}
+	// R13: what still runs until the reboot writes nothing — the root channel's ota-gate, and maintenance mode
+	// running out (MaintTick's maintEnd; its audit needs a record in the store)
+	r.n.OTAGate()
+	r.n.mu.Lock()
+	r.n.maintEnd("timeout", nil)
+	r.n.mu.Unlock()
+	if b := s.base(t); b != after || !s.progress() {
+		t.Fatalf("HEAD %q -> %q, reset-progress %v after the ota-gate and the maintenance timeout", after, b, s.progress())
 	}
 }
 

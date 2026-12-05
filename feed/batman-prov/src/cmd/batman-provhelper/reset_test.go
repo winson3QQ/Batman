@@ -710,3 +710,40 @@ func TestP5MountLeftoverIsCleared(t *testing.T) {
 		t.Fatalf("clearLeftover with nothing mounted: %v", err)
 	}
 }
+
+// R34 (FR-G14): the finisher and the identity load never hold p5 at the same time — both take RUNDIR helper.flock
+// (identity.go, backend_*.go), each through its own helperLock on the same file. While another holder has the lock
+// the finisher mounts nothing; once it is released the finisher runs to the end. Negative control: onP5 without
+// d.lock -> p5 is mounted while the lock is held -> FAIL.
+func TestResetFinishWaitsForHelperFlock(t *testing.T) {
+	r := newFR(t)
+	d := r.deps()
+	node := nodeResetFinish(r.run) // the node's wiring: its lock must be RUNDIR helper.flock
+	d.lock = node.lock
+	other := &helperLock{path: filepath.Join(r.run, "helper.flock")} // as loadIdentity's own instance
+	release, err := other.lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := make(chan finishResult, 1)
+	go func() { res <- resetFinish(d) }()
+	select {
+	case got := <-res:
+		release()
+		t.Fatalf("the finisher ended (%v) while helper.flock was held by the identity load", got)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if r.rw != 0 || !r.progress() || len(r.gens()) != 1 {
+		release()
+		t.Fatalf("the finisher touched p5 while helper.flock was held: rw mounts %d, progress %v, gens %v", r.rw, r.progress(), r.gens())
+	}
+	release()
+	select {
+	case got := <-res:
+		if got != finDone || r.progress() || len(r.gens()) != 0 {
+			t.Fatalf("after the lock was released: %v, progress %v, gens %v", got, r.progress(), r.gens())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the finisher did not run after helper.flock was released")
+	}
+}

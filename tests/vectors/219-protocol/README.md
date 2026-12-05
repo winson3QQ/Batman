@@ -16,8 +16,8 @@
 ```
 python -m venv venv && venv/bin/pip install --require-hashes --no-deps -r requirements.txt
 venv/bin/python gen.py > vectors.json      # 重新產生(輸出應與 repo 內完全相同)
-venv/bin/python verify.py vectors.json     # 268 項檢查(含負向測試;其中 68 項是 v2),全部 PASS 才算通過
-PY=venv/bin/python bash ci-check.sh         # CI 同一道閘門:檢查數 >= 268(v2 >= 68)、gen.py 逐位元組重現、竄改向量必須被拒絕(v1、v2 各一)
+venv/bin/python verify.py vectors.json     # 271 項檢查(含負向測試;其中 68 項是 v2),全部 PASS 才算通過
+PY=venv/bin/python bash ci-check.sh         # CI 同一道閘門:檢查數 >= 271(v2 >= 68)、gen.py 逐位元組重現、竄改向量必須被拒絕(v1、v2 各一)
 ```
 
 ## 涵蓋範圍

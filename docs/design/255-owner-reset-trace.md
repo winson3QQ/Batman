@@ -14,65 +14,65 @@
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| R1 | §3.1 | helper 認得 `reset`：在 `stateChanging`、`ownerOpType`、`rVerbs` 三張表裡，envelope 型別是 `reset` | FR-G1（表的一致性一例） | Go | 待寫 |
-| R2 | §3.2 第 1 列 | 試用槽 → `EBusy`，p5 沒有被寫 | FR-G2 | Go | 待寫 |
-| R3 | §3.2 第 2 列 | 判定不是 `valid` → `EState`，沒有寫 | FR-G2 | Go | 待寫 |
-| R4 | §3.2 第 3 列；安全 | 沒有簽章、錯的簽章、重放的 nonce、過期的 nonce、不是擁有者的金鑰 → `EForbidden`，沒有寫。負對照：拿掉驗簽 → 失敗 | FR-G1 | Go | 待寫 |
-| R5 | §3.2 第 4 列 | 紀錄是 `Member` → `EForbidden`，沒有寫 | FR-G2 | Go | 待寫 |
-| R6 | §3.2 第 5 列 | 靜默中 → `EState`，沒有寫 | FR-G2 | Go | 待寫 |
-| R7 | §3.2 第 6 列 | 更新待套用、變更等重開 → `EBusy`，沒有寫 | FR-G2 | Go | 待寫 |
-| R8 | §3.2 第 7 列 | p5 掛不成可寫 → `EStorage` | FR-G2 | Go | 待寫 |
-| R9 | §3.3 步驟 1–2；§4 R0→R0′→R1 | 順序是先 `reset-progress` 再 `HEAD`；`HEAD` 第二行變成 `factory N`、`sum` 正確；store 的紀錄清空 | FR-G1（正例）+ FR-G7 的中斷點 | Go | 待寫 |
-| R10 | §3.3 步驟 3–4；§11 | 回覆 `{5, 6}`；排了重開（5 秒） | FR-G1（正例）；向量 FR-A1 | Go、向量 | 待寫 |
-| R11 | §3.3 照實回報；§11 | 提交後 `info.state` 回未認領、世代 0，`info.owners` 空，`psks.get` 空 | FR-G12 | Go | 待寫 |
-| R12 | §3.3 R1 的規則；§4 問題 1；安全 | `HEAD=factory` 且判定 `valid` → `stateChanging` ∪ `ownerOpType` 的每個動詞被拒（清單由表產生），含維護模式開著時。負對照：拿掉規則 → 認領成功、`HEAD` 回到 gen、`reset-progress` 留著 | FR-G4 | Go | 待寫 |
-| R13 | §3.3；§10；§13 | `HEAD=factory` 時背景寫入都不寫（延續值、重開失敗的紀錄、稽核、關閉、ota-gate、維護模式到期），`HEAD` 維持 factory | FR-G13 | Go | 待寫 |
-| R14 | §3.3 補排重開；§4 R1→R1；§6 | helper 啟動、`factory｜valid` → 補排重開，早於第二段迴圈與身分載入；身分載入失敗時也排。負對照：沒有這條 → 不重開 | FR-G9 | Go | 待寫 |
-| R15 | §3.3；§4 R1 停住 | 重開兩次都失敗 → 放棄、寫一行 log、之後不再試 | FR-G9；FR-N9 | Go、真機 | 待寫 |
-| R16 | §3.3 第 2 步 | 提交後 store 的 `unp` 與 `unpersisted.cbor` 被清 | FR-G13 | Go | 待寫 |
+| R1 | §3.1 | helper 認得 `reset`：在 `stateChanging`、`ownerOpType`、`rVerbs` 三張表裡，envelope 型別是 `reset` | FR-G1（表的一致性一例） | Go | 已寫：`node` `TestResetIsInTheVerbTables` |
+| R2 | §3.2 第 1 列 | 試用槽 → `EBusy`，p5 沒有被寫 | FR-G2 | Go | 已寫：`rwrite` `TestResetRefusals` |
+| R3 | §3.2 第 2 列 | 判定不是 `valid` → `EState`，沒有寫 | FR-G2 | Go | 已寫：`node` `TestResetRefusals` |
+| R4 | §3.2 第 3 列；安全 | 沒有簽章、錯的簽章、重放的 nonce、過期的 nonce、不是擁有者的金鑰 → `EForbidden`，沒有寫。負對照：拿掉驗簽 → 失敗 | FR-G1 | Go | 已寫：`node` `TestResetNeedsTheOwner`、`provd` `TestRealHelperResetThenClaimRefused`（過期的 nonce 沒有另寫一例） |
+| R5 | §3.2 第 4 列 | 紀錄是 `Member` → `EForbidden`，沒有寫 | FR-G2 | Go | 已寫：`node` `TestResetRefusals` |
+| R6 | §3.2 第 5 列 | 靜默中 → `EState`，沒有寫 | FR-G2 | Go | 已寫：`node` `TestResetRefusals` |
+| R7 | §3.2 第 6 列 | 更新待套用、變更等重開 → `EBusy`，沒有寫 | FR-G2 | Go | 已寫：`rwrite` `TestResetRefusals` |
+| R8 | §3.2 第 7 列 | p5 掛不成可寫 → `EStorage` | FR-G2 | Go | 已寫：`rwrite` `TestResetRefusals` |
+| R9 | §3.3 步驟 1–2；§4 R0→R0′→R1 | 順序是先 `reset-progress` 再 `HEAD`；`HEAD` 第二行變成 `factory N`、`sum` 正確；store 的紀錄清空 | FR-G1（正例）+ FR-G7 的中斷點 | Go | 已寫：`rstore` `TestResetCommit`、`TestResetCommitCutAtEveryStep`；`rwrite` `TestResetCommitsAndReboots` |
+| R10 | §3.3 步驟 3–4；§11 | 回覆 `{5, 6}`；排了重開（5 秒） | FR-G1（正例）；向量 FR-A1 | Go、向量 | 已寫：`node` `TestResetCommitsAndReportsUnclaimed`；`provd` `TestResetProtocolVector`（App 端 FR-A1 待寫） |
+| R11 | §3.3 照實回報；§11 | 提交後 `info.state` 回未認領、世代 0，`info.owners` 空，`psks.get` 空 | FR-G12 | Go | 已寫：`node` `TestResetCommitsAndReportsUnclaimed`；`provd` `TestRealHelperResetThenClaimRefused` |
+| R12 | §3.3 R1 的規則；§4 問題 1；安全 | `HEAD=factory` 且判定 `valid` → `stateChanging` ∪ `ownerOpType` 的每個動詞被拒（清單由表產生），含維護模式開著時。負對照：拿掉規則 → 認領成功、`HEAD` 回到 gen、`reset-progress` 留著 | FR-G4 | Go | 已寫：`node` `TestNothingChangesStateBetweenResetAndReboot`、`TestResetInMaintenanceMode` |
+| R13 | §3.3；§10；§13 | `HEAD=factory` 時背景寫入都不寫（延續值、重開失敗的紀錄、稽核、關閉、ota-gate、維護模式到期），`HEAD` 維持 factory | FR-G13 | Go | 已寫：`rwrite` `TestNothingWritesAfterReset`（store 的每個背景寫入口：關閉、補寫、稽核、延續值、開機回報）；`node` `TestResetInMaintenanceMode`（ota-gate、維護模式到期） |
+| R14 | §3.3 補排重開；§4 R1→R1；§6 | helper 啟動、`factory｜valid` → 補排重開，早於第二段迴圈與身分載入；身分載入失敗時也排。負對照：沒有這條 → 不重開 | FR-G9 | Go | 已寫：helper `TestResetStartupReschedulesTheReboot`、`TestResetStartupOnlyBetweenCommitAndReboot` |
+| R15 | §3.3；§4 R1 停住 | 重開兩次都失敗 → 放棄、寫一行 log、之後不再試 | FR-G9；FR-N9 | Go、真機 | Go 已寫：`rwrite` `TestResetRebootFailsTwice`、helper `TestResetStartupGivesUp`；真機待做 |
+| R16 | §3.3 第 2 步 | 提交後 store 的 `unp` 與 `unpersisted.cbor` 被清 | FR-G13 | Go | 已寫：`rwrite` `TestResetCommitsAndReboots` |
 
 ### 開機與收尾（設計 §3.4、§3.5）
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| R20 | §3.4 開頭；§4 MB→R2 | S11：`HEAD=factory` + `reset-progress` → `factory-pending`、`ResetPending`、上鎖計畫 | FR-G6；`rstore` 既有測試 | Go | 既有 + 待寫 |
-| R21 | §4 MB→R0′ | `HEAD=gen` + `reset-progress` → `valid`；下一次提交刪掉殘留 | FR-G6 | Go | 待寫 |
-| R22 | §3.4 第 0 步；I-4 | 試用槽：收尾不做、不判定 | FR-G8 | Go | 待寫 |
-| R23 | §3.4 第 1 步 | 鎖下回收全部 `gen-*`、`.stage`、`HEAD.tmp`、`reset-progress.tmp`；p5 掛不上 → 這一輪到此為止 | FR-G7、FR-G8 | Go | 待寫 |
-| R24 | §3.4 第 2 步 | p6 掛上：`log/`、`crash/` 的內容與三個標記被刪，其他位置不動 | FR-G7 | Go | 待寫 |
-| R25 | §3.4 第 2 步；安全 | 不跟符號連結、不跨掛載點；`factory-reset.log` 預先是符號連結或硬連結 → 目標沒被動 | FR-G10 | Go | 待寫 |
-| R26 | §3.4 第 2 步 | 開到的目錄不在 p6 上（`st_dev` 不同）→ 當成沒掛上、不刪記號 | FR-G8c | Go | 待寫 |
-| R27 | §3.4 第 2 步 | 一個刪除失敗 → 不刪 `reset-progress`、不判定 | FR-G8b | Go | 待寫 |
-| R28 | §3.4 第 2 步 | `factory-reset.log` 寫不進去 → 第 3 步照做 | FR-G8b | Go | 待寫 |
-| R29 | §3.4 第 3–4 步；§4 R2→R2′→R3 | `reset-progress` 最後才刪；刪完 → `factory-pending` → `f1` | FR-G7 | Go | 待寫 |
-| R30 | §3.4 crit；§4 R2→R2c | p6 有 crit → 第 1 步照做、`reset-progress` **還在**、判 `f5 p6-broken`；下一次開機沒有 crit → 做完、`f1`。負對照：crit 時刪記號 → 第二次開機 `f1` 而日誌還在 | FR-G8 | Go | 待寫 |
-| R31 | §3.4 先後 | crit 而且 p5 掛不上 → 仍判 `f5 p6-broken`；收尾沒做完的那一輪不呼叫 `stage2.Decide` | FR-G8c | Go | 待寫 |
-| R32 | §3.4 第二段的順序 | `stage2.Decide`：crit 先於 `ResetPending` | FR-G8（`stage2` 的表測試改一列） | Go | 待寫 |
-| R33 | §3.4 identity；§4 R2x | 旗標在收尾做完之前舉 → `f5 identity`、記號還在；之後舉 → `f5 identity`、沒有記號 | FR-G8b | Go | 待寫 |
-| R34 | §3.4；§14 | helper 不服務（身分載入失敗）時收尾照做；與身分載入並行不會掛載失敗 | FR-G14 | Go | 待寫 |
-| R35 | §3.5；§14 | 第二段不讀 `prov-state`：claimed / member / 壞掉 / 不存在都是 `f1`，含沒有 `/v2/HEAD` 的 v1.6 卡（今天前三種是 `f5 factory-untrusted`：負對照） | FR-G3 | Go | 待寫 |
+| R20 | §3.4 開頭；§4 MB→R2 | S11：`HEAD=factory` + `reset-progress` → `factory-pending`、`ResetPending`、上鎖計畫 | FR-G6；`rstore` 既有測試 | Go | 既有 + 已寫：helper `TestS89FinishesTheResetThenOpens` |
+| R21 | §4 MB→R0′ | `HEAD=gen` + `reset-progress` → `valid`；下一次提交刪掉殘留 | FR-G6 | Go | 已寫：`rstore` `TestResetCommitRefuses`、既有 `commit_test.go` |
+| R22 | §3.4 第 0 步；I-4 | 試用槽：收尾不做、不判定 | FR-G8 | Go | 已寫：helper `TestResetFinishNotOnATrialSlot` |
+| R23 | §3.4 第 1 步 | 鎖下回收全部 `gen-*`、`.stage`、`HEAD.tmp`、`reset-progress.tmp`；p5 掛不上 → 這一輪到此為止 | FR-G7、FR-G8 | Go | 已寫：`rstore` `TestResetReclaim`；helper `TestResetFinish` |
+| R24 | §3.4 第 2 步 | p6 掛上：`log/`、`crash/` 的內容與三個標記被刪，其他位置不動 | FR-G7 | Go | 已寫：helper `TestResetFinish` |
+| R25 | §3.4 第 2 步；安全 | 不跟符號連結、不跨掛載點；`factory-reset.log` 預先是符號連結或硬連結 → 目標沒被動 | FR-G10 | Go | 已寫：helper `TestResetFinishFollowsNoLinks` |
+| R26 | §3.4 第 2 步 | 開到的目錄不在 p6 上（`st_dev` 不同）→ 當成沒掛上、不刪記號 | FR-G8c | Go | 已寫：helper `TestResetFinishDirsNotOnP6` |
+| R27 | §3.4 第 2 步 | 一個刪除失敗 → 不刪 `reset-progress`、不判定 | FR-G8b | Go | 已寫：helper `TestResetFinishDeleteFails` |
+| R28 | §3.4 第 2 步 | `factory-reset.log` 寫不進去 → 第 3 步照做 | FR-G8b | Go | 已寫：helper `TestResetFinishLogLineFails` |
+| R29 | §3.4 第 3–4 步；§4 R2→R2′→R3 | `reset-progress` 最後才刪；刪完 → `factory-pending` → `f1` | FR-G7 | Go | 已寫：helper `TestResetFinishEveryStepCanBeDoneAgain`、`TestS89FinishesTheResetThenOpens` |
+| R30 | §3.4 crit；§4 R2→R2c | p6 有 crit → 第 1 步照做、`reset-progress` **還在**、判 `f5 p6-broken`；下一次開機沒有 crit → 做完、`f1`。負對照：crit 時刪記號 → 第二次開機 `f1` 而日誌還在 | FR-G8 | Go | 已寫：helper `TestResetFinishCritKeepsTheMarker` |
+| R31 | §3.4 先後 | crit 而且 p5 掛不上 → 仍判 `f5 p6-broken`；收尾沒做完的那一輪不呼叫 `stage2.Decide` | FR-G8c | Go | 已寫：helper `TestResetFinishCritAndNoP5` |
+| R32 | §3.4 第二段的順序 | `stage2.Decide`：crit 先於 `ResetPending` | FR-G8（`stage2` 的表測試改一列） | Go | 已寫：`stage2` `TestTable` |
+| R33 | §3.4 identity；§4 R2x | 旗標在收尾做完之前舉 → `f5 identity`、記號還在；之後舉 → `f5 identity`、沒有記號 | FR-G8b | Go | 已寫：helper `TestS89IdentityFlagBeforeTheFinisher`（之前舉）；既有 `TestS89AppliesIdentityFlag`（之後舉：出廠待確認、沒有記號） |
+| R34 | §3.4；§14 | helper 不服務（身分載入失敗）時收尾照做；與身分載入並行不會掛載失敗 | FR-G14 | Go | 已寫：helper `TestResetFinishWaitsForHelperFlock`（同一把 `helper.flock`）；helper 不服務時照做 = `daemon()` 先起第二段迴圈再載入身分，真機 FR-N 一併看 |
+| R35 | §3.5；§14 | 第二段不讀 `prov-state`：claimed / member / 壞掉 / 不存在都是 `f1`，含沒有 `/v2/HEAD` 的 v1.6 卡（今天前三種是 `f5 factory-untrusted`：負對照） | FR-G3 | Go | 已寫：helper `TestS89WitnessIsNotRead`；`stage2` `TestNoWitnessInput` |
 | R36 | §3.5 | `SetLastKnown` 與 `prov_last_known_state` 拿掉；`writeProvState` 與 autocommit 的讀取不變 | 既有 `255-sl7-trace.md` M3、M4 的測試照過 | Go、sh | 已有 |
-| R38 | §5 R2、R2c；§11 RUNDIR `reset-pending` | R2、R2c：會改狀態的動詞一律被拒；收尾沒做完時第二段不判 `f1`；`reset-pending` 在 = 收尾中 | FR-G5 | Go | 待寫 |
+| R38 | §5 R2、R2c；§11 RUNDIR `reset-pending` | R2、R2c：會改狀態的動詞一律被拒；收尾沒做完時第二段不判 `f1`；`reset-pending` 在 = 收尾中 | FR-G5 | Go | 已寫：`node` `TestNothingChangesStateBetweenResetAndReboot`；helper `TestS89FinishesTheResetThenOpens` |
 | R37 | §4 R2′；§5 | 出廠待確認：p6 沒掛上 → 等；crit → `f5`（既有） | `stage2` 既有測試 | Go | 已有 |
 
 ### 中斷（設計 §6）
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| R40 | §6 動詞第 0–1 步 | 在 `reset-progress` 的 tmp 或完成後中斷 → 節點照舊是已認領；tmp 被之後的清理刪掉 | FR-G7 | Go | 待寫 |
-| R41 | §6 動詞第 2 步之後 | 提交後中斷（行程被結束）→ 再啟動補排重開；斷電 → R2 收尾 | FR-G9；FR-N5、FR-N11 | Go、真機 | 待寫 |
-| R42 | §6 殘留掛載 | helper 啟動時 p5 還掛著可寫 → 在第二段迴圈之前卸載、之後照常。負對照：今天的程式 → 唯讀掛載失敗 | FR-G11；FR-N11 | Go、真機 | 待寫 |
-| R43 | §6 收尾各步 | 收尾每一步之後中斷再跑 → 結果相同；沒有「記成做完但其實沒做」 | FR-G7 | Go | 待寫 |
-| R44 | §6 第 3 步之後 | p5 已無記號、RUNDIR 還有 `reset-pending` → helper 啟動時對帳刪掉 | FR-G9 | Go | 待寫 |
+| R40 | §6 動詞第 0–1 步 | 在 `reset-progress` 的 tmp 或完成後中斷 → 節點照舊是已認領；tmp 被之後的清理刪掉 | FR-G7 | Go | 已寫：`rstore` `TestResetCommitCutAtEveryStep` |
+| R41 | §6 動詞第 2 步之後 | 提交後中斷（行程被結束）→ 再啟動補排重開；斷電 → R2 收尾 | FR-G9；FR-N5、FR-N11 | Go、真機 | Go 已寫：helper `TestResetStartupReschedulesTheReboot`；真機待做 |
+| R42 | §6 殘留掛載 | helper 啟動時 p5 還掛著可寫 → 在第二段迴圈之前卸載、之後照常。負對照：今天的程式 → 唯讀掛載失敗 | FR-G11；FR-N11 | Go、真機 | Go 已寫：helper `TestP5MountLeftoverIsCleared`；真機待做 |
+| R43 | §6 收尾各步 | 收尾每一步之後中斷再跑 → 結果相同；沒有「記成做完但其實沒做」 | FR-G7 | Go | 已寫：helper `TestResetFinishEveryStepCanBeDoneAgain` |
+| R44 | §6 第 3 步之後 | p5 已無記號、RUNDIR 還有 `reset-pending` → helper 啟動時對帳刪掉 | FR-G9 | Go | 已寫：helper `TestResetStartupReconcilesRundir` |
 
 ## 切片 2：provd（設計 §3.1、§3.2、§11）
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| P1 | §3.1；安全 | `reset` 只有擁有者連線可以送（匿名、成員、管理員各一例被拒，helper 沒收到）；經 8095 通道一例；原封轉給 helper。既有 `route_test.go` 期待 `E_UNSUPPORTED` 的那一例改掉 | FR-P1 | Go | 待寫 |
-| P2 | §3.2；§11 | 碼的轉換：helper 的每個碼對到 App 看到的碼（`EState` → `E_REJECTED` 無原因） | FR-P2 | Go | 待寫 |
-| P3 | §3.3；§5 R1；§11 | 真的 node + store 接真的 provd：提交後改以未認領廣播、擁有者握手不成立、`claim/finish` 得到 `E_REJECTED`。負對照：拿掉 R1 的規則 → `claim/finish` 成功 | FR-G12 | Go | 待寫 |
-| P4 | §11；§9 | 協定文件、CDDL、向量的 `reset` 列（請求與回覆的形狀） | 向量一筆 + `vectors-219` | 向量 | 待寫 |
+| P1 | §3.1；安全 | `reset` 只有擁有者連線可以送（匿名、成員、管理員各一例被拒，helper 沒收到）；經 8095 通道一例；原封轉給 helper。既有 `route_test.go` 期待 `E_UNSUPPORTED` 的那一例改掉 | FR-P1 | Go | 已寫：`provd` `TestResetOnlyTheOwnerAndTheWholeEnvelope`、`TestResetOverHTTP`、`TestResetWithAnIdemKey`、`TestTypeAndIdemRules` |
+| P2 | §3.2；§11 | 碼的轉換：helper 的每個碼對到 App 看到的碼（`EState` → `E_REJECTED` 無原因） | FR-P2 | Go | 已寫：`provd` `TestResetCodeMapping` |
+| P3 | §3.3；§5 R1；§11 | 真的 node + store 接真的 provd：提交後改以未認領廣播、擁有者握手不成立、`claim/finish` 得到 `E_REJECTED`。負對照：拿掉 R1 的規則 → `claim/finish` 成功 | FR-G12 | Go | 已寫：`provd` `TestRealHelperResetThenClaimRefused` |
+| P4 | §11；§9 | 協定文件、CDDL、向量的 `reset` 列（請求與回覆的形狀） | 向量一筆 + `vectors-219` | 向量 | 已寫：`219-protocol.md`、CDDL `reset-req`、向量 `request_reset` / `response_reset` 與兩筆反例；`vectors-219` 271 項；`provd` `TestResetProtocolVector`；Rust `tests/vectors.rs` |
 
 ## 切片 3：App（設計 §3.6）
 

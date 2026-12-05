@@ -202,8 +202,9 @@ func TestResetRebootFailsTwice(t *testing.T) {
 	}
 }
 
-// R13: with a factory HEAD nothing writes R in the background — closes, the unpersisted flush, the maintenance audit,
-// the carried commit, an open. HEAD stays "factory N", reset-progress stays, p5 is not even mounted read-write.
+// R13: with a factory HEAD nothing writes R in the background — closes, the unpersisted flush, the maintenance audit
+// (enter, exit and the 24 h expiry all go through Audit), the carried commit, the boot report. These are every
+// writer of the store besides Apply and Reset. HEAD stays "factory N", reset-progress stays, p5 is not even mounted read-write.
 func TestNothingWritesAfterReset(t *testing.T) {
 	r := newRig(t)
 	r.seed(keyOwner)
@@ -227,6 +228,12 @@ func TestNothingWritesAfterReset(t *testing.T) {
 	}
 	if _, _, err := s.Facts(); err == nil {
 		t.Fatal("Facts answered on a factory HEAD")
+	}
+	if err := s.Report([]byte("op"), "ok"); !errors.Is(err, ErrNoReport) {
+		t.Fatalf("Report on a factory HEAD: %v", err)
+	}
+	if lo, ok := s.Awaiting(); ok {
+		t.Fatalf("a boot report is awaited on a factory HEAD: %+v", lo)
 	}
 	if _, ok := s.Dup("settings", []byte{1}); ok {
 		t.Fatal("Dup on a factory HEAD")

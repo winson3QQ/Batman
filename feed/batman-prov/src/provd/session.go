@@ -80,7 +80,9 @@ var allowed = map[Role]map[string]bool{
 		"ssh_keys/set": true, "root_password/reset": true, "status": true, "settings/get": true,
 		"settings/set": true, "update/check": true, "update/prepare": true, "update/apply": true,
 		"update/status": true, "bulk/open": true, "bulk/close": true, "silence/enter": true, "silence/exit": true,
-		"network/switch": true, "maint/enter": true, "maint/exit": true},
+		"network/switch": true, "maint/enter": true, "maint/exit": true,
+		// #255 owner reset (docs/design/255-owner-reset.md §5): the owner only
+		"reset": true},
 	RoleMember:    {"id/prove": true, "info": true, "network/update": true, "network/switch": true, "status": true},
 	RoleReacquire: {"id/prove": true, "info": true, "claim/begin": true, "op/nonce": true, "claim/replay": true},
 }
@@ -97,7 +99,9 @@ var forward = map[string]string{"network/join": "net.apply", "network/update": "
 	// SL-3 §6 point 2: forwardable like network/update (the helper verifies the pending's admins' signature)
 	"network/switch": "net.apply",
 	// SL-3 §10: maintenance mode (owner-op; #255 helpers only)
-	"maint/enter": "maint.enter", "maint/exit": "maint.exit"}
+	"maint/enter": "maint.enter", "maint/exit": "maint.exit",
+	// #255 owner reset: the helper verifies the owner's signature and answers {5 reboot_in_s, 6 expected_down_s}
+	"reset": "reset"}
 
 // MaxChunks / MaxReassembled: stage 1 limits of a chunked request (helper MaxRequest 65536 minus its wrapping).
 const (
@@ -646,9 +650,6 @@ func (ss *Session) route(id uint64, typ string, body cbor.Map, idem, raw []byte)
 			return errEnv(id, EForbidden, nil)
 		}
 		return errEnv(id, EUnsupported, cbor.M(1, "idem"))
-	}
-	if typ == "reset" {
-		return errEnv(id, EUnsupported, cbor.M(1, "reset", 2, uint64(9)))
 	}
 	if p3Types[typ] {
 		return errEnv(id, EUnsupported, cbor.M(1, typ))

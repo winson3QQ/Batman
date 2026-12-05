@@ -110,7 +110,9 @@ whole-request = (
  // 2 => "update/status",   3 => empty
  // 2 => "bulk/open",       3 => bulk-open-req
  // 2 => "bulk/close",      3 => op-only-req, ? 7 => bytes16
- // 2 => "reset",           3 => empty      ; v0.7: always answered E_UNSUPPORTED {1: "reset", 2: 9}
+ // 2 => "reset",           3 => reset-req  ; #255 nodes only (255-owner-reset §11): the node forgets its owner and
+                                             ;   reboots; owner only; reply {5 reboot_in_s, 6 expected_down_s}. A v1.6
+                                             ;   node answers E_UNSUPPORTED {1: "reset", 2: 9}
 )
 ; The response body type is determined by the request's msg-type (table in §5.3):
 ;   info -> info-resp, claim/begin -> claim-begin-resp, claim/finish -> claim-finish-resp,
@@ -124,7 +126,7 @@ whole-request = (
 ;   bulk/open -> bulk-open-resp, everything else -> empty.
 ; #255 nodes (255-sl3-write-side §4, §5) add sl3-fields to these responses (the keys are unused there):
 ;   a change that reboots — claim/finish, network/join, settings/set, silence/exit: sl3-reboot (settings/set then
-;     carries no settings: they apply at the next boot);
+;     carries no settings: they apply at the next boot); reset: keys 5 and 6 only (no op);
 ;   a close — network/leave, ssh_keys/set, owner/remove, root_password/reset, claim/replay, silence/enter: sl3-close.
 ; A v1.6 node sends neither.
 sl3-reboot = ( 4 => sha256,   ; op: last_op of the change (what the boot report names)
@@ -149,7 +151,7 @@ reason-code  = 1 ; update: trial slot active
              / 6 ; update: downgrade not allowed
              / 7 ; parameter not supported by this hardware
              / 8 ; not enough RAM (/tmp)
-             / 9 ; not in this stage: reflash the card with the resale tool (v0.7, `reset`)
+             / 9 ; not in this stage: reflash the card with the resale tool (`reset` on a v1.6 node only)
              / 10 ; legacy claim refused: no usable SSH key and no dev-open (the operator would be locked out)
              / 11 ; content does not match its signature / version unparsable (254-p3-impl §3.1-8)
              / 12 ; an unfinished network change (.txn)
@@ -423,7 +425,9 @@ bulk-open-resp = {
   * uint => any,           ; unknown keys ignored (§5.1)
 }
 
-; v0.7: `reset` (reset-req / reset-level) removed; stage 1 has no factory reset (U8, resale = reflash)
+; #255 owner reset (docs/design/255-owner-reset.md §11): no arguments, no level — the body is the owner-op alone, and
+; any other key is refused. The node forgets its owner (not a wipe); the OK may never arrive (the node reboots).
+reset-req = { 31 => owner-op }
 
 ; ------------------------------------------------------------------ node identity (§3.3)
 node-cert = {

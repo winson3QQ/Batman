@@ -613,10 +613,16 @@ def main(argv=None):
     check("CDDL rejects claim/replay with a claim/begin body",
           not cddl_ok("request", cbor2.dumps({0: [1, 0], 1: 4, 2: "claim/replay", 3: {1: b(K["owner_sign_pub"])}})))
 
-    # reset (§5.3): stage 1 answers E_UNSUPPORTED {capability "reset", reason 9}
-    _er = cbor2.loads(b(env["response_error_reset_reflash"]))
-    check("reset: error response CDDL, E_UNSUPPORTED reason 9",
-          cddl_ok("response", b(env["response_error_reset_reflash"])) and _er[4] == 6 and _er[5] == {1: "reset", 2: 9})
+    # reset (§5.3, #255 owner reset): an owner-op with no arguments; the OK is {5 reboot_in_s, 6 expected_down_s}
+    _rq = cbor2.loads(b(env["request_reset"]))
+    check("reset: the request body is only the owner-op, signed over the envelope type with an empty args_hash input",
+          set(_rq[3]) == {31} and _rq[3][31][1] == "reset" and
+          es256_ok(b(K["owner_sign_pub"]), op_input(H_PSK, b(oo["nonce_helper"]), "reset", H(det_dumps({}))), _rq[3][31][2]))
+    _rr = cbor2.loads(b(env["response_reset"]))
+    check("reset: OK response CDDL, body exactly {5: reboot_in_s, 6: expected_down_s}",
+          cddl_ok("response", b(env["response_reset"])) and _rr[4] == 0 and _rr[3] == {5: 5, 6: 150})
+    check("CDDL rejects a reset without the owner-op", not cddl_ok("request", b(env["negative_reset_without_op"])))
+    check("CDDL rejects a reset that carries an argument", not cddl_ok("request", b(env["negative_reset_with_argument"])))
     # E_LOCK_INCOMPLETE (13, claim-lock fix §7): committed but the lock / password step did not complete -> claim/replay
     _li = cbor2.loads(b(env["response_error_lock_incomplete"]))
     check("E_LOCK_INCOMPLETE: error response CDDL, code 13, no body",

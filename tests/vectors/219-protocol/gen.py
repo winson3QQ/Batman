@@ -600,14 +600,19 @@ out["chunking"] = {
     "chunk2": hx(cb({0: [1, 0], 1: 5, 2: "network/update", 3: _upd_body[_half:], 6: {1: 2, 2: 2},
                      7: seed("idem-upd")[:16]})),
 }
+op_reset, _, _ = owner_op(owner_sign, H_PSK, NONCE_HELPER, "reset", {})
 out["envelope"] = {
     "request_info": hx(REQ_INFO),
     "response_info": hx(cb({1: 1, 4: 0, 3: {1: DEVICE_ID, 2: "C3", 3: "bcm2710", 4: "1.6.0", 5: [1, 0],
                                             6: ["halow", "gps", "ptt", "lora", "se"], 7: 0, 8: True}})),
     "response_error_unsupported": hx(cb({1: 7, 4: 6, 5: {1: "lora", 2: 7}})),
-    "request_reset": hx(cb({0: [1, 0], 1: 9, 2: "reset", 3: {}})),
-    "negative_reset_with_idem": hx(cb({0: [1, 0], 1: 9, 2: "reset", 3: {}, 7: seed("idem")[:16]})),
-    "response_error_reset_reflash": hx(cb({1: 9, 4: 6, 5: {1: "reset", 2: 9}})),
+    # #255 owner reset (docs/design/255-owner-reset.md §11): an owner-op with no arguments; the OK carries when the
+    # node reboots and how long to show it as rebooting. The node forgets its owner; nothing else.
+    "request_reset": hx(cb({0: [1, 0], 1: 9, 2: "reset", 3: {31: op_reset}})),
+    "negative_reset_with_idem": hx(cb({0: [1, 0], 1: 9, 2: "reset", 3: {31: op_reset}, 7: seed("idem")[:16]})),
+    "negative_reset_without_op": hx(cb({0: [1, 0], 1: 9, 2: "reset", 3: {}})),
+    "negative_reset_with_argument": hx(cb({0: [1, 0], 1: 9, 2: "reset", 3: {1: 1, 31: op_reset}})),
+    "response_reset": hx(cb({1: 9, 4: 0, 3: {5: 5, 6: 150}})),
     "response_error_lock_incomplete": hx(cb({1: 5, 4: 13, 5: {}})),
 }
 
