@@ -1423,3 +1423,174 @@ fn s6_swupd_sentences_full_width() {
     assert!(scanned > 40, "the scan found only {scanned} Chinese literals: it is not reading the sentences");
     assert!(bad.is_empty(), "half-width punctuation in Chinese sentences:\n{}", bad.join("\n"));
 }
+
+// ---- T8: maintenance mode (#255, 255-sl3-write-side §10) --------------------------------------------------------
+// A #255 node takes an update only in maintenance mode and answers update/check with {1: false, 2: 26} outside it
+// (seen on the bench chip node, 2026-12-05: "update.check: refused, reason 26 (precheck-node rc 19 … not in maintenance
+// mode)"; the app then showed 「更新沒有成功」 and no update was possible). The flow opens maintenance mode itself.
+
+fn refused(reason: u64) -> Reply {
+    Reply::Err { code: 11, detail: m(vec![(2, V::Uint(reason))]) }
+}
+
+fn check_no(reason: u64) -> Reply {
+    Reply::Ok(m(vec![(1, V::Bool(false)), (2, V::Uint(reason))]))
+}
+
+/// entry -> the two files -> update/check answered "26"
+fn to_check_26(r: &mut Run) -> Action {
+    assert!(buttons(&r.enter(w("status-idle"))).contains(&Button::Pick));
+    let (fs, _, _) = files();
+    assert!(matches!(r.pick(&fs), Action::Send { verb: Verb::Check, .. }));
+    r.reply(check_no(26))
+}
+
+#[test]
+fn t8_the_maintenance_verbs_are_owner_ops_with_an_empty_body() {
+    assert_eq!((Verb::MaintEnter.wire(), Verb::MaintExit.wire()), ("maint/enter", "maint/exit"));
+    assert!(Verb::MaintEnter.owner_op() && Verb::MaintExit.owner_op());
+    let mut r = Run::new(true);
+    let Action::Send { verb, body, .. } = to_check_26(&mut r) else { panic!("not a send") };
+    assert_eq!((verb, body), (Verb::MaintEnter, m(vec![])));
+}
+
+#[test]
+fn t8_check_26_opens_maintenance_mode_and_checks_again() {
+    let mut r = Run::new(true);
+    let a = to_check_26(&mut r);
+    assert_eq!(verb(&a), Verb::MaintEnter);
+    assert!(r.texts.last().unwrap().contains("維護模式"), "the note says what is happening");
+    assert_eq!(verb(&r.reply(Reply::Ok(m(vec![(1, V::Uint(86400))])))), Verb::Check);
+    let c = r.reply(w("check-ok"));
+    assert_eq!(buttons(&c), vec![Button::Start, Button::Cancel]);
+    assert_eq!(r.verbs, vec!["status", "info", "update/status", "update/check", "maint/enter", "update/check"]);
+}
+
+#[test]
+fn t8_a_second_26_is_shown_and_never_loops() {
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    r.reply(Reply::Ok(m(vec![])));
+    let a = r.reply(check_no(26));
+    assert!(text(&a).contains("沒有進入維護模式"), "{}", text(&a));
+    assert_eq!(buttons(&a), vec![Button::Pick, Button::Refresh]);
+    assert_eq!(r.verbs.iter().filter(|v| **v == "maint/enter").count(), 1);
+    // picking again is a new try
+    let (fs, _, _) = files();
+    assert_eq!(verb(&r.pick(&fs)), Verb::Check);
+    assert_eq!(verb(&r.reply(check_no(26))), Verb::MaintEnter);
+}
+
+#[test]
+fn t8_a_refused_maint_enter_says_why() {
+    for (reason, word) in [(27u64, "供電"), (28, "靜默"), (26, "沒有進入維護模式")] {
+        let mut r = Run::new(true);
+        to_check_26(&mut r);
+        let a = r.reply(refused(reason));
+        assert!(text(&a).contains(word), "{reason}: {}", text(&a));
+        assert_eq!(buttons(&a), vec![Button::Pick, Button::Refresh]);
+        assert!(r.texts.last().unwrap().contains(&format!("原因 {reason}")));
+    }
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    assert_eq!(buttons(&r.reply(Reply::NoLink)), vec![Button::Refresh]);
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    assert_eq!(buttons(&r.reply(Reply::Lost)), vec![Button::Pick, Button::Refresh]);
+}
+
+#[test]
+fn t8_a_cancel_closes_the_maintenance_mode_this_flow_opened() {
+    // before anything was sent: maint/exit, then the idle screen
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    r.reply(Reply::Ok(m(vec![])));
+    r.reply(w("check-ok"));
+    assert_eq!(verb(&r.press(Button::Cancel)), Verb::MaintExit);
+    let a = r.reply(Reply::Ok(m(vec![])));
+    assert!(text(&a).contains("已取消，沒有送出任何東西"));
+    assert_eq!(buttons(&a), vec![Button::Pick, Button::Refresh]);
+    // a node that does not answer maint/exit changes nothing on the screen (a reboot or 24 h end it anyway)
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    r.reply(Reply::Ok(m(vec![])));
+    r.reply(w("check-ok"));
+    r.press(Button::Cancel);
+    assert!(text(&r.reply(Reply::Lost)).contains("已取消"));
+    // with the upload window open: bulk/close first, then maint/exit, then done
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    r.reply(Reply::Ok(m(vec![])));
+    r.reply(w("check-ok"));
+    r.press(Button::Start);
+    r.reply(w("bulk-open-ok"));
+    assert_eq!(verb(&r.press(Button::Cancel)), Verb::BulkClose);
+    assert_eq!(verb(&r.reply(Reply::Ok(m(vec![])))), Verb::MaintExit);
+    assert!(matches!(r.reply(Reply::Ok(m(vec![]))), Action::Done(_)));
+}
+
+#[test]
+fn t8_no_maintenance_request_when_the_node_did_not_ask_for_it() {
+    // an older node (or one already in maintenance mode): the path is the one of T4, and a cancel sends no maint/exit
+    let mut r = Run::new(true);
+    r.to_confirm();
+    let a = r.press(Button::Cancel);
+    assert!(text(&a).contains("已取消，沒有送出任何東西"));
+    assert!(!r.verbs.iter().any(|v| v.starts_with("maint/")), "{:?}", r.verbs);
+}
+
+#[test]
+fn t8_a_reboot_in_the_middle_ends_maintenance_mode_and_the_flow_opens_it_again() {
+    // seen on the bench chip node (2026-12-05): the first Wi-Fi setup reboots the node, maintenance mode ends with the
+    // reboot, and 「設好了，繼續」 met "26" on bulk/open — the update must go on, not stop at "not in maintenance mode"
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    r.reply(Reply::Ok(m(vec![])));
+    r.reply(w("check-ok"));
+    assert_eq!(verb(&r.press(Button::Start)), Verb::BulkOpen);
+    assert_eq!(verb(&r.reply(refused(26))), Verb::MaintEnter);
+    assert_eq!(verb(&r.reply(Reply::Ok(m(vec![])))), Verb::BulkOpen);
+    assert!(matches!(r.reply(w("bulk-open-ok")), Action::Upload { .. }));
+    assert_eq!(r.verbs.iter().filter(|v| **v == "maint/enter").count(), 2);
+}
+
+#[test]
+fn t8_at_most_three_maintenance_requests_for_one_pick() {
+    // a node that accepts maint/enter, answers the next request, and then says "26" again and again
+    let mut r = Run::new(true);
+    to_check_26(&mut r);
+    r.reply(Reply::Ok(m(vec![])));
+    r.reply(w("check-ok"));
+    r.press(Button::Start);
+    for n in 2..=3 {
+        assert_eq!(verb(&r.reply(refused(26))), Verb::MaintEnter, "request {n}");
+        assert_eq!(verb(&r.reply(Reply::Ok(m(vec![])))), Verb::BulkOpen);
+        // the window opens, the upload is cut, and the next bulk/open is refused again
+        r.reply(w("bulk-open-ok"));
+        let a = r.put(Put::Other);
+        let a = r.after(&a);
+        assert_eq!(verb(&a), Verb::UpdStatus);
+        let a = r.reply(w("status-idle"));
+        let a = if matches!(a, Action::Wait { .. }) { r.after(&a) } else { a };
+        assert_eq!(verb(&a), Verb::BulkOpen, "after the cut upload {n}");
+    }
+    let a = r.reply(refused(26));
+    assert!(text(&a).contains("沒有進入維護模式"), "the fourth 26 is shown: {}", text(&a));
+    assert_eq!(r.verbs.iter().filter(|v| **v == "maint/enter").count(), 3);
+    // picking the files again is a new update: the count starts again
+    let (fs, _, _) = files();
+    assert_eq!(verb(&r.pick(&fs)), Verb::Check);
+    assert_eq!(verb(&r.reply(check_no(26))), Verb::MaintEnter, "a new pick may open maintenance mode again");
+}
+
+#[test]
+fn t8_26_on_a_later_step_opens_it_again_once() {
+    // maintenance mode ended between the check and the upload (24 h, a reboot): bulk/open says 26
+    let mut r = Run::new(true);
+    r.to_confirm();
+    assert_eq!(verb(&r.press(Button::Start)), Verb::BulkOpen);
+    assert_eq!(verb(&r.reply(refused(26))), Verb::MaintEnter);
+    assert_eq!(verb(&r.reply(Reply::Ok(m(vec![])))), Verb::BulkOpen);
+    let a = r.reply(refused(26));
+    assert!(text(&a).contains("沒有進入維護模式"), "the second 26 is shown: {}", text(&a));
+}

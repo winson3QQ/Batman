@@ -44,7 +44,7 @@
 | T33 | §3.4 `decryptSecrets` | `netRoot`、`openSecrets` 分得出「晶片暫時失敗」與「資料錯誤」 | `TestSecretsTransient`、`TestPsksReplayKeyTransient` | Go | ✅ 已寫、通過（切片 2） |
 | T34 | §3.4 試用中 | 開始服務後晶片失敗、重試也失敗 → 刪 `provd-stable`、這次開機不再寫 | `TestStableDroppedOnChipFault`；「立刻重試一次」在 `TestCheckMacClassification` | Go | ✅ 已寫、通過（切片 2） |
 | T35 | §3.4 R101 | 已提交的槽、開機後晶片死掉 → 不碰晶片的請求照常、碰晶片的回暫時失敗、判定不變 | `TestServeWithDeadChip` | Go | ✅ 已寫、通過（切片 2） |
-| T36 | §3.7 第 3 列 | 真節點上 `se-fail` 讓 S89 讀不到 → 不服務；恢復後重啟 helper → 服務 | DV `chip-s89-fail` | DV | 待寫（要第 2 顆晶片） |
+| T36 | §3.7 第 3 列 | 真節點上 `se-fail` 讓 S89 讀不到 → 不服務；恢復後重啟 helper → 服務 | DV `chip-s89-fail` | DV | 真機 ✅（2026-12-05，第 2 顆晶片、白箱映像 `2.0.2-wsl.4…wbox-test`，手動跑一次；紀錄在 `255-proto-v2-trace.md` F 段第二輪）。DV 單元 `chip-s89-fail` 還沒寫 |
 | T37 | 負向 1 | uid 471 開 `/dev/i2c-1` → EACCES；承租容器裡沒有這個裝置 | DV `chip-i2c-perms` | DV | 主機那一半 2026-12-04 在 47ee 手動驗過（見「進度」）；DV 單元與容器那一半待寫 |
 | T38 | 負向 6 | 假晶片回原本的公鑰但簽不出來 → `id/prove` 失敗 | 協定 PR 3 | Go | 不在這一批（PR 3） |
 | T39 | A6 | `batpower` 不對 0x60 發任何傳輸 | 真機 E0b：`i2c` 追蹤 10 分鐘 | 真機 | 追蹤做不了（bench 核心沒有 i2c 的 trace 事件）；改用原始碼與行程狀態當證據（見「進度」） |
@@ -62,7 +62,7 @@
 | T56 | §3.6；負向 8 (a) | `2.0.2` 節點上 App 推 `1.5.14-wsl.42` → helper 拒絕，另一槽沒有被寫。對照：main（下限 1.5.0）不拒絕 | Go（`node/update` 既有測試加案例）+ 真機一次 | Go + 真機 | 不在成果二：下限不升（使用者 2026-12-04），連同真機驗證移到 v3.0 的 #256 |
 | T57 | §3.6；負向 8 (b) | 另一槽是 `1.5.14-wsl.42` 時 `batman-slot rollback` → 拒絕 | sh（SL-7 既有測試加案例）+ 真機一次 | sh + 真機 | 不在成果二：下限不升（使用者 2026-12-04），連同真機驗證移到 v3.0 的 #256 |
 | T58 | A15 | `2.0.2` 的試用映像故意失敗 → 期限到退回 `1.5.14` 的舊槽，節點回得來 | 真機，**在升下限的 commit 合併之前做** | 真機 | 不在成果二：下限不升（使用者 2026-12-04），連同真機驗證移到 v3.0 的 #256 |
-| T59 | §3.6 表第 1、2 列 | 晶片映像裝到檔案節點（已認領、未認領各一）→ 不提交、退回 | 真機（02） | 真機 | 部分（真機 2026-12-05，02、已認領的成員：不提交，開機 102 秒自己回到檔案映像，身分不變；紀錄在 `255-proto-v2-trace.md` F 段。未認領那一半沒做——沒有未認領的檔案節點） |
+| T59 | §3.6 表第 1、2 列 | 晶片映像裝到檔案節點（已認領、未認領各一）→ 不提交、退回 | 真機（02） | 真機 | 真機 ✅（2026-12-05：已認領的 02 與未認領的 47ee 各一次，都不提交、自己退回；紀錄在 `255-proto-v2-trace.md` F 段） |
 | T61 | 晶片設定 §5.2 每一列 | S0→S4 一次一步；每個中斷點重跑同一個指令就接下去；結果是 helper 的後端認得的晶片 | `seburn`：`TestBurnS0ToS4`、`TestInterruptions` | Go | ✅（切片 3） |
 | T62 | 晶片設定 §5.2「非本設定的晶片」 | 變體影像、鎖了別的槽 → `foreign`，任何步驟與憑證都拒絕；晶片沒回應是錯誤、不是狀態 | `TestForeignChipsRefused`；真機：第 1 顆晶片 `se-burn status` → `foreign` | Go + 真機 | ✅（切片 3；真機唯讀 2026-12-04） |
 | T63 | 晶片設定 §5.2（鎖定是不可逆的） | 晶片回「成功」但其實沒鎖：以讀回的鎖定位元組為準，步驟回報失敗 | `TestLockThatDoesNotLock` | Go | ✅（切片 3） |
@@ -72,7 +72,7 @@
 | T67 | 晶片設定 §5.4（`se-sign sign` 的拒絕） | 秘密還沒被晶片確認不簽；身分金鑰已屬於另一筆紀錄不簽；被改過的資料包不簽；沒有紀錄的已鎖晶片不碰 | `TestBurnFlowSignNeedsConfirmedSecret`、`TestBurnFlowRefusals` | Go | ✅（切片 3） |
 | T68 | 晶片設定 §5.4（保管） | 紀錄與開發根的目錄必須是 0700、檔案 0600；開發根不被取代；密碼錯就不簽 | `TestStoreModes`、`TestBurnFlow`、`TestBurnFlowRefusals` | Go | ✅（切片 3） |
 | T69 | §3.6 build tag | `BATMAN_PROV_SE=1` → `-tags prov_se`（與 `prov_test` 併用時是 `prov_test,prov_se`）；晶片映像的 helper 帶晶片驅動、其他映像不帶 | Makefile 片段的四種組合（PR 內）；firmware `build-board.sh --se` 的 rootfs 檢查；`cmd/deps_test.go` | 建置 | 見「進度」 |
-| T60 | §3.6 表第 3 列 | 檔案映像裝到晶片節點 → helper 不服務、不產生軟體身分、退回 | Go（`ensureIdentity` 既有路徑的斷言）+ 真機 | Go + 真機 | 待寫 |
+| T60 | §3.6 表第 3 列 | 檔案映像裝到晶片節點 → helper 不服務、不產生軟體身分、退回 | Go（`ensureIdentity` 既有路徑的斷言）+ 真機 | Go + 真機 | Go ✅；真機 ✅（2026-12-05，第三台：helper 不服務、沒有軟體身分、601 秒退回；紀錄在 `255-proto-v2-trace.md` F 段第二輪） |
 
 ## 不在這份表
 
