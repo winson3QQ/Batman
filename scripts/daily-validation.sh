@@ -164,6 +164,8 @@ fi
 . "$REPO/scripts/dv/slot-floor-255.sh"
 # shellcheck source=dv/key-guard-13.sh
 . "$REPO/scripts/dv/key-guard-13.sh"
+# shellcheck source=dv/owner-reset-255.sh
+. "$REPO/scripts/dv/owner-reset-255.sh"
 # shellcheck source=dv/prov-dv-254.sh
 . "$REPO/scripts/dv/prov-dv-254.sh"
 # shellcheck source=dv/s5-254.sh
@@ -382,6 +384,18 @@ suite web-reach-439 "from this host and from each other node: tcp 22 answers, 80
 suite slot-floor-255 "the image carries its version floor; the helper compares; boot-tidy on the committed slot changes nothing it should not; tryboot-other refuses a node that is not f5 too-new / broken; halow-status SLOTS line, on:$FLEET (#255 SL-7)" "chk_slot_floor_255 $FLEET"
 suite key-guard-13 "the public placeholder key is never on the air: not in a running hostapd / wpa_supplicant config, not in the wireless config of a node whose radio is up; a node that is not valid has no radio up, on:$FLEET (#13, I-12)" "chk_key_guard_13 $FLEET"
 suite sl-login-255 "root with an empty password is refused by openmanetd (8087 / 8080), LuCI, rpcd and ssh, or the surface is closed, on:$FLEET (#255 A5, #439)" "chk_sl_login_255 $FLEET"
+# 2i. #255 item 7, the minimal owner factory reset (docs/design/255-owner-reset.md §19; scripts/dv/owner-reset-255.sh).
+#     Tier A on every fleet node: a reset signed by a key made for the run is refused and the node is unchanged.
+#     An image without the feature fails with ONE line "FAIL pre-owner-reset image: ...". Tier B (the accepted path:
+#     the node loses its owner and is claimed again) needs the bench base state and is not written yet: under
+#     --destructive it FAILs with that reason, never skips (the device tests N1-N11 of the trace table cover it by hand).
+suite harness-owner-reset-255 "reset-refuse-255's judge offline: refused on a claimed / an unclaimed node passes; accepted, a reboot, a changed verdict / record, no answer, a tool without the op each FAIL (#255 item 7)" "self_test dv/test-owner-reset-255.sh"
+suite reset-refuse-255 "a reset signed by a key that is not the owner's is refused by the helper and the node is unchanged 20 s later (boot, verdict, record, no commit line), on:$FLEET (#255 item 7, trace N7)" "chk_reset_refuse_255 $FLEET"
+if [ "$FEATURE_MODE" != --destructive ]; then
+  suite reset-owner-255 "#255 owner reset tier B — needs FEATURE_MODE=--destructive" ""
+else
+  suite reset-owner-255 "the owner's reset on $DNODE0: the node forgets its owner, finishes at the next boot and can be claimed again (#255 item 7, trace N1)" "echo 'FAIL reset-owner-255 is not written yet (#255 checklist: it needs the bench base state)'; false" D
+fi
 SL_B="sl-boot-nowrite-255 sl-drift-255"
 if [ "$FEATURE_MODE" != --destructive ]; then
   for s in $SL_B; do suite "$s" "#255 state layout tier B — needs FEATURE_MODE=--destructive" ""; done
