@@ -90,6 +90,10 @@ pub const T_REPICK: &str = "請重新選 manifest 檔，就能套用已寫好的
 pub const T_AP_OFF: &str = "節點給手機連的 Wi-Fi 還沒設定（或被關閉），要先設定才能傳更新檔";
 pub const T_IDLE: &str = "選手機裡的兩個檔（manifest 和更新檔）開始更新";
 pub const T_CANCELLED: &str = "已取消，目前版本不變";
+/// #255: the node takes an update only in maintenance mode; the owner's update request opens it (signed), a reboot or
+/// 24 h without an update request ends it
+pub const T_MAINT: &str = "正在讓節點進入維護模式（只有維護模式才接受更新；重開機後自動結束）…";
+pub const T_MAINT_EXIT: &str = "正在結束節點的維護模式…";
 pub const T_BAD_WINDOW: &str = "節點的回應不完整，已停止 — 請再試一次";
 pub const T_STATUS_UNREAD: &str = "讀不到節點的狀態 — 請重新整理";
 pub const E_BUSY_TEXT: &str = "節點正在處理另一個更新（可能是另一支擁有者手機）— 請稍後再試";
@@ -132,6 +136,10 @@ pub fn reason_text(r: u64, c: Ctx) -> String {
         23 if c.manifest => "新版已寫入但沒有啟用（節點重開過），請重新更新",
         23 => "請重新選 manifest 檔；若節點重開過，要整個重新更新",
         24 => "這台節點的軟體不能經 App 更新，請用電腦（ssh）更新或重燒卡",
+        // #255 (255-sl3-write-side §10): 26 is met only when maint/enter did not help (the flow enters by itself)
+        26 => "節點沒有進入維護模式，不能更新 — 請按「重新整理」後再試；仍然如此請找維修人員",
+        27 => "節點的供電不夠穩定，現在不能更新 — 請換上穩定的電源後再試",
+        28 => "節點正在靜默（無線電關閉），不能更新 — 請先結束靜默",
         _ => OTHER_TEXT,
     }
     .into()
@@ -389,6 +397,9 @@ pub enum Verb {
     BulkClose,
     Prepare,
     Apply,
+    /// #255 (255-sl3-write-side §10): maintenance mode on / off, owner-ops with an empty body
+    MaintEnter,
+    MaintExit,
 }
 
 impl Verb {
@@ -402,11 +413,13 @@ impl Verb {
             Verb::BulkClose => "bulk/close",
             Verb::Prepare => "update/prepare",
             Verb::Apply => "update/apply",
+            Verb::MaintEnter => "maint/enter",
+            Verb::MaintExit => "maint/exit",
         }
     }
-    /// F2: these four are owner-ops (op/nonce first, key 31)
+    /// F2: these are owner-ops (op/nonce first, key 31)
     pub fn owner_op(self) -> bool {
-        matches!(self, Verb::BulkOpen | Verb::BulkClose | Verb::Prepare | Verb::Apply)
+        matches!(self, Verb::BulkOpen | Verb::BulkClose | Verb::Prepare | Verb::Apply | Verb::MaintEnter | Verb::MaintExit)
     }
 }
 
@@ -576,6 +589,13 @@ pub struct Flow {
     /// the upload phase (D5: the Specifier network is kept until it ends)
     uploading: bool,
     keepalive: bool,
+    /// #255 maintenance mode: maint/enter was sent for the files picked now (once: a second "26" is shown, never a
+    /// loop); this flow opened it and has not seen it end (a cancel closes it again); the verb to send again once it
+    /// is open; what to show after maint/exit (the text, and whether the flow is over)
+    maint_tried: bool,
+    maint_on: bool,
+    maint_then: Option<Verb>,
+    maint_after: Option<(String, bool)>,
 }
 
 impl Flow {
@@ -609,6 +629,10 @@ impl Flow {
             link_since: None,
             uploading: false,
             keepalive: false,
+            maint_tried: false,
+            maint_on: false,
+            maint_then: None,
+            maint_after: None,
         }
     }
 
@@ -651,7 +675,7 @@ impl Flow {
             Verb::Check => m(vec![(1, self.mf.as_ref().map(|x| x.value.clone()).unwrap_or(Value::Null))]),
             Verb::BulkOpen => m(vec![(1, Value::Uint(0)), (2, sha())]),
             Verb::Prepare | Verb::Apply => m(vec![(1, sha())]),
-            Verb::Info | Verb::UpdStatus | Verb::BulkClose => m(vec![]),
+            Verb::Info | Verb::UpdStatus | Verb::BulkClose | Verb::MaintEnter | Verb::MaintExit => m(vec![]),
         }
     }
 
@@ -715,6 +739,7 @@ impl Flow {
             Ok((p, m)) => {
                 self.payload = p;
                 self.mf = Some(m);
+                self.maint_tried = false;
                 self.written_sha = None;
                 self.put_fails = 0;
                 self.bad = 0;
@@ -777,7 +802,7 @@ impl Flow {
             Button::Cancel if asking_tak => self.written_screen(),
             // U5 cancel: the window is open on the node — close it
             Button::Cancel if self.window_open => self.close(true, T_CANCELLED),
-            Button::Cancel => self.idle("已取消，沒有送出任何東西"),
+            Button::Cancel => self.leave_maint(format!("已取消，沒有送出任何東西\n{T_IDLE}"), false),
             Button::Pick | Button::SetAp | Button::WifiPanel | Button::Start | Button::Retry | Button::ApDone => return None,
         })
     }
@@ -871,7 +896,62 @@ impl Flow {
             (Verb::BulkClose, _) => self.on_close(r),
             (Verb::Prepare, _) => self.on_prepare(r),
             (Verb::Apply, _) => self.on_apply(r, now),
+            (Verb::MaintEnter, _) => self.on_maint(r),
+            (Verb::MaintExit, _) => self.on_maint_exit(),
         })
+    }
+
+    /// #255 §10: the node refused with reason 26 (not in maintenance mode). The owner asked for this update, so the
+    /// flow opens maintenance mode itself (an owner-op) and then sends `then` again — once per pick.
+    fn enter_maint(&mut self, then: Verb) -> Action {
+        self.maint_tried = true;
+        self.maint_then = Some(then);
+        self.send(Verb::MaintEnter, None, T_MAINT)
+    }
+
+    fn refused_26(&self, detail: &Value) -> bool {
+        !self.maint_tried && detail.get(2).and_then(Value::as_uint) == Some(26)
+    }
+
+    fn on_maint(&mut self, r: Reply) -> Action {
+        let then = self.maint_then.take();
+        match r {
+            Reply::Ok(_) => {
+                self.maint_on = true;
+                match then {
+                    Some(Verb::BulkOpen) => self.open(),
+                    Some(Verb::Prepare) => self.send(Verb::Prepare, None, T_WRITING),
+                    Some(Verb::Apply) => self.send(Verb::Apply, None, T_REBOOTING),
+                    _ => self.check(),
+                }
+            }
+            Reply::Err { code, detail } => {
+                let c = self.ctx(false);
+                self.text_with_pick(error_text(code, &detail, c), tech(code, &detail))
+            }
+            Reply::Lost => self.text_with_pick(T_NO_STATUS.into(), "maint/enter：沒有回答".into()),
+            Reply::NoLink => self.screen(T_NOT_BACK.into(), String::new(), vec![Button::Refresh]),
+        }
+    }
+
+    /// maintenance mode this flow opened is closed again when the owner gives the update up (§10 「用完關」); what
+    /// the node answers does not change what is shown: a reboot or 24 h end it anyway.
+    fn leave_maint(&mut self, text: String, over: bool) -> Action {
+        if !self.maint_on {
+            return if over { self.done(text) } else { self.screen(text, String::new(), vec![Button::Pick, Button::Refresh]) };
+        }
+        self.maint_on = false;
+        self.maint_after = Some((text, over));
+        self.send(Verb::MaintExit, None, T_MAINT_EXIT)
+    }
+
+    fn on_maint_exit(&mut self) -> Action {
+        let (text, over) = self.maint_after.take().unwrap_or((T_CANCELLED.into(), true));
+        if over {
+            self.done(text)
+        } else {
+            self.screen(text, String::new(), vec![Button::Pick, Button::Refresh])
+        }
     }
 
     fn on_status(&mut self, r: Reply) -> Action {
@@ -1103,6 +1183,9 @@ impl Flow {
                     return self.screen(format!("可以從 {from} 更新到 {v}\n{T_CONFIRM}"), String::new(), vec![Button::Start, Button::Cancel]);
                 }
                 let reason = b.get(2).and_then(Value::as_uint);
+                if reason == Some(26) && !self.maint_tried {
+                    return self.enter_maint(Verb::Check);
+                }
                 let c = self.ctx(false);
                 let t = reason.map(|x| reason_text(x, c)).unwrap_or_else(|| OTHER_TEXT.into());
                 self.text_with_pick(t, reason.map(|x| format!("原因 {x}")).unwrap_or_default())
@@ -1146,6 +1229,7 @@ impl Flow {
                 }
                 // the pending is gone (expired / another boot): back to U2
                 Some(15) => self.check(),
+                Some(26) if !self.maint_tried => self.enter_maint(Verb::BulkOpen),
                 _ => {
                     let c = self.ctx(false);
                     let t = error_text(E_REJECTED, &detail, c);
@@ -1164,7 +1248,7 @@ impl Flow {
     fn on_close(&mut self, r: Reply) -> Action {
         let (cancel, after) = self.close.take().unwrap_or((true, T_CANCELLED));
         if cancel {
-            return self.done(T_CANCELLED.into());
+            return self.leave_maint(T_CANCELLED.into(), true);
         }
         if !after.is_empty() {
             return self.text_with_pick(after.into(), String::new());
@@ -1190,6 +1274,7 @@ impl Flow {
                 self.writing(p)
             }
             Reply::Err { code: E_REJECTED, ref detail } if detail.get(2).and_then(Value::as_uint) == Some(15) => self.fail(Fail::Prepare15),
+            Reply::Err { code: E_REJECTED, ref detail } if self.refused_26(detail) => self.enter_maint(Verb::Prepare),
             Reply::Err { code: E_BUSY, .. } | Reply::Lost => self.fail(Fail::Prepare),
             Reply::Err { code: E_STORAGE, .. } => self.give_up(E_STORAGE_TEXT, "代碼 10".into()),
             Reply::Err { code, detail } => {
@@ -1203,6 +1288,7 @@ impl Flow {
     fn on_apply(&mut self, r: Reply, now: u64) -> Action {
         match r {
             Reply::Ok(_) => {
+                self.maint_on = false; // the node reboots: maintenance mode ends with it (§10)
                 self.since = now;
                 self.link_since = None;
                 self.trial_since = None;
@@ -1220,6 +1306,7 @@ impl Flow {
                     self.screen(T_NOT_MINE.into(), "原因 15".into(), vec![Button::Refresh])
                 }
             }
+            Reply::Err { code: E_REJECTED, ref detail } if self.refused_26(detail) => self.enter_maint(Verb::Apply),
             Reply::Err { code: E_BUSY, .. } | Reply::Lost | Reply::NoLink => {
                 self.since = now;
                 self.fail(Fail::Apply)
