@@ -54,6 +54,7 @@ Most whole-machine bugs so far came from components that are each correct in iso
 | #274 | Three parties owned container start/stop: docker's restart policy, procd, and the guardian. An OTA fell in the gap between them. |
 | #280 | Many scripts trusted `/tmp` as if only root could write there. |
 | #265 | A canary latched its first success, assuming that a pass once means a pass for the rest of the boot. |
+| #255 (bench, 2026-12-05) | The node side changed what it answers (an update is accepted only in maintenance mode), and every node-side row had its test. The App, which reads those answers, was on no row: it could not update any such node, and after a phone Wi-Fi change its message showed an empty new name. The App's update flow, fixed the same day, then ran into the node's rate limit on the request it sends twice (`docs/design/255-proto-v2-trace.md` § F, findings 1, 5, 6). |
 
 Unit-level tests cannot catch this class of bug. Only a design that writes the contracts down can.
 
@@ -64,11 +65,12 @@ Two lessons came from #274:
 ## The design must state
 
 1. **Ownership.** For every resource the change touches (container, state file, flag, partition, lock, timer or deadline), name the single owner that may change it, and the components that only read it. Two writers on one resource is a finding.
-2. **Contracts.** For every interface (file, flag, exit code, socket, uci key, log line another tool parses), state:
+2. **Contracts.** For every interface (file, flag, exit code, socket, uci key, protocol request or answer, log line another tool parses), state:
    - who writes it and who reads it;
    - when it is valid, and its format;
    - what happens when it is missing, stale or malformed (fail-open or fail-closed, and why);
-   - who can write the path (trust boundary).
+   - who can write the path (trust boundary);
+   - **every reader on the other side of a component boundary, by name, with the test that drives that reader with this format** (the App for a node's answer or status key, the node for an App request, a harness or another tool for a log line or a file). A reader with no such test is a gap: it is written as "missing" in the design's traceability table (`docs/design/<issue>-…-trace.md`: one row per contract, mapped to the test that proves it), not left out, and the row names the test that will close it and the PR that adds it. A "missing" row without those is a MAJOR. A change to the format or meaning of an existing interface lists every existing reader and what each one does with the new form.
 3. **Lifecycle matrix.** One row per path the change can meet. For each row, give the behaviour today, the behaviour after the change, and the test that proves it. The rows are:
    - first boot / firstload;
    - boot;
@@ -85,6 +87,8 @@ Two lessons came from #274:
 
    Mark any row that does not apply with the reason.
 4. **Assumptions about other code.** List every behaviour of another component the change relies on, upstream ones included (procd, docker, busybox, OpenWrt sysupgrade). Each needs evidence: `file:line` in the source, or output captured on a node. "Should be" is not evidence. Unverified assumptions are checked with a read-only probe on a node before the design is approved.
+
+   **Test doubles.** A fake of another component used in the tests (a fake node for the App, a stub helper, a stub tool) enforces that component's limits: anything by which the real component refuses or delays a well-formed request (rate limits, quotas, the number of connections it opens or admits). The scope is the requests the change sends and the paths it exercises. Each value in the fake cites where it was taken from: the constant's `file:line` in the component, or the node capture. A limit the fake leaves out is listed here as an assumption, with the real-device test that covers it (that test runs with the implementation; the probe rule above does not apply to it).
 
 5. **Security.** This is part of the design review, not a step after the code is written. State:
    - **Assets and actors.** Assets: control of the node (commit/revert, slot, reboot, halt), radio and mesh, keys and certs (the 608B slots and its config lock, the CM4 OTP, the LUKS key, the image-signing key), tenant data, availability. Go through each actor:
@@ -111,6 +115,7 @@ The weight of the review depends on how much shared state the change touches, no
 - Reviews the **whole** design, not only the newest revision. The first task is to find rows missing from the lifecycle matrix and resources missing from the ownership list.
 - Starts from what happens in the field, not from the list of points the author asks about.
 - Checks each claimed assumption against the source, or against read-only output from a node.
+- For every interface the change adds or alters, asks who reads it on the other side and where that reader's test is; and for every test double, which limits of the real component it does not enforce. A reader without a test and without a "missing" row that names its test and PR, or a dropped limit without a real-device test, is a MAJOR.
 - Attacks the design as each actor in item 5, especially a local non-root process and a compromised tenant.
 - Checks that every claim has a test with a negative control, meaning a test that would fail without the change.
 - Outputs numbered findings (BLOCKER / MAJOR / MINOR), each with a concrete failure scenario, evidence and a fix, and then a verdict: APPROVE / APPROVE-WITH-CHANGES / REJECT.
