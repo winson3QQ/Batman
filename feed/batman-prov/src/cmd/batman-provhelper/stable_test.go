@@ -200,3 +200,23 @@ func TestStableDroppedOnChipFault(t *testing.T) {
 		t.Fatal("provd-stable written after an earlier chip fault")
 	}
 }
+
+// a helper that serves nothing still makes the socket dir provd's jail needs (root only: the dir is root:provd 0750)
+func TestIdleSockDir(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root (the socket dir is chowned to root:provd)")
+	}
+	dir := filepath.Join(t.TempDir(), "batman-prov")
+	idleSockDir(dir, provdGID)
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o750 {
+		t.Fatalf("socket dir: %v %v, want a 0750 directory", fi, err)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Fatalf("an idle helper left %d entries in the socket dir, want none (no socket: nothing is served)", len(ents))
+	}
+	idleSockDir(dir, provdGID) // a helper started again finds the dir: kept, not an error
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal(err)
+	}
+}

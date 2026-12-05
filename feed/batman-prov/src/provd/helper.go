@@ -72,7 +72,13 @@ type HelperConn struct {
 	epoch    uint64 // +1 per new connection (the helper's nonces / claim state are per connection lifetime)
 	backoff  time.Duration
 	nextDial time.Time
+	capLog   time.Time // the last "connect failed" line written at the backoff cap
 }
+
+// capLogEvery: once the backoff has reached its cap, "connect failed" is logged this often. A helper that stays up
+// without serving (no usable identity) leaves provd dialling for as long as the node is on; a line per attempt on
+// three connections would wash the log.
+const capLogEvery = 10 * time.Minute
 
 func (h *HelperConn) dial() error {
 	if time.Now().Before(h.nextDial) {
@@ -86,13 +92,25 @@ func (h *HelperConn) dial() error {
 	}
 	c, err := d(h.Path)
 	if err != nil {
+		prev := h.backoff
 		if h.backoff == 0 {
 			h.backoff = time.Second
 		} else if h.backoff *= 2; h.backoff > h.MaxBackoff && h.MaxBackoff > 0 {
 			h.backoff = h.MaxBackoff
 		}
-		h.nextDial = time.Now().Add(h.backoff)
-		h.logf("helper %s: connect failed (%v); backoff %s", h.Name, err, h.backoff)
+		now := time.Now()
+		h.nextDial = now.Add(h.backoff)
+		// every line while the backoff still grows (1, 2, 4 … cap: prov-p2-254.sh helper-down reads them); at the
+		// cap one line per capLogEvery
+		if again := prev == h.backoff; !again || now.Sub(h.capLog) >= capLogEvery {
+			if again {
+				h.capLog = now
+				h.logf("helper %s: connect failed (%v); backoff %s (still; logged every %s)", h.Name, err, h.backoff, capLogEvery)
+			} else {
+				h.capLog = now
+				h.logf("helper %s: connect failed (%v); backoff %s", h.Name, err, h.backoff)
+			}
+		}
 		return ErrGone
 	}
 	h.c, h.backoff, h.nextDial = c, 0, time.Time{}

@@ -278,6 +278,17 @@ func main() {
 	daemon(p)
 }
 
+// idleSockDir: a helper that serves nothing still makes the (empty) socket dir. provd's jail mounts the dir only when
+// it exists at provd's start; without it provd exits to be started again with a new jail, every ten seconds for as
+// long as the helper serves nothing (bench, 2026-12-05: a file image on a chip node, a chip that fails at boot). With
+// the dir and no socket in it provd stays up and waits for the helper, as it does while the helper is stopped
+// (prov-p2-254.sh helper-down); a helper started again later listens in the same dir. A failure is only logged.
+func idleSockDir(dir string, gid int) {
+	if err := sock.PrepareDir(dir, gid); err != nil {
+		logf("socket dir: %v", err)
+	}
+}
+
 // stayUp keeps the helper alive without serving anything. It must not be `select {}`: once the S89 goroutine has
 // finished there is no other goroutine left, the Go runtime calls an empty select a deadlock and kills the process,
 // and procd starts it again every five seconds (seen on bench node 47ee, 2026-12-04: 44 starts in 239 s).
@@ -301,6 +312,7 @@ func daemon(p provstore.Paths) {
 	gate.done()
 	if err != nil {
 		logf("no usable identity (%v): serving nothing", err)
+		idleSockDir(sockDir, provdGID)
 		stayUp() // stay up for procd; health still matters
 	}
 	stop := make(chan struct{})
