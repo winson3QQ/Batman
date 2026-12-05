@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1340 900" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="13">
+  <defs>
+    <marker id="k" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#222"/></marker>
+    <marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#1565c0"/></marker>
+  </defs>
+  <rect width="1340" height="900" fill="#ffffff"/>
+  <text x="20" y="28" font-size="18" font-weight="bold" fill="#222">擁有者恢復出廠（最小）— 機制狀態圖 v3（2026-12-05，凍結）</text>
+  <text x="20" y="50" fill="#444">每個狀態只用三個值描述：HEAD ｜ reset-progress 在不在 ｜ 這次開機的判定。黑 = main 上已有；藍 = 這次要做的。</text>
+  <text x="20" y="68" fill="#444">其他元件的狀況（helper 活著沒有、p6 掛上沒有、有沒有 crit、是不是試用槽）只當箭頭上的條件。</text>
+
+  <!-- existing states -->
+  <g stroke="#222" fill="#fff" stroke-width="1.5">
+    <ellipse cx="110" cy="150" rx="86" ry="38"/>
+    <ellipse cx="110" cy="470" rx="92" ry="42"/>
+    <ellipse cx="430" cy="150" rx="120" ry="42"/>
+    <ellipse cx="610" cy="620" rx="130" ry="42"/>
+    <ellipse cx="300" cy="800" rx="120" ry="42"/>
+    <ellipse cx="760" cy="800" rx="130" ry="42"/>
+  </g>
+  <!-- new states -->
+  <g stroke="#1565c0" fill="#eef5ff" stroke-width="2">
+    <ellipse cx="780" cy="150" rx="120" ry="42"/>
+    <ellipse cx="1150" cy="150" rx="130" ry="42"/>
+    <ellipse cx="1150" cy="470" rx="140" ry="44"/>
+    <ellipse cx="1150" cy="770" rx="140" ry="44"/>
+  </g>
+  <g text-anchor="middle" fill="#222">
+    <text x="110" y="146" font-weight="bold">M0 沒電（起點）</text><text x="110" y="164" font-size="11">— ｜ — ｜ —</text>
+    <text x="110" y="466" font-weight="bold">MB 剛開機</text><text x="110" y="484" font-size="11">任何 ｜ 任何 ｜ 還沒有</text>
+    <text x="430" y="146" font-weight="bold">R0（F3 已認領）</text><text x="430" y="164" font-size="11">gen ｜ 無 ｜ valid</text>
+    <text x="610" y="616" font-weight="bold">R2′（出廠待確認）</text><text x="610" y="634" font-size="11">factory ｜ 無 ｜ factory-pending</text>
+    <text x="300" y="796" font-weight="bold">R3（F1 未認領）</text><text x="300" y="814" font-size="11">factory ｜ 無 ｜ f1</text>
+    <text x="760" y="796" font-weight="bold">F5（p6 壞掉）</text><text x="760" y="814" font-size="11">factory ｜ 無 ｜ f5 p6-broken</text>
+  </g>
+  <g text-anchor="middle" fill="#0d47a1">
+    <text x="780" y="146" font-weight="bold">R0′（F3）</text><text x="780" y="164" font-size="11">gen ｜ 有 ｜ valid</text>
+    <text x="1150" y="146" font-weight="bold">R1（F6：已提交、等重開）</text><text x="1150" y="164" font-size="11">factory ｜ 有 ｜ valid</text>
+    <text x="1150" y="466" font-weight="bold">R2（F6：收尾中）</text><text x="1150" y="484" font-size="11">factory ｜ 有 ｜ factory-pending</text>
+    <text x="1150" y="766" font-weight="bold">R2c（F6：收尾卡在 p6）</text><text x="1150" y="784" font-size="11">factory ｜ 有 ｜ f5 p6-broken</text>
+  </g>
+
+  <!-- existing arrows -->
+  <g stroke="#222" fill="none" stroke-width="1.4" marker-end="url(#k)">
+    <path d="M110,188 L110,426"/>
+    <path d="M170,438 C240,360 310,260 372,188"/>
+    <path d="M195,488 C320,530 420,570 492,600"/>
+    <path d="M530,654 C470,700 410,740 372,766"/>
+    <path d="M660,660 L728,760"/>
+    <path d="M700,592 C760,540 740,510 690,540 C670,555 655,570 648,580"/>
+    <path d="M200,776 C140,700 115,610 110,514" stroke-dasharray="6 4"/>
+  </g>
+  <g fill="#222" font-size="12">
+    <text x="118" y="300">[上電]</text>
+    <text x="126" y="226">[HEAD=gen 且驗得過]</text>
+    <text x="126" y="242">/ 判定 valid、套用 R</text>
+    <text x="210" y="562">[HEAD=factory、沒有 reset-progress]</text>
+    <text x="210" y="578">/ 上鎖</text>
+    <text x="318" y="712">[p6 掛上、沒有 crit]</text>
+    <text x="318" y="728">/ 第二段 → f1</text>
+    <text x="704" y="712">[p6 有 crit]</text>
+    <text x="704" y="728">/ 第二段 → f5</text>
+    <text x="560" y="528">[p6 還沒掛上] / 60 秒後再看</text>
+    <text x="14" y="640">[認領提交]</text>
+    <text x="14" y="656">/ 寫新世代、重開</text>
+    <text x="14" y="672">（虛線）</text>
+  </g>
+
+  <!-- new arrows -->
+  <g stroke="#1565c0" fill="none" stroke-width="2" marker-end="url(#b)">
+    <path d="M550,150 L658,150"/>
+    <path d="M900,150 L1018,150"/>
+    <path d="M1040,172 C800,270 420,390 196,452"/>
+    <path d="M1260,128 C1330,90 1330,40 1250,70 C1225,82 1212,96 1205,110"/>
+    <path d="M200,474 C500,476 800,472 1008,470"/>
+    <path d="M1030,494 C900,540 800,570 728,598"/>
+    <path d="M1272,448 C1335,410 1335,360 1262,386 C1238,398 1224,414 1216,430"/>
+    <path d="M1150,514 L1150,724"/>
+  </g>
+  <g fill="#0d47a1" font-size="12">
+    <text x="556" y="118">[reset 通過全部條件]</text>
+    <text x="556" y="134">/ 寫 reset-progress</text>
+    <text x="906" y="118">/ HEAD 改 factory</text>
+    <text x="906" y="134">（提交點）、排重開</text>
+    <text x="1160" y="34">[重開兩次都失敗]</text>
+    <text x="1160" y="50">/ 放棄；等人重開</text>
+    <text x="670" y="340">[5 秒後重開成功；或 helper 再啟動時</text>
+    <text x="670" y="356">看到 factory ｜ valid 這個組合]</text>
+    <text x="670" y="372">/ batman-slot reboot committed</text>
+    <text x="430" y="456">[HEAD=factory、reset-progress 在] / 上鎖</text>
+    <text x="810" y="604">[不是試用槽、p5 可寫、p6 掛上、沒有 crit]</text>
+    <text x="810" y="620">/ 刪 gen-*、清 p6 → 最後刪 reset-progress</text>
+    <text x="930" y="404">[試用槽／p5 寫不了／p6 沒掛上]</text>
+    <text x="930" y="420">/ 60 秒後再看</text>
+    <text x="1160" y="606">[p6 有 crit] / 刪 gen-*、</text>
+    <text x="1160" y="622">不刪 reset-progress、</text>
+    <text x="1160" y="638">第二段 → f5 p6-broken</text>
+  </g>
+
+  <rect x="820" y="820" width="510" height="76" fill="#fafafa" stroke="#999"/>
+  <g fill="#333" font-size="12">
+    <text x="830" y="836">每個狀態都有：[斷電] → M0；[任何重開] → MB（不另畫）。R1：以未認領廣播、不能認領。</text>
+    <text x="830" y="852">R2c 的出口只有重開：下一次開機 p6 正常就回到 R2 做完。R2 某一步失敗 → 留在 R2。</text>
+    <text x="830" y="868">R0′ 中斷：行為同 R0，下一次提交刪掉殘留。</text>
+    <text x="830" y="884">R2x（沒畫）= factory ｜ 有 ｜ f5 identity：既有的 F5，收尾不做。</text>
+  </g>
+</svg>
