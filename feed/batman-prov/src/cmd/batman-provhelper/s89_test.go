@@ -6,7 +6,6 @@ package main
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +26,6 @@ func deps(code, reason string, r *s89rec) s89Deps {
 		resetPending: func() bool { return false },
 		p6Mounted:    func() bool { return true },
 		crit:         func() bool { return false },
-		provState:    func() ([]byte, error) { return nil, fs.ErrNotExist },
 		setVerdict: func(v rstore.Verdict) error {
 			r.reconv = append(r.reconv, v.Code+":"+v.Reason)
 			return nil
@@ -44,16 +42,6 @@ func TestS89PendingToF1(t *testing.T) {
 		t.Fatal("must look again after re-converging")
 	}
 	if strings.Join(r.reconv, ",") != "f1:" || len(r.started) != 0 {
-		t.Fatalf("%+v", r)
-	}
-}
-
-func TestS89PendingToF5Untrusted(t *testing.T) {
-	r := &s89rec{}
-	d := deps("factory-pending", "", r)
-	d.provState = func() ([]byte, error) { return []byte("b helper claimed claimed - 0\n"), nil }
-	s89Step(d)
-	if strings.Join(r.reconv, ",") != "f5:factory-untrusted" {
 		t.Fatalf("%+v", r)
 	}
 }

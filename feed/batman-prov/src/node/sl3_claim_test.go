@@ -168,9 +168,6 @@ func TestSL3ClaimCommitsR(t *testing.T) {
 	if rs.reboots.Load() != 1 {
 		t.Fatalf("reboots %d", rs.reboots.Load())
 	}
-	if r.sys.lastKnown != provstore.Claimed {
-		t.Fatalf("p6 last_known_state %q", r.sys.lastKnown)
-	}
 	noV1(t, r)
 	// the first commit wrote the identity stage 1 requires (found on 47ee: without it the claim locks the node)
 	if b, err := os.ReadFile(filepath.Join(rs.root, "v2", "identity", "node_id")); err != nil || string(b) != r.ks.DeviceID()+"\n" {

@@ -33,7 +33,7 @@ OwnerStep st(OwnerKind kind, {String hex = '', String detail = '', String note =
     sw: false,
     note: note,
     loginEnd: 0,
-    loginCode: BigInt.zero);
+    loginCode: BigInt.zero, resetSearchS: BigInt.zero);
 
 OfflineDeps deps(LeaseRegistry reg, Clock clock, RecordWriter w, {List<String>? log}) => OfflineDeps(
       acquire: (name) async => reg.acquire(name, LeaseKind.session),

@@ -31,8 +31,10 @@ run(){ # <name> <must-run tests, comma-separated> [cargo args]
 	fi
 }
 SW=t4_the_whole_path_in_order_with_its_waits_and_no_secret_in_any_text,r1_a_stale_status_is_read_again_and_never_says_ssh_or_reflash
-run field-build first_contact_field_build_refuses_dev_certificates,$SW
-run dev-build first_contact_dev_build_accepts_dev_tofu,$SW --features dev-trust
+# #255 owner reset (trace A4): the proof the App asks of a reset node, file form (both builds) and chip form (dev)
+RP=the_reset_node_is_proven,a_wrong_proof_is_not_this_node,another_node_with_the_same_last_four_is_not_proven
+run field-build first_contact_field_build_refuses_dev_certificates,$SW,$RP
+run dev-build first_contact_dev_build_accepts_dev_tofu,$SW,$RP,the_reset_chip_node_is_proven --features dev-trust
 # X3 (design §4.1 / §6): the field feature tree of this crate AND of the bridge, and the strings of a field build of the
 # bridge's library, each with its dev-trust control (app/tools/check-field-build.sh)
 CARGO=$CARGO ../../tools/check-field-build.sh all || fail=1
@@ -44,7 +46,8 @@ if [ "$n" = 0 ] && $CARGO tree -e features,no-dev >/dev/null 2>&1; then echo "PA
 else echo "FAIL release feature tree: $n line(s) with team-write"; fail=1; fi
 cd ../bridge || exit 2
 SWB=api::owner::sw_tests::t4_the_path_through_the_owner_session,api::swupdate::tests::new_takes_the_build_trust_gate
-run bridge-field api::member::tests::m14_every_entry_refuses_without_dev_trust,$SWB
+RB=api::owner::reset_tests::a3_ok_is_a_search_never_a_removal,api::owner::reset_tests::a2_codes,api::reset::tests::only_proven_is_proven
+run bridge-field api::member::tests::m14_every_entry_refuses_without_dev_trust,$SWB,$RB
 run bridge-dev api::owner::tests::make_network_unclear_reply_confirms_with_chained_generations,$SWB --features dev-trust
 T8=api::owner::team_addr_tests::t_a8_nothing_else_starts_during_the_address_read,api::owner::team_addr_tests::t_a8_fresh_read_beats_the_stale_page,api::owner::team_addr_tests::t_a8_e_rate_is_retried_a_bounded_number_of_times,api::owner::team_addr_tests::t_a8_busy_or_failure_goes_on_without_key7,api::owner::team_addr_tests::t_a8_join2_stores_the_fresh_address,api::owner::team_addr_tests::t_a8_join_request_is_built_with_the_fresh_address
 run bridge-team-write api::owner::tests::make_network_unclear_reply_confirms_with_chained_generations,$T8 --features team-write,dev-trust
@@ -72,7 +75,7 @@ else
 	else echo "FAIL flutter test judge: rc=$rc, fixture output:"; head -5 <<< "$st"; fail=1; fi
 	jf=$(mktemp); ef=$(mktemp)
 	"$FLUTTER" test -r json > "$jf" 2> "$ef"; rc=$?
-	summary=$(python3 "$SUM" "$jf" "M17 SAS screens" "D8: the Specifier path" "r1 A-M2 / B-M1: one upload stage joins the node AP once")
+	summary=$(python3 "$SUM" "$jf" "M17 SAS screens" "D8: the Specifier path" "r1 A-M2 / B-M1: one upload stage joins the node AP once" "A3: an OK alone removes nothing" "A4: an impostor with the same last four" "A6: a node that is in a network" "A5: 「再確認一次」 sends nothing")
 	read -r n nfail miss <<< "$(head -1 <<< "$summary")"
 	if [ "$rc" = 0 ] && [ "${n:-0}" -gt 0 ] && [ "${nfail:-1}" = 0 ] && [ -z "$miss" ]; then echo "PASS flutter test: $n tests"
 	else

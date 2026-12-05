@@ -8,6 +8,7 @@ import 'api/member.dart';
 import 'api/owner.dart';
 import 'api/rekey.dart';
 import 'api/replay.dart';
+import 'api/reset.dart';
 import 'api/simple.dart';
 import 'api/ssh.dart';
 import 'api/swupdate.dart';
@@ -53,6 +54,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReplaySessionPtr;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_ResetProbePtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbePtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_SwUpdatePtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSwUpdatePtr;
 
@@ -93,6 +98,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ResetProbe
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+    dynamic raw,
+  );
+
+  @protected
   SwUpdate
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSwUpdate(
     dynamic raw,
@@ -125,6 +136,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ReplaySession
   dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReplaySession(
+    dynamic raw,
+  );
+
+  @protected
+  ResetProbe
+  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
     dynamic raw,
   );
 
@@ -201,6 +218,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ResetProbe
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+    dynamic raw,
+  );
+
+  @protected
   SwUpdate
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSwUpdate(
     dynamic raw,
@@ -220,6 +243,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OwnerStep dco_decode_box_autoadd_owner_step(dynamic raw);
+
+  @protected
+  ProbeStep dco_decode_box_autoadd_probe_step(dynamic raw);
 
   @protected
   ReplayStep dco_decode_box_autoadd_replay_step(dynamic raw);
@@ -324,6 +350,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   OwnerStep? dco_decode_opt_box_autoadd_owner_step(dynamic raw);
 
   @protected
+  ProbeStep? dco_decode_opt_box_autoadd_probe_step(dynamic raw);
+
+  @protected
   ReplayStep? dco_decode_opt_box_autoadd_replay_step(dynamic raw);
 
   @protected
@@ -352,6 +381,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonView dco_decode_person_view(dynamic raw);
+
+  @protected
+  ProbeStep dco_decode_probe_step(dynamic raw);
 
   @protected
   RecipientView dco_decode_recipient_view(dynamic raw);
@@ -383,6 +415,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (ReplaySession, Uint8List)
   dco_decode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_replay_session_list_prim_u_8_strict(
+    dynamic raw,
+  );
+
+  @protected
+  (ResetProbe, ProbeStep)
+  dco_decode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_reset_probe_probe_step(
     dynamic raw,
   );
 
@@ -501,6 +539,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ResetProbe
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SwUpdate
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSwUpdate(
     SseDeserializer deserializer,
@@ -533,6 +577,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ReplaySession
   sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReplaySession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ResetProbe
+  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
     SseDeserializer deserializer,
   );
 
@@ -609,6 +659,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ResetProbe
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SwUpdate
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSwUpdate(
     SseDeserializer deserializer,
@@ -628,6 +684,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OwnerStep sse_decode_box_autoadd_owner_step(SseDeserializer deserializer);
+
+  @protected
+  ProbeStep sse_decode_box_autoadd_probe_step(SseDeserializer deserializer);
 
   @protected
   ReplayStep sse_decode_box_autoadd_replay_step(SseDeserializer deserializer);
@@ -744,6 +803,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ProbeStep? sse_decode_opt_box_autoadd_probe_step(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ReplayStep? sse_decode_opt_box_autoadd_replay_step(
     SseDeserializer deserializer,
   );
@@ -780,6 +844,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonView sse_decode_person_view(SseDeserializer deserializer);
 
   @protected
+  ProbeStep sse_decode_probe_step(SseDeserializer deserializer);
+
+  @protected
   RecipientView sse_decode_recipient_view(SseDeserializer deserializer);
 
   @protected
@@ -809,6 +876,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   (ReplaySession, Uint8List)
   sse_decode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_replay_session_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  (ResetProbe, ProbeStep)
+  sse_decode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_reset_probe_probe_step(
     SseDeserializer deserializer,
   );
 
@@ -934,6 +1007,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+    ResetProbe self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSwUpdate(
     SwUpdate self,
     SseSerializer serializer,
@@ -971,6 +1051,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReplaySession(
     ReplaySession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+    ResetProbe self,
     SseSerializer serializer,
   );
 
@@ -1060,6 +1147,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+    ResetProbe self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSwUpdate(
     SwUpdate self,
     SseSerializer serializer,
@@ -1083,6 +1177,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_owner_step(
     OwnerStep self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_probe_step(
+    ProbeStep self,
     SseSerializer serializer,
   );
 
@@ -1228,6 +1328,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_probe_step(
+    ProbeStep? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_replay_step(
     ReplayStep? self,
     SseSerializer serializer,
@@ -1270,6 +1376,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_person_view(PersonView self, SseSerializer serializer);
 
   @protected
+  void sse_encode_probe_step(ProbeStep self, SseSerializer serializer);
+
+  @protected
   void sse_encode_recipient_view(RecipientView self, SseSerializer serializer);
 
   @protected
@@ -1304,6 +1413,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_replay_session_list_prim_u_8_strict(
     (ReplaySession, Uint8List) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_record_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_reset_probe_probe_step(
+    (ResetProbe, ProbeStep) self,
     SseSerializer serializer,
   );
 
@@ -1605,6 +1721,40 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReplaySession =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReplaySessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_batman_app_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_batman_app_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbe =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerResetProbePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

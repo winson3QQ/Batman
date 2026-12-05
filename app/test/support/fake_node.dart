@@ -22,7 +22,7 @@ final chars = [for (final c in const ['9', 'a', 'b']) Uuid.parse('540aa38c-0086-
 
 // frames of the fake protocol: the node answers every write [n] with [n + 1]
 const fLogin = 1, fInfo = 10, fSend = 20, fStatus = 30, fLink = 40, fConfirm = 50;
-OwnerStep step(OwnerKind kind, {int? frame, String detail = '', String rel = '', Uint8List? info, bool pollLink = false, bool sent = false}) => OwnerStep(
+OwnerStep step(OwnerKind kind, {int? frame, String detail = '', String rel = '', Uint8List? info, bool pollLink = false, bool sent = false, int resetSearchS = 0}) => OwnerStep(
     kind: kind,
     frames: [if (frame != null) Uint8List.fromList([frame])],
     signInput: Uint8List(1),
@@ -44,7 +44,7 @@ OwnerStep step(OwnerKind kind, {int? frame, String detail = '', String rel = '',
     sw: false,
     note: '', // 254-app-team-status: OwnerStep.note (the duplicate-address line)
     loginEnd: 0, // #329 T8: not a login end
-    loginCode: BigInt.zero);
+    loginCode: BigInt.zero, resetSearchS: BigInt.from(resetSearchS));
 
 class FakeSession implements OwnerSession {
   FakeSession(this.rust);

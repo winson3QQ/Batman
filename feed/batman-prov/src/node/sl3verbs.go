@@ -181,6 +181,8 @@ func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Ma
 		return n.maintEnterR(body, sh[:])
 	case "maint.exit":
 		return n.maintExitR(body, sh[:])
+	case "reset":
+		return n.resetR(rec, body)
 	case "diag.bundle":
 		b, err := n.Sys.DiagBundle()
 		if err != nil {
@@ -286,9 +288,6 @@ func (n *Node) joinR(rec *provstore.Record, body cbor.Map, signer []byte) (cbor.
 	})
 	if e != nil {
 		return nil, e
-	}
-	if !rep.Dup {
-		n.lastKnown(provstore.Member)
 	}
 	return openReply(op, rep, 1, p.version), nil
 }
@@ -517,7 +516,6 @@ func (n *Node) claimReplayR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error
 	if e != nil {
 		return nil, e
 	}
-	n.lastKnown(rec.State)
 	return cbor.M(1, owner.TagKey, 2, rec.AdvOwnerKey, 3, pw, 7, persisted), nil
 }
 
@@ -538,7 +536,6 @@ func (n *Node) leaveR(rec *provstore.Record) (cbor.Map, *Error) {
 	next := *rec
 	next.State, next.Net, next.Members, next.Admins, next.Left = provstore.Claimed, nil, nil, nil, true
 	n.peersRecordWritten(rec, &next)
-	n.lastKnown(provstore.Claimed)
 	if err := n.Sys.RemoveMeshMarkers(); err != nil {
 		n.Log("network.leave: mesh markers: %v", err)
 	}
@@ -620,9 +617,26 @@ func (n *Node) flushR() (cbor.Map, *Error) {
 	return cbor.M(7, p), nil
 }
 
-// lastKnown: baseline §9 — p6 last_known_state follows R.
-func (n *Node) lastKnown(state string) {
-	if err := n.Sys.SetLastKnown(state); err != nil {
-		n.Log("p6 last_known_state not updated: %v", err)
+// resetR: the owner factory reset (docs/design/255-owner-reset.md §3.2, §3.3). The node forgets its owner — it is not
+// a wipe. By here the request is not on a trial slot, this boot's verdict is valid and an owner signed it over a fresh
+// nonce (dispatch, ownerOpR). Left to check: not a member (leave first), not silenced (end the silence first); the
+// store refuses an update armed, a change waiting for its reboot and a p5 that cannot be written. Then the store
+// commits (reset-progress, HEAD gen N -> factory N) and schedules the reboot; the next boot locks the node and the
+// helper's finisher cleans up. The reply carries the same two keys as every change that reboots, and nothing else.
+func (n *Node) resetR(rec *provstore.Record, body cbor.Map) (cbor.Map, *Error) {
+	if len(body.Without(31)) != 0 {
+		return nil, fail(ESchema, "reset takes no arguments")
 	}
+	if rec.State != provstore.Claimed {
+		return nil, fail(EForbidden, "reset: the node is in a network — leave it first")
+	}
+	if a, _ := n.r.Store.Effective(); a == nil || a.EMCON {
+		return nil, fail(EState, "reset: silenced — end the silence first")
+	}
+	rep, err := n.r.Store.Reset()
+	if err != nil {
+		return nil, rErr(err)
+	}
+	n.Log("factory reset committed: the node has no owner; rebooting in %s", rep.RebootIn)
+	return cbor.M(5, uint64(rep.RebootIn/time.Second), 6, uint64(expectedDown/time.Second)), nil
 }

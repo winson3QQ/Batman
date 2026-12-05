@@ -55,7 +55,7 @@ type bleSide struct {
 
 	mu        sync.Mutex
 	conn      *dbus.Conn
-	advProps  *prop.Properties // the advertisement's properties on conn: written and read together with conn
+	advProps  *advProps // the advertisement's properties on conn: written and read together with conn
 	bluezName string
 	appOK     bool
 	advOn     bool
@@ -86,12 +86,64 @@ type advAPI interface {
 
 type busAdv struct {
 	c *dbus.Conn
-	p *prop.Properties
+	p *advProps
 }
 
-func (a busAdv) SetMfr(m map[uint16]dbus.Variant) {
-	a.p.SetMust("org.bluez.LEAdvertisement1", "ManufacturerData", m)
+func (a busAdv) SetMfr(m map[uint16]dbus.Variant) { a.p.setMfr(m) }
+
+// advProps answers org.freedesktop.DBus.Properties for the advertisement. It is our own type because godbus's
+// prop.Properties stores a map INTO the one it holds (dbus.Store -> storeMapIntoMap: keys are added or overwritten,
+// never removed), so setting an empty ManufacturerData left the last identifier in place and BlueZ kept sending it
+// (seen on a node, 2026-12-05: after an owner reset the advertisement still carried the old owner's field, with
+// "adv field id=0" in the log). setMfr replaces the whole value.
+type advProps struct {
+	mu  sync.Mutex
+	mfr map[uint16]dbus.Variant
 }
+
+const advIface = "org.bluez.LEAdvertisement1"
+
+func (a *advProps) setMfr(m map[uint16]dbus.Variant) {
+	c := make(map[uint16]dbus.Variant, len(m))
+	for k, v := range m {
+		c[k] = v
+	}
+	a.mu.Lock()
+	a.mfr = c
+	a.mu.Unlock()
+}
+
+func (a *advProps) all() map[string]dbus.Variant {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c := make(map[uint16]dbus.Variant, len(a.mfr))
+	for k, v := range a.mfr {
+		c[k] = v
+	}
+	return map[string]dbus.Variant{"Type": dbus.MakeVariant("peripheral"), "ServiceUUIDs": dbus.MakeVariant([]string{SvcUUID}),
+		"Discoverable": dbus.MakeVariant(false), "ManufacturerData": dbus.MakeVariant(c)}
+}
+
+func (a *advProps) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
+	if iface != advIface {
+		return nil, prop.ErrIfaceNotFound
+	}
+	return a.all(), nil
+}
+
+func (a *advProps) Get(iface, name string) (dbus.Variant, *dbus.Error) {
+	if iface != advIface {
+		return dbus.Variant{}, prop.ErrIfaceNotFound
+	}
+	v, ok := a.all()[name]
+	if !ok {
+		return dbus.Variant{}, prop.ErrPropNotFound
+	}
+	return v, nil
+}
+
+// Set: nothing on the bus writes the advertisement.
+func (a *advProps) Set(iface, name string, v dbus.Variant) *dbus.Error { return prop.ErrReadOnly }
 func (a busAdv) Register() error {
 	return a.c.Object(bluez, adapter).Call("org.bluez.LEAdvertisingManager1.RegisterAdvertisement", 0, advPath,
 		map[string]dbus.Variant{}).Err
@@ -271,7 +323,7 @@ func (o *objMgr) GetManagedObjects(sender dbus.Sender) (map[dbus.ObjectPath]map[
 	return o.objs, nil
 }
 
-func (b *bleSide) export(c *dbus.Conn) (*prop.Properties, error) {
+func (b *bleSide) export(c *dbus.Conn) (*advProps, error) {
 	chars := []struct {
 		kind, uuid string
 		flags      []string
@@ -314,12 +366,11 @@ func (b *bleSide) export(c *dbus.Conn) (*prop.Properties, error) {
 	}
 	// the advertisement: the UUID list, not discoverable, and ManufacturerData (a{qv}): empty = no field (21 B with
 	// BlueZ's Flags) or the #329 identifier (31 B). register() is its only writer; no change signal (§4.4)
-	ap := map[string]*prop.Prop{"Type": {Value: "peripheral"}, "ServiceUUIDs": {Value: []string{SvcUUID}},
-		"Discoverable": {Value: false}, "ManufacturerData": {Value: map[uint16]dbus.Variant{}, Emit: prop.EmitFalse}}
-	if err := c.Export(&advObj{b: b}, advPath, "org.bluez.LEAdvertisement1"); err != nil {
+	ap := &advProps{}
+	if err := c.Export(&advObj{b: b}, advPath, advIface); err != nil {
 		return nil, err
 	}
-	return prop.Export(c, advPath, prop.Map{"org.bluez.LEAdvertisement1": ap})
+	return ap, c.Export(ap, advPath, "org.freedesktop.DBus.Properties")
 }
 
 // ---- links ---------------------------------------------------------------------------------------------------

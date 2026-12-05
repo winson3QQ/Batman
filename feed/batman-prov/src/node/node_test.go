@@ -40,7 +40,6 @@ type fakeSys struct {
 	restoreErr error
 	restored   []string
 	marked     bool
-	lastKnown  string
 	cryptErr   error
 	cryptR     bool // CryptPassword gives a hash R accepts (SL-3 tests)
 	lockCalls  []string
@@ -198,9 +197,8 @@ func (f *fakeSys) RestoreRoot(prev string) error {
 	f.root = prev
 	return nil
 }
-func (f *fakeSys) RootField() (string, error)  { return f.root, nil }
-func (f *fakeSys) MarkLockIncomplete()         { f.marked = true }
-func (f *fakeSys) SetLastKnown(s string) error { f.lastKnown = s; return nil }
+func (f *fakeSys) RootField() (string, error) { return f.root, nil }
+func (f *fakeSys) MarkLockIncomplete()        { f.marked = true }
 func (f *fakeSys) CryptPassword(pw string) (string, error) {
 	if f.cryptErr != nil {
 		return "", f.cryptErr
@@ -371,7 +369,8 @@ func TestOwnerOpRules(t *testing.T) {
 
 func TestNoForbiddenVerbs(t *testing.T) {
 	r, _ := rRig(t)
-	for _, v := range []string{"keystore.ecdh", "persist", "keystore.sign", "reset", "factory_reset"} {
+	// "reset" was in this list until #255 ⑦ made it a verb (owner factory reset: reset_test.go)
+	for _, v := range []string{"keystore.ecdh", "persist", "keystore.sign", "factory_reset", "reset.now"} {
 		if c, _ := r.call(v, cbor.M()); c != ESchema {
 			t.Fatalf("%s: code %d", v, c)
 		}

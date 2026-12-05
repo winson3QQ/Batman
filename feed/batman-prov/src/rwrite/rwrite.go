@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,6 +89,7 @@ type Store struct {
 	c        *rstore.Cfg
 	unp      []Close
 	degraded bool // unpersisted.cbor was broken this boot: silence only (I9)
+	wasReset bool // this helper committed a factory reset (Reset): its reboot is scheduled
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -263,6 +265,52 @@ func (s *Store) Apply(ch Change) (Reply, error) {
 	return rep, nil
 }
 
+// Reset is the owner factory reset's commit (docs/design/255-owner-reset.md §3.3): the same lock, the same refusals
+// and the same reboot schedule as Apply — C7 (an OTA trial, OTA armed, a change waiting for its reboot), C5 (p5 cannot
+// be written) — then reset-progress and HEAD "gen N" -> "factory N" (rstore.ResetCommit: the single commit point).
+// After it the store holds no generation: every read answers as an unclaimed node, and the closes that were held
+// unpersisted are dropped with the owner they belonged to. What the request must satisfy (the owner's signature, not
+// a member, not silenced) is the caller's.
+func (s *Store) Reset() (Reply, error) {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return Reply{}, err
+	}
+	defer unlock()
+	if s.env.Trial() || s.env.OTAArmed() || s.waitingReboot() {
+		return Reply{}, ErrBusy
+	}
+	if s.a == nil {
+		return Reply{}, errors.New("rwrite: R holds no claimed generation")
+	}
+	un, err := s.env.MountRW()
+	if err != nil {
+		return Reply{}, fmt.Errorf("%w: %v", ErrStorage, err)
+	}
+	defer un()
+	lg, err := rstore.ResetCommit(s.env.Root, s.base, s.env.BootID())
+	if err != nil && !errors.Is(err, rstore.ErrAfterCommitPoint) {
+		if rerr := s.reload(); rerr != nil { // C1
+			s.env.Logf("rwrite: reread after a failed reset: %v", rerr)
+		}
+		return Reply{}, err
+	}
+	if err != nil {
+		s.env.Logf("rwrite: factory reset committed (last generation %d); %v", lg, err)
+	}
+	if rerr := s.reload(); rerr != nil {
+		s.env.Logf("rwrite: reread after the reset: %v", rerr)
+		s.base, s.a, s.c = fmt.Sprintf("factory %d", lg), nil, nil // what HEAD says now
+	}
+	s.clearUnpersisted()
+	s.wasReset = true
+	s.schedule(nil, s.env.RebootDelay)
+	return Reply{Reboot: true, RebootIn: s.env.RebootDelay}, nil
+}
+
+// FactoryHead: R holds no generation (a factory HEAD). As Effective, read without the lock.
+func (s *Store) FactoryHead() bool { return s.a == nil && strings.HasPrefix(s.base, "factory ") }
+
 // Dup is C9: the same change (kind, op) already waits for its reboot — the caller answers from it instead of
 // checking the request against a state that already has it. Asked only after the request is authorized.
 func (s *Store) Dup(kind string, op []byte) (Reply, bool) {
@@ -373,32 +421,41 @@ func (s *Store) schedule(op []byte, delay time.Duration) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		if delay > 0 {
-			select {
-			case <-s.env.After(delay):
-			case <-s.stop:
-				return
-			}
+		if RebootOrFail(s.env.Reboot, s.env.After, delay, s.stop, s.env.Logf) {
+			s.rebootFailed(op)
 		}
-		err := s.env.Reboot()
-		if err != nil {
-			s.env.Logf("rwrite: reboot: %v; retrying in %s", err, retryAfter)
-			select {
-			case <-s.env.After(retryAfter):
-			case <-s.stop:
-				return
-			}
-			err = s.env.Reboot()
-		}
-		if err == nil {
-			select {
-			case <-s.env.After(rebootTimeout):
-			case <-s.stop:
-				return
-			}
-		}
-		s.rebootFailed(op)
 	}()
+}
+
+// RebootOrFail is C6's reboot policy, shared with the helper's start-up (a factory reset whose helper died before the
+// reboot: docs/design/255-owner-reset.md §3.3): wait delay, reboot; on an error wait 10 s and try once more; a reboot
+// that returns without an error but leaves the caller running for 60 s failed too (I10). It returns true when the
+// reboot failed, false when stop closed first. It does not return when the reboot works.
+func RebootOrFail(reboot func() error, after func(time.Duration) <-chan time.Time, delay time.Duration,
+	stop <-chan struct{}, logf func(string, ...any)) bool {
+	wait := func(d time.Duration) bool {
+		select {
+		case <-after(d):
+			return true
+		case <-stop:
+			return false
+		}
+	}
+	if delay > 0 && !wait(delay) {
+		return false
+	}
+	err := reboot()
+	if err != nil {
+		logf("rwrite: reboot: %v; retrying in %s", err, retryAfter)
+		if !wait(retryAfter) {
+			return false
+		}
+		err = reboot()
+	}
+	if err == nil && !wait(rebootTimeout) {
+		return false
+	}
+	return true
 }
 
 func (s *Store) rebootFailed(op []byte) {
@@ -408,6 +465,12 @@ func (s *Store) rebootFailed(op []byte) {
 	}
 	defer unlock()
 	a, c := s.Effective()
+	if a == nil && s.wasReset {
+		// docs/design/255-owner-reset.md §3.3: nothing in R records it (there is no generation). The node stays as it
+		// is — unclaimed on the air, refusing a claim — until someone reboots it or cuts the power.
+		s.env.Logf("rwrite: the reboot after the factory reset failed twice: giving up; the node finishes the reset at its next boot (reboot it or cut the power)")
+		return
+	}
 	if a == nil || a.LastOp == nil || a.LastOp.Result != "pending" || string(a.LastOp.Op) != string(op) {
 		return
 	}

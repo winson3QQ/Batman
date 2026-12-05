@@ -85,7 +85,9 @@ fn envelope_roundtrips_byte_exact() {
             "response_error_unsupported",
             "request_reset",
             "negative_reset_with_idem",
-            "response_error_reset_reflash",
+            "negative_reset_without_op",
+            "negative_reset_with_argument",
+            "response_reset",
             "response_error_lock_incomplete",
         ],
     );

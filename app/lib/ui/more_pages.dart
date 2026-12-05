@@ -13,13 +13,13 @@ import '../say.dart' show SayLine, stripMarkers, upperLast4;
 import '../src/flows/op_session.dart';
 import '../src/flows/owner_console.dart';
 import '../src/nodelink/app_link.dart';
-import '../src/nodelink/lease.dart';
 import '../src/rust/api/member.dart' show mnetSummary;
 import '../src/rust/api/owner.dart' show StatusView, leaveConfirmText;
 import 'add_pages.dart' show NickPage;
 import 'home_logic.dart';
 import 'home_page.dart' show nodeInfo;
 import 'join_pages.dart' show UpdateImportPage;
+import 'reset_page.dart';
 import 'send_key.dart';
 import 'settings_pages.dart' show CountryPage, opDeps, opLine;
 import 'theme.dart';
@@ -28,11 +28,12 @@ import 'widgets.dart';
 
 /// Board 5.7. This page holds no lease; each row's page or action takes its own.
 class MorePage extends StatefulWidget {
-  const MorePage({super.key, required this.app, required this.ui, required this.id, this.deps});
+  const MorePage({super.key, required this.app, required this.ui, required this.id, this.deps, this.resetDeps});
   final AppLink app;
   final UiState ui;
   final String id;
   final OpDeps? deps; // tests: the leave page's
+  final ResetPageDeps? resetDeps; // tests: the reset page's
 
   @override
   State<MorePage> createState() => _MorePageState();
@@ -59,51 +60,12 @@ class _MorePageState extends State<MorePage> {
     if (mounted) setState(() {});
   }
 
-  /// T17 (moved from the node page, PR 2, unchanged): keep a copy first; no copy -> nothing is deleted. On success the
-  /// app goes back to the home page (review C m9: the node page has nothing left to show).
+  /// T17 (moved from the node page, PR 2): keep a copy first; no copy -> nothing is deleted. On success the app goes
+  /// back to the home page (review C m9: the node page has nothing left to show). The question and the removal are
+  /// shared with 「恢復出廠設定」 (reset_page.dart, #255 owner reset §3.6).
   Future<void> _remove(String name) async {
-    final t = BatTheme.of(context);
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        backgroundColor: t.surf,
-        title: Text(nameIn('要從這支手機移除', name, '嗎？') /* #329 PR 7 T16 (p1p2-check 5.7) */, key: const Key('remove-title'), style: TextStyle(fontSize: Fs.title, fontWeight: FontWeight.w700, color: t.ink)),
-        content: Text('這支手機會忘記它，之後不能再管理它。要再新增，只能請維修人員重新燒錄。',
-            style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.ink)),
-        actions: [
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            BatButton(Btn.remove, kind: BtnKind.danger, onPressed: () => Navigator.pop(c, true)),
-            const SizedBox(height: 6),
-            BatButton(Btn.cancel, kind: BtnKind.text, onPressed: () => Navigator.pop(c, false)),
-          ]),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
-    final a = widget.app;
-    final lease = await a.link.acquire('移除節點', LeaseKind.session);
-    if (!mounted) return;
-    if (lease == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('另一個操作還在進行：${a.reg.current?.name ?? ''}')));
-      return;
-    }
-    String? err;
-    try {
-      final kept = await lease.run(() => a.writer.keepCopy(lease, 'node/${widget.id}'));
-      if (!kept) {
-        err = '沒有辦法先留一份副本，所以沒有移除。紀錄維持原樣。';
-      } else {
-        await lease.run(() => a.writer.remove(lease, 'node/${widget.id}'));
-      }
-    } catch (e) {
-      debugPrint('BMAPP remove node failed: ${e.runtimeType}');
-      err = '沒有移除成功，紀錄維持原樣。請再試一次；一直如此請找維修人員。';
-    }
-    await lease.release();
-    if (err == null) {
-      await widget.ui.forget(widget.id);
-      a.sw.drop(widget.id); // §2.6 (review A m7 / B m6): an update left of it goes too
-    }
+    if (!await askRemoveNode(context, name) || !mounted) return;
+    final err = await removeNodeRecord(widget.app, widget.ui, widget.id);
     if (!mounted) return;
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
@@ -173,6 +135,16 @@ class _MorePageState extends State<MorePage> {
       ]),
       const BatLabel('會影響這支手機的動作'),
       BatCard(children: [
+        // #255 owner reset §3.6: the node forgets this phone (not a wipe); the phone's record goes only after the
+        // node proved it
+        BatRow(
+          key: const Key('more-reset'),
+          icon: Icons.restart_alt,
+          title: '恢復出廠設定',
+          sub: '節點會忘記這支手機；不是清除資料',
+          danger: true,
+          onTap: () => _push(ResetPage(app: a, ui: widget.ui, id: widget.id, deps: widget.resetDeps)),
+        ),
         BatRow(
           icon: Icons.delete_outline,
           title: '從這支手機移除這台節點',

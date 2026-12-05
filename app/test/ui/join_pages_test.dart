@@ -56,7 +56,7 @@ OwnerStep step(OwnerKind kind, {String detail = '', String rel = '', String hex 
     sw: false,
     note: '',
     loginEnd: 0,
-    loginCode: BigInt.zero);
+    loginCode: BigInt.zero, resetSearchS: BigInt.zero);
 
 class TeamRust extends FakeRust {
   ImportState importState = ImportState.ready;

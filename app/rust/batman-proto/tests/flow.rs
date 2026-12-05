@@ -38,7 +38,8 @@ fn claim_finish_rows() {
     assert_eq!(claim_finish(&err(3)), ClaimFinish::BeginAgain);
     assert_eq!(claim_finish(&err(4)), ClaimFinish::AppBug);
     assert_eq!(claim_finish(&err(9)), ClaimFinish::TryReplay);
-    for c in [1, 2, 5, 7, 8, 10, 11, 12, 14, 99] {
+    assert_eq!(claim_finish(&err(11)), ClaimFinish::NotReady); // #255 owner reset: a node in R1
+    for c in [1, 2, 5, 7, 8, 10, 12, 14, 99] {
         assert_eq!(claim_finish(&err(c)), ClaimFinish::Unknown, "code {c}");
     }
 }

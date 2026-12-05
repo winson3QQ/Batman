@@ -108,7 +108,7 @@ void main() {
         sw: false,
         note: "",
         loginEnd: 0,
-        loginCode: BigInt.zero);
+        loginCode: BigInt.zero, resetSearchS: BigInt.zero);
 
     test('leaveFlow: no answer and nothing said -> not sent; left but the re-read failed -> stale', () async {
       Future<String?> none({required Duration wait, required bool retry, required String unclear}) async => null;

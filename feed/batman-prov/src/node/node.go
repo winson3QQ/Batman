@@ -84,8 +84,7 @@ func errBody(e *Error) cbor.Map {
 // SL-3 S7: the v1 p5 writers (batman-config-save, halow-setkey's persisting modes, the lock / .txn helpers) are gone;
 // R is written by the helper's own rwrite, the live access by ckeys.
 type Sys interface {
-	IsTrial() bool                   // batman-slot is-trial rc 0
-	SetLastKnown(state string) error // p6 prov-state field 3 only (claim / replay commit)
+	IsTrial() bool // batman-slot is-trial rc 0
 	CryptPassword(pw string) (string, error)
 	AuthorizedKeys() ([]string, error)
 	DevOpen() bool
@@ -231,7 +230,7 @@ func (n *Node) handleQ(req cbor.Map, conn, statusConn *bucket) cbor.Map {
 
 var stateChanging = map[string]bool{"claim.verify": true, "claim.replay": true, "net.apply": true, "network.leave": true,
 	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true,
-	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true}
+	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true, "reset": true}
 
 // commitOnly: state-changing verbs that only commit the record (no save, no wireless) — 254-wireless-txn §4.1
 var commitOnly = map[string]bool{"owner.add": true, "owner.remove": true}
@@ -637,7 +636,8 @@ var ownerOpType = map[string]string{"net.apply": "network/join", "network.leave"
 	"owner.remove": "owner/remove", "settings.set": "settings/set", "root_password.reset": "root_password/reset",
 	"diag.bundle": "diag/bundle", "ssh_keys.set": "ssh_keys/set", "update.prepare": "update/prepare",
 	"update.apply": "update/apply", "bulk.open": "bulk/open", "bulk.close": "bulk/close",
-	"silence.enter": "silence/enter", "silence.exit": "silence/exit", "maint.enter": "maint/enter", "maint.exit": "maint/exit"}
+	"silence.enter": "silence/enter", "silence.exit": "silence/exit", "maint.enter": "maint/enter", "maint.exit": "maint/exit",
+	"reset": "reset"}
 
 var sshLine = regexp.MustCompile(`^ssh-ed25519 [A-Za-z0-9+/=]{1,200}( [ -~]{0,40})?$`)
 

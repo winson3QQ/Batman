@@ -182,7 +182,7 @@ Noise 完成後雙方取得交握雜湊 `h`(32 B)。session 的角色:
 - `id`:手機產生,單一 session 內遞增;節點拒絕**完整訊息**的重複或倒退 `id`。成功回應帶 `3: body`,錯誤回應帶 `5: error`,**兩者互斥**。
 - **分塊**(請求與回應都可以):整則訊息編碼後超過 `max_msg − 16` B(`CTRL` 4;預設 65535 − 16 = 65519)時分塊,**每個分塊的整個信封**(含 key 0/1/2/3/6/7)編碼後都必須 ≤ `max_msg − 16`(向量 `chunk_boundary`:8192 時最壞情況 body 片段上限);把**編碼後的 body map** 切成多段;每段是一則訊息,`3` = 該段的 **bstr**,`6 = {1: n, 2: total}`,**所有分塊共用同一個 `id`**(與同一個冪等鍵);收到重複的 `(id, n)` 即拒絕;收齊後依序串接再解碼,總大小上限 1 MB。訊息類型與 body 的對應見 CDDL 的 `whole-request`。
 - `7: idem_key`(16 B):見 §4.2 的 v0.7 冪等規則。
-- 版本:`major` 不同 → `E_VERSION`,手機只允許 `info`、`status`,並提示「更新 app,或用轉賣工具重燒卡」(v1.6 沒有 `reset`,v0.7);未知 `type` → `E_UNKNOWN_TYPE`;**body 的未知欄位忽略**(簽章物件除外,§7)。
+- 版本:`major` 不同 → `E_VERSION`,手機只允許 `info`、`status`,並提示「更新 app,或用轉賣工具重燒卡」(v1.6 節點沒有 `reset`;#255 節點的 `reset` 是擁有者動詞,`major` 不同時一樣送不出去);未知 `type` → `E_UNKNOWN_TYPE`;**body 的未知欄位忽略**(簽章物件除外,§7)。
 
 ### 5.2 錯誤碼
 
@@ -229,7 +229,7 @@ Noise 完成後雙方取得交握雜湊 `h`(32 B)。session 的角色:
 | `update/status` | 擁有者 | — | 進度(`update-progress`) |
 | `ssh_keys/set`(v0.7) | 擁有者 | `keys`(0–8 行;每行**整行**符合 `ssh-ed25519 [A-Za-z0-9+/=]{1,200}( [ -~]{0,40})?`、不得含 CR / LF、≤ 256 B)、owner-op | — |
 | `root_password/reset`(v0.7) | 擁有者 | owner-op | 新 `root_password`(24 字元,只回一次) |
-| `reset` | 擁有者 | — | **v1.6 一律 `E_UNSUPPORTED`**(`capability` = `reset`、`reason` = 9「用轉賣工具重燒卡」);恢復出廠在 #255 重新設計(v0.7) |
+| `reset` | 擁有者 | `reset-req`:只有鍵 31 的 owner-op,沒有參數,多餘的鍵拒絕;不接受 `idem` | **#255 節點**:節點只忘記擁有者(不是清除),提交後重開機。成功回 `{5: reboot_in_s, 6: expected_down_s}`(回覆可能送不到,不能當完成的證據);拒絕只有 `E_FORBIDDEN`(不是擁有者連線、簽章或 nonce 不對、節點已在網路裡)、`E_BUSY`(有變更在進行)、`E_STORAGE`(寫不進去)、`E_REJECTED`(無原因:靜默中、或已提交等重開)。設計:`255-owner-reset.md` §11。**v1.6 節點**一律 `E_UNSUPPORTED`(`capability` = `reset`、`reason` = 9「用轉賣工具重燒卡」) |
 
 **owner-op(v0.7)**:`network/join`、`network/leave`、`owner/add`、`owner/remove`、`settings/set`、`diag/bundle`、`ssh_keys/set`、`root_password/reset`、`claim/replay`、`update/prepare`、`update/apply`、`bulk/open`、`bulk/close` 的 body 必須在 key 31 帶 owner-op(§5.7);缺少或驗不過 → `E_FORBIDDEN`。(P3 起實作,見 254-p3-impl §3.7 / §3.8。)
 

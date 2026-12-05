@@ -5,5 +5,6 @@ pub mod member;
 pub mod rekey;
 pub mod swupdate;
 pub mod replay;
+pub mod reset;
 pub mod ssh;
 pub mod team_flag;

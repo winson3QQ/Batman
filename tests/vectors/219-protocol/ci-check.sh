@@ -9,7 +9,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 PY=${PY:-python3}
-MIN_CHECKS=${MIN_CHECKS:-268}
+MIN_CHECKS=${MIN_CHECKS:-271}
 # #255 H2: the v2 checks (node_cert v2, id/prove; verify_v2.py, every name starts "v2: ") are counted on their own —
 # a run in which they silently did not happen must fail even when the total still clears MIN_CHECKS
 MIN_V2=${MIN_V2:-68}

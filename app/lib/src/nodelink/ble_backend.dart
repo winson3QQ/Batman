@@ -11,6 +11,7 @@ final _ids = {
   Char.rx: Uuid.parse('540aa38c-0086-4d59-a9c0-c7c9d1e1bd42'),
   Char.tx: Uuid.parse('540aa38c-0086-4d5a-a9c0-c7c9d1e1bd42'),
   Char.ctrl: Uuid.parse('540aa38c-0086-4d5b-a9c0-c7c9d1e1bd42'),
+  Char.status: Uuid.parse('540aa38c-0086-4d5c-a9c0-c7c9d1e1bd42'),
 };
 
 class ReactiveBackend implements BleBackend {

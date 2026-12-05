@@ -173,13 +173,13 @@ pub fn net_forget_joining(record_plain: Vec<u8>, record_gen: u64, dac_hash: Stri
     Ok(st)
 }
 
-struct Rec {
-    device_id: String,
+pub(crate) struct Rec {
+    pub(crate) device_id: String,
     owner_tag_key: [u8; 32],
-    dac_der: Vec<u8>,
+    pub(crate) dac_der: Vec<u8>,
 }
 
-fn parse_record(plain: &[u8]) -> Result<Rec, String> {
+pub(crate) fn parse_record(plain: &[u8]) -> Result<Rec, String> {
     let v = cbor::decode(plain).map_err(|e| format!("手機裡的節點資料損壞\u{1E}{e}\u{1F}"))?;
     Ok(Rec {
         device_id: v.get(1).and_then(Value::as_text).ok_or("手機裡的節點資料損壞\u{1E}no device id\u{1F}")?.to_string(),
@@ -356,6 +356,10 @@ pub struct OwnerStep {
     /// #329 PR 4 §2.1: the settings of a `settings/get` or `settings/set` answer that succeeded (None otherwise: an
     /// error answer, any other verb). The phone AP passphrase is never part of it (the node never sends it).
     pub settings: Option<SettingsView>,
+    /// #255 owner reset (255-owner-reset.md §3.6): the Answer to `request_reset`. 0 = the record stays, `detail` is the
+    /// line to show. Otherwise search for the node as unclaimed for this many seconds (`ResetProbe`); `detail` is the
+    /// line to show when the search ends without proof. An OK is never proof by itself.
+    pub reset_search_s: u64,
 }
 
 impl OwnerStep {
@@ -384,6 +388,7 @@ impl OwnerStep {
             login_end: 0,
             login_code: 0,
             settings: None,
+            reset_search_s: 0,
         }
     }
     pub(crate) fn text(kind: OwnerKind, d: String) -> OwnerStep {
@@ -514,6 +519,13 @@ pub struct StatusView {
 const LEAVE: &str = "network/leave";
 /// #329 PR 4 §2.1: the owner-op whose write is marked `sent` besides the leave
 const SETTINGS_SET: &str = "settings/set";
+/// #255 owner reset: the owner-op that makes the node forget its owner (255-owner-reset.md)
+const RESET: &str = "reset";
+
+/// The Answer to a `reset`: the line, and how long to search for the node (0 = not at all).
+fn reset_step(r: flow::Reset) -> OwnerStep {
+    OwnerStep { reset_search_s: r.needs_probe().unwrap_or(0), ..OwnerStep::text(OwnerKind::Answer, r.text()) }
+}
 
 /// leave v4.1 §3: the info read after a leave that did not answer 0 (an unwritable request answers right away)
 fn leave_info(conn: &mut Conn, asked: &mut &'static str, sent: bool, code: Option<u64>) -> OwnerStep {
@@ -734,6 +746,7 @@ fn verb_text(verb: &str) -> String {
         "status-page" | "info-page" => "查看狀態".into(),
         "status-link" => "查看連線狀態".into(),
         "network/leave" => "離開網路".into(),
+        "reset" => "恢復出廠".into(),
         "network/join" => "建立網路".into(),
         "op/nonce" => "準備操作".into(),
         v => format!("操作\u{1E}{v}\u{1F}"),
@@ -905,6 +918,8 @@ impl OwnerSession {
                     self.leave = Some((false, None));
                     return Some(leave_info(conn, asked, false, None));
                 }
+                // owner reset §3.6: a signature failure is "not sent": nothing happened, no search
+                Err(_) if verb == RESET => return Some(reset_step(flow::reset_outcome(false, None, None))),
                 Err(e) => return Some(OwnerStep::text(OwnerKind::Answer, format!("[REQ_FAIL] {}沒有成功：手機簽章出錯\u{1E}{e:?}\u{1F}", verb_text(verb)))),
             };
             let req = sig::with_owner_op(&body, verb, &raw).map_err(|e| format!("{e:?}")).and_then(|b| conn.request(verb, b).map_err(|e| format!("{e:?}")));
@@ -912,7 +927,8 @@ impl OwnerSession {
                 Ok((_, f)) => {
                     *asked = verb;
                     // #329 PR 4 §2.1 (a): a settings/set write may change the node too: a lost link after it is "outcome unknown"
-                    OwnerStep { frames: f, sent: verb == LEAVE || verb == SETTINGS_SET, ..OwnerStep::new(OwnerKind::Write) }
+                    // owner reset §3.6: after this write a lost link is "no reply" — the node may have committed
+                    OwnerStep { frames: f, sent: verb == LEAVE || verb == SETTINGS_SET || verb == RESET, ..OwnerStep::new(OwnerKind::Write) }
                 }
                 Err(e) => OwnerStep::text(OwnerKind::Answer, format!("[REQ_FAIL] {}沒有成功：送不出去\u{1E}{e}\u{1F}", verb_text(verb))),
             });
@@ -952,6 +968,13 @@ impl OwnerSession {
     pub fn request_leave_network(&mut self) -> Result<OwnerStep, String> {
         self.leave = None;
         self.owner_op(LEAVE, Value::Map(vec![]))
+    }
+
+    /// 「恢復出廠設定」 (255-owner-reset.md §3.6): the owner-op `reset` {}. The Answer carries `reset_search_s`; the
+    /// phone's node record is never written or removed here (that happens only after `ResetProbe` proved the node).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn request_reset(&mut self) -> Result<OwnerStep, String> {
+        self.owner_op(RESET, Value::Map(vec![]))
     }
 
     /// An owner-op: op/nonce goes out first; its answer becomes a Sign step, `signed` sends the operation with key 31.
@@ -999,6 +1022,22 @@ impl OwnerSession {
                     *op = None;
                     self.leave = Some((false, Some(code)));
                     Some(leave_info(conn, asked, false, Some(code)))
+                }
+                Ok(Some(Outcome::Err { code, .. })) if *asked == "op/nonce" && matches!(op, Some((RESET, _))) => {
+                    // owner reset §3.6: refused before `reset` went out — not sent, the record stays, no search
+                    *op = None;
+                    *asked = "";
+                    Some(reset_step(flow::reset_outcome(false, Some(code), None)))
+                }
+                Ok(Some(o)) if *asked == RESET => {
+                    // owner reset §3.6: whatever the answer, the phone's record is not touched here. The step says
+                    // whether to search for the node as unclaimed, and for how long.
+                    *asked = "";
+                    let code = match &o {
+                        Outcome::Ok(_) => None,
+                        Outcome::Err { code, .. } => Some(*code),
+                    };
+                    Some(reset_step(flow::reset_outcome(true, code, Some(&o))))
                 }
                 Ok(Some(o)) if *asked == LEAVE => {
                     *asked = "";
@@ -1143,6 +1182,8 @@ impl OwnerSession {
                     // leave's own line (Unknown once it was sent), not a bare "the link ended"
                     let d = match (*asked, self.leave.take()) {
                         (LEAVE, _) => flow::Leave::Unknown.text(),
+                        // owner reset §3.6: written, no answer — the caller searches (flow::Reset::NoReply)
+                        (RESET, _) => flow::reset_outcome(true, None, None).text(),
                         ("info-leave", Some((sent, code))) => flow::leave_outcome(sent, code, None).text(),
                         _ => format!("連線出錯\u{1E}{e:?}\u{1F}"),
                     };
@@ -4314,5 +4355,146 @@ mod chip_line_tests {
         assert_eq!(s.status_view(false, false).tech.first().map(String::as_str), Some("安全晶片 有"));
         s.node = None;
         assert!(!s.status_view(false, false).tech.iter().any(|l| l.contains("安全晶片")));
+    }
+}
+
+/// #255 owner reset (255-owner-reset.md §3.6; trace A2, A3): `request_reset` through the session against the fake node.
+/// The answer never removes anything: it is a line and a number of seconds to search for the node as unclaimed.
+/// Negative controls (mutants, never committed; v20/state-layout/probes/fr-mutations-app.py MB1-MB4).
+#[cfg(test)]
+mod reset_tests {
+    use super::*;
+    use p256::ecdsa::signature::Signer;
+
+    struct Run {
+        verbs: Vec<String>,
+        sent: Vec<bool>,
+        answer: String,
+        search_s: u64,
+    }
+
+    /// one reset: op/nonce answered `nonce`, the owner key signs (or fails), `reset` answered `reset`
+    fn run(nonce: Result<Value, u64>, sign_ok: bool, reset: Result<Value, u64>) -> Run {
+        let (mut s, mut n) = super::tests::logged_in();
+        let mut r = Run { verbs: vec![], sent: vec![], answer: String::new(), search_s: 0 };
+        let (mut nonce, mut reset) = (Some(nonce), Some(reset));
+        let mut st = s.request_reset().unwrap();
+        loop {
+            st = match st.kind {
+                OwnerKind::Write => {
+                    r.sent.push(st.sent);
+                    let (id, verb) = n.request(&st.frames);
+                    let a = match verb.as_str() {
+                        "op/nonce" => nonce.take().unwrap(),
+                        "reset" => reset.take().unwrap(),
+                        v => panic!("a reset asks nothing else: {v}"),
+                    };
+                    r.verbs.push(verb);
+                    let mut next = None;
+                    for f in n.answer(id, a) {
+                        next = s.on_frame(f).or(next);
+                    }
+                    next.expect("a step after the node's answer")
+                }
+                OwnerKind::Sign => {
+                    let der = if sign_ok {
+                        let k = p256::ecdsa::SigningKey::from_slice(&[0x11; 32]).unwrap();
+                        let sg: p256::ecdsa::Signature = k.sign(&st.sign_input);
+                        sg.to_der().as_bytes().to_vec()
+                    } else {
+                        vec![]
+                    };
+                    s.signed(der).unwrap()
+                }
+                OwnerKind::Answer => {
+                    r.answer = st.detail;
+                    r.search_s = st.reset_search_s;
+                    return r;
+                }
+                k => panic!("a reset never writes a record or asks anything else: {k:?}"),
+            };
+        }
+    }
+
+    fn nonce() -> Result<Value, u64> {
+        Ok(Value::Map(vec![(Value::Uint(1), Value::Bytes(vec![0x6d; 32]))]))
+    }
+    fn ok(down: Option<u64>) -> Result<Value, u64> {
+        let mut m = vec![(Value::Uint(5), Value::Uint(5))];
+        if let Some(d) = down {
+            m.push((Value::Uint(6), Value::Uint(d)));
+        }
+        Ok(Value::Map(m))
+    }
+
+    /// A3: an OK is "go and look for the node", for as long as the node says (bounded); only the write carrying
+    /// `reset` is marked sent.
+    #[test]
+    fn a3_ok_is_a_search_never_a_removal() {
+        let r = run(nonce(), true, ok(Some(90)));
+        assert_eq!(r.verbs, ["op/nonce", "reset"]);
+        assert_eq!(r.sent, [false, true]);
+        assert_eq!(r.search_s, 90);
+        assert!(r.answer.starts_with("[RESET_UNSURE]") && r.answer.contains("還沒確認到"), "{}", r.answer);
+        assert_eq!(run(nonce(), true, ok(None)).search_s, flow::RESET_DOWN_DEFAULT_S, "no key 6: 150 s");
+        assert_eq!(run(nonce(), true, ok(Some(1_000_000))).search_s, flow::RESET_DOWN_MAX_S, "the node cannot ask for hours");
+        assert_eq!(run(nonce(), true, ok(Some(0))).search_s, flow::RESET_PROBE_SHORT_S);
+    }
+
+    /// A2: the three refusals that can only come before the commit leave the record alone at once; E_BUSY, E_REJECTED
+    /// and an unknown code search first (30 s), each with its own line for when nothing is found.
+    #[test]
+    fn a2_codes() {
+        for (code, search, words) in [
+            (flow::E_FORBIDDEN, 0, "不是這台的擁有者，或節點還在網路裡"),
+            (flow::E_STORAGE, 0, "節點的儲存有問題"),
+            (flow::E_UNSUPPORTED, 0, "請先更新"),
+            (flow::E_BUSY, flow::RESET_PROBE_SHORT_S, "節點正在更新或有變更等重開，稍後再試"),
+            (flow::E_REJECTED, flow::RESET_PROBE_SHORT_S, "節點現在不能恢復出廠"),
+            (99, flow::RESET_PROBE_SHORT_S, "節點現在不能恢復出廠"),
+        ] {
+            let r = run(nonce(), true, Err(code));
+            assert_eq!(r.verbs, ["op/nonce", "reset"], "{code}");
+            assert_eq!(r.search_s, search, "{code}");
+            assert!(r.answer.contains(words), "{code}: {}", r.answer);
+        }
+    }
+
+    /// Not sent (op/nonce refused, the phone's signature failed): nothing happened, no search.
+    #[test]
+    fn not_sent_never_searches() {
+        for code in [3u64, 7, 11, 12] {
+            let r = run(Err(code), true, ok(None));
+            assert_eq!(r.verbs, ["op/nonce"], "{code}");
+            assert_eq!(r.sent, [false]);
+            assert_eq!(r.search_s, 0, "{code}");
+            assert!(r.answer.contains("沒有送出"), "{code}: {}", r.answer);
+        }
+        let r = run(nonce(), false, ok(None));
+        assert_eq!(r.verbs, ["op/nonce"]);
+        assert_eq!(r.search_s, 0);
+        assert!(r.answer.contains("沒有送出") && r.answer.contains("簽章"), "{}", r.answer);
+    }
+
+    /// A broken link while `reset` is outstanding ends the session with the "not sure" line (the caller searches).
+    #[test]
+    fn a_broken_link_after_the_write_is_no_reply() {
+        let (mut s, mut n) = super::tests::logged_in();
+        let st = s.request_reset().unwrap();
+        let (id, _) = n.request(&st.frames);
+        let mut next = None;
+        for f in n.answer(id, nonce()) {
+            next = s.on_frame(f).or(next);
+        }
+        let st = next.unwrap();
+        assert_eq!(st.kind, OwnerKind::Sign);
+        let k = p256::ecdsa::SigningKey::from_slice(&[0x11; 32]).unwrap();
+        let sg: p256::ecdsa::Signature = k.sign(&st.sign_input);
+        let st = s.signed(sg.to_der().as_bytes().to_vec()).unwrap();
+        assert!(st.sent && st.kind == OwnerKind::Write);
+        // a frame that is not a frame of this connection
+        let end = s.on_frame(vec![0xff; 40]).expect("the session ends");
+        assert_eq!(end.kind, OwnerKind::Ended);
+        assert!(end.detail.starts_with("[RESET_UNSURE]") && end.detail.contains("不確定有沒有完成"), "{}", end.detail);
     }
 }

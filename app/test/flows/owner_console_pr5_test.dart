@@ -35,7 +35,7 @@ OwnerStep answerOf(String hex, String sas, bool renewed) => OwnerStep(
     sw: false,
     note: '',
     loginEnd: 0,
-    loginCode: BigInt.zero);
+    loginCode: BigInt.zero, resetSearchS: BigInt.zero);
 
 /// A join request: a write, the node's answer -> PersistPend -> one more write -> the answer with the code.
 class P5Session extends Session {

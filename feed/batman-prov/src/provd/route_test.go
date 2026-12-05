@@ -68,7 +68,7 @@ func TestTypeAndIdemRules(t *testing.T) {
 		det   cbor.Map
 	}{
 		{"no/such", nil, EUnknownType, nil},
-		{"reset", nil, EUnsupported, cbor.M(1, "reset", 2, uint64(9))},
+		{"reset", nil, EForbidden, nil}, // anonymous (#255 owner reset: the owner only)
 		{"owner/add", nil, EUnsupported, cbor.M(1, "owner/add")},
 		{"status", nil, EForbidden, nil},       // anonymous (P3: owner / member only)
 		{"network/join", nil, EForbidden, nil}, // anonymous
