@@ -18,16 +18,19 @@
 OR_SSHO=(-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8)
 OR_TOOLS=${DV_PROV_TOOLS:-/c/Users/yello/batman-dv-tools/prov}; OR_TOOLS_WSL=${DV_PROV_TOOLS_WSL:-/home/yello/batman-dv-tools/prov}
 OR_SETTLE=${OR_SETTLE:-20}
+# shellcheck source=scripts/dv/mac-255.sh
+. "$(dirname "${BASH_SOURCE[0]}")/mac-255.sh"   # every SIGN relay also relays MAC lines (scripts/lint-mac-255.sh)
 or_ssh() { local n=$1 t=$2; shift 2; timeout "$t" ssh "${OR_SSHO[@]}" "root@$n" "$@" | tr -d '\r'; }
 or_wsl() { MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- "$@"; }
 # or_pc <node> <provclient dir on the node> <key file in WSL> <op> [args]: provclient on the node; its SIGN lines are
 # answered by the WSL signer (the same loop as prov-254.sh pr_pc, without its claim and update parts)
 or_pc() {
-	local n=$1 pcd=$2 key=$3 f W line sig out=""; shift 3
+	local n=$1 pcd=$2 key=$3 f W line sig out="" mf; shift 3
+	mf=$(mac_arg "${1:-}" "${key%/*}" "$n" "${OR_SSHO[@]}")   # empty for every op this unit sends (no claim)
 	f=$(mktemp -d)/p; mkfifo "$f" || return 1
 	# stderr dropped: a signer that is still starting when an unsigned op (info) has already ended is killed below and
 	# may complain about the key file after it is removed; a signer that really fails gives no SIG -> "ERR" -> no RESULT
-	coproc ORSIGN { or_wsl "$OR_TOOLS_WSL/provclient-amd64" sign "$key" 2>/dev/null; }
+	coproc ORSIGN { or_wsl "$OR_TOOLS_WSL/provclient-amd64" sign "$key" $mf 2>/dev/null; }
 	exec {W}<>"$f"
 	while IFS= read -r line; do
 		line=$(printf '%s' "$line" | tr -d '\r')
@@ -38,6 +41,7 @@ or_pc() {
 		esac
 	done < <(timeout 90 ssh "${OR_SSHO[@]}" "root@$n" "PROVCLIENT_TIMEOUT_S=40 $pcd/provclient node $*" < "$f" 2>&1)
 	exec {W}>&-; kill "${ORSIGN_PID:-}" 2>/dev/null; rm -rf "${f%/p}"
+	mac_done "$mf"
 	printf '%s' "$out"
 }
 # or_snap <node> <provclient dir> <key>: one line of what a refused request must leave alone
