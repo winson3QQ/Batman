@@ -62,13 +62,24 @@ class _NickPageState extends State<NickPage> {
     if (mounted) Navigator.of(context).pop(r);
   }
 
+  /// Seconds the node is still expected to be away, 0 on 改暱稱 (no claim just happened) or outside the window.
+  int get _left => widget.rename ? 0 : widget.ui.downLeft(widget.id);
+
   @override
   Widget build(BuildContext context) {
     final t = BatTheme.of(context);
     return BatPage(
       title: widget.rename ? '改暱稱' : '幫節點取名',
       body: [
-        if (!widget.rename) StatusHero(look: Look.ok, text: '已加入這支手機：後四碼 ${last4(widget.id)}'),
+        if (!widget.rename)
+          StatusHero(
+            look: Look.ok,
+            text: '已加入這支手機：後四碼 ${last4(widget.id)}',
+            // #255 (owner, 2026-12-06): the claim page said this and nobody saw it — the claim takes about 6 s and
+            // that page closes itself the moment it succeeds. This is the first page the user actually sits on, so
+            // the reboot is said here instead. The window is UiState's (home page's 「重開中」 uses the same one).
+            next: _left > 0 ? '節點正在重開，約 $_left 秒後回來，之後會自己重新連上。' : null,
+          ),
         TextField(
           controller: _name,
           maxLength: nickMax,

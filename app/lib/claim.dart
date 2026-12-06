@@ -602,9 +602,9 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
           _failHead = '節點 $_who 沒有回應，還不知道有沒有新增成功';
         });
       }
-      // #255 (owner, 2026-12-06): the claim succeeded AND the node is now rebooting — say so here, so the next
-      // screen's 「正在找節點…」 is not the first the user hears of it. The node's own number, bounded in Rust.
-      if (claimed && claimedDownS > 0) _say('節點正在重開，約 $claimedDownS 秒後回來，之後會自己重新連上');
+      // #255 (owner, 2026-12-06, real phone): this page used to say 「節點正在重開，約 N 秒後回來」 here and nobody
+      // could read it — the claim takes about 6 s and _done() closes the page the moment it succeeds. The number
+      // goes out with ClaimDone (UiState.markDown) and 取名 / the home page say it on a page that stays.
       if (claimed && pendingKept != null) _say('[PENDING_KEPT] $pendingKept');
       if (claimed && mounted) setState(() => _qr = null); // R6: claiming again needs a new scan
       if (claimed) _done(q.deviceId, downS: claimedDownS);

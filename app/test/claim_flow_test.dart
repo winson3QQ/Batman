@@ -218,10 +218,11 @@ void main() {
     return ble;
   }
 
-  // #255 (owner, 2026-12-06): 「明明前一頁說找到了，返回之後卻還要重連」. A claim reboots the node and the node says
-  // for how long (key 6), so the page that reports success also says the node is coming back and roughly when.
-  // Negative control: the test above, where the node says nothing (downS 0) and this line must not appear.
-  testWidgets('#255: a claim whose node reports a reboot window says so on the page', (t) async {
+  // #255 (owner, 2026-12-06, real phone): 「明明前一頁說找到了，返回之後卻還要重連」. A claim reboots the node and the
+  // node says for how long (key 6). This page must NOT be where that is said: the claim takes about 6 s and the page
+  // closes itself at once, so the sentence was never on screen. It is said on 取名 (add_pages_test) and on the home
+  // page (home_logic_test), both of which stay. This test fails on the build before the move.
+  testWidgets('#255: the claim page itself says nothing about the reboot, even when the node reports a window', (t) async {
     rust
       ..calls.clear()
       ..target = ClaimTarget.node
@@ -231,7 +232,7 @@ void main() {
     addTearDown(() => claimedDownS = 0);
     await runClaim(t, '重新認領');
     expect(find.text('認領成功'), findsOneWidget);
-    expect(find.textContaining('節點正在重開，約 150 秒後回來'), findsOneWidget);
+    expect(find.textContaining('重開'), findsNothing, reason: 'the page is gone before anyone could read it');
   });
 
   testWidgets('T7 / T3: a confirmed re-claim goes through; records in R1 order; after [CLAIMED] 認領 is off', (t) async {
@@ -242,7 +243,6 @@ void main() {
       ..copyFails = false;
     final ble = await runClaim(t, '重新認領');
     expect(find.text('認領成功'), findsOneWidget);
-    expect(find.textContaining('重開'), findsNothing, reason: '#255 negative control: a node that said nothing says nothing here');
     expect(rust.devSoftEnc, false, reason: 'a hardware owner_enc: the record is not marked');
     expect(ble.written, [[1], [3]], reason: 'msg1, then begin after the pending');
     expect(rust.calls, [

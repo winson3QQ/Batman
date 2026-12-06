@@ -136,6 +136,30 @@ void main() {
   });
 
 
+  // #255 (owner, 2026-12-06, real phone): the claim page said 「節點正在重開，約 N 秒後回來」 and nobody could read it
+  // (the claim takes ~6 s and the page closes itself). 取名 is the first page that stays, so it says it. Negative
+  // controls in the same test: a claim whose node reported nothing, and 改暱稱 (no claim just happened).
+  testWidgets('#255: 取名 says the node is rebooting, and only while a window is open', (t) async {
+    final a = app();
+    a.nets.setForTest(const NetSnapshot());
+    final ui = UiState(MemStore()..ids = [id]);
+    await t.pumpWidget(host(NickPage(app: a, ui: ui, id: id)));
+    await t.pump();
+    expect(find.textContaining('重開'), findsNothing, reason: 'negative control: the node reported no window');
+
+    ui.markDown(id, 150);
+    await t.pumpWidget(host(NickPage(app: a, ui: ui, id: id)));
+    await t.pump();
+    // 150 or 149: markDown stores a deadline and the second can tick over between the two calls
+    expect(find.textContaining(RegExp(r'節點正在重開，約 1(49|50) 秒後回來')), findsOneWidget);
+    expect(find.textContaining('已加入這支手機'), findsOneWidget, reason: 'the success line stays');
+
+    await t.pumpWidget(host(NickPage(app: a, ui: ui, id: id, rename: true)));
+    await t.pump();
+    expect(find.textContaining('重開'), findsNothing, reason: 'negative control: 改暱稱 is not a claim');
+    await finish(t, a);
+  });
+
   testWidgets('code review B M1: 3.6 再加一台 reaches the caller through 3.2 (the home page starts another claim)', (t) async {
     final a = app();
     a.link.core.setRecords(const [Rec(id, 1), Rec('other', 1)]);
