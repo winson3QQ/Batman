@@ -64,7 +64,16 @@ class _MorePageState extends State<MorePage> {
   /// back to the home page (review C m9: the node page has nothing left to show). The question and the removal are
   /// shared with 「恢復出廠設定」 (reset_page.dart, #255 owner reset §3.6).
   Future<void> _remove(String name) async {
-    if (!await askRemoveNode(context, name) || !mounted) return;
+    // #255 (2026-12-06, on the bench): removing a node that is still claimed throws away the only key that can reset
+    // it — the node is then owned by a key nobody has. The question offers 「先恢復出廠設定」; this takes the user
+    // to that page instead of removing.
+    final answer = await askRemoveNode2(context, name);
+    if (!mounted) return;
+    if (answer == RemoveAnswer.resetFirst) {
+      _push(ResetPage(app: widget.app, ui: widget.ui, id: widget.id, deps: widget.resetDeps));
+      return;
+    }
+    if (answer != RemoveAnswer.remove) return;
     final err = await removeNodeRecord(widget.app, widget.ui, widget.id);
     if (!mounted) return;
     if (err != null) {
@@ -148,7 +157,9 @@ class _MorePageState extends State<MorePage> {
         BatRow(
           icon: Icons.delete_outline,
           title: '從這支手機移除這台節點',
-          sub: '之後要再新增它，只能請維修人員重新燒錄',
+          // #255 (2026-12-06): the old sub said "只能請維修人員重新燒錄", which is false for a node whose identity
+          // is in a secure element — re-flashing its card changes nothing and the node stays claimed for ever.
+          sub: '請先「恢復出廠設定」再移除，否則沒有金鑰可以重置它',
           danger: true,
           onTap: () => _remove(n.name),
         ),

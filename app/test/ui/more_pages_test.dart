@@ -14,6 +14,7 @@ import 'package:batman_app/swupdate.dart' show SwFlow, SwHold;
 import 'package:batman_app/ui/add_pages.dart' show AddedPage;
 import 'package:batman_app/ui/more_pages.dart';
 import 'package:batman_app/ui/node_page.dart';
+import 'package:batman_app/ui/reset_page.dart' show ResetPage;
 import 'package:batman_app/ui/ui_state.dart';
 import 'package:batman_app/ui/widgets.dart' show Btn;
 import 'package:flutter/material.dart';
@@ -203,6 +204,41 @@ void main() {
       expect(find.byType(AddedPage), findsNothing);
       expect(find.byType(MorePage), findsOneWidget);
       expect(ui.nodes[id]?.nick, '北門');
+    });
+
+    // #255 (2026-12-06, on the bench): a node removed while still claimed can never be reset again — the owner key
+    // goes with the record. The question has to say so and offer the way out. Negative control: before this change
+    // the same taps removed the node straight away, so `rust.removed` was non-empty here.
+    testWidgets('removal of a node that is still claimed offers 「先恢復出廠設定」 and does not remove', (t) async {
+      final a = app();
+      final ui = UiState(MemStore()..ids = [id]);
+      await t.runAsync(ui.load);
+      a.sw.take(id, () => (FakeSwLink() as SwLink, SwHold(_Flow())));
+      await t.pumpWidget(host(Builder(
+          builder: (c) => TextButton(
+              onPressed: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => NodePage(app: a, id: id, ui: ui))),
+              child: const Text('home')))));
+      await t.tap(find.text('home'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('node-more')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('從這支手機移除這台節點'));
+      await t.pumpAndSettle();
+      // the consequence, in the words that are true for both kinds of node
+      expect(find.byKey(const Key('remove-body')), findsOneWidget);
+      expect(
+          (t.widget<Text>(find.byKey(const Key('remove-body'))).data ?? ''),
+          allOf(contains('沒有金鑰可以重置它'), contains('有安全晶片的節點連重燒記憶卡都救不回來')));
+      expect(find.textContaining('只能請維修人員重新燒錄'), findsNothing,
+          reason: 'false for a chip node (its identity is in the chip): gone from the dialog and from the row');
+      // the way out is offered, and taking it removes nothing
+      await t.tap(find.byKey(const Key('remove-reset-first')));
+      await t.pumpAndSettle();
+      expect(find.byType(ResetPage), findsOneWidget);
+      expect(rust.removed, isEmpty, reason: 'the node must still be on this phone');
+      a.link.dispose();
+      await t.pumpWidget(const SizedBox());
+      AppLink.forgetForTest();
     });
 
     testWidgets('removal: back to the home page, and the update left of it is dropped', (t) async {

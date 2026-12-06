@@ -396,6 +396,9 @@ abstract final class Btn {
   static const tryAgain = '再試一次';
   static const gotIt = '知道了';
   static const remove = '移除';
+  /// offered instead of removing while the node is still claimed (#255: removing then throws away the only key
+  /// that can reset it)
+  static const resetFirst = '先恢復出廠設定';
   static const cancel = '取消';
   static const save = '儲存';
   static const more = '更多';
