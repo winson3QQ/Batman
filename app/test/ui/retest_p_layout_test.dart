@@ -41,7 +41,7 @@ const longLag = '狀態是 4 分 30 秒前讀的：節點忙著處理別的請�
 const longUnfinished = '上一次的設定變更還沒有做完（國家從 US 改成 TW），節點重新開機後才會生效。';
 final longTech = [
   '頻道：42（2 MHz）',
-  '網路代號 bm-94676ef40105abcdef0123456789abcdef0123456789abcdef',
+  '網路代號 bm-b1c2d3e4f506abcdef0123456789abcdef0123456789abcdef',
   'mesh 位址 fe80::1c4f:2aff:fe7d:2c00%wlan1 / 10.41.80.13',
   '韌體 1.5.14-wsl.26+g4f2a7d2c0123456789abcdef（2026-11-16 建置）',
 ];
@@ -249,7 +249,7 @@ void main() {
     expect(find.widgetWithText(FilledButton, Btn.remove), findsOneWidget);
     await done();
     await open(pages['more, 技術資訊 opened (long lines)']!);
-    expect(find.textContaining('網路代號 bm-94676ef40105'), findsOneWidget);
+    expect(find.textContaining('網路代號 bm-b1c2d3e4f506'), findsOneWidget);
     await done();
     await open(pages['long sentences: home, one node with a problem']!);
     expect(find.textContaining(longSentence), findsWidgets);
