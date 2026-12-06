@@ -125,6 +125,18 @@ void main() {
   // #255 (owner, 2026-12-06): 「明明前一頁說找到了，返回之後卻還要重連」. A claim reboots the node and the node says
   // for how long, so for that window the row says what is happening instead of 「正在找節點…」, which reads like a
   // node that dropped off. Negative control: with downLeft 0 the same row is the old 「正在找節點…」.
+  // #255: the home hero too — found on the phone on 2026-12-06, where the row already said 重開中 while the hero
+  // still said 「未知／還沒讀到…的狀態」, the very sentence the owner complained about. Negative control: with no
+  // window the hero is the old 「還沒讀到X的狀態」.
+  test('#255: the hero says 重開中 while every unread node is one the app knows is rebooting', () {
+    final n = node('rb1', downLeft: 144);
+    expect(home([n]).text, '節點 RB1 重開中，約 144 秒後回來');
+    expect(home([n]).look, Look.busy);
+    expect(home([node('rb1'), node('rb2')]).text, '還沒讀到 2 台節點的狀態', reason: 'negative control: no window, the old words');
+    // one rebooting and one simply unread: the old words, because 「重開中」 would not be true of both
+    expect(home([node('rb1', downLeft: 144), node('rb2')]).text, '還沒讀到 2 台節點的狀態');
+  });
+
   test('#255: a node the app knows is rebooting says so, not 正在找節點', () {
     expect(nodeRowWords(node('rb1', downLeft: 29), firstRounds: false).$2, '重開中，約 29 秒後回來');
     expect(nodeRowWords(node('rb1', downLeft: 1), firstRounds: false).$2, '重開中，約 1 秒後回來');
