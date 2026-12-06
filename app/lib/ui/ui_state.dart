@@ -48,6 +48,36 @@ class UiState {
   bool homeTip = false;
   final Map<String, UiNode> nodes = {};
 
+  /// #255 (owner, 2026-12-06): a verb that reboots the node answers with how long it will be away ({5: reboot_in_s,
+  /// 6: expected_down_s}, `node/sl3verbs.go`), and a page that said it succeeded must not hand the user back to
+  /// 「正在找節點…」 during that window. id -> the UTC second the node is expected back by.
+  ///
+  /// NOT in the record on purpose: the record rejects a field it does not know (`node field outside the list`), so a
+  /// new key would make an older build drop the whole state. The window is at most 600 s and expires by itself, so
+  /// losing it when the app is killed only brings back the old wording for the rest of one reboot.
+  final Map<String, int> _downUntil = {};
+
+  /// The node will be away for [s] seconds from now (0 or less: nothing is expected).
+  void markDown(String id, int s) {
+    if (s <= 0) return;
+    _downUntil[id] = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000 + s;
+  }
+
+  /// Seconds until the node is expected back, 0 when nothing is expected or the window has passed.
+  int downLeft(String id) {
+    final until = _downUntil[id];
+    if (until == null) return 0;
+    final left = until - DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+    if (left <= 0) {
+      _downUntil.remove(id);
+      return 0;
+    }
+    return left;
+  }
+
+  /// The node answered: whatever it was doing is over (the home page stops saying 「重開中」 the moment it is read).
+  void clearDown(String id) => _downUntil.remove(id);
+
   int _gen = 0;
   bool _headerBad = false;
   bool _reread = false;

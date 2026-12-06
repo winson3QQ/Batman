@@ -90,9 +90,20 @@ enum State {
 pub struct Claim {
     input: Input,
     st: State,
+    /// How long the node says it will be away after the claim it just committed (`flow::down_window_s` of the
+    /// claim/finish answer; 0 until that answer arrives). A claim reboots the node — SL-3 S3 answers {5:
+    /// reboot_in_s, 6: expected_down_s} for the human interface — and the app showed 「正在找節點…」 instead
+    /// (owner, 2026-12-06: a page that said it succeeded must not hand the user back to a searching state).
+    down_s: u64,
 }
 
 impl Claim {
+    /// How long the node will be away after the claim it committed, in seconds (0 before the claim/finish answer,
+    /// and for an answer that committed nothing).
+    pub fn down_s(&self) -> u64 {
+        self.down_s
+    }
+
     /// The attempt and its first action: the msg1 frames.
     pub fn start(input: Input) -> (Claim, Action) {
         let ini = noise::Initiator::new(noise::Mode::Nx, Some(&input.device_id), None);
@@ -101,11 +112,11 @@ impl Claim {
             Ok((ini, m1)) => match frame::split(&m1, input.frame_limit) {
                 Ok(f) => {
                     let rx = Reassembler::new(input.frame_limit, conn::MAX_MESSAGE);
-                    (Claim { input, st: State::Hello { ini, rx } }, Action::Write(f))
+                    (Claim { input, down_s: 0, st: State::Hello { ini, rx } }, Action::Write(f))
                 }
-                Err(e) => (Claim { input, st: State::Over }, Action::Done(End::Broken(format!("{e:?}")))),
+                Err(e) => (Claim { input, down_s: 0, st: State::Over }, Action::Done(End::Broken(format!("{e:?}")))),
             },
-            Err(e) => (Claim { input, st: State::Over }, Action::Done(End::Broken(format!("{e:?}")))),
+            Err(e) => (Claim { input, down_s: 0, st: State::Over }, Action::Done(End::Broken(format!("{e:?}")))),
         }
     }
 
@@ -165,7 +176,12 @@ impl Claim {
                     self.st = State::Finish { conn };
                     None
                 }
-                Ok(Some(o)) => self.end(End::Finished(flow::claim_finish(&o))),
+                Ok(Some(o)) => {
+                    if let Outcome::Ok(b) = &o {
+                        self.down_s = flow::down_window_s(b);
+                    }
+                    self.end(End::Finished(flow::claim_finish(&o)))
+                }
                 Err(e) => self.end(End::Broken(format!("{e:?}"))),
             },
             // a frame while waiting for the pending to be persisted, or after the end: the attempt is over

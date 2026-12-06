@@ -29,15 +29,21 @@ const deviceId = '0000000000000c4f2a';
 const files = '/data/user/0/app/files';
 const dir = '$files/records';
 
-ClaimStep step(StepKind kind, {List<Uint8List> frames = const [], String path = '', String pendingPath = '', String detail = ''}) =>
-    ClaimStep(kind: kind, frames: frames, path: path, record: Uint8List(2), pendingPath: pendingPath, detail: detail);
+ClaimStep step(StepKind kind,
+        {List<Uint8List> frames = const [], String path = '', String pendingPath = '', String detail = '', int downS = 0}) =>
+    ClaimStep(
+        kind: kind, frames: frames, path: path, record: Uint8List(2), pendingPath: pendingPath, detail: detail, downS: BigInt.from(downS));
 
 /// msg2 -> PersistPending; pending persisted -> the begin frame; the node's answer -> CLAIMED
+/// #255: what the fake node says about its reboot (0 = says nothing, as an older node would)
+int claimedDownS = 0;
+
 class FakeSession implements ClaimSession {
   @override
   ClaimStep? onFrame({required List<int> frame}) => frame[0] == 2
       ? step(StepKind.persistPending, path: 'claim-pending/$deviceId')
-      : step(StepKind.claimed, path: 'node/$deviceId', pendingPath: 'claim-pending/$deviceId', detail: '認領成功');
+      // #255: a real node answers a claim with how long it will be away (key 6; 150 s on the bench)
+      : step(StepKind.claimed, path: 'node/$deviceId', pendingPath: 'claim-pending/$deviceId', detail: '認領成功', downS: claimedDownS);
 
   @override
   ClaimStep? pendingPersisted() => step(StepKind.write, frames: [Uint8List.fromList([3])]);
@@ -212,6 +218,22 @@ void main() {
     return ble;
   }
 
+  // #255 (owner, 2026-12-06): 「明明前一頁說找到了，返回之後卻還要重連」. A claim reboots the node and the node says
+  // for how long (key 6), so the page that reports success also says the node is coming back and roughly when.
+  // Negative control: the test above, where the node says nothing (downS 0) and this line must not appear.
+  testWidgets('#255: a claim whose node reports a reboot window says so on the page', (t) async {
+    rust
+      ..calls.clear()
+      ..target = ClaimTarget.node
+      ..pendingOnDisk = false
+      ..copyFails = false;
+    claimedDownS = 150;
+    addTearDown(() => claimedDownS = 0);
+    await runClaim(t, '重新認領');
+    expect(find.text('認領成功'), findsOneWidget);
+    expect(find.textContaining('節點正在重開，約 150 秒後回來'), findsOneWidget);
+  });
+
   testWidgets('T7 / T3: a confirmed re-claim goes through; records in R1 order; after [CLAIMED] 認領 is off', (t) async {
     rust
       ..calls.clear()
@@ -220,6 +242,7 @@ void main() {
       ..copyFails = false;
     final ble = await runClaim(t, '重新認領');
     expect(find.text('認領成功'), findsOneWidget);
+    expect(find.textContaining('重開'), findsNothing, reason: '#255 negative control: a node that said nothing says nothing here');
     expect(rust.devSoftEnc, false, reason: 'a hardware owner_enc: the record is not marked');
     expect(ble.written, [[1], [3]], reason: 'msg1, then begin after the pending');
     expect(rust.calls, [

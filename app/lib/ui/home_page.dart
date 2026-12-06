@@ -43,6 +43,7 @@ NodeInfo nodeInfo(AppLink a, String id, [UiState? ui]) {
     view: s.extra is StatusView ? s.extra as StatusView : null,
     readWall: when,
     prev: ui?.nodes[id],
+    downLeft: ui?.downLeft(id) ?? 0,
   );
 }
 
@@ -277,6 +278,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     // page was closed leaves its line for the home page (F41)
     final done = await openUnderLeaseFor<ClaimDone>(
         context, a, '新增節點', (u) => ClaimPage(ble: a.ble, use: u, goneNote: (s) => a.lastClaimNote = s));
+    // #255 (owner, 2026-12-06): a claim reboots the node. Remember how long it said it would be away, so the rows
+    // below say 「重開中」 for that long instead of 「正在找節點…」 — the page before this one said it succeeded.
+    if (done != null) widget.ui.markDown(done.id, done.downS);
     a.link.setPage(nl.Page.home);
     await _todos();
     if (done == null || !mounted) {

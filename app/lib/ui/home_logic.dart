@@ -18,6 +18,7 @@ class NodeInfo {
     this.view,
     this.readWall,
     this.prev,
+    this.downLeft = 0,
   });
   final String id;
   final String name; // the nickname (UiState) or 「節點 XXXX」
@@ -27,6 +28,10 @@ class NodeInfo {
   final StatusView? view; // the last read's status page
   final DateTime? readWall; // the last read, wall clock
   final UiNode? prev; // UiState: the kind and time of a read from an earlier run (§4.6), display only
+  /// #255 (owner, 2026-12-06): seconds until the node is expected back from a reboot it told the app about
+  /// (`UiState.downLeft`; 0 = nothing expected). A claim reboots the node, and a page that said it succeeded must
+  /// not hand the user back to 「正在找節點…」 while that is still running.
+  final int downLeft;
 
   bool get notInNetwork => view != null && view!.nodeState.toInt() == 1; // §5.1 row 6 (F46)
 }
@@ -228,6 +233,10 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   if (n.state.kind == Kind.read && when != null) return (Look.unk, '上次讀取 ${hhmm(when)}${wasTail(n)}', tail);
   if (n.state.responded) return (Look.unk, '有回應，還沒拿到狀態', meta);
   if (n.state.last == Concl.notYet && !firstRounds) return (Look.unk, '附近有還沒認出來的裝置，還在找', meta);
+  // #255 (owner, 2026-12-06): the node told the app it was rebooting (a claim does). Until that window passes this
+  // is not "we cannot find it" — the page before this one said the change succeeded, so say what is happening and
+  // how long it should take. Only after the window do the ordinary 「找不到」 words apply.
+  if (n.downLeft > 0) return (Look.busy, '重開中，約 ${n.downLeft} 秒後回來', meta);
   if (before != null && !firstRounds) return (Look.unk, before, tail);
   return (Look.busy, '正在找節點…', meta);
 }

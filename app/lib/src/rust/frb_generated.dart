@@ -5033,8 +5033,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ClaimStep dco_decode_claim_step(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return ClaimStep(
       kind: dco_decode_step_kind(arr[0]),
       frames: dco_decode_list_list_prim_u_8_strict(arr[1]),
@@ -5042,6 +5042,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       record: dco_decode_list_prim_u_8_strict(arr[3]),
       pendingPath: dco_decode_String(arr[4]),
       detail: dco_decode_String(arr[5]),
+      downS: dco_decode_u_64(arr[6]),
     );
   }
 
@@ -6230,6 +6231,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_record = sse_decode_list_prim_u_8_strict(deserializer);
     var var_pendingPath = sse_decode_String(deserializer);
     var var_detail = sse_decode_String(deserializer);
+    var var_downS = sse_decode_u_64(deserializer);
     return ClaimStep(
       kind: var_kind,
       frames: var_frames,
@@ -6237,6 +6239,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       record: var_record,
       pendingPath: var_pendingPath,
       detail: var_detail,
+      downS: var_downS,
     );
   }
 
@@ -7636,6 +7639,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_prim_u_8_strict(self.record, serializer);
     sse_encode_String(self.pendingPath, serializer);
     sse_encode_String(self.detail, serializer);
+    sse_encode_u_64(self.downS, serializer);
   }
 
   @protected

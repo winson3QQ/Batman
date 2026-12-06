@@ -27,7 +27,7 @@ const qrText = 'a201726261746d616e2d746573742d71722d3031025820001122334455667788
 const files = '/data/user/0/app/files';
 
 ClaimStep cstep(StepKind kind, {List<List<int>> frames = const [], String path = '', String pendingPath = '', String detail = ''}) =>
-    ClaimStep(kind: kind, frames: [for (final f in frames) Uint8List.fromList(f)], path: path, record: Uint8List(2), pendingPath: pendingPath, detail: detail);
+    ClaimStep(kind: kind, frames: [for (final f in frames) Uint8List.fromList(f)], path: path, record: Uint8List(2), pendingPath: pendingPath, detail: detail, downS: BigInt.zero);
 
 /// msg1 [1] -> [2] = msg2 -> PersistPending; begin [3] -> [4] -> finish [5]; the finish answer [6] -> Ended (9)
 class FakeClaim implements ClaimSession {

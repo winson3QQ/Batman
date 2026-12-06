@@ -24,7 +24,7 @@ StatusView sv({String color = 'green', int nodeState = 2, String warning = '', S
     maintNote: '', canLeave: false);
 
 /// A node: read and fresh with [v], or unreachable for [why], or not read yet.
-NodeInfo node(String id, {StatusView? v, Why? why, bool fresh = true, Concl? last}) {
+NodeInfo node(String id, {StatusView? v, Why? why, bool fresh = true, Concl? last, int downLeft = 0}) {
   final s = NodeState()
     ..kind = v != null ? Kind.read : (why != null ? Kind.unreachable : Kind.unread)
     ..why = why
@@ -37,6 +37,7 @@ NodeInfo node(String id, {StatusView? v, Why? why, bool fresh = true, Concl? las
       fresh: v != null && fresh,
       shownWhy: why,
       view: v,
+      downLeft: downLeft,
       readWall: v != null ? DateTime(2026, 11, 15, 22, 48) : null);
 }
 
@@ -119,6 +120,18 @@ void main() {
         id: plain.id, name: '前門', state: plain.state, fresh: true, shownWhy: null, view: plain.view, readWall: plain.readWall);
     expect(nodeRowWords(nick, firstRounds: false).$3, '讀取於 22:48　後四碼 4F2A');
     expect(nodeRowWords(node('0000000000000c4f2a'), firstRounds: false).$3, '', reason: 'never read, no nickname: nothing to add');
+  });
+
+  // #255 (owner, 2026-12-06): 「明明前一頁說找到了，返回之後卻還要重連」. A claim reboots the node and the node says
+  // for how long, so for that window the row says what is happening instead of 「正在找節點…」, which reads like a
+  // node that dropped off. Negative control: with downLeft 0 the same row is the old 「正在找節點…」.
+  test('#255: a node the app knows is rebooting says so, not 正在找節點', () {
+    expect(nodeRowWords(node('rb1', downLeft: 29), firstRounds: false).$2, '重開中，約 29 秒後回來');
+    expect(nodeRowWords(node('rb1', downLeft: 1), firstRounds: false).$2, '重開中，約 1 秒後回來');
+    expect(nodeRowWords(node('rb1'), firstRounds: false).$2, '正在找節點…',
+        reason: 'negative control: without a window the words are the old ones');
+    // a read that came back wins: the node is there, whatever the window said
+    expect(nodeRowWords(node('rb1', v: sv(), downLeft: 29), firstRounds: false).$2, isNot('重開中，約 29 秒後回來'));
   });
 
   test('r2 D-m6: an older read of a node not in a network says so, not 「有問題」', () {

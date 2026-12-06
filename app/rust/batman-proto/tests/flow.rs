@@ -93,3 +93,23 @@ fn join_state_table() {
     assert_eq!(join_state(&info(vec![(11, V::Uint(0))]), &ours), JoinState::Unknown);
     assert_eq!(join_state(&info(vec![(10, id(7)), (11, V::Uint(1))]), &ours), JoinState::Unknown);
 }
+
+/// `down_window_s`: how long the node says it will be away after a verb that reboots it (key 6). The claim answers
+/// with the same two fields as every other rebooting verb (`node/sl3verbs.go` openReply {5, 6}); until 2026-12-06
+/// the app dropped them after a claim and fell back to 「正在找節點…」, which reads like a node that dropped off.
+#[test]
+fn down_window_rows() {
+    // what the bench saw on a real claim: 150 s
+    assert_eq!(down_window_s(&m(vec![(5, V::Uint(5)), (6, V::Uint(150))])), 150);
+    // missing (an older node, or a body without it): the default, never 0 — 0 would mean "look once and give up"
+    assert_eq!(down_window_s(&m(vec![(5, V::Uint(5))])), RESET_DOWN_DEFAULT_S);
+    assert_eq!(down_window_s(&m(vec![])), RESET_DOWN_DEFAULT_S);
+    // unreadable (wrong type) is treated as missing
+    assert_eq!(down_window_s(&m(vec![(6, V::Text("150".into()))])), RESET_DOWN_DEFAULT_S);
+    // the node's number is bounded both ways: a tiny one must still give the phone time to look, and a wrong big
+    // one must not keep it searching for hours
+    assert_eq!(down_window_s(&m(vec![(6, V::Uint(1))])), RESET_PROBE_SHORT_S);
+    assert_eq!(down_window_s(&m(vec![(6, V::Uint(86_400))])), RESET_DOWN_MAX_S);
+    // the reset path answers the same way, through the same helper
+    assert_eq!(reset_outcome(true, None, Some(&Outcome::Ok(m(vec![(6, V::Uint(150))])))), Reset::Accepted { down_s: 150 });
+}

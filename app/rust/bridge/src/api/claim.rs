@@ -176,11 +176,16 @@ pub struct ClaimStep {
     pub pending_path: String,
     /// never a secret (shown, logged)
     pub detail: String,
+    /// `Claimed` only: how long the node says it will be away, from the claim/finish answer's key 6 (0 elsewhere).
+    /// A claim reboots the node; without this the app fell back to 「正在找節點…」 the moment the claim succeeded,
+    /// which reads like a node that dropped off (owner, 2026-12-06). Dart shows 「重開中，約 N 秒」 for this long
+    /// and only calls it a problem after it.
+    pub down_s: u64,
 }
 
 impl ClaimStep {
     fn new(kind: StepKind) -> ClaimStep {
-        ClaimStep { kind, frames: vec![], path: String::new(), record: vec![], pending_path: String::new(), detail: String::new() }
+        ClaimStep { kind, frames: vec![], path: String::new(), record: vec![], pending_path: String::new(), detail: String::new(), down_s: 0 }
     }
     /// `text`: what happened, for the user; `code`: the design's case (+ detail), for support, as the technical part
     /// (#329 PR 6 D7: U+001E … U+001F; a detail that is itself a sentence loses its own markers, never nested).
@@ -328,6 +333,7 @@ impl ClaimSession {
                         record: rec,
                         pending_path: pending_path(&p.device_id),
                         detail: format!("認領成功：節點 …{} 現在由這支手機管理", &p.device_id[p.device_id.len() - 4..]),
+                        down_s: self.claim.down_s(),
                         ..ClaimStep::new(StepKind::Claimed)
                     }
                 }
