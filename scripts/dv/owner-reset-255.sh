@@ -26,7 +26,12 @@
 #     by hand from the private runbook (they need the plug, a 50,000-file p6, signals and a phone).
 # An image without the feature makes the suite print ONE line "FAIL pre-owner-reset image: <node> runs <version>".
 # Tools: DV_PROV_TOOLS / DV_PROV_TOOLS_WSL (scripts/dv-provclient-tools.sh), a provclient that knows `reset`.
-OR_SSHO=(-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8)
+# A claim installs R's SSH host keys, so a node's host key legitimately changes in the middle of this unit. With the
+# caller's own known_hosts (and accept-new) every ssh after the claim then dies on "REMOTE HOST IDENTIFICATION HAS
+# CHANGED" and the unit reads a live node as gone — on 2026-12-06 that left 47ee claimed by a key the run's own
+# cleanup had already deleted. The node is reached over link-local on a bench, and its host key is expected to change
+# here, so this unit keeps no host-key memory at all rather than a stale one.
+OR_SSHO=(-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=8)
 OR_TOOLS=${DV_PROV_TOOLS:-/c/Users/yello/batman-dv-tools/prov}; OR_TOOLS_WSL=${DV_PROV_TOOLS_WSL:-/home/yello/batman-dv-tools/prov}
 OR_SETTLE=${OR_SETTLE:-20}
 OR_BOOTWAIT=${OR_BOOTWAIT:-180}   # a reboot and the convergence that follows it, per N1 / N4 (38-70 s measured)
@@ -147,7 +152,9 @@ $(or_unprep "$n" "$pcd" "$kd")"
 or_wait() {
 	local n=$1 want=$2 t=$3 i=0 v=
 	while [ "$i" -lt "$t" ]; do
-		v=$(or_ssh "$n" 10 '. /usr/lib/batman/rundir.sh; cut -d" " -f3 $RUNDIR/verdict 2>/dev/null' 2>/dev/null)
+		# 25 s, not 10: after a reboot the node takes a new address and resolving <host>.local can itself eat the
+		# whole budget — on 2026-12-06 every poll timed out for 180 s while an or_pc call (90 s) answered at once.
+		v=$(or_ssh "$n" 25 '. /usr/lib/batman/rundir.sh; cut -d" " -f3 $RUNDIR/verdict 2>/dev/null' 2>/dev/null)
 		[ "$v" = "$want" ] && { echo "$want after ${i}s"; return 0; }
 		sleep 5; i=$((i+5))
 	done
@@ -163,6 +170,13 @@ or_node_tool() {
 or_state() {
 	or_pc "$1" "$2" "$3" info | sed -n 's/^RESULT info.state code=0 state=\([a-z]*\) gen=\([0-9]*\) owners=\([0-9]*\).*/state=\1 gen=\2 owners=\3/p' | head -1
 }
+# or_ak <node>: /etc/dropbear/authorized_keys as evidence without key material — one line per key, "<type> <first 12
+# hex of the blob's sha256> <comment>". Trace row N10 (FR-N10): the owner's own SSH key must not survive the reset.
+# At a `valid` verdict that file is R's list exactly; the bench rom's lab keys are carried only while the verdict is
+# NOT valid (feed/batman-prov/src/ckeys/desired.go labKeys, rstore/authcfg.go), so an owner key is distinguishable
+# on a bench card too.
+or_ak() { or_ssh "$1" 20 'for f in /etc/dropbear/authorized_keys; do [ -e "$f" ] || { echo "(no authorized_keys)"; continue; }; while read -r t b c; do [ -n "$t" ] || continue; printf "%s %s %s\n" "$t" "$(printf "%s" "$b" | sha256sum | cut -c1-12)" "${c:-(no comment)}"; done < "$f"; done'; }
+
 # the judges are pure (no node): scripts/dv/test-owner-reset-255.sh drives each with a good and a bad case
 # or_judge_code <verb> <what> <provclient output>: the verb was answered with code 0
 or_judge_code() {
@@ -170,6 +184,30 @@ or_judge_code() {
 	if [ -z "$code" ]; then echo "FAIL $w: no answer to $v: [$(tr '\n' '|' <<< "$3" | cut -c1-160)]"
 	elif [ "$code" = 0 ]; then echo "PASS $w: $v code 0"
 	else echo "FAIL $w: $v was refused (code $code)"; fi
+}
+# or_judge_sshkey <ssh_keys.set output> <the key's digest> <or_ak before the set> <after the set> <after the reset>:
+# FR-N10's claim that the owner's own SSH key does not survive the factory reset. Four checks, in this order, because
+# the last one only means something if the ones before it held:
+#   1. negative control: the key is NOT in authorized_keys before ssh_keys.set (otherwise the run proves nothing);
+#   2. the verb was accepted;
+#   3. it really reached authorized_keys;
+#   4. it is gone after the reset — and when 3 did not hold this says "no evidence", never PASS. (A judge that
+#      passed on an absent key is exactly the fault found on 2026-12-06: ssh_keys.set had been refused with code 20
+#      because the key line reached the node as three arguments, and the run still read as a pass.)
+or_judge_sshkey() {
+	local o=$1 d=$2 b=$3 a=$4 r=$5 code
+	if [ -z "$d" ]; then echo "FAIL the owner's ssh key: no key was made for this run"; return; fi
+	grep -q "$d" <<< "$b" && echo "FAIL the owner's ssh key: it is in authorized_keys BEFORE ssh_keys.set, so this run proves nothing" ||
+		echo "PASS the owner's ssh key is not in authorized_keys before ssh_keys.set (negative control)"
+	code=$(sed -n 's/^RESULT ssh_keys.set code=\([0-9]*\).*/\1/p' <<< "$o" | head -1)
+	if [ -z "$code" ]; then echo "FAIL the owner's ssh key: no answer to ssh_keys.set: [$(tr '\n' '|' <<< "$o" | cut -c1-160)]"
+	elif [ "$code" = 0 ]; then echo "PASS ssh_keys.set code 0"
+	else echo "FAIL the owner's ssh key: ssh_keys.set was refused (code $code)"; fi
+	grep -q "$d" <<< "$a" && echo "PASS the owner's ssh key reached authorized_keys" ||
+		echo "FAIL the owner's ssh key did not reach authorized_keys: [$(tr '\n' '|' <<< "$a" | cut -c1-160)]"
+	if ! grep -q "$d" <<< "$a"; then echo "FAIL no evidence either way: the key was never in authorized_keys, so its absence after the reset proves nothing"
+	elif grep -q "$d" <<< "$r"; then echo "FAIL THE OWNER'S SSH KEY SURVIVED THE FACTORY RESET: [$(tr '\n' '|' <<< "$r" | cut -c1-160)]"
+	else echo "PASS the owner's ssh key was in authorized_keys and is gone after the factory reset"; fi
 }
 # or_judge_wait <what> <or_wait's line> <its rc>: a wait that ended on the wanted verdict
 or_judge_wait() {
@@ -232,7 +270,7 @@ $(or_unprep "$n" "$OR_PCD" "$OR_KD")"
 # Every reboot empties /tmp, so the tool is put back after each one (or_node_tool). A step that leaves the node claimed
 # prints OR-STILL-CLAIMED, which is what keeps the key directory alive.
 or_run_owner_255() {
-	local n=$1 kd=$3 s=$4 ow en st v rc g1 g2 o lb frb
+	local n=$1 kd=$3 s=$4 ow en st v rc g1 g2 o osk lb frb akb aka pub pubd
 	OR_PCD=$2   # a global: every reboot makes a new one and the caller removes the last
 	# 1. the keys of this run: made in WSL, used for the claim and for the owner-op that follows it
 	or_wsl bash -c "umask 077; '$OR_TOOLS_WSL/provclient-amd64' keygen '$kd/owner.pem' > '$kd/owner.pub' && '$OR_TOOLS_WSL/provclient-amd64' keygen '$kd/enc.pem' > '$kd/enc.pub'" >/dev/null 2>&1
@@ -253,6 +291,16 @@ or_run_owner_255() {
 	g1=$(or_state "$n" "$OR_PCD" "$kd/owner.pem")
 	case "$g1" in *"state=claimed"*"owners=1"*) echo "PASS the node is claimed by this run's owner ($g1)" ;;
 		*) echo "FAIL after the claim the record reads [${g1:-none}]"; echo "OR-STILL-CLAIMED"; return 0 ;; esac
+	# 2b. the owner's own SSH key (trace row N10): install one, then the reset below has to take it away again.
+	# or_pc puts its arguments into the remote shell unquoted (`provclient node $*`), so the key line — which has
+	# spaces — is passed pre-quoted; unquoted it arrives as three arguments and the node answers ESchema (20).
+	akb=$(or_ak "$n")
+	or_wsl bash -c "umask 077; ssh-keygen -q -t ed25519 -N '' -C 'dv-reset-owner-255' -f '$kd/ssh' </dev/null" >/dev/null 2>&1
+	pub=$(or_wsl cat "$kd/ssh.pub" 2>/dev/null | tr -d '\r')
+	case "$pub" in ssh-ed25519\ *) pubd=$(printf '%s' "$pub" | awk '{printf "%s", $2}' | sha256sum | cut -c1-12) ;; *) pub=""; pubd="" ;; esac
+	# its own variable: `o` is reused by the reset below, and on 2026-12-06 the judge was handed the reset's answer
+	[ -n "$pubd" ] && osk=$(or_pc "$n" "$OR_PCD" "$kd/owner.pem" ssh-keys "'$pub'") || osk=""
+	aka=$(or_ak "$n")
 	# what the finisher will have to delete, read before the reset
 	lb=$(or_ssh "$n" 20 'ls /opt/batdata/log/ 2>/dev/null'); frb=$(or_ssh "$n" 20 'tail -1 /opt/batdata/log/factory-reset.log 2>/dev/null')
 	# 3. the owner's reset
@@ -272,6 +320,7 @@ or_run_owner_255() {
 		"$(or_ssh "$n" 25 'u=$(cut -d" " -f1 /proc/uptime | cut -d. -f1); t=$(date +%s); echo "uptime=$u"; for f in /opt/batdata/log/*; do [ -e "$f" ] && echo "age=$((t - $(date -r "$f" +%s))) ${f##*/}"; done')" \
 		"$(grep -c . <<< "$lb")" "$frb" "$(or_ssh "$n" 20 'tail -1 /opt/batdata/log/factory-reset.log 2>/dev/null')" \
 		"$(or_ssh "$n" 20 'logread | grep "factory reset" | tail -4')"
+	or_judge_sshkey "$osk" "$pubd" "$akb" "$aka" "$(or_ak "$n")"
 	[ "$rc" = 0 ] || return 0
 	# 5. the same card can be claimed again, by another owner — and reset again, so the node ends where it began
 	or_wsl bash -c "umask 077; '$OR_TOOLS_WSL/provclient-amd64' keygen '$kd/owner2.pem' > '$kd/owner2.pub' && '$OR_TOOLS_WSL/provclient-amd64' keygen '$kd/enc2.pem' > '$kd/enc2.pub'" >/dev/null 2>&1
