@@ -256,14 +256,23 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
 }
 
 /// Under [whyNext] of [Why.notFound] when [NodeState.strangers]: a device nearby answered and does not know this
-/// phone's record. It may be this node after a reset or a new card (the claim code still works), or somebody else's.
-const strangersNext = '附近有節點有回應，但不認得這支手機。如果這台節點被重設過或換過記憶卡，請回首頁按「新增節點」，用它的認領碼重新認領。';
+/// phone's record. It may be this node after a reset or a new card, or somebody else's.
+///
+/// #255 (owner, 2026-11-29 on real nodes, corrected 2026-12-06): a new card does NOT keep the claim code for every
+/// node. A node with a secure element carries its identity in the chip, so the code on the case still works (#484);
+/// a file node reflashed to a new card is a NEW identity and the case's old QR is void. The old wording 「用它的認領碼」
+/// sent the owner of a file node to a code that cannot work.
+const strangersNext = '附近有節點有回應，但不認得這支手機。如果這台節點被重設過或換過記憶卡，請回首頁按「新增節點」重新認領：有安全晶片的節點認領碼不變，沒有晶片的換卡後是新身分，要用新卡的認領碼（機身上舊的 QR 已作廢）。';
 
 /// The next step for each reason a node is not read (node page; PR 2 review A-M3): an identity mismatch is a
 /// security warning, never "it will retry".
 String whyNext(Why w) => switch (w) {
       Why.notFound => '節點可能沒開機、還在開機，或離手機太遠。app 會持續自動重試，連上後這裡會自己更新。',
-      Why.identity => '這台的身分證明和手機記錄的不同：可能是被重燒過，也可能是別的裝置冒充。不要在它上面做任何設定，請找維修人員確認。',
+      // #255 (owner, 2026-11-29 on real nodes): 「可能是被重燒過」 named the cause and never said what it means or what
+      // to do. A file node on a new card is a new identity (its old record and the case's old QR are both void); a
+      // chip node keeps its identity through a reflash, so for that one a mismatch really is somebody else.
+      Why.identity =>
+        '這台的身分證明和手機記錄的不同。如果你剛換過它的記憶卡：沒有安全晶片的節點會換成新身分，舊紀錄和機身上舊的 QR 都作廢，請把它從這支手機移除，再用新卡的認領碼重新認領（有晶片的節點換卡不會換身分）。沒換過卡的話，可能是別的裝置冒充，不要在它上面做任何設定。',
       Why.refused => '這台節點不接受這支手機的登入（可能已被重設或交給別人）。請找維修人員。',
       // #329 PR 7 T6: the node page shows the button these two name, right below
       Why.bluetoothOff => '請按下面的「開啟藍牙設定」打開手機的藍牙。打開後 app 會自動重新讀取。',
