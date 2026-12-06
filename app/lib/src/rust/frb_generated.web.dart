@@ -238,6 +238,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
   ClaimQr dco_decode_box_autoadd_claim_qr(dynamic raw);
 
   @protected
@@ -301,6 +304,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MemberView> dco_decode_list_member_view(dynamic raw);
 
   @protected
+  List<NodeChip> dco_decode_list_node_chip(dynamic raw);
+
+  @protected
   List<NodeInfo> dco_decode_list_node_info(dynamic raw);
 
   @protected
@@ -340,10 +346,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NetView dco_decode_net_view(dynamic raw);
 
   @protected
+  NodeChip dco_decode_node_chip(dynamic raw);
+
+  @protected
   NodeInfo dco_decode_node_info(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
   ClaimStep? dco_decode_opt_box_autoadd_claim_step(dynamic raw);
@@ -679,6 +691,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   ClaimQr sse_decode_box_autoadd_claim_qr(SseDeserializer deserializer);
 
   @protected
@@ -748,6 +763,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MemberView> sse_decode_list_member_view(SseDeserializer deserializer);
 
   @protected
+  List<NodeChip> sse_decode_list_node_chip(SseDeserializer deserializer);
+
+  @protected
   List<NodeInfo> sse_decode_list_node_info(SseDeserializer deserializer);
 
   @protected
@@ -789,10 +807,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NetView sse_decode_net_view(SseDeserializer deserializer);
 
   @protected
+  NodeChip sse_decode_node_chip(SseDeserializer deserializer);
+
+  @protected
   NodeInfo sse_decode_node_info(SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
   ClaimStep? sse_decode_opt_box_autoadd_claim_step(
@@ -1168,6 +1192,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_claim_qr(ClaimQr self, SseSerializer serializer);
 
   @protected
@@ -1255,6 +1282,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_node_chip(List<NodeChip> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_node_info(List<NodeInfo> self, SseSerializer serializer);
 
   @protected
@@ -1312,10 +1342,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_net_view(NetView self, SseSerializer serializer);
 
   @protected
+  void sse_encode_node_chip(NodeChip self, SseSerializer serializer);
+
+  @protected
   void sse_encode_node_info(NodeInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_claim_step(

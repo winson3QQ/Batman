@@ -399,3 +399,29 @@ fn t_a12_key5_and_no_card_sentences() {
     let v = tv::team_view_with(true, Some(&status(Some(vec![peer(C, 5, None, None)]))), &tv::Names::NoInfo, Some(&[1; 32]), None);
     assert_eq!(v.cards, vec!["❔ 不明節點 · 在線 · 經隊員轉送\n讀不到這台的網路資訊，請按『重新整理』".to_string()]);
 }
+
+/// #255 (owner 2026-12-04): a member's card says 「有安全晶片」／「沒有安全晶片」 only where THIS PHONE can tell —
+/// it holds a node record for that node and the certificate the record keeps verified (the bridge fills
+/// `Listed.chip` from `nodecert::record_identity`). A member of another phone keeps None and its card says nothing:
+/// a net record holds only `dac_pub_hash`, so 「沒有安全晶片」 there would be a claim the phone cannot make.
+/// Negative control: with every `chip` None, no card carries either mark.
+#[test]
+fn chip_mark_only_where_this_phone_holds_the_record() {
+    let st = status(Some(vec![peer(A, 3, Some(14900), Some(-62)), peer(B, 5, None, None), peer(C, 9, None, None)]));
+    // not dac 1: that is `own_dac` below, and this node is the title, not a card
+    let m = members(vec![entry(4, "有晶片的", Some(A)), entry(5, "沒晶片的", Some(B)), entry(6, "別人的", Some(C))]);
+    let mut l = tv::listed(&m);
+    assert_eq!(l.len(), 3);
+    l[0].chip = Some(true); // this phone's record: the chip form
+    l[1].chip = Some(false); // this phone's record: the file form
+    l[2].chip = None; // another phone's node: nothing is known
+    let cards = tv::team_view_with(true, Some(&st), &tv::Names::List(l.clone()), Some(&[1; 32]), None).cards;
+    let card = |n: &str| cards.iter().find(|c| c.contains(n)).unwrap_or_else(|| panic!("no card for {n}: {cards:?}")).clone();
+    assert!(card("有晶片的").contains(tv::CHIP_MARK), "{}", card("有晶片的"));
+    assert!(card("沒晶片的").contains(tv::NO_CHIP_MARK), "{}", card("沒晶片的"));
+    let other = card("別人的");
+    assert!(!other.contains(tv::CHIP_MARK) && !other.contains(tv::NO_CHIP_MARK), "a node this phone cannot judge says nothing: {other}");
+    // negative control: nothing known about anybody -> no card carries a mark
+    let none = tv::team_view_with(true, Some(&st), &tv::Names::List(tv::listed(&m)), Some(&[1; 32]), None).cards;
+    assert!(none.iter().all(|c| !c.contains("安全晶片")), "{none:?}");
+}

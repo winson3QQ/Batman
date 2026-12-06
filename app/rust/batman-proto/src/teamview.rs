@@ -123,6 +123,11 @@ pub struct Listed {
     /// admin phone only (v2.4 §6): an applied / approved key 11 entry not in the current signed list — its name is
     /// shown with 「（名單下一版才正式列入）」
     pub next: bool,
+    /// #255 (owner 2026-12-04): whether this node's identity keys are in a secure element, when THIS PHONE can tell
+    /// — it holds a node record for it and the certificate that record keeps is verified offline
+    /// (`nodecert::record_identity`). None for every node of another phone: a net record keeps only
+    /// `dac_pub_hash`, so there is nothing to judge, and the card then says nothing rather than 「沒有」.
+    pub chip: Option<bool>,
 }
 
 /// §4.2 on the reading side: an address shared by two entries counts for neither.
@@ -145,7 +150,7 @@ fn signed_entries(members_payload: &Value) -> Vec<Listed> {
             let dac_pub_hash: [u8; 32] = m.get(1).and_then(Value::as_bytes)?.try_into().ok()?;
             let name = m.get(3).and_then(Value::as_text)?.to_string();
             let addr = m.get(7).and_then(Value::as_bytes).and_then(addr_ok);
-            Some(Listed { dac_pub_hash, name, addr, next: false })
+            Some(Listed { dac_pub_hash, name, addr, next: false, chip: None })
         })
         .collect()
 }
@@ -167,7 +172,7 @@ pub fn admin_names(signed_payload: &Value, rec: &[Member]) -> Vec<Listed> {
         if out.iter().any(|l| l.dac_pub_hash == m.dac_pub_hash) {
             continue;
         }
-        out.push(Listed { dac_pub_hash: m.dac_pub_hash, name: m.name.clone(), addr: m.mesh_addr.and_then(|a| addr_ok(&a)), next: true });
+        out.push(Listed { chip: None, dac_pub_hash: m.dac_pub_hash, name: m.name.clone(), addr: m.mesh_addr.and_then(|a| addr_ok(&a)), next: true });
     }
     drop_shared(&mut out);
     out
@@ -276,6 +281,11 @@ pub const HINT_NO_LIST: &str = "這支手機沒有這個網路的名單";
 pub const NO_INFO: &str = "讀不到這台的網路資訊，請按『重新整理』";
 /// after the name of an admin-phone entry that only key 11 holds (v2.4 §6)
 pub const NEXT_MARK: &str = "（名單下一版才正式列入）";
+/// #255 (owner 2026-12-04): after the name, for a node THIS PHONE holds a record for, from the form of the
+/// certificate that record keeps. A node of another phone gets neither mark — the phone cannot tell, and saying
+/// 「沒有安全晶片」 then would be a claim it cannot make.
+pub const CHIP_MARK: &str = "（有安全晶片）";
+pub const NO_CHIP_MARK: &str = "（沒有安全晶片）";
 
 /// The team section of the status page. `status`: the status answer (None = the read failed: hidden); `names`: the
 /// name source; `own_dac`: this node; `own_name`: the title's name when the caller has a better source (a member
@@ -318,7 +328,12 @@ pub fn team_view_with(enabled: bool, status: Option<&Value>, names: &Names, own_
     let mut online = false;
     for l in list.iter().filter(|l| Some(&l.dac_pub_hash) != own_dac) {
         let plain = shown(&l.name);
-        let name = if l.next { format!("『{plain}』{NEXT_MARK}") } else { format!("『{plain}』") };
+        let mark = match l.chip {
+            Some(true) => CHIP_MARK,
+            Some(false) => NO_CHIP_MARK,
+            None => "",
+        };
+        let name = if l.next { format!("『{plain}』{NEXT_MARK}{mark}") } else { format!("『{plain}』{mark}") };
         let Some(a) = l.addr else {
             cards.push((3, (0, plain), format!("⚪ {name} 沒有登記網路位址，看不到狀態")));
             continue;

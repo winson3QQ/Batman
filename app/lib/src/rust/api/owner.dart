@@ -19,6 +19,18 @@ Future<SealedRecord?> storeReadSealed({
   required String rel,
 }) => RustLib.instance.api.crateApiOwnerStoreReadSealed(dir: dir, rel: rel);
 
+/// Which of THIS PHONE's nodes have their identity keys in a secure element, from the certificate kept in each node
+/// record (key 3) and read offline — the certificate's FORM, never a field a node reports (owner, 2026-12-04).
+///
+/// `records`: the opened node records, the same ones [`AdvResolver::new`] is given, so nothing extra is opened or
+/// decrypted for this; they are zeroed here as well. A record that does not decode, has no certificate or whose
+/// certificate does not verify is left out — the caller then says nothing about that node rather than 「沒有」.
+///
+/// This can only ever cover this phone's own nodes: a net record keeps only `dac_pub_hash` for a member
+/// (`netrec::Member`), so another phone's node cannot be judged at all, and a list must leave it blank.
+List<NodeChip> nodeChips({required List<Uint8List> records}) =>
+    RustLib.instance.api.crateApiOwnerNodeChips(records: records);
+
 /// The device ids this phone holds a node record for (file names under node/; no record is opened).
 Future<List<String>> listNodes({required String dir}) =>
     RustLib.instance.api.crateApiOwnerListNodes(dir: dir);
@@ -248,7 +260,11 @@ abstract class OwnerSession implements RustOpaqueInterface {
   /// The team section of the status page (254-app-team-status v2.4 §6, `team_names`) from the last status-page
   /// read and this node's network record (`record_plain`: net/ (admin) or mnet/ (`member` = true) plaintext; None =
   /// none). Hidden in version N (teamview::WRITE_MESH_ADDR = false).
-  TeamView teamView({Uint8List? recordPlain, required bool member});
+  TeamView teamView({
+    Uint8List? recordPlain,
+    required bool member,
+    required List<NodeChip> chips,
+  });
 
   /// remove-member §3.5: the status page's line about this node's secrets, from the record of the network info key
   /// 10 names (`record_plain`: net/ when `member` false, mnet/ when true) and the last status-page read. "" = none;
@@ -363,6 +379,34 @@ class NetView {
           country == other.country &&
           members == other.members &&
           version == other.version;
+}
+
+/// One of this phone's own nodes and whether its identity keys are in a secure element (#255 impl §10 Q9;
+/// owner 2026-12-04: the members list says 「有安全晶片」／「沒有」).
+class NodeChip {
+  final String deviceId;
+
+  /// SHA-256(DAC pub), hex: how a net record's members name a node (`MemberView.dac_hash`)
+  final String dacHash;
+  final bool chip;
+
+  const NodeChip({
+    required this.deviceId,
+    required this.dacHash,
+    required this.chip,
+  });
+
+  @override
+  int get hashCode => deviceId.hashCode ^ dacHash.hashCode ^ chip.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NodeChip &&
+          runtimeType == other.runtimeType &&
+          deviceId == other.deviceId &&
+          dacHash == other.dacHash &&
+          chip == other.chip;
 }
 
 enum OwnerKind {
@@ -634,6 +678,12 @@ class SettingsView {
 /// The status page (docs/design/254-app-status-page.md v8.1 §2): the verdict of the last status read and the lines
 /// under it; every node string already passed through display_name + 64 characters. "" = no line.
 class StatusView {
+  /// #255 impl §10 Q9 / #255 ⑦ (2026-12-04 owner): whether this node's identity keys are in a secure element,
+  /// from the node_cert VERIFIED at this login (its form), never from a field the node reports. None = this phone
+  /// has not verified a certificate for it, so it must say nothing rather than 「沒有」 — a net record keeps only
+  /// `dac_pub_hash`, so the members list cannot know this about another phone's node.
+  final bool? chip;
+
   /// "grey" | "green" | "yellow" | "red"
   final String color;
 
@@ -682,6 +732,7 @@ class StatusView {
   final String maintNote;
 
   const StatusView({
+    this.chip,
     required this.color,
     required this.row,
     required this.sentence,
@@ -702,6 +753,7 @@ class StatusView {
 
   @override
   int get hashCode =>
+      chip.hashCode ^
       color.hashCode ^
       row.hashCode ^
       sentence.hashCode ^
@@ -724,6 +776,7 @@ class StatusView {
       identical(this, other) ||
       other is StatusView &&
           runtimeType == other.runtimeType &&
+          chip == other.chip &&
           color == other.color &&
           row == other.row &&
           sentence == other.sentence &&

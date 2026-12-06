@@ -46,6 +46,40 @@ fn list_kind(dir: &str, kind: &str) -> Vec<String> {
     v
 }
 
+/// One of this phone's own nodes and whether its identity keys are in a secure element (#255 impl §10 Q9;
+/// owner 2026-12-04: the members list says 「有安全晶片」／「沒有」).
+pub struct NodeChip {
+    pub device_id: String,
+    /// SHA-256(DAC pub), hex: how a net record's members name a node (`MemberView.dac_hash`)
+    pub dac_hash: String,
+    pub chip: bool,
+}
+
+/// Which of THIS PHONE's nodes have their identity keys in a secure element, from the certificate kept in each node
+/// record (key 3) and read offline — the certificate's FORM, never a field a node reports (owner, 2026-12-04).
+///
+/// `records`: the opened node records, the same ones [`AdvResolver::new`] is given, so nothing extra is opened or
+/// decrypted for this; they are zeroed here as well. A record that does not decode, has no certificate or whose
+/// certificate does not verify is left out — the caller then says nothing about that node rather than 「沒有」.
+///
+/// This can only ever cover this phone's own nodes: a net record keeps only `dac_pub_hash` for a member
+/// (`netrec::Member`), so another phone's node cannot be judged at all, and a list must leave it blank.
+#[flutter_rust_bridge::frb(sync)]
+pub fn node_chips(mut records: Vec<Vec<u8>>) -> Vec<NodeChip> {
+    let mut out = Vec::new();
+    for plain in &records {
+        // the judgement itself is batman-proto's (nodecert::record_identity): the certificate's form, with the chip
+        // root, and its tests are the ones that can reach that root (the bridge crate has no `test-vectors`)
+        if let Some((id, hash, chip)) = nodecert::record_identity(plain) {
+            out.push(NodeChip { device_id: id, dac_hash: nodecert::hex_lower(&hash), chip });
+        }
+    }
+    for plain in &mut records {
+        plain.fill(0);
+    }
+    out
+}
+
 /// The device ids this phone holds a node record for (file names under node/; no record is opened).
 pub fn list_nodes(dir: String) -> Vec<String> {
     list_kind(&dir, "node")
@@ -482,6 +516,11 @@ pub struct TeamView {
 /// The status page (docs/design/254-app-status-page.md v8.1 §2): the verdict of the last status read and the lines
 /// under it; every node string already passed through display_name + 64 characters. "" = no line.
 pub struct StatusView {
+    /// #255 impl §10 Q9 / #255 ⑦ (2026-12-04 owner): whether this node's identity keys are in a secure element,
+    /// from the node_cert VERIFIED at this login (its form), never from a field the node reports. None = this phone
+    /// has not verified a certificate for it, so it must say nothing rather than 「沒有」 — a net record keeps only
+    /// `dac_pub_hash`, so the members list cannot know this about another phone's node.
+    pub chip: Option<bool>,
     /// "grey" | "green" | "yellow" | "red"
     pub color: String,
     /// the §3 row label (logs / support)
@@ -1519,6 +1558,7 @@ impl OwnerSession {
         // #255 impl §10 Q9: whether this node's identity keys are in a secure element, from the node_cert verified at
         // this login (its form), shown with the node's other technical lines
         if let Some(n) = &self.node {
+            v.chip = Some(n.chip);
             v.tech.insert(0, chip_line(n.chip).to_string());
         }
         v
@@ -1528,10 +1568,19 @@ impl OwnerSession {
     /// read and this node's network record (`record_plain`: net/ (admin) or mnet/ (`member` = true) plaintext; None =
     /// none). Hidden in version N (teamview::WRITE_MESH_ADDR = false).
     #[flutter_rust_bridge::frb(sync)]
-    pub fn team_view(&self, record_plain: Option<Vec<u8>>, member: bool) -> TeamView {
+    pub fn team_view(&self, record_plain: Option<Vec<u8>>, member: bool, chips: Vec<NodeChip>) -> TeamView {
         let own = self.node.as_ref().map(|n| netrec::dac_hash(&n.dac_pub));
         let st = self.page_status.as_ref().and_then(|r| r.as_ref().ok());
-        let (names, own_name) = team_names(self.page_info.as_ref(), own.as_ref(), record_plain.as_deref(), member);
+        let (mut names, own_name) = team_names(self.page_info.as_ref(), own.as_ref(), record_plain.as_deref(), member);
+        // #255 (owner 2026-12-04): mark the cards of the nodes THIS PHONE holds a record for, from `node_chips`.
+        // A member this phone has no record for keeps `chip: None` and its card says nothing — a net record holds
+        // only `dac_pub_hash`, so there is nothing to judge.
+        if let teamview::Names::List(l) = &mut names {
+            for e in l.iter_mut() {
+                let h = nodecert::hex_lower(&e.dac_pub_hash);
+                e.chip = chips.iter().find(|c| c.dac_hash == h).map(|c| c.chip);
+            }
+        }
         let v = teamview::team_view(st, &names, own.as_ref(), own_name.as_deref());
         TeamView { visible: v.visible, title: v.title, only: v.only, cards: v.cards, note: v.note, tech: v.tech }
     }
@@ -2721,6 +2770,7 @@ pub(crate) fn status_view_of(st: Option<&Result<Value, u64>>, info: Option<&Valu
     let join = if matches!(unf, Some((_, true))) { statuspage::JoinButton::Leaving } else { join };
     let v = statuspage::link_verdict_for(a, join);
     StatusView {
+        chip: None, // only `status_view` knows the node record; a view built without one says nothing
         unfinished: unf.map(|(l, _)| l).unwrap_or("").into(),
         unfinished_under_verdict: unf.is_some_and(|(_, u)| u),
         can_leave: statuspage::can_leave(statuspage::node_state(a), info),
@@ -4496,5 +4546,42 @@ mod reset_tests {
         let end = s.on_frame(vec![0xff; 40]).expect("the session ends");
         assert_eq!(end.kind, OwnerKind::Ended);
         assert!(end.detail.starts_with("[RESET_UNSURE]") && end.detail.contains("不確定有沒有完成"), "{}", end.detail);
+    }
+
+    /// #255 (owner 2026-12-04): the members list says whether a node has a secure element, from the certificate the
+    /// node record keeps (its FORM), never from a field the node reports. Only this phone's own nodes can be
+    /// judged at all — a net record keeps only a member's `dac_pub_hash`.
+    #[test]
+    fn node_chips_reads_the_form_of_each_kept_certificate() {
+        use crate::replay_node::vectors;
+        use crate::v2node;
+        let v = vectors();
+        let s_node = vec![9u8; 32];
+        let rec = |id: &str, cert: Option<Vec<u8>>| {
+            let mut m = vec![(Value::Uint(1), Value::Text(id.into())), (Value::Uint(2), Value::Bytes(vec![1; 32]))];
+            if let Some(c) = cert {
+                m.push((Value::Uint(3), Value::Bytes(c)));
+            }
+            cbor::encode(&Value::Map(m))
+        };
+        let file = rec("aaaaaaaaaaaaaaaaaa", Some(v2node::file_node_cert(&v, s_node.clone())));
+        // the chip form needs the chip root, which only batman-proto's tests can reach (`test-vectors`): its own
+        // row is nodecert's `record_identity_rows`
+        let out = node_chips(vec![file.clone()]);
+        assert_eq!(out.len(), 1, "the file record is judged");
+        assert_eq!((out[0].device_id.as_str(), out[0].chip), ("aaaaaaaaaaaaaaaaaa", false), "the file form has no chip");
+        assert_eq!(out[0].dac_hash.len(), 64, "the hash a net record names a member by");
+        // nothing is said about a record that cannot be judged: no certificate, not a record, a certificate that
+        // does not verify. Saying 「沒有」 for any of these would be a claim this phone cannot make.
+        assert!(node_chips(vec![rec("cccccccccccccccccc", None)]).is_empty(), "no certificate: left out");
+        assert!(node_chips(vec![vec![0xff; 9]]).is_empty(), "not a record: left out");
+        assert!(node_chips(vec![rec("dddddddddddddddddd", Some(vec![0x55; 40]))]).is_empty(), "a certificate that does not verify: left out");
+        // the caller's copies are zeroed, as AdvResolver::new does
+        let mut given = vec![file.clone()];
+        let _ = node_chips(std::mem::take(&mut given));
+        let mut one = vec![file];
+        node_chips(one.clone());
+        one[0].fill(0);
+        assert!(one[0].iter().all(|b| *b == 0));
     }
 }

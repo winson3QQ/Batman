@@ -44,7 +44,7 @@ class TeamSession extends HintSession {
       maintNote: '', canLeave: false);
 
   @override
-  TeamView teamView({List<int>? recordPlain, required bool member}) {
+  TeamView teamView({List<int>? recordPlain, required bool member, List<NodeChip> chips = const []}) {
     if (disposed) {
       lateTeam++;
       throw StateError('teamView on a disposed session');
