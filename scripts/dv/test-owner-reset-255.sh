@@ -5,7 +5,7 @@
 # unclaimed one). Fewer checks than expected = FAIL (a run that checks nothing never passes).
 set -u
 H=$(cd "$(dirname "$0")/../.." && pwd); ROOT=${ROOT:-$H}
-pass=0; fail=0; EXPECT=25
+pass=0; fail=0; EXPECT=33
 ok(){ echo "ok   $*"; pass=$((pass + 1)); }; no(){ echo "FAIL $*"; fail=$((fail + 1)); }
 # shellcheck source=scripts/dv/owner-reset-255.sh
 . "$ROOT/scripts/dv/owner-reset-255.sh" || { echo "FAIL cannot source owner-reset-255.sh"; exit 1; }
@@ -70,6 +70,29 @@ wantl "log/ could not be read at all" 0 'could not be read' "$(or_judge_r3 "$V" 
 wantl "factory-reset.log not written" 0 "factory-reset.log's last line is" "$(or_judge_r3 "$V" "$ST" "$AG" 5 "$FRB" '' "$LG")"
 wantl "factory-reset.log's line is the old one" 0 'did not change' "$(or_judge_r3 "$V" "$ST" "$AG" 5 "$FRB" "$FRB" "$LG")"
 wantl "the finish was never logged" 0 "the helper's lines of this boot" "$(or_judge_r3 "$V" "$ST" "$AG" 5 "$FRB" "$FRA" '')"
+
+# --- or_judge_sshkey: FR-N10's "the owner's own SSH key does not survive the reset" (trace row N10) ---------------
+declare -F or_judge_sshkey >/dev/null || { echo "FAIL or_judge_sshkey not found"; exit 1; }
+# or_ak's shape: "<type> <12 hex of the blob's sha256> <comment>". LAB is the bench rom's key, OWN the run's own.
+LAB='ssh-ed25519 e65f5f587299 lab'
+OWN='ssh-ed25519 ffc212edb1db dv-reset-owner-255'
+D=ffc212edb1db
+SET0='PROVCLIENT caps=uc2,bo2,rk1,pg2,nopsk
+RESULT ssh_keys.set code=0 reason=0
+RESULT ssh_keys.set sl3 persisted=true'
+wantl "the owner's ssh key is installed and then taken away" 4 - "$(or_judge_sshkey "$SET0" "$D" "$LAB" "$LAB
+$OWN" "$LAB")"
+wantl "the key survived the reset" 0 'SURVIVED THE FACTORY RESET' "$(or_judge_sshkey "$SET0" "$D" "$LAB" "$LAB
+$OWN" "$LAB
+$OWN")"
+wantl "ssh_keys.set refused (the 2026-12-06 code 20)" 0 'ssh_keys.set was refused \(code 20\)' "$(or_judge_sshkey 'RESULT ssh_keys.set code=20 reason=0' "$D" "$LAB" "$LAB" "$LAB")"
+wantl "a refused set must not read as a pass" 0 'no evidence either way' "$(or_judge_sshkey 'RESULT ssh_keys.set code=20 reason=0' "$D" "$LAB" "$LAB" "$LAB")"
+wantl "no answer to ssh_keys.set" 0 'no answer to ssh_keys.set' "$(or_judge_sshkey 'CONN-CLOSED' "$D" "$LAB" "$LAB" "$LAB")"
+wantl "the key was already there before the set" 0 'BEFORE ssh_keys.set' "$(or_judge_sshkey "$SET0" "$D" "$LAB
+$OWN" "$LAB
+$OWN" "$LAB")"
+wantl "accepted but it never reached authorized_keys" 0 'did not reach authorized_keys' "$(or_judge_sshkey "$SET0" "$D" "$LAB" "$LAB" "$LAB")"
+wantl "no key was made for the run" 0 'no key was made for this run' "$(or_judge_sshkey "$SET0" '' "$LAB" "$LAB" "$LAB")"
 
 echo "test-owner-reset-255: pass=$pass fail=$fail (expected $EXPECT checks)"
 [ "$fail" = 0 ] && [ "$pass" = "$EXPECT" ]
