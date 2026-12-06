@@ -111,7 +111,7 @@ v1 → v2：第一輪 A（1 / 4 / 11）、B（1 / 5 / 12），都 REJECT（T14�
 | 截圖、操作 app | 無 | — |
 | 關開藍牙（`cmd bluetooth_manager`）：T6 節點頁按鈕、91 的中斷 | 手機藍牙關開數次 | 開回 |
 | SSH 重開 04（91：情境 8 / 9 的節點重開中斷） | 04 斷線約 1.5 分鐘 | 依 §11 的步驟與停止條件 |
-| 情境 9 再走一次（04 離開、加回 bm-94676ef40105） | 04 網路暫時變動 | 加回 |
+| 情境 9 再走一次（04 離開、加回 bm-b1c2d3e4f506） | 04 網路暫時變動 | 加回 |
 | T1 open 耗時 | 讀 log | — |
 
 只用 `adb -s RFCN30HMRAR install -r`；不跑 `flutter install` / `flutter run` / `connectedAndroidTest`。模擬器的 KeyHandlersDeviceTest（T1）只在 `emulator-5554`：只建不裝（gradle assemble），`adb -s emulator-5554 install -r`、`am instrument -w`，不准用 gradle 的 install / connected 任務。04 在網路中，節點頁「還沒加入網路」的分支真機看不到 → ⚠️ 只有 widget 測試。
@@ -149,7 +149,7 @@ T-U2 檔頭、KeyHandlers / MainActivity 提到 open / firstRun 的註解、設�
 
 **F-M1 btsnoop**：移出本 PR。#329:194 改為「要使用者同意或在場」（bugreport 含通知、帳號、SSID、完整 logcat 與所有藍牙流量；方法也要先查證 S20 是 `persist.bluetooth.btsnooplogmode` 還是 settings）。§1 表 194 的類別改「場 / 同意（另一場）」；§5 刪掉這一列。
 
-**F-M2 節點重開中斷**（取代 §5「SSH 重開 04」那一列）：只在**畫面閒置、沒有送出中的請求**時重開 04（情境 8 停在國家頁或改暱稱頁、情境 9 停在離開確認頁與加回後的節點頁），不在送出途中重開（送出途中的中斷屬 X13 / X14，已在 PR 6 做背景那種）。每次重開前後用唯讀 SSH 記錄：`uname -n`、`uci -q get wireless.radio1.country`、`batctl n | wc -l`、mesh id（`uci -q get wireless.*mesh_id` 之類，唯讀）。還原：國家應仍是 US；網路應仍是 bm-94676ef40105；不符 → 停下回報，不自己修。**04 重開後 5 分鐘內 SSH 回不來 → 停止整個場次並回報**（不再做任何會改 04 的步驟）。情境 9 的離開 / 加回照 PR 6 已走過的步驟，加回失敗 → 停下回報。
+**F-M2 節點重開中斷**（取代 §5「SSH 重開 04」那一列）：只在**畫面閒置、沒有送出中的請求**時重開 04（情境 8 停在國家頁或改暱稱頁、情境 9 停在離開確認頁與加回後的節點頁），不在送出途中重開（送出途中的中斷屬 X13 / X14，已在 PR 6 做背景那種）。每次重開前後用唯讀 SSH 記錄：`uname -n`、`uci -q get wireless.radio1.country`、`batctl n | wc -l`、mesh id（`uci -q get wireless.*mesh_id` 之類，唯讀）。還原：國家應仍是 US；網路應仍是 bm-b1c2d3e4f506；不符 → 停下回報，不自己修。**04 重開後 5 分鐘內 SSH 回不來 → 停止整個場次並回報**（不再做任何會改 04 的步驟）。情境 9 的離開 / 加回照 PR 6 已走過的步驟，加回失敗 → 停下回報。
 
 **MINOR 併入實作**：
 - T14：§6 改正「今天」的描述——種類目錄讀不到時 `store_sweep` 先擋（store.rs:216），今天真正被當成「沒有紀錄」的是種類路徑不是目錄（ENOTDIR）與目錄中某一項讀取錯誤；Rust 測試含 ENOTDIR（`records/node` 是一般檔案 → Err）與「有效紀錄 + 一項錯誤 → true」（先掃完、看到有效紀錄就回 true）。錯誤句雙語（主句中文 + 技術段），加下一步「關掉 App 再開、重開手機；仍然如此請找維修人員，**不要清除資料或重裝**」。Dart 測試斷言新的那句字，並斷言 RECORD_AES 正常時也不會進首頁（main 上會 FAIL）。#329:220 關單時寫明 firstRun 刻意不加防呆（理由：確定沒有紀錄時重產能從中斷恢復）。PR body 標 T14 真機 ⚠️（S20 有 marker，走不到）。
