@@ -308,4 +308,24 @@ void main() {
       expect((h.row, h.text, h.next), (14, '一切正常，可以使用', '你的節點連上了隊伍網路。現在沒有需要你處理的事。'));
     });
   });
+
+  // #255 (owner, 2026-11-29 on real nodes): a new card means a new identity for a file node and the case's old QR is
+  // void, while a chip node keeps its identity (#484). Both texts the owner meets after a reflash must say which is
+  // which. These fail on the build before the fix: the old strangersNext said 「用它的認領碼重新認領」 flat, and
+  // Why.identity named the cause and no remedy.
+  group('#255: what a new card means is said where the owner meets it', () {
+    test('strangers: which claim code to use depends on the chip, and the old QR is called void', () {
+      expect(strangersNext, contains('有安全晶片的節點認領碼不變'));
+      expect(strangersNext, contains('新卡的認領碼'));
+      expect(strangersNext, contains('作廢'));
+      expect(strangersNext, isNot(contains('用它的認領碼重新認領')), reason: 'that code cannot work for a file node');
+    });
+    test('an identity mismatch says what a reflash means and what to do, and that a chip node keeps its identity', () {
+      final s = whyNext(Why.identity);
+      expect(s, contains('換成新身分'));
+      expect(s, contains('有晶片的節點換卡不會換身分'));
+      expect(s, contains('不要在它上面做任何設定'), reason: 'the security warning stays');
+      expect(s, isNot(contains('請找維修人員確認')), reason: 'the owner can act on the reflash case themselves');
+    });
+  });
 }
