@@ -4551,6 +4551,7 @@ mod reset_tests {
     /// #255 (owner 2026-12-04): the members list says whether a node has a secure element, from the certificate the
     /// node record keeps (its FORM), never from a field the node reports. Only this phone's own nodes can be
     /// judged at all — a net record keeps only a member's `dac_pub_hash`.
+    #[cfg(feature = "dev-trust")]
     #[test]
     fn node_chips_reads_the_form_of_each_kept_certificate() {
         use crate::replay_node::vectors;
@@ -4583,5 +4584,21 @@ mod reset_tests {
         node_chips(one.clone());
         one[0].fill(0);
         assert!(one[0].iter().all(|b| *b == 0));
+    }
+
+    /// The same records in a FIELD build: it has no dev root, so `verify_offline` refuses the certificate and
+    /// nothing is claimed about the node — the members list leaves those cards blank rather than guessing
+    /// 「沒有安全晶片」. Found by CI on 2026-12-06: the dev-build row above was written without this one and the
+    /// field run failed on it.
+    #[cfg(not(feature = "dev-trust"))]
+    #[test]
+    fn node_chips_claims_nothing_in_a_field_build() {
+        use crate::v2node;
+        let v = crate::replay_node::vectors();
+        let rec = cbor::encode(&Value::Map(vec![
+            (Value::Uint(1), Value::Text("aaaaaaaaaaaaaaaaaa".into())),
+            (Value::Uint(3), Value::Bytes(v2node::file_node_cert(&v, vec![9u8; 32]))),
+        ]));
+        assert!(node_chips(vec![rec]).is_empty(), "a field build trusts no dev certificate, so it says nothing");
     }
 }
