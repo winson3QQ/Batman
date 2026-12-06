@@ -27,12 +27,12 @@
 
 // Section: imports
 
+use crate::api::member::*;
 use crate::api::rekey::*;
+use crate::api::claim::*;
 use crate::api::swupdate::*;
 use crate::api::replay::*;
-use crate::api::claim::*;
 use crate::api::owner::*;
-use crate::api::member::*;
 use crate::api::reset::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
@@ -1878,7 +1878,8 @@ let mut var_path = <String>::sse_decode(deserializer);
 let mut var_record = <Vec<u8>>::sse_decode(deserializer);
 let mut var_pendingPath = <String>::sse_decode(deserializer);
 let mut var_detail = <String>::sse_decode(deserializer);
-return crate::api::claim::ClaimStep{kind: var_kind, frames: var_frames, path: var_path, record: var_record, pending_path: var_pendingPath, detail: var_detail};}
+let mut var_downS = <u64>::sse_decode(deserializer);
+return crate::api::claim::ClaimStep{kind: var_kind, frames: var_frames, path: var_path, record: var_record, pending_path: var_pendingPath, detail: var_detail, down_s: var_downS};}
                 }
                 
                 impl SseDecode for crate::api::claim::ClaimTarget {
@@ -2878,7 +2879,8 @@ self.frames.into_into_dart().into_dart(),
 self.path.into_into_dart().into_dart(),
 self.record.into_into_dart().into_dart(),
 self.pending_path.into_into_dart().into_dart(),
-self.detail.into_into_dart().into_dart()
+self.detail.into_into_dart().into_dart(),
+self.down_s.into_into_dart().into_dart()
                 ].into_dart()
                 }
             }
@@ -3710,7 +3712,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::rekey::UpdateState> for crate
 <String>::sse_encode(self.path, serializer);
 <Vec<u8>>::sse_encode(self.record, serializer);
 <String>::sse_encode(self.pending_path, serializer);
-<String>::sse_encode(self.detail, serializer);}
+<String>::sse_encode(self.detail, serializer);
+<u64>::sse_encode(self.down_s, serializer);}
                 }
                 
                 impl SseEncode for crate::api::claim::ClaimTarget {
@@ -4318,12 +4321,12 @@ crate::api::rekey::UpdateState::AlreadyImported => { 2 }
 
 // Section: imports
 
+use crate::api::member::*;
 use crate::api::rekey::*;
+use crate::api::claim::*;
 use crate::api::swupdate::*;
 use crate::api::replay::*;
-use crate::api::claim::*;
 use crate::api::owner::*;
-use crate::api::member::*;
 use crate::api::reset::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
@@ -4443,12 +4446,12 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
+use crate::api::member::*;
 use crate::api::rekey::*;
+use crate::api::claim::*;
 use crate::api::swupdate::*;
 use crate::api::replay::*;
-use crate::api::claim::*;
 use crate::api::owner::*;
-use crate::api::member::*;
 use crate::api::reset::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;

@@ -185,6 +185,30 @@ void main() {
     expect(s.writes, 3, reason: 'no write lost to a CAS clash');
   });
 
+  // #255 (owner, 2026-12-06): a verb that reboots the node says how long it will be away, and the home page shows
+  // that instead of 「正在找節點…」. The window lives in memory only: the record refuses a field it does not know,
+  // so a new key would make an older build drop the whole state.
+  test('#255: the reboot window counts down, expires, and never reaches the record', () async {
+    final s = MemStore()..ids = ['n1'];
+    final u = await loaded(s);
+    expect(u.downLeft('n1'), 0, reason: 'nothing expected to begin with');
+    u.markDown('n1', 150);
+    expect(u.downLeft('n1'), inInclusiveRange(149, 150));
+    u.markDown('n2', 0);
+    expect(u.downLeft('n2'), 0, reason: 'a node that said nothing (0) is not marked');
+    u.clearDown('n1');
+    expect(u.downLeft('n1'), 0, reason: 'the node answered: the window is over');
+    // a window that has passed is gone by itself
+    u.markDown('n1', 150);
+    u.markDown('n1', -150);
+    expect(u.downLeft('n1'), inInclusiveRange(149, 150), reason: 'a negative value changes nothing');
+    // it is not written: a reload has no window, and the record is unchanged by marking
+    final before = s.writes;
+    final v = await loaded(s);
+    expect(v.downLeft('n1'), 0);
+    expect(s.writes, before, reason: 'marking a window must not write the record');
+  });
+
   test('cbor: nesting deeper than 4 is refused', () {
     Object deep = 1;
     for (var i = 0; i < 6; i++) {

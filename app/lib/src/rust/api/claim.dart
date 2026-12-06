@@ -143,6 +143,12 @@ class ClaimStep {
   /// never a secret (shown, logged)
   final String detail;
 
+  /// `Claimed` only: how long the node says it will be away, from the claim/finish answer's key 6 (0 elsewhere).
+  /// A claim reboots the node; without this the app fell back to 「正在找節點…」 the moment the claim succeeded,
+  /// which reads like a node that dropped off (owner, 2026-12-06). Dart shows 「重開中，約 N 秒」 for this long
+  /// and only calls it a problem after it.
+  final BigInt downS;
+
   const ClaimStep({
     required this.kind,
     required this.frames,
@@ -150,6 +156,7 @@ class ClaimStep {
     required this.record,
     required this.pendingPath,
     required this.detail,
+    required this.downS,
   });
 
   @override
@@ -159,7 +166,8 @@ class ClaimStep {
       path.hashCode ^
       record.hashCode ^
       pendingPath.hashCode ^
-      detail.hashCode;
+      detail.hashCode ^
+      downS.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -171,7 +179,8 @@ class ClaimStep {
           path == other.path &&
           record == other.record &&
           pendingPath == other.pendingPath &&
-          detail == other.detail;
+          detail == other.detail &&
+          downS == other.downS;
 }
 
 /// What this phone already holds for a device id, checked before a claim sends or writes anything (design §5.1: a

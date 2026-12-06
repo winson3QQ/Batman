@@ -37,8 +37,14 @@ const claimDevFoldKey = Key('claim-dev-fold');
 
 /// #329 PR 3 §2.7: what ClaimPage pops when a node was added (claimed, recovered, or claimed over): its device id.
 class ClaimDone {
-  const ClaimDone(this.id);
+  const ClaimDone(this.id, {this.downS = 0});
   final String id;
+
+  /// #255 (owner, 2026-12-06): a claim reboots the node, and the node says for how long ({5: reboot_in_s,
+  /// 6: expected_down_s}, `node/sl3verbs.go`; `flow::down_window_s` bounds it). The caller marks the node as
+  /// expected-away for this long so the home page says 「重開中」 instead of handing the user back to
+  /// 「正在找節點…」 the moment the claim succeeded. 0 = the node said nothing (a recovery, an older node).
+  final int downS;
 }
 
 void _log(String s) => debugPrint('BMAPP claim ${logText(s)}'); // #329 PR 6 D7: the technical marks as 〔 〕
@@ -153,10 +159,10 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
 
   /// #329 PR 3 §2.7: the node was added -> back to the caller with it (3.2 取名 next). A page that is the first route
   /// (the page alone in a test) stays and shows its lines.
-  void _done(String id) {
+  void _done(String id, {int downS = 0}) {
     if (!mounted) return;
     final nav = Navigator.of(context);
-    if (nav.canPop()) nav.pop(ClaimDone(id));
+    if (nav.canPop()) nav.pop(ClaimDone(id, downS: downS));
   }
 
   @override
@@ -536,6 +542,7 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
       final rx = QualifiedCharacteristic(characteristicId: provdRx, serviceId: provdService, deviceId: id);
       final done = Completer<String>();
       var claimed = false; // set when the node record is written (StepKind.claimed)
+      var claimedDownS = 0; // how long the node says it will be away after the claim it just committed (key 6)
       PendingNotRemoved? pendingKept; // ... and its pending could not be removed (harmless: the node record counts)
       final inbox = StreamController<List<int>>();
       notify = _ble
@@ -562,6 +569,7 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
                 pendingKept = e; // 254-app-replay review r2 A-B: the node record IS written -> still CLAIMED
               }
               claimed = true;
+              claimedDownS = st.downS.toInt();
               done.complete(st.detail);
               st = null;
             case StepKind.ended:
@@ -594,9 +602,12 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
           _failHead = '節點 $_who 沒有回應，還不知道有沒有新增成功';
         });
       }
+      // #255 (owner, 2026-12-06): the claim succeeded AND the node is now rebooting — say so here, so the next
+      // screen's 「正在找節點…」 is not the first the user hears of it. The node's own number, bounded in Rust.
+      if (claimed && claimedDownS > 0) _say('節點正在重開，約 $claimedDownS 秒後回來，之後會自己重新連上');
       if (claimed && pendingKept != null) _say('[PENDING_KEPT] $pendingKept');
       if (claimed && mounted) setState(() => _qr = null); // R6: claiming again needs a new scan
-      if (claimed) _done(q.deviceId);
+      if (claimed) _done(q.deviceId, downS: claimedDownS);
       // 254-app-replay §2 T1: the finish went out and its end is unknown / 9 / 13 / OK without credentials -> replay
       // this very device. replay_due() failing = false (§7: no replay; the next 「認領」 finds it claimed -> T2).
       if (!claimed) {

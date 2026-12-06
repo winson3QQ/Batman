@@ -330,6 +330,18 @@ pub const RESET_PROBE_SHORT_S: u64 = 30;
 /// searching for hours.
 pub const RESET_DOWN_MAX_S: u64 = 600;
 
+/// How long the node will be away, from the answer of any verb that reboots it: key 6 `expected_down_s`, bounded the
+/// same way for every such verb (`node/sl3verbs.go` openReply answers {5: reboot_in_s, 6: expected_down_s}). The
+/// claim is one of them — SL-3 S3 made the node answer with these two fields for the human interface, and until
+/// 2026-12-06 the app dropped them after a claim and fell back to 「正在找節點…」, which reads like a node that
+/// dropped off (owner, same day: a page that said it succeeded must not hand the user back to a searching state).
+pub fn down_window_s(body: &Value) -> u64 {
+    body.get(6)
+        .and_then(Value::as_uint)
+        .unwrap_or(RESET_DOWN_DEFAULT_S)
+        .clamp(RESET_PROBE_SHORT_S, RESET_DOWN_MAX_S)
+}
+
 /// The outcome of 「恢復出廠設定」 — the owner-op `reset` (docs/design/255-owner-reset.md §3.6, §11). An OK is NOT
 /// proof that the node forgot its owner: the phone's record goes only when the node itself is found unclaimed and
 /// proves it is the same node (`needs_probe`). The refusals that leave the record alone can only come before the
@@ -366,8 +378,7 @@ pub fn reset_outcome(sent: bool, code: Option<u64>, answer: Option<&Outcome>) ->
     match answer {
         None => Reset::NoReply,
         Some(Outcome::Ok(b)) => {
-            let down = b.get(6).and_then(Value::as_uint).unwrap_or(RESET_DOWN_DEFAULT_S);
-            Reset::Accepted { down_s: down.clamp(RESET_PROBE_SHORT_S, RESET_DOWN_MAX_S) }
+            Reset::Accepted { down_s: down_window_s(b) }
         }
         Some(Outcome::Err { code, .. }) => match *code {
             E_FORBIDDEN => Reset::Forbidden,
