@@ -48,11 +48,23 @@ Future<String?> removeNodeRecord(AppLink a, UiState ui, String id) async {
   return err;
 }
 
+/// What the removal's question was answered with. 「先恢復出廠設定」 is only offered while the node is still claimed
+/// by this phone: removing it then throws away the only key that can reset it (#255, seen on the bench 2026-12-06).
+enum RemoveAnswer { cancel, remove, resetFirst }
+
 /// The removal's question (the 「更多」 page's dialog). [extra]: a sentence before the existing one (the recheck's
-/// 「節點回報它已經恢復出廠」).
-Future<bool> askRemoveNode(BuildContext context, String name, {String? extra}) async {
+/// 「節點回報它已經恢復出廠」) — it also means the node is already in the factory state, so there is no key to lose
+/// and no reset to offer.
+///
+/// With no [extra] the node is still claimed, and the old sentence ("要再新增，只能請維修人員重新燒錄") was wrong in
+/// the way that matters: re-flashing does NOT bring back a chip node, whose identity lives in the secure element —
+/// on 2026-12-06 a node was removed on the bench right after a claim and could only be recovered by writing the
+/// reset state on its card as root, which a shipped node does not allow. So the question names the real consequence
+/// and offers the way out.
+Future<RemoveAnswer> askRemoveNode2(BuildContext context, String name, {String? extra}) async {
   final t = BatTheme.of(context);
-  final yes = await showDialog<bool>(
+  final claimed = extra == null;
+  final a = await showDialog<RemoveAnswer>(
     context: context,
     builder: (c) => AlertDialog(
       backgroundColor: t.surf,
@@ -61,21 +73,35 @@ Future<bool> askRemoveNode(BuildContext context, String name, {String? extra}) a
       // after a reset the node is in the factory state: its QR adds it again (seen on a phone, 2026-12-05: the
       // re-flash sentence was shown for a node that had just been reset)
       content: Text(
-          extra == null
-              ? '這支手機會忘記它，之後不能再管理它。要再新增，只能請維修人員重新燒錄。'
+          claimed
+              ? '這支手機會忘記它，之後不能再管理它。\n\n這台節點還被這支手機認領著：移除之後就沒有金鑰可以重置它了。'
+                  '有安全晶片的節點連重燒記憶卡都救不回來，沒有晶片的要重燒卡換成新身分。\n\n建議先「恢復出廠設定」再移除。'
               : '$extra\n這支手機會忘記它，之後不能再管理它。要再新增，用機身上的 QR 碼。',
+          key: const Key('remove-body'),
           style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.ink)),
       actions: [
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          BatButton(Btn.remove, kind: BtnKind.danger, onPressed: () => Navigator.pop(c, true)),
+          if (claimed) ...[
+            // outlined, not solid: design §3 allows one solid button on a surface and that stays 「移除」, the action
+            // this dialog is about (a11y board rule 'solid', test/support/a11y.dart)
+            BatButton(Btn.resetFirst,
+                key: const Key('remove-reset-first'), kind: BtnKind.secondary, onPressed: () => Navigator.pop(c, RemoveAnswer.resetFirst)),
+            const SizedBox(height: 6),
+          ],
+          BatButton(Btn.remove, kind: BtnKind.danger, onPressed: () => Navigator.pop(c, RemoveAnswer.remove)),
           const SizedBox(height: 6),
-          BatButton(Btn.cancel, kind: BtnKind.text, onPressed: () => Navigator.pop(c, false)),
+          BatButton(Btn.cancel, kind: BtnKind.text, onPressed: () => Navigator.pop(c, RemoveAnswer.cancel)),
         ]),
       ],
     ),
   );
-  return yes == true;
+  return a ?? RemoveAnswer.cancel;
 }
+
+/// The old yes/no shape, for the callers that cannot offer a reset (the recheck after a reset: the node is already
+/// in the factory state).
+Future<bool> askRemoveNode(BuildContext context, String name, {String? extra}) async =>
+    await askRemoveNode2(context, name, extra: extra) == RemoveAnswer.remove;
 
 /// What the page needs besides its OpSession parts (the app's in [resetPageDeps]; fakes in tests).
 class ResetPageDeps {
