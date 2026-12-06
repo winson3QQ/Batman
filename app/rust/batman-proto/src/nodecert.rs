@@ -492,3 +492,19 @@ pub fn parse(der: &[u8]) -> Result<Certificate, Error> {
 pub fn hex_lower(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
+
+/// What one of this phone's own node records says about the node's identity keys: its device id, the hash a net
+/// record names it by, and whether the certificate it keeps is the chip form (#255 impl §10 Q9; owner 2026-12-04:
+/// the members list shows 「有安全晶片」／「沒有」).
+///
+/// The answer comes from the certificate's FORM, never from a field the node reports. None when the record does not
+/// decode, keeps no certificate (key 3), or keeps one that does not verify — the caller must then say nothing about
+/// that node rather than 「沒有」. A node of another phone cannot be judged at all: a net record keeps only a
+/// member's `dac_pub_hash`.
+pub fn record_identity(plain: &[u8]) -> Option<(String, [u8; 32], bool)> {
+    let v = crate::cbor::decode(plain).ok()?;
+    let id = v.get(1).and_then(crate::cbor::Value::as_text)?.to_string();
+    let cert = v.get(3).and_then(crate::cbor::Value::as_bytes)?;
+    let ver = verify_offline(cert).ok()?;
+    Some((id, crate::netrec::dac_hash(&ver.dac_pub), ver.chip))
+}

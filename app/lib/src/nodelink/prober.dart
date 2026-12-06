@@ -67,6 +67,7 @@ class SessionProber implements Prober, KeptReader {
     this.answerMax = const Duration(seconds: 20),
     this.hint,
     this.teamEnabled = team_flag.teamEnabled,
+    this.nodeChips = _noChips,
   }) : _handoff = false;
 
   /// #329 PR 5 R6–R8: null = no hint and no team section (a flow's login, tests of reads).
@@ -75,6 +76,11 @@ class SessionProber implements Prober, KeptReader {
   /// #329 PR 6 D5(a): Rust's `team_enabled()` (teamview::WRITE_MESH_ADDR); false (version N) -> no record is opened
   /// for the team view and `teamView` is never called. Injected for tests.
   final bool Function() teamEnabled;
+
+  /// #255 (owner 2026-12-04): this phone's own nodes and whether each has a secure element, read from the
+  /// certificate its node record keeps (`nodeChips`, filled when the resolver is built). The team view marks only
+  /// the cards it finds here; a member of another phone is not in this list and its card says nothing.
+  final List<NodeChip> Function() nodeChips;
 
   SessionProber._handoff({
     required this.openRecord,
@@ -85,9 +91,11 @@ class SessionProber implements Prober, KeptReader {
     this.answerMax = const Duration(seconds: 20),
   })  : _handoff = true,
         teamEnabled = _no,
+        nodeChips = _noChips,
         hint = null; // a flow's login stops at loggedIn: no status page, no hint
 
   static bool _no() => false;
+  static List<NodeChip> _noChips() => const [];
 
   /// #329 PR 3 §2.2: a login for a flow (HandoffProber) stops at `loggedIn` and hands the session over instead of
   /// reading the status page.
@@ -376,7 +384,7 @@ class SessionProber implements Prober, KeptReader {
       // 254 v2.4 / the old console (nodes.dart:1165-1176): first the section without a record (NoNet / NoInfo), then
       // the record's names over it
       if (stop()) return null;
-      var team = wantTeam ? session.teamView(recordPlain: null, member: false) : null;
+      var team = wantTeam ? session.teamView(recordPlain: null, member: false, chips: nodeChips()) : null;
       TeamSeen? seen() => team == null ? null : TeamSeen(v.netId, team);
       if (v.netId.isEmpty) {
         // the node says it is in no network: it really left -> no hint; otherwise (info not read) keep the last one
@@ -393,7 +401,7 @@ class SessionProber implements Prober, KeptReader {
         if (stop()) return null;
         if (p == null) continue;
         if (wantHint) hs.onHint(id, session.updateHint(recordPlain: p, member: member));
-        if (wantTeam) team = session.teamView(recordPlain: p, member: member);
+        if (wantTeam) team = session.teamView(recordPlain: p, member: member, chips: nodeChips());
         return seen();
       }
       if (wantHint) hs.onHint(id, const UpdateHint(line: '', button: false));

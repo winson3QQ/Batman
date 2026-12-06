@@ -16,7 +16,7 @@ import '../flows/net_index.dart';
 import '../flows/op_session.dart' show SettingsMemo;
 import '../rust/api/claim.dart' show storeKeepCopy, storeRemove, storeWriteSealed;
 import '../rust/api/member.dart' show mnetSummary;
-import '../rust/api/owner.dart' show AdvResolver, listNodes, netSummary, storeReadSealed, storeWriteCas;
+import '../rust/api/owner.dart' show AdvResolver, NodeChip, listNodes, nodeChips, netSummary, storeReadSealed, storeWriteCas;
 import 'ble_backend.dart';
 import 'ble_gate.dart';
 import 'core.dart';
@@ -170,8 +170,18 @@ class AppLink {
       // #329 PR 6 §14: before NetIndex's first computation no team section is made
       netReady: () => _one?.nets.ready ?? false,
     );
+    // #255 (owner 2026-12-04): which of this phone's own nodes have a secure element, learned from the very same
+    // opened node records the resolver is built from (nothing extra is opened or decrypted). Replaced on every
+    // rebuild; empty until the first one, and the team view then marks nothing — never a wrong 「沒有」.
+    var chips = <NodeChip>[];
     final prober = SessionProber(
-        openRecord: openRecord, ownerPub: ownerPub, signOwner: signOwner, log: log, keyError: keyError, hint: hint);
+        openRecord: openRecord,
+        ownerPub: ownerPub,
+        signOwner: signOwner,
+        log: log,
+        keyError: keyError,
+        hint: hint,
+        nodeChips: () => chips);
     // #329 PR 3 §2.1: a flow's login under its lease, same keys and rules, handing the session over
     final handoff =
         HandoffProber(openRecord: openRecord, ownerPub: ownerPub, signOwner: signOwner, log: log, keyError: keyError);
@@ -191,6 +201,9 @@ class AppLink {
       keysOk: () async => (await KeyAbilities.read(platform)).login,
       // rotating identifier §3.3: opens with openSealedRecord only (never through the prober's keyError)
       buildResolver: (ids) => buildResolver(ids, (id) => openSealedRecord(platform, records, 'node/$id'), (plains) {
+        // #255: the same plaintexts, read once more for the certificate's form. Rust zeroes its copies, as it does
+        // for the resolver's; `plains` themselves are zeroed by buildResolver right after this returns.
+        chips = nodeChips(records: plains);
         final r = AdvResolver(records: plains);
         return Resolver((mfr) => r.resolve(mfr: mfr), r.dispose, plains.length);
       }),

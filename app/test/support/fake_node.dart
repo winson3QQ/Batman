@@ -122,7 +122,7 @@ class FakeSession implements OwnerSession {
   UpdateHint updateHint({required List<int> recordPlain, required bool member}) => const UpdateHint(line: 'hint', button: true);
   // 254-app-team-status §6: the status page also asks for the team section (hidden, as in version N)
   @override
-  TeamView teamView({Uint8List? recordPlain, required bool member}) =>
+  TeamView teamView({Uint8List? recordPlain, required bool member, List<NodeChip> chips = const []}) =>
       const TeamView(visible: false, title: '', only: '', cards: [], note: '', tech: []);
 
   // #329 PR 2 review B-M3: which join the one 「加入網路」 starts

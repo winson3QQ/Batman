@@ -10,6 +10,10 @@ mod replay_node;
 #[cfg(test)]
 #[path = "../../batman-proto/tests/support/say_scan.rs"]
 pub(crate) mod say_scan;
+/// tests only: the v2 node_cert fixtures (file form and chip form), shared with batman-proto's tests
+#[cfg(test)]
+#[path = "../../batman-proto/tests/support/v2node.rs"]
+pub(crate) mod v2node;
 #[cfg(test)]
 #[path = "../test_support/say_scan.rs"]
 mod say_scan_tests;

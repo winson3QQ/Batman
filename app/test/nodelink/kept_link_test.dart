@@ -100,7 +100,7 @@ class KS extends Session {
   }
 
   @override
-  TeamView teamView({Uint8List? recordPlain, required bool member}) {
+  TeamView teamView({Uint8List? recordPlain, required bool member, List<NodeChip> chips = const []}) {
     _use('teamView');
     return TeamView(visible: true, title: 'team $views', only: '', cards: const [], note: '', tech: const []);
   }
