@@ -91,7 +91,17 @@ class _MembersPageState extends State<MembersPage> {
     final (_, plain) = await teamDeps(a).readRecord(rel);
     final keys = await teamDeps(a).publicKeys();
     if (!mounted) return;
-    if (plain == null) return setState(() => _line = '手機裡的網路紀錄打不開');
+    // #255 (#329 A3, device session 2026-11-18): a read that cannot open the record must not leave the previous list
+    // on screen beside the error line. On the phone that showed a member who had just been removed, next to
+    // 「還有 1 位隊員沒交更新包」 whose count came from that same stale list — the page said somebody still had access
+    // when the record it could not read is the only thing that knows. Drop what is no longer backed by a read.
+    if (plain == null) {
+      return setState(() {
+        _line = '手機裡的網路紀錄打不開';
+        _people = null;
+        _need = null;
+      });
+    }
     try {
       final p = netPeople(recordPlain: plain, ownerPub: keys['owner']!);
       // device session 2026-11-17: a member admitted after the removal (at the new version) needs no bundle, as 8.4 says.
@@ -101,11 +111,16 @@ class _MembersPageState extends State<MembersPage> {
         need = {for (final r in netRecipients(recordPlain: plain, ownerPub: keys['owner']!)) r.owner};
       } catch (_) {}
       setState(() {
+        _line = ''; // a read that worked clears the previous read's line (it was the only thing keeping it on screen)
         _people = [...p.where((x) => x.isSelf), ...p.where((x) => !x.isSelf)];
         _need = need;
       });
     } catch (e) {
-      setState(() => _line = '[REQ_FAIL] ${e is String ? e : tech(e.runtimeType)}');
+      setState(() {
+        _line = '[REQ_FAIL] ${e is String ? e : tech(e.runtimeType)}';
+        _people = null;
+        _need = null;
+      });
     }
   }
 

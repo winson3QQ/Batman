@@ -227,6 +227,40 @@ void main() {
       expect(find.byKey(const Key('person-$bob')), findsOneWidget, reason: 'the page above ended: 8.1 reads again');
     });
 
+    // #255 (#329 A3, 現場 2026-11-18): on the phone, coming back to an already-open 8.1 after a removal showed
+    // 「手機裡的網路紀錄打不開」 AND still listed the removed member AND 「還有 1 位隊員沒交更新包」. Why that one read
+    // failed is still ❓ (the logcat had rotated), but what the page does with a failed read is the fault: it kept the
+    // previous list and its count, and the line never went away afterwards. Both halves are pinned here.
+    testWidgets('#329 A3: a read that cannot open the record drops the old list, and a later read clears the line', (t) async {
+      rust.people = [person(me, '隊長', 'f0', self: true), person(bob, 'member2', 'ceb661cd')];
+      rust.recipients = [const RecipientView(owner: bob, fpr: 'ceb661cd', name: 'member2', nodes: [], note: '')];
+      final w = leader([], {});
+      final a = await open(t, w, (a) => MembersPage(app: a, netId: 'nn'));
+      a.ticks.removed('nn');
+      await settle(t);
+      expect(find.byKey(const Key('person-$bob')), findsOneWidget);
+      expect(find.text('還有 1 位隊員沒交更新包'), findsOneWidget, reason: 'the state the device was in');
+
+      // leave 8.1 for a page above and come back while the record no longer opens
+      await t.tap(find.text('邀請隊員'));
+      await settle(t);
+      w.records.remove('net/nn');
+      await t.pageBack();
+      await settle(t);
+      expect(find.textContaining('手機裡的網路紀錄打不開'), findsOneWidget);
+      expect(find.byKey(const Key('person-$bob')), findsNothing, reason: 'a list no read backs is not shown');
+      expect(find.textContaining('沒交更新包'), findsNothing, reason: 'that count came from the stale list');
+
+      // and the next read that works takes the line away again
+      await t.tap(find.text('邀請隊員'));
+      await settle(t);
+      w.records['net/nn'] = Uint8List(5);
+      await t.pageBack();
+      await settle(t);
+      expect(find.textContaining('打不開'), findsNothing, reason: 'the line belonged to the read that failed');
+      expect(find.byKey(const Key('person-$bob')), findsOneWidget);
+    });
+
     testWidgets('review c15a92d H-4: back on 7.3 -> 8.1, read again', (t) async {
       rust.people = [person(me, '隊長', 'f0', self: true)];
       await open(t, leader([], {}), (a) => MembersPage(app: a, netId: 'nn'));
