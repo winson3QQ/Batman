@@ -106,7 +106,7 @@ or_prep_node() {
 # printing "<node dir> <WSL dir>". Prints a FAIL line and nothing else when a step fails.
 or_prep() {
 	local n=$1 s=$2 pcd kd
-	pcd=$(or_prep_node "$n" "$s"); case "$pcd" in /tmp/*) ;; *) echo "$pcd"; return 1 ;; esac
+	pcd=$(or_prep_node "$n" "$s"); case "$pcd" in /tmp/run/batman-dv/orpc.??????) ;; *) echo "$pcd"; return 1 ;; esac
 	kd=$(or_wsl sh -c 'umask 077; mkdir -p ~/.batman-dv && mktemp -d ~/.batman-dv/or.XXXXXX' | tr -d '\r')
 	case "$kd" in /home/*/.batman-dv/or.??????) ;; *) echo "FAIL $n: no key directory in WSL [$kd]"; or_ssh "$n" 20 "rm -rf $pcd"; return 1 ;; esac
 	echo "$pcd $kd"
@@ -156,7 +156,7 @@ or_wait() {
 # or_node_tool <node> <arm64 hash>: the tool again after a reboot. The node's own directory is under /tmp, which is a
 # tmpfs: every reboot in this unit takes the tool with it, and a missing tool must never read as a refused request.
 or_node_tool() {
-	local p; p=$(or_prep_node "$1" "$2"); case "$p" in /tmp/*) printf '%s' "$p"; return 0 ;; esac
+	local p; p=$(or_prep_node "$1" "$2"); case "$p" in /tmp/run/batman-dv/orpc.??????) printf '%s' "$p"; return 0 ;; esac
 	echo "FAIL the bench tool could not be put back after the reboot: $p" >&2; return 1
 }
 # or_state <node> <node dir> <key>: "state=<s> gen=<g> owners=<n>" from the record, or "none"
