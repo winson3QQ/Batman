@@ -159,6 +159,20 @@ HomeHero decideHome(HomeInputs i) {
   if (stale.isNotEmpty) {
     // §5.1 row 10 (review A-m5): the first rounds -> 正在找; devices not recognised yet -> say so; else not read yet
     final unknownNear = stale.where((n) => n.state.last == Concl.notYet).toList();
+    // #255 (owner, 2026-12-06): when every node we have not read is one the app knows is rebooting (a claim does
+    // that, and the node says for how long), this is not 「還沒讀到…」 — the page before this one said the change
+    // succeeded. Verified on the phone the same day: the row below already said 重開中 while this line still said
+    // 還沒讀到, which is the very sentence the owner complained about.
+    final rebooting = stale.where((n) => n.downLeft > 0).toList();
+    if (rebooting.length == stale.length) {
+      return HomeHero(
+          10,
+          Look.busy,
+          rebooting.length == 1
+              ? nameIn('', rebooting.first.name, '重開中，約 ${rebooting.first.downLeft} 秒後回來')
+              : '${rebooting.length} 台節點重開中',
+          action: HomeAction.refresh);
+    }
     final text = i.firstRoundIds.contains(stale.first.id)
         ? nameIn('正在找', stale.first.name, '…')
         : unknownNear.isNotEmpty
