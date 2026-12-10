@@ -1,0 +1,121 @@
+#!/bin/sh
+# batclock — instantiate the DS3231 RTC on I2C-1 at boot (#174 design v5 D1, O6; docs/design/174-rtc-boot-design-v5.md).
+#
+#   boot     S11 (init batclock), after S10 kmodloader (rtc-ds1307) and before S11 batdata-mount / S12 faketime.
+#   rebind   provhelper time.set only (holding RUNDIR/time.lock), when RUNDIR/rtc is probe-failed or absent.
+# Result in RUNDIR/rtc: present | present-stale | probe-failed | absent | other-rtc | other-stale.
+#
+# - an rtc0 already registered (HAT v2 RV-3028, an overlay) is left alone: other-rtc (one RTC per node);
+# - the chip is identified by reading registers 0x00-0x12 with i2ctransfer (I2C_RDWR: works whether or not a driver
+#   is bound) and checking the fields; bcm2835 reports an address NACK and other transfer errors with one errno, so
+#   two failed reads = absent (also: no /dev/i2c-1, no i2ctransfer); fields invalid twice = probe-failed;
+# - new_device ds3231 0x68 -> the kernel registers rtc0 and hctosys sets the clock (OSF=1: the backport refuses);
+#   no rtc0 within 1 s -> delete_device, once more, then probe-failed;
+# - O6: an RTC that reads earlier than the image build time (rtc0/since_epoch < BUILD) is not valid: the clock is set
+#   to BUILD and the result is *-stale (since_epoch, not `date`: S00 may already have pushed the clock).
+# Never blocks boot beyond ~5 s; every path exits 0 at boot.
+
+I2CDEV=/dev/i2c-1
+I2CSYS=/sys/bus/i2c/devices/i2c-1
+RTCSYS=/sys/class/rtc
+BOUNDS=/usr/share/batman/time-bounds
+. /usr/lib/batman/rundir.sh
+
+log(){ logger -t batclock "$*"; }
+result(){ batman_rundir && { echo "$1" > "$RUNDIR/rtc.tmp" && mv -f "$RUNDIR/rtc.tmp" "$RUNDIR/rtc"; } 2>/dev/null; log "rtc: $1"; }
+BUILD=$(sed -n 's/^BUILD=\([0-9][0-9]*\)$/\1/p' "$BOUNDS" 2>/dev/null | head -1)
+
+bcd(){   # bcd <hex byte> <min> <max>: a BCD value within [min, max] (decimal)
+	local v hi lo
+	v=$(printf '%d' "$1" 2>/dev/null) || return 1
+	hi=$((v / 16)); lo=$((v % 16))
+	[ $hi -le 9 ] && [ $lo -le 9 ] || return 1
+	v=$((hi * 10 + lo)); [ $v -ge "$2" ] && [ $v -le "$3" ]
+}
+# fields <19 hex bytes>: the DS3231 time / status / temperature registers make sense
+fields(){
+	[ $# -eq 19 ] || return 1
+	local s=$1 m=$2 h=$3 d=$4 dt=$5 mo=$6 y=$7 st=${16} tl=${19} hv
+	bcd "$s" 0 59 && bcd "$m" 0 59 || return 1
+	hv=$(printf '%d' "$h" 2>/dev/null) || return 1
+	if [ $((hv & 64)) -ne 0 ]; then bcd "$(printf '0x%x' $((hv & 31)))" 1 12 || return 1
+	else bcd "$(printf '0x%x' $((hv & 63)))" 0 23 || return 1; fi
+	bcd "$d" 1 7 && bcd "$dt" 1 31 || return 1
+	bcd "$(printf '0x%x' $(( $(printf '%d' "$mo") & 127 )))" 1 12 || return 1
+	bcd "$y" 0 99 || return 1
+	[ $(( $(printf '%d' "$st") & 112 )) -eq 0 ] || return 1     # status bits 6:4 are always 0
+	[ $(( $(printf '%d' "$tl") & 63 )) -eq 0 ]                   # temperature LSB bits 5:0 are always 0
+}
+# identify: rc 0 = a DS3231; 1 = nothing answers (absent); 2 = something answers with nonsense (probe-failed)
+identify(){
+	local i out bad=0
+	[ -e "$I2CDEV" ] || return 1
+	for i in 1 2; do
+		if out=$(i2ctransfer -y 1 w1@0x68 0x00 r19 2>/dev/null) && [ -n "$out" ]; then
+			# shellcheck disable=SC2086
+			fields $out && return 0
+			bad=1
+		fi
+		[ $i = 1 ] && sleep 1
+	done
+	[ $bad = 1 ] && return 2
+	return 1
+}
+stale(){   # the registered rtc0 reads earlier than BUILD (and set the clock): clock to BUILD
+	local se h
+	[ -n "$BUILD" ] || return 1
+	se=$(cat "$RTCSYS/rtc0/since_epoch" 2>/dev/null); h=$(cat "$RTCSYS/rtc0/hctosys" 2>/dev/null)
+	case "$se" in ''|*[!0-9]*) return 1;; esac
+	[ "$se" -lt "$BUILD" ] || return 1
+	[ "$h" = 1 ] && { date -s "@$BUILD" >/dev/null 2>&1 || log "date -s @$BUILD failed"; }
+	log "rtc0 reads @$se, earlier than the build @$BUILD: not valid (#174 O6)"
+	return 0
+}
+# bind: new_device, wait for rtc0, at most twice
+bind(){
+	local i
+	for i in 1 2; do
+		echo "ds3231 0x68" > "$I2CSYS/new_device" 2>/dev/null
+		sleep 1
+		[ -e "$RTCSYS/rtc0" ] && return 0
+		echo 0x68 > "$I2CSYS/delete_device" 2>/dev/null
+		sleep 1
+	done
+	return 1
+}
+probe(){   # identify + bind -> prints the result word
+	identify; case $? in 1) echo absent; return;; 2) echo probe-failed; return;; esac
+	if bind; then
+		if stale; then echo present-stale; else echo present; fi
+	else
+		echo probe-failed
+	fi
+}
+
+cmd_boot(){
+	if [ -e "$RTCSYS/rtc0" ]; then
+		if stale; then result other-stale; else result other-rtc; fi
+		return 0
+	fi
+	command -v i2ctransfer >/dev/null 2>&1 || { result absent; return 0; }
+	result "$(probe)"
+	return 0
+}
+
+cmd_rebind(){
+	local r
+	r=$(cat "$RUNDIR/rtc" 2>/dev/null)
+	case "$r" in probe-failed|absent) ;; *) log "rebind refused: RUNDIR/rtc is '$r'"; return 2;; esac
+	[ -e "$I2CDEV" ] || return 1
+	echo 0x68 > "$I2CSYS/delete_device" 2>/dev/null
+	r=$(probe)
+	result "$r"
+	[ "$r" = present ] && return 0
+	return 1
+}
+
+case "$1" in
+	boot) cmd_boot;;
+	rebind) cmd_rebind;;
+	*) echo "usage: batclock boot | rebind" >&2; exit 1;;
+esac

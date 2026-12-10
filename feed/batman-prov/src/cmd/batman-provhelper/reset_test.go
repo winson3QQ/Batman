@@ -75,7 +75,9 @@ func newFR(t *testing.T) *frRig {
 	for p, b := range map[string]string{
 		"log/boot-reasons.log": "old owner boots\n", "log/join.log": "JOINED net\n", "log/sub/deep/file": "x",
 		"crash/1/dmesg": "oops\n", "state/mesh-expected": "1\n", "state/mesh-joined": "1\n", "state/ota-armed.mesh": "1\n",
-		"state/update-last": "keep\n", "state/ble-ok": "keep\n", "containers/ots/db": "keep\n", "p5-backup.img": "keep\n",
+		// #174 D7: the phone set the time -> NTP off; an owner reset forgets it
+		"state/time-phone-set": "1\n",
+		"state/update-last":    "keep\n", "state/ble-ok": "keep\n", "containers/ots/db": "keep\n", "p5-backup.img": "keep\n",
 	} {
 		must(os.MkdirAll(filepath.Dir(filepath.Join(r.p6, p)), 0o755))
 		must(os.WriteFile(filepath.Join(r.p6, p), []byte(b), 0o600))
@@ -190,7 +192,7 @@ func (r *frRig) untouchedOutside(t *testing.T) {
 func (r *frRig) nothingCleaned(t *testing.T) {
 	t.Helper()
 	for _, p := range []string{"log/boot-reasons.log", "log/join.log", "log/sub/deep/file", "crash/1/dmesg",
-		"state/mesh-expected", "state/mesh-joined", "state/ota-armed.mesh"} {
+		"state/mesh-expected", "state/mesh-joined", "state/ota-armed.mesh", "state/time-phone-set"} {
 		if !r.has(filepath.Join(r.p6, p)) {
 			t.Fatalf("%s was removed", p)
 		}

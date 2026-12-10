@@ -41,7 +41,7 @@ class TeamSession extends HintSession {
       rateNote: '',
       unfinished: '',
       unfinishedUnderVerdict: false,
-      maintNote: '', canLeave: false);
+      maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
 
   @override
   TeamView teamView({List<int>? recordPlain, required bool member, List<NodeChip> chips = const []}) {

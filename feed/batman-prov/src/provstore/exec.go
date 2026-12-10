@@ -79,12 +79,15 @@ type Opts struct {
 	Stdin   io.Reader
 	Cancel  <-chan struct{}
 	NewNS   bool
+	// ExtraFiles become the child's fd 3, 4, ... (#174: the time.lock batman-timesrc --locked checks)
+	ExtraFiles []*os.File
 }
 
 // ExecSplit is Exec with Opts; the same process-group / TERM -> 10 s -> KILL rule.
 func ExecSplit(o Opts, name string, args ...string) (rc int, stdout, stderr string) {
 	c := exec.Command(name, args...)
 	c.Env = o.Env
+	c.ExtraFiles = o.ExtraFiles
 	if o.Stdin != nil {
 		c.Stdin = o.Stdin
 	}

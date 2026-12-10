@@ -153,6 +153,13 @@ jobs:
           grep -q '^wbox_gate_self() {' $F/usr/sbin/batman-slot || { echo "::error::product in this checkout is pre-P1b (no wbox_gate_self in batman-slot): expected red until feat/254-p1b-seams lands (#254)"; exit 1; }
           bash tests/prov-p1/wbox-gate.sh $F/usr/sbin/batman-slot $F/usr/bin/batman-autocommit
           bash tests/prov-p1/card-wbox.sh .
+      - name: "#174 RTC scripts under the node's busybox applets (harness self-test, batclock, batman-timesrc, batman-faketime)"
+        run: |
+          F=feed/batman-provision/files
+          bash tests/rtc174/harness-174.sh
+          bash tests/rtc174/batclock-174.sh $F
+          bash tests/rtc174/timesrc-174.sh $F
+          bash tests/rtc174/faketime-174.sh $F
       - name: "#254 P1 loop-device tests (root): prov-base compare rules (#255 SL-3 S7: the batman-config-save tests went with it)"
         run: |
           F=feed/batman-provision/files

@@ -120,6 +120,19 @@ define Package/batman-provision/install
 	$(INSTALL_DATA) ./files/usr/lib/batman/bootfacts.sh $(1)/usr/lib/batman/bootfacts.sh
 	# offline monotonic wall-clock (#174): restore@S12 (after batdata-mount S11), save@K09 + periodic
 	$(INSTALL_BIN) ./files/usr/sbin/batman-faketime   $(1)/usr/sbin/batman-faketime
+	# #174 RTC (docs/design/174-rtc-boot-design-v5.md D1, D4, D9): batclock (S11) registers the DS3231, batman-timesrc
+	# (S13) records where the clock came from and the NTP switch; time-bounds is the one constants file. BUILD is the
+	# image's SOURCE_DATE_EPOCH (the hard floor, O6): a build without one fails rather than ship BUILD=0.
+	$(INSTALL_BIN) ./files/usr/sbin/batclock          $(1)/usr/sbin/batclock
+	$(INSTALL_BIN) ./files/usr/sbin/batman-timesrc    $(1)/usr/sbin/batman-timesrc
+	$(INSTALL_BIN) ./files/etc/init.d/batclock        $(1)/etc/init.d/batclock
+	$(INSTALL_BIN) ./files/etc/init.d/batman-timesrc  $(1)/etc/init.d/batman-timesrc
+	$(INSTALL_DIR) $(1)/usr/share/batman
+	[ -n "$(SOURCE_DATE_EPOCH)" ] && [ "$(SOURCE_DATE_EPOCH)" -gt 1735689600 ] || { echo "#174: SOURCE_DATE_EPOCH missing" >&2; exit 1; }
+	printf 'FLOOR=1735689600
+CEIL=4102444800
+BUILD=%s
+' "$(SOURCE_DATE_EPOCH)" > $(1)/usr/share/batman/time-bounds
 	# A/B slot operator (#89): the one audited place for slot apply/commit/rollback, shared with
 	# scripts/ab-selftest.sh and /lib/upgrade/platform.sh. See docs/design/ab-sysupgrade-platform.md.
 	$(INSTALL_BIN) ./files/usr/sbin/batman-slot       $(1)/usr/sbin/batman-slot

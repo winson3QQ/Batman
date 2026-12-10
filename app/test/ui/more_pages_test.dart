@@ -56,7 +56,7 @@ StatusView view({String netId = '', bool canLeave = true, String unfinished = ''
         rateNote: '',
         unfinished: unfinished,
         unfinishedUnderVerdict: under,
-        maintNote: maintNote, canLeave: canLeave);
+        maintNote: maintNote, canLeave: canLeave, timeAuto: false, timeLines: const []);
 
 void read(AppLink a, StatusView v, {bool fresh = true}) => a.link.core.states[id]!
   ..kind = Kind.read
@@ -88,7 +88,7 @@ class RateSession extends P4Session {
         rateNote: '節點忙碌，顯示的是先前的狀態',
         unfinished: v.unfinished,
         unfinishedUnderVerdict: v.unfinishedUnderVerdict,
-        maintNote: '', canLeave: v.canLeave);
+        maintNote: '', canLeave: v.canLeave, timeAuto: false, timeLines: const []);
   }
 }
 

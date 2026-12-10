@@ -381,6 +381,7 @@ func wireR(n *node.Node, rundir string, trial func() bool) {
 		PowerOK:         powerOK, // S6 §10: batman-slot power-ok
 		Uptime:          func() uint64 { return uint64(uptime()) },
 		Boot:            bootID,
+		Time:            nodeTimeEnv(rundir).ops(), // #174 time.set
 	}) // no store yet: R verbs refused until it opens
 	var st *rwrite.Store
 	for {

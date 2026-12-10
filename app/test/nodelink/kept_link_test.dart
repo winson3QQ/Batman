@@ -96,7 +96,7 @@ class KS extends Session {
         rateNote: '',
         unfinished: '',
         unfinishedUnderVerdict: false,
-        maintNote: '', canLeave: false);
+        maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
   }
 
   @override

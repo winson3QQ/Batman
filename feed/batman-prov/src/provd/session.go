@@ -63,7 +63,7 @@ var knownTypes = map[string]bool{"id/prove": true, "info": true, "claim/begin": 
 	"diag/bundle": true, "update/check": true, "update/prepare": true, "update/apply": true, "update/status": true,
 	"bulk/open": true, "bulk/close": true, "reset": true, "claim/replay": true, "op/nonce": true, "ssh_keys/set": true,
 	"root_password/reset": true, "silence/enter": true, "silence/exit": true, "network/switch": true,
-	"maint/enter": true, "maint/exit": true}
+	"maint/enter": true, "maint/exit": true, "time/set": true}
 
 // P3 types: E_UNSUPPORTED{capability: <type>} (254-p2-impl §4.3)
 var p3Types = map[string]bool{"owner/add": true, "owner/remove": true,
@@ -82,7 +82,9 @@ var allowed = map[Role]map[string]bool{
 		"update/status": true, "bulk/open": true, "bulk/close": true, "silence/enter": true, "silence/exit": true,
 		"network/switch": true, "maint/enter": true, "maint/exit": true,
 		// #255 owner reset (docs/design/255-owner-reset.md §5): the owner only
-		"reset": true},
+		"reset": true,
+		// #174 the phone's time (docs/design/174-rtc-boot-design-v5.md D5): the owner only
+		"time/set": true},
 	RoleMember:    {"id/prove": true, "info": true, "network/update": true, "network/switch": true, "status": true},
 	RoleReacquire: {"id/prove": true, "info": true, "claim/begin": true, "op/nonce": true, "claim/replay": true},
 }
@@ -101,7 +103,9 @@ var forward = map[string]string{"network/join": "net.apply", "network/update": "
 	// SL-3 §10: maintenance mode (owner-op; #255 helpers only)
 	"maint/enter": "maint.enter", "maint/exit": "maint.exit",
 	// #255 owner reset: the helper verifies the owner's signature and answers {5 reboot_in_s, 6 expected_down_s}
-	"reset": "reset"}
+	"reset": "reset",
+	// #174: the helper verifies the owner-op and answers {1..7} (174-rtc-boot-design-v5.md D5)
+	"time/set": "time.set"}
 
 // MaxChunks / MaxReassembled: stage 1 limits of a chunked request (helper MaxRequest 65536 minus its wrapping).
 const (
@@ -721,6 +725,8 @@ func (ss *Session) route(id uint64, typ string, body cbor.Map, idem, raw []byte)
 		return okEnv(id, withSL3(cbor.M(1, v), r.Body))
 	case "root_password/reset", "update/prepare", "update/apply", "bulk/open", "maint/enter":
 		return okEnv(id, r.Body) // update-progress / bulk-open-resp (§3.1-3)
+	case "time/set":
+		return okEnv(id, r.Body) // #174 D5: {1 applied, 2 source, 3 delta_ms, 4 rtc, 5 floor_saved, 6 logged, 7 ntp}
 	}
 	return okEnv(id, withSL3(nil, r.Body))
 }

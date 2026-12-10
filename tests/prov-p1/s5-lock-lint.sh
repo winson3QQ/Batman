@@ -49,6 +49,14 @@ feed/batman-provision/files/usr/lib/batman/rundir.sh :: slot_busy :: ( exec 8<"$
 # payload-run's own lock (not the slot lock); payload-stop probes it in a subshell
 feed/batman-provision/files/usr/bin/payload-run :: - :: exec 9>"$LOCK"
 feed/batman-provision/files/usr/lib/batman/payload-stop.sh :: pstop_kill :: if ( exec 8>"$lock"; flock -n 8 ) 2>/dev/null; then rm -f "$pidf"; return 0; fi # nobody holds it: stale
+# #174: batman-faketime's own lock (RUNDIR/faketime.lock on fd 7, not the slot lock), held only inside save and closed
+# on every path out of it; batman-slot never runs faketime
+feed/batman-provision/files/usr/sbin/batman-faketime :: save :: exec 7>"$RUNDIR/faketime.lock" || { [ $strict = 1 ] && return 1; return 0; }
+feed/batman-provision/files/usr/sbin/batman-faketime :: save :: [ $tries -ge 5 ] && { log "save skipped: faketime.lock busy"; exec 7>&-; [ $strict = 1 ] && return 1; return 0; }
+feed/batman-provision/files/usr/sbin/batman-faketime :: save :: exec 7>&-
+# #174: batman-timesrc boot takes RUNDIR/time.lock on fd 3 (its own lock, not the slot lock) and closes it at the end
+feed/batman-provision/files/usr/sbin/batman-timesrc :: cmd_boot :: exec 3>"$RUNDIR/time.lock" || got=0
+feed/batman-provision/files/usr/sbin/batman-timesrc :: cmd_boot :: exec 3>&-
 # `docker exec` (a container command), not the shell's exec
 feed/batman-provision/files/usr/bin/payload-run :: fact :: docker exec "$1" $3 sh -c "$2" >/dev/null 2>&1 &
 feed/batman-provision/files/usr/bin/payload-run :: health_gate :: to=""; docker exec "$NAME" sh -c 'command -v timeout' >/dev/null 2>&1 && to="timeout 8" || log "WARN: $NAME has no timeout(1) — a hung health check is bounded by the CLI kill only"

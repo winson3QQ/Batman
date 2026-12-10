@@ -135,6 +135,8 @@ type Node struct {
 	maintMu     sync.Mutex
 	maint       *maintState
 	maintLoaded bool
+	// #174 time.set: the expiry of the nonce the last verified owner-op used (its issue time = exp - nonceLife)
+	opNonceExp time.Time
 }
 
 type nonce struct {
@@ -230,7 +232,8 @@ func (n *Node) handleQ(req cbor.Map, conn, statusConn *bucket) cbor.Map {
 
 var stateChanging = map[string]bool{"claim.verify": true, "claim.replay": true, "net.apply": true, "network.leave": true,
 	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true,
-	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true, "reset": true}
+	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true, "reset": true,
+	"time.set": true}
 
 // commitOnly: state-changing verbs that only commit the record (no save, no wireless) — 254-wireless-txn §4.1
 var commitOnly = map[string]bool{"owner.add": true, "owner.remove": true}
@@ -268,6 +271,9 @@ func (n *Node) dispatch(verb string, a cbor.Map) (cbor.Map, *Error) {
 
 // ---- nonces (one-time, 60 s, bound to h; <= 4 open per h, oldest dropped — 219 §8) ------------------------------
 
+// nonceLife: how long a nonce is valid (219 §8)
+const nonceLife = 60 * time.Second
+
 func (n *Node) newNonce(a cbor.Map) (cbor.Map, *Error) {
 	if e := onlyKeys(a, 1); e != nil {
 		return nil, e
@@ -295,7 +301,7 @@ func (n *Node) newNonce(a cbor.Map) (cbor.Map, *Error) {
 		delete(n.nonces, hex.EncodeToString(oldest.helper))
 		same = same[:len(same)-1]
 	}
-	nn := &nonce{h: h, node: rnd(32), helper: rnd(32), exp: now.Add(60 * time.Second)}
+	nn := &nonce{h: h, node: rnd(32), helper: rnd(32), exp: now.Add(nonceLife)}
 	n.nonces[hex.EncodeToString(nn.helper)] = nn
 	return cbor.M(1, nn.node, 2, nn.helper), nil
 }
@@ -616,7 +622,9 @@ func (n *Node) verifyOwnerOp(h []byte, typ string, body cbor.Map, owners [][]byt
 				hit = o
 			}
 		}
+		exp := v.exp
 		if n.takeHelperNonce(h, nonceHelper) && hit != nil {
+			n.opNonceExp = exp
 			return hit, nil
 		}
 	}
@@ -637,7 +645,7 @@ var ownerOpType = map[string]string{"net.apply": "network/join", "network.leave"
 	"diag.bundle": "diag/bundle", "ssh_keys.set": "ssh_keys/set", "update.prepare": "update/prepare",
 	"update.apply": "update/apply", "bulk.open": "bulk/open", "bulk.close": "bulk/close",
 	"silence.enter": "silence/enter", "silence.exit": "silence/exit", "maint.enter": "maint/enter", "maint.exit": "maint/exit",
-	"reset": "reset"}
+	"reset": "reset", "time.set": "time/set"}
 
 var sshLine = regexp.MustCompile(`^ssh-ed25519 [A-Za-z0-9+/=]{1,200}( [ -~]{0,40})?$`)
 

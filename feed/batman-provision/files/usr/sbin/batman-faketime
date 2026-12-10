@@ -1,54 +1,94 @@
 #!/bin/sh
 # batman-faketime — offline monotonic wall-clock persistence (#174).
 #
-# NOT a time source. With no RTC and no reachable NTP a node cannot know the real time nor
+# NOT a time source. With no valid RTC and no reachable NTP a node cannot know the real time nor
 # how long it was powered off. This keeps a forward-only, monotonic LOWER BOUND: it records
 # the last-known-good time to p6 (survives sysupgrade -n) and, on boot, drags the clock
-# forward to it — turning the "boots into the 2025 build date" failure (which made
-# OpenTAKServer sign already-expired certs) into a bounded lag. A correct time must still be
-# SEEDED once (operator at provisioning / brief NTP / GPS); real accuracy is an RTC/GPS job
-# (#174 B/C). faketime can be WRONG (stuck at an old time); it must never (a) sign bad certs
+# forward to it. faketime can be WRONG (stuck at an old time); it must never (a) sign bad certs
 # [that backstop is an independent year>=2026 gate in OTS cert-gen, F2], (b) get stuck in the
-# future [ceiling + `clear` + `save --force`], or (c) block boot [all paths return 0].
+# future [ceiling + `clear` + `save --force`], or (c) block boot [all paths of restore return 0].
+#
+# #174 design v5 (docs/design/174-rtc-boot-design-v5.md D9, O1, O6):
+# - bounds come from /usr/share/batman/time-bounds only; the environment is never read (a hotplug or any other
+#   caller's FAKETIME_* must not move the floor back — review v2-B M-2, test E1);
+# - a valid RTC wins at boot: rtc0/hctosys=1 and RUNDIR/rtc present|other-rtc -> restore does not advance (O1);
+#   anything else (no RTC, OSF=1, earlier than the build: *-stale, RUNDIR/rtc missing) -> advance (fail-closed);
+# - restore writes its result to RUNDIR/faketime-restore: advanced <from> <to> | unchanged | nofloor;
+# - save holds RUNDIR/faketime.lock (busybox flock -n, 5 tries 1 s apart), removes leftover tmp files, and with
+#   --strict returns non-zero whenever it did not save.
 
 FILE=/opt/batdata/.faketime
 DIR=/opt/batdata
-INTERVAL="${FAKETIME_INTERVAL:-1800}"      # periodic save cadence (s); 30 min (#104: one tiny file)
-FLOOR="${FAKETIME_FLOOR:-1735689600}"      # 2025-01-01 UTC: nothing sane predates the image build
-CEIL="${FAKETIME_CEIL:-2051222400}"        # 2035-01-01 UTC: reject absurd-future poison; `clear` if legit
+BOUNDS=/usr/share/batman/time-bounds
+RTC=/sys/class/rtc/rtc0
+INTERVAL=1800                              # periodic save cadence (s); 30 min (#104: one tiny file)
+. /usr/lib/batman/rundir.sh
 
 log(){ logger -t batman-faketime "$*"; }
 now(){ date +%s; }
-# strict: non-empty, all digits, 9-10 chars (1973..2286), within [FLOOR,CEIL]
-valid(){ case "$1" in ''|*[!0-9]*) return 1;; esac; [ "${#1}" -ge 9 ] && [ "${#1}" -le 10 ] && [ "$1" -ge "$FLOOR" ] && [ "$1" -le "$CEIL" ]; }
+# bounds: the one constants file; the compiled-in values only if it cannot be read (logged)
+FLOOR=1735689600; CEIL=4102444800
+bound(){ sed -n "s/^$1=\([0-9][0-9]*\)\$/\1/p" "$BOUNDS" 2>/dev/null | head -1; }
+f=$(bound FLOOR); c=$(bound CEIL)
+if [ -n "$f" ] && [ -n "$c" ]; then FLOOR=$f; CEIL=$c; else log "time-bounds unreadable — compiled-in bounds"; fi
+# strict: non-empty, all digits, 9-10 chars, within [FLOOR,CEIL)
+valid(){ case "$1" in ''|*[!0-9]*) return 1;; esac; [ "${#1}" -ge 9 ] && [ "${#1}" -le 10 ] && [ "$1" -ge "$FLOOR" ] && [ "$1" -lt "$CEIL" ]; }
 mounted(){ mount 2>/dev/null | grep -q " $DIR "; }
 readfile(){ [ -f "$FILE" ] || return 1; { read -r v < "$FILE"; } 2>/dev/null; echo "$v"; }
 
-save(){   # save [--force]  — persist the bound; forward-only unless --force (real-source override)
-	mounted || { log "save skipped: $DIR not mounted"; return 0; }
-	t=$(now); valid "$t" || { log "save skipped: current clock @$t out of sane range"; return 0; }
-	if [ "$1" != "--force" ]; then
-		prev=$(readfile); if valid "$prev" && [ "$t" -le "$prev" ]; then return 0; fi   # never regress the bound
+save(){   # save [--force] [--strict] — persist the bound; forward-only unless --force (owner time/set only)
+	local force=0 strict=0 a t prev tmp tries rc=0
+	for a in "$@"; do case "$a" in --force) force=1;; --strict) strict=1;; esac; done
+	mounted || { log "save skipped: $DIR not mounted"; [ $strict = 1 ] && return 1; return 0; }
+	batman_rundir || { log "save skipped: RUNDIR unusable"; [ $strict = 1 ] && return 1; return 0; }
+	exec 7>"$RUNDIR/faketime.lock" || { [ $strict = 1 ] && return 1; return 0; }
+	tries=0
+	until flock -n 7; do
+		tries=$((tries + 1))
+		[ $tries -ge 5 ] && { log "save skipped: faketime.lock busy"; exec 7>&-; [ $strict = 1 ] && return 1; return 0; }
+		sleep 1
+	done
+	rm -f "$FILE".tmp.* 2>/dev/null
+	t=$(now)
+	if ! valid "$t"; then log "save skipped: current clock @$t out of sane range"; rc=1
+	elif [ $force = 0 ] && prev=$(readfile) && valid "$prev" && [ "$t" -le "$prev" ]; then rc=0   # never regress
+	else
+		tmp="$FILE.tmp.$$"
+		if ! { echo "$t" > "$tmp"; } 2>/dev/null; then log "save failed: cannot write $tmp"; rc=1
+		else
+			sync "$tmp" 2>/dev/null || sync
+			if mv -f "$tmp" "$FILE" 2>/dev/null; then sync "$DIR" 2>/dev/null || sync
+			else log "save failed: cannot rename into $FILE"; rm -f "$tmp"; rc=1; fi
+		fi
 	fi
-	tmp="$FILE.tmp.$$"
-	{ echo "$t" > "$tmp"; } 2>/dev/null || { log "save failed: cannot write $tmp"; return 0; }
-	sync "$tmp" 2>/dev/null || sync
-	mv -f "$tmp" "$FILE" 2>/dev/null || { log "save failed: cannot rename into $FILE"; rm -f "$tmp"; return 0; }
-	sync "$DIR" 2>/dev/null || sync   # persist the directory entry (rename durability)
+	exec 7>&-
+	[ $strict = 1 ] && return $rc
+	return 0
 }
 
-restore(){   # boot: advance the clock to the saved bound (forward-only). Never blocks boot.
-	if ! mounted; then log "ERROR restore: $DIR not mounted — clock stays at boot value ($(date -u '+%FT%TZ')); cert-gen must refuse if year<2026 (F2)"; return 0; fi
-	saved=$(readfile) || { log "no saved time yet (unseeded?) — clock stays at $(date -u '+%FT%TZ')"; return 0; }
-	valid "$saved" || { log "ERROR restore: ignoring invalid/torn saved value '$saved' — clock unchanged"; return 0; }
+result(){ batman_rundir && { echo "$1" > "$RUNDIR/faketime-restore.tmp" && mv -f "$RUNDIR/faketime-restore.tmp" "$RUNDIR/faketime-restore"; } 2>/dev/null; }
+rtc_valid(){
+	[ "$(cat "$RTC/hctosys" 2>/dev/null)" = 1 ] || return 1
+	case "$(cat "$RUNDIR/rtc" 2>/dev/null)" in present|other-rtc) return 0;; esac
+	return 1
+}
+
+restore(){   # boot: advance the clock to the saved bound (forward-only), unless a valid RTC set it. Never blocks boot.
+	local saved cur
+	if ! mounted; then log "restore: $DIR not mounted — clock stays at $(date -u '+%FT%TZ')"; result nofloor; return 0; fi
+	saved=$(readfile) || { log "no saved time yet — clock stays at $(date -u '+%FT%TZ')"; result nofloor; return 0; }
+	valid "$saved" || { log "restore: ignoring invalid saved value '$saved' — clock unchanged"; result nofloor; return 0; }
+	if rtc_valid; then log "restore: valid RTC set the clock — floor not applied (#174 O1)"; result unchanged; return 0; fi
 	cur=$(now)
 	if [ "$saved" -gt "$cur" ]; then
 		if date -s "@$saved" >/dev/null 2>&1; then
-			log "advanced clock @$cur -> @$saved ($(date -u '+%FT%TZ')); monotonic lower bound only, NOT authoritative — off-time unknown, needs RTC/GPS/NTP"
-		else
-			log "ERROR restore: date -s @$saved failed — clock unchanged"
+			log "advanced clock @$cur -> @$saved; lower bound only, NOT authoritative"
+			result "advanced $cur $saved"; return 0
 		fi
+		log "restore: date -s @$saved failed — clock unchanged"
 	fi
+	result unchanged
+	return 0
 }
 
 clear(){   # escape hatch: drop the bound (operator use if a future-poison value got persisted)
@@ -59,10 +99,10 @@ clear(){   # escape hatch: drop the bound (operator use if a future-poison value
 run(){ while :; do sleep "$INTERVAL"; save; done; }
 
 case "$1" in
-	save)    save "$2";;
+	save)    shift; save "$@"; exit $?;;
 	restore) restore;;
 	clear)   clear;;
 	run)     run;;
-	*) echo "usage: batman-faketime save [--force] | restore | clear | run" >&2; exit 1;;
+	*) echo "usage: batman-faketime save [--force] [--strict] | restore | clear | run" >&2; exit 1;;
 esac
 exit 0

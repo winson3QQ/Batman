@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'rekey.dart';
 import 'swupdate.dart';
 
-// These functions are ignored because they are not marked as `pub`: `addr_answer`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `reason_text`, `request_tagged`, `request`, `reset_step`, `settings_text`, `settings_view`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
+// These functions are ignored because they are not marked as `pub`: `addr_answer`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `phone_time_body`, `reason_text`, `request_tagged`, `request`, `reset_step`, `settings_text`, `settings_view`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AddrThen`, `Rec`, `St`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `drop`, `eq`, `eq`, `fmt`, `fmt`
 
@@ -233,6 +233,10 @@ abstract class OwnerSession implements RustOpaqueInterface {
   /// go op/nonce -> Sign -> the request with key 31. The answer comes back as an Answer step with `sw` set (then
   /// `sw_answer`), or the session ends (Ended: the caller tells `sw.lost`).
   OwnerStep requestSw({required SwUpdate sw});
+
+  /// 「校正時間」 (#174 D5, D8): the owner-op `time/set` {1: the phone's unix ms}, stamped now (before op/nonce). The App
+  /// calls it by itself when `StatusView.time_auto` says so (O2), or on the button. A slow op/nonce is asked again.
+  OwnerStep requestTimeSet();
 
   /// After a Wait step.
   OwnerStep? resumeUpdate();
@@ -731,6 +735,12 @@ class StatusView {
   /// #255: status key 12 says the node is in maintenance mode — the line the node page shows; "" = not (or not said)
   final String maintNote;
 
+  /// #174 D8 (O2): the App sends the phone's time now, by itself (`request_time_set`); false for a node without key 14
+  final bool timeAuto;
+
+  /// #174: the node page's time lines (status key 14 against the phone's clock); empty = nothing to say
+  final List<String> timeLines;
+
   const StatusView({
     this.chip,
     required this.color,
@@ -749,6 +759,8 @@ class StatusView {
     required this.unfinishedUnderVerdict,
     required this.canLeave,
     required this.maintNote,
+    required this.timeAuto,
+    required this.timeLines,
   });
 
   @override
@@ -769,7 +781,9 @@ class StatusView {
       unfinished.hashCode ^
       unfinishedUnderVerdict.hashCode ^
       canLeave.hashCode ^
-      maintNote.hashCode;
+      maintNote.hashCode ^
+      timeAuto.hashCode ^
+      timeLines.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -792,7 +806,9 @@ class StatusView {
           unfinished == other.unfinished &&
           unfinishedUnderVerdict == other.unfinishedUnderVerdict &&
           canLeave == other.canLeave &&
-          maintNote == other.maintNote;
+          maintNote == other.maintNote &&
+          timeAuto == other.timeAuto &&
+          timeLines == other.timeLines;
 }
 
 /// The status page's team section (254-app-team-status v2.4 §6); `visible` false = not shown (version N, or no read).
