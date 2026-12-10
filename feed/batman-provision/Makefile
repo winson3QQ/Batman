@@ -121,15 +121,18 @@ define Package/batman-provision/install
 	# offline monotonic wall-clock (#174): restore@S12 (after batdata-mount S11), save@K09 + periodic
 	$(INSTALL_BIN) ./files/usr/sbin/batman-faketime   $(1)/usr/sbin/batman-faketime
 	# #174 RTC (docs/design/174-rtc-boot-design-v5.md D1, D4, D9): batclock (S11) registers the DS3231, batman-timesrc
-	# (S13) records where the clock came from and the NTP switch; time-bounds is the one constants file. BUILD is the
-	# image's SOURCE_DATE_EPOCH (the hard floor, O6): a build without one fails rather than ship BUILD=0.
+	# (S13) records where the clock came from and the NTP switch; time-bounds is the one constants file. BUILD (the hard
+	# floor, O6) is 00:00 UTC of the image's build day: BATMAN_BUILD_DATE of the firmware stamp (files/etc/batman-build,
+	# written by scripts/stamp-batman-build.sh before make). SOURCE_DATE_EPOCH is not used: OpenWrt takes it from the
+	# base tree's version.date (2025-06 on OpenMANET 1.8.0), far older than the image. No stamp, or an unparsable or
+	# implausible date = the build fails rather than ship a weak floor. A package not rebuilt keeps its older BUILD
+	# (older = weaker, never later than the image).
 	$(INSTALL_BIN) ./files/usr/sbin/batclock          $(1)/usr/sbin/batclock
 	$(INSTALL_BIN) ./files/usr/sbin/batman-timesrc    $(1)/usr/sbin/batman-timesrc
 	$(INSTALL_BIN) ./files/etc/init.d/batclock        $(1)/etc/init.d/batclock
 	$(INSTALL_BIN) ./files/etc/init.d/batman-timesrc  $(1)/etc/init.d/batman-timesrc
 	$(INSTALL_DIR) $(1)/usr/share/batman
-	[ -n "$(SOURCE_DATE_EPOCH)" ] && [ "$(SOURCE_DATE_EPOCH)" -gt 1735689600 ] || { echo "rtc-174: SOURCE_DATE_EPOCH missing" >&2; exit 1; }
-	printf 'FLOOR=1735689600\nCEIL=4102444800\nBUILD=%s\n' "$(SOURCE_DATE_EPOCH)" > $(1)/usr/share/batman/time-bounds
+	D=$$$$(sed -n 's/^BATMAN_BUILD_DATE=//p' $(TOPDIR)/files/etc/batman-build 2>/dev/null); B=$$$$([ -n "$$$$D" ] && date -u -d "$$$$D" +%s 2>/dev/null); [ -n "$$$$B" ] && [ "$$$$B" -gt 1735689600 ] && [ "$$$$B" -le "$$$$(date -u +%s)" ] || { echo "rtc-174: no usable BATMAN_BUILD_DATE in $(TOPDIR)/files/etc/batman-build [$$$$D]" >&2; exit 1; }; printf 'FLOOR=1735689600\nCEIL=4102444800\nBUILD=%s\n' "$$$$B" > $(1)/usr/share/batman/time-bounds
 	# A/B slot operator (#89): the one audited place for slot apply/commit/rollback, shared with
 	# scripts/ab-selftest.sh and /lib/upgrade/platform.sh. See docs/design/ab-sysupgrade-platform.md.
 	$(INSTALL_BIN) ./files/usr/sbin/batman-slot       $(1)/usr/sbin/batman-slot
