@@ -128,11 +128,8 @@ define Package/batman-provision/install
 	$(INSTALL_BIN) ./files/etc/init.d/batclock        $(1)/etc/init.d/batclock
 	$(INSTALL_BIN) ./files/etc/init.d/batman-timesrc  $(1)/etc/init.d/batman-timesrc
 	$(INSTALL_DIR) $(1)/usr/share/batman
-	[ -n "$(SOURCE_DATE_EPOCH)" ] && [ "$(SOURCE_DATE_EPOCH)" -gt 1735689600 ] || { echo "#174: SOURCE_DATE_EPOCH missing" >&2; exit 1; }
-	printf 'FLOOR=1735689600
-CEIL=4102444800
-BUILD=%s
-' "$(SOURCE_DATE_EPOCH)" > $(1)/usr/share/batman/time-bounds
+	[ -n "$(SOURCE_DATE_EPOCH)" ] && [ "$(SOURCE_DATE_EPOCH)" -gt 1735689600 ] || { echo "rtc-174: SOURCE_DATE_EPOCH missing" >&2; exit 1; }
+	printf 'FLOOR=1735689600\nCEIL=4102444800\nBUILD=%s\n' "$(SOURCE_DATE_EPOCH)" > $(1)/usr/share/batman/time-bounds
 	# A/B slot operator (#89): the one audited place for slot apply/commit/rollback, shared with
 	# scripts/ab-selftest.sh and /lib/upgrade/platform.sh. See docs/design/ab-sysupgrade-platform.md.
 	$(INSTALL_BIN) ./files/usr/sbin/batman-slot       $(1)/usr/sbin/batman-slot
