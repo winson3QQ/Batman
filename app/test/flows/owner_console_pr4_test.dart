@@ -61,7 +61,7 @@ StatusView page(String sentence) => StatusView(
     rateNote: '',
     unfinished: '',
     unfinishedUnderVerdict: false,
-    maintNote: '', canLeave: false);
+    maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
 
 class P4Session extends Session {
   P4Session(super.rust);

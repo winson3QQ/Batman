@@ -70,6 +70,8 @@ const sshUnclearLine = '[REQ_FAIL] 結果不明 — 可以再送一次同一組�
 /// #255 owner reset (255-owner-reset.md §3.6): `reset` was written and no answer came. The same words as Rust's
 /// flow::Reset::NoReply and the same 150 s as flow::RESET_DOWN_DEFAULT_S (test/flows/reset_src_test.dart holds both).
 const resetUnclearLine = '[RESET_UNSURE] 不確定有沒有完成，請靠近節點再確認一次';
+/// #174: time/set was written, no answer — the next status read shows what the node has (a re-send is harmless)
+const timeUnclearLine = '[TIME] 校正時間送出了，但沒有收到回應；下次讀取狀態時會再確認';
 const resetDownDefault = Duration(seconds: 150);
 
 /// The search after a node page's 「再確認一次」 (flow::RESET_PROBE_SHORT_S).
@@ -614,6 +616,14 @@ class OwnerConsole {
     _keyError = false;
     return _ask((s) => s.requestSetAp(ssid: ssid, passphrase: passphrase),
         wait: joinWait, unclear: settingsUnclearLine, endedAfterSent: true);
+  }
+
+  /// 「校正時間」 (#174 design v5 D5): the owner-op `time/set` with the phone's clock (Rust stamps it before op/nonce and
+  /// asks op/nonce again when its round trip is over 2 s). A lost link after the write is 「結果不明」; sending again
+  /// is harmless (the node treats a time within 2 s as already set).
+  Future<ConsoleReply> timeSet() {
+    _keyError = false;
+    return _ask((s) => s.requestTimeSet(), wait: const Duration(seconds: 30), unclear: timeUnclearLine, endedAfterSent: true);
   }
 
   /// 「恢復出廠設定」 (255-owner-reset.md §3.6): the owner-op `reset`, never re-sent. An answer's value is the number of

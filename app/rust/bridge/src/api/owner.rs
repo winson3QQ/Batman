@@ -18,6 +18,7 @@ use batman_proto::netrec::{self, Confirm, MemberState, NetRec};
 use batman_proto::nodecert::{self, Verified};
 use batman_proto::updflow::{self, SendUpdate};
 use batman_proto::{sig, status, statuspage, teamview};
+use super::clock;
 use batman_proto::store;
 
 use super::rekey::{removed_question, update_hint_of, update_text, UpdateHint};
@@ -484,6 +485,11 @@ pub struct OwnerSession {
     sw_reply: Option<Reply>,
     /// 254-app-team-status T-A8: the flow waiting for its fresh status read, and how many reads were made
     addr_pending: Option<(AddrThen, u32)>,
+    /// #174 time/set: when its op/nonce went out and how many times it was asked again (round-trip guard, X6)
+    ts: Option<(std::time::Instant, u32)>,
+    /// tests: the op/nonce round trips (ms) the next time/set nonces take, in order
+    #[cfg(test)]
+    pub(crate) rtt_for_test: Vec<u64>,
 }
 
 /// What waits for the address read (254-app-team-status §4.2).
@@ -553,6 +559,10 @@ pub struct StatusView {
     pub can_leave: bool,
     /// #255: status key 12 says the node is in maintenance mode — the line the node page shows; "" = not (or not said)
     pub maint_note: String,
+    /// #174 D8 (O2): the App sends the phone's time now, by itself (`request_time_set`); false for a node without key 14
+    pub time_auto: bool,
+    /// #174: the node page's time lines (status key 14 against the phone's clock); empty = nothing to say
+    pub time_lines: Vec<String>,
 }
 
 const LEAVE: &str = "network/leave";
@@ -560,6 +570,8 @@ const LEAVE: &str = "network/leave";
 const SETTINGS_SET: &str = "settings/set";
 /// #255 owner reset: the owner-op that makes the node forget its owner (255-owner-reset.md)
 const RESET: &str = "reset";
+/// #174 D5: the phone's time (owner-op {1: unix_ms})
+const TIME_SET: &str = "time/set";
 
 /// The Answer to a `reset`: the line, and how long to search for the node (0 = not at all).
 fn reset_step(r: flow::Reset) -> OwnerStep {
@@ -788,6 +800,7 @@ fn verb_text(verb: &str) -> String {
         "reset" => "恢復出廠".into(),
         "network/join" => "建立網路".into(),
         "op/nonce" => "準備操作".into(),
+        "time/set" => "校正時間".into(),
         v => format!("操作\u{1E}{v}\u{1F}"),
     }
 }
@@ -915,6 +928,9 @@ impl OwnerSession {
             page_cut_once: false,
             removed_q: String::new(),
             addr_pending: None,
+            ts: None,
+            #[cfg(test)]
+            rtt_for_test: vec![],
             sw_reply: None,
         };
         let step = s.login_step(Some(a)).ok_or("App 內部錯誤\u{1E}no first step\u{1F}")?;
@@ -967,7 +983,7 @@ impl OwnerSession {
                     *asked = verb;
                     // #329 PR 4 §2.1 (a): a settings/set write may change the node too: a lost link after it is "outcome unknown"
                     // owner reset §3.6: after this write a lost link is "no reply" — the node may have committed
-                    OwnerStep { frames: f, sent: verb == LEAVE || verb == SETTINGS_SET || verb == RESET, ..OwnerStep::new(OwnerKind::Write) }
+                    OwnerStep { frames: f, sent: verb == LEAVE || verb == SETTINGS_SET || verb == RESET || verb == TIME_SET, ..OwnerStep::new(OwnerKind::Write) }
                 }
                 Err(e) => OwnerStep::text(OwnerKind::Answer, format!("[REQ_FAIL] {}沒有成功：送不出去\u{1E}{e}\u{1F}", verb_text(verb))),
             });
@@ -1014,6 +1030,14 @@ impl OwnerSession {
     #[flutter_rust_bridge::frb(sync)]
     pub fn request_reset(&mut self) -> Result<OwnerStep, String> {
         self.owner_op(RESET, Value::Map(vec![]))
+    }
+
+    /// 「校正時間」 (#174 D5, D8): the owner-op `time/set` {1: the phone's unix ms}, stamped now (before op/nonce). The App
+    /// calls it by itself when `StatusView.time_auto` says so (O2), or on the button. A slow op/nonce is asked again.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn request_time_set(&mut self) -> Result<OwnerStep, String> {
+        self.ts = Some((std::time::Instant::now(), 0));
+        self.owner_op(TIME_SET, phone_time_body())
     }
 
     /// An owner-op: op/nonce goes out first; its answer becomes a Sign step, `signed` sends the operation with key 31.
@@ -1078,6 +1102,11 @@ impl OwnerSession {
                     };
                     Some(reset_step(flow::reset_outcome(true, code, Some(&o))))
                 }
+                Ok(Some(o)) if *asked == TIME_SET => {
+                    *asked = "";
+                    self.ts = None;
+                    Some(OwnerStep::text(OwnerKind::Answer, clock::reply_text(&o)))
+                }
                 Ok(Some(o)) if *asked == LEAVE => {
                     *asked = "";
                     match o {
@@ -1101,6 +1130,30 @@ impl OwnerSession {
                     Some(OwnerStep::text(OwnerKind::Answer, flow::leave_outcome(sent, code, info).text()))
                 }
                 Ok(Some(Outcome::Ok(b))) if *asked == "op/nonce" => {
+                    // #174 X6: time/set's time was stamped before op/nonce — a slow round trip would age it
+                    if matches!(op, Some((TIME_SET, _))) {
+                        #[cfg(test)]
+                        let rtt = if self.rtt_for_test.is_empty() { 0 } else { self.rtt_for_test.remove(0) };
+                        #[cfg(not(test))]
+                        let rtt = self.ts.map(|(t, _)| t.elapsed().as_millis() as u64).unwrap_or(0);
+                        if !clock::rtt_ok(rtt) {
+                            let tries = self.ts.map(|(_, n)| n).unwrap_or(0);
+                            if tries >= clock::NONCE_RETRIES {
+                                *op = None;
+                                *asked = "";
+                                self.ts = None;
+                                return Some(OwnerStep::text(OwnerKind::Answer, "[TIME] 連線太慢，這次沒有校正時間，下次連線會再試".into()));
+                            }
+                            return Some(match conn.request("op/nonce", Value::Map(vec![])) {
+                                Ok((_, f)) => {
+                                    *op = Some((TIME_SET, phone_time_body()));
+                                    self.ts = Some((std::time::Instant::now(), tries + 1));
+                                    OwnerStep { frames: f, ..OwnerStep::new(OwnerKind::Write) }
+                                }
+                                Err(e) => OwnerStep::text(OwnerKind::Answer, format!("[REQ_FAIL] 校正時間沒有成功：{e:?}")),
+                            });
+                        }
+                    }
                     // owner-op (design §5.4 pattern): sign "batman-owner-op-v1" ‖ h ‖ nonce_helper ‖ verb ‖ args_hash
                     let Some((verb, body)) = op.as_ref() else {
                         return Some(OwnerStep::text(OwnerKind::Answer, "[REQ_FAIL] 操作沒有成功：App 內部錯誤（op/nonce without an operation）".into()));
@@ -1560,6 +1613,11 @@ impl OwnerSession {
         if let Some(n) = &self.node {
             v.chip = Some(n.chip);
             v.tech.insert(0, chip_line(n.chip).to_string());
+        }
+        // #174 D8: the phone's clock against status key 14 (a fresh read only: a kept E_RATE read is not acted on)
+        if let (true, Some(Ok(st))) = (self.page_fresh, self.page_status.as_ref()) {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+            (v.time_auto, v.time_lines) = clock::view(st, now);
         }
         v
     }
@@ -2579,6 +2637,9 @@ mod tests {
             page_cut_once: false,
             removed_q: String::new(),
             addr_pending: None,
+            ts: None,
+            #[cfg(test)]
+            rtt_for_test: vec![],
             sw_reply: None,
         };
         (s, FakeNode { t: r.into_transport_mode().unwrap(), rx: frame::Reassembler::new(FL, 8192) })
@@ -2787,6 +2848,8 @@ pub(crate) fn status_view_of(st: Option<&Result<Value, u64>>, info: Option<&Valu
         tech: statuspage::tech_lines(a),
         fresh,
         rate_note: if rate { RATE_NOTE.into() } else { String::new() },
+        time_auto: false, // only `status_view` reads the phone's clock
+        time_lines: vec![],
     }
 }
 
@@ -4601,4 +4664,104 @@ mod reset_tests {
         ]));
         assert!(node_chips(vec![rec]).is_empty(), "a field build trusts no dev certificate, so it says nothing");
     }
+}
+
+/// #174 time/set (docs/design/174-rtc-boot-design-v5.md D5, D8; trace 174-rtc-trace.md I6, I7, X6): the phone's time
+/// goes out as an owner-op {1: unix_ms}; the signed write is `sent` (a lost link after it = outcome unknown); a slow
+/// op/nonce (> 2 s, a held request) is discarded and asked again, at most twice, with a fresh time; the answer says
+/// what the node did. Written before the code.
+#[cfg(test)]
+mod time_set_tests {
+    use super::*;
+    use p256::ecdsa::signature::Signer;
+
+    fn nonce() -> Result<Value, u64> {
+        Ok(Value::Map(vec![(Value::Uint(1), Value::Bytes(vec![0x6d; 32]))]))
+    }
+    fn reply(applied: bool, rtc: &str, ntp: &str) -> Value {
+        Value::Map(vec![
+            (Value::Uint(1), Value::Bool(applied)),
+            (Value::Uint(2), Value::Text("build".into())),
+            (Value::Uint(3), Value::Nint(4999)), // -5000
+            (Value::Uint(4), Value::Text(rtc.into())),
+            (Value::Uint(5), Value::Bool(true)),
+            (Value::Uint(6), Value::Bool(true)),
+            (Value::Uint(7), Value::Text(ntp.into())),
+        ])
+    }
+
+    /// drive one time/set; `rtts` = the op/nonce round trips the session will see, in order
+    fn run(rtts: &[u64], answer: Result<Value, u64>) -> (Vec<String>, Vec<bool>, Option<Value>, OwnerStep) {
+        let (mut s, mut n) = super::tests::logged_in();
+        s.rtt_for_test = rtts.to_vec();
+        let mut st = s.request_time_set().unwrap();
+        let (mut verbs, mut sent, mut body) = (vec![], vec![], None);
+        loop {
+            st = match st.kind {
+                OwnerKind::Write => {
+                    sent.push(st.sent);
+                    let (id, verb, b) = n.request_body(&st.frames);
+                    let a = match verb.as_str() {
+                        "op/nonce" => nonce(),
+                        "time/set" => {
+                            body = Some(b);
+                            answer.clone()
+                        }
+                        v => panic!("unexpected {v}"),
+                    };
+                    verbs.push(verb);
+                    let mut next = None;
+                    for f in n.answer(id, a) {
+                        next = s.on_frame(f).or(next);
+                    }
+                    next.expect("a step after the node's answer")
+                }
+                OwnerKind::Sign => {
+                    let k = p256::ecdsa::SigningKey::from_slice(&[0x11; 32]).unwrap();
+                    let sg: p256::ecdsa::Signature = k.sign(&st.sign_input);
+                    s.signed(sg.to_der().as_bytes().to_vec()).unwrap()
+                }
+                OwnerKind::Answer => return (verbs, sent, body, st),
+                k => panic!("time/set asks nothing else: {k:?}"),
+            };
+        }
+    }
+
+    #[test]
+    fn the_phone_time_goes_out_and_the_write_is_sent() {
+        let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        let (verbs, sent, body, a) = run(&[100], Ok(reply(true, "ok", "persisted")));
+        assert_eq!(verbs, ["op/nonce", "time/set"]);
+        assert_eq!(sent, [false, true], "the signed time/set is a write whose loss is outcome unknown");
+        let ms = body.unwrap().get(1).and_then(Value::as_uint).expect("key 1 unix_ms");
+        assert!(ms >= before && ms < before + 10_000, "{ms} vs {before}");
+        assert!(a.detail.starts_with("[TIME]"), "{}", a.detail);
+    }
+
+    #[test]
+    fn a_slow_nonce_is_asked_again_then_given_up() {
+        let (verbs, _, body, _) = run(&[2500, 300], Ok(reply(true, "ok", "persisted")));
+        assert_eq!(verbs, ["op/nonce", "op/nonce", "time/set"], "one slow round trip: asked again");
+        assert!(body.is_some());
+        let (verbs, _, body, a) = run(&[2500, 2500, 2500], Ok(reply(true, "ok", "persisted")));
+        assert_eq!(verbs, ["op/nonce", "op/nonce", "op/nonce"], "three slow ones: nothing sent");
+        assert!(body.is_none());
+        assert!(a.detail.contains("連線太慢"), "{}", a.detail);
+    }
+
+    #[test]
+    fn the_answer_says_what_the_node_did() {
+        let (_, _, _, a) = run(&[10], Ok(reply(true, "failed", "persisted")));
+        assert!(a.detail.contains("時鐘寫入失敗"), "{}", a.detail);
+        let (_, _, _, a) = run(&[10], Ok(reply(false, "ok", "persisted")));
+        assert!(a.detail.contains("已經一致"), "{}", a.detail);
+        let (_, _, _, a) = run(&[10], Err(12));
+        assert!(a.detail.starts_with("[REQ_FAIL]"), "{}", a.detail);
+    }
+}
+
+/// time/set's body: {1: the phone's clock, unix ms}
+fn phone_time_body() -> Value {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    Value::Map(vec![(Value::Uint(1), Value::Uint(ms))])
 }

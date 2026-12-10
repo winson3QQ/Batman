@@ -112,3 +112,31 @@
 | 手機時間本身的正確性 | 擁有者接受（O2；threat model §10-18） |
 | HAT v2 RV-3028 的失效旗標行為（A23） | 硬體還沒有；HAT v2 上做 |
 | T26 DS3231 讀 0x13 的行為 | 只記錄，不判斷（設計不再依賴） |
+
+## 9. 實作進度（2026-12-10，分支 `feat/174-rtc`；firmware `feat/174-rtc`）
+
+離線測試都已寫好，並在今天的 main（`85981b4d`）上跑出負對照，再寫產品碼讓它們通過。真機項目還沒跑。
+
+| 測試檔 | 涵蓋的列 | main 上（負對照） | 實作後 |
+|---|---|---|---|
+| `tests/rtc174/harness-174.sh`（harness 自我測試：節點沒有的 applet、busybox flock 只有 `-sxnu`、fake 優先） | 測試環境本身 | — | 8／8 |
+| `tests/rtc174/faketime-174.sh` | I1、I2、I8（T20）、C7、S1–S3 離線部分、O1／O6 | 17 FAIL／4 ok（ok＝既有行為；E1 證實環境變數能讓下限往回） | 21／21 |
+| `tests/rtc174/timesrc-174.sh` | F2（T19）、I5（T25）、I9、I10、S10（T27 離線、T32）、O2、O3 | 沒有腳本 → FAIL | 41／41 |
+| `tests/rtc174/batclock-174.sh` | F1、S3（T33 離線）、I1 寫入端 | 沒有腳本 → FAIL | 12／12 |
+| `node/timeset_test.go`（13） | S5–S7、F3–F6、X2、X8、I3、I4、F4 閘門表 | 編不過（`TimeOps` 不存在） | 13／13 |
+| `provd/timeset_test.go` | F4（provd 表）、X2、I7 | unknown type | 1／1 |
+| `cmd/batman-provhelper/timeops_test.go`（6；含真 busybox 跑 timesrc 經 fd 3 的整合 T25） | I5、I10、X5、C12、O3 | 編不過 | 6／6 |
+| `cmd/batman-provhelper/reset_test.go`（擴充） | L7（恢復原廠清 `time-phone-set`） | 4 FAIL | 全過 |
+| `app/rust/bridge/src/api/clock_tests.rs`（6）＋ `owner.rs` `time_set_tests`（3） | I6、I7、X6 | `clock` 模組不存在 → 編不過 | 9／9 |
+| `app/test/flows/time_set_test.dart`（2） | I6（自動送一次、不新鮮不送） | `TimeAuto` 不存在 | 2／2 |
+| firmware `scripts/test-sysfixtime-174.sh` | S9（T3 離線）、O6 | 3 FAIL／2 ok | 5／5 |
+| firmware `scripts/check-kernel-rtc.sh`（build 斷言） | X1（O4） | FAIL：`CONFIG_RTC_SYSTOHC=y`、沒有 backport | 待 build（backport 補丁尚未加入） |
+
+既有測試的回歸：Go 全套、bridge 121、Flutter 2407、protocol vectors 271、`s5-lock-lint`、`lint-install(-mode)`、`check-tmp-trust` 都已重跑（結果附在 PR）。
+
+實作時發現、已修的介面差異（設計文字未改，記在這裡）：
+- provd 對 owner-op 的回覆預設只轉送鍵 4–7（`withSL3`），`time/set` 的 1–7 要整個轉送 → `session.go` 加 `case "time/set"`（`provd/timeset_test.go` 抓到）。
+- `/tmp/.uci` 只在它是 root 0700 目錄時才讀，其他一律當成「有別人的暫存變更」而拒絕（照 halow-setkey／helper 的既有規則；`check-tmp-trust` 抓到）。
+- faketime 的鎖改用 fd 7（fd 9 是 slot lock 的慣例；`s5-lock-lint` 抓到）。
+
+還沒做：DS3231 OSF backport 補丁（要從上游取 `a091e1ba3b68`）、firmware `--update-lock` 與 build、所有真機項目（T1、T2、T4、T5 真機、T7、T12、T14、T17、T18、T22–T24、T26–T31、T33）。

@@ -48,7 +48,7 @@ StatusView view(String row, String color) => StatusView(
     rateNote: '',
     unfinished: '',
     unfinishedUnderVerdict: false,
-    maintNote: '', canLeave: false);
+    maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
 
 /// Each frame from the node pops the next scripted step; the status page request answers with [statusRow].
 class FakeSession implements OwnerSession {

@@ -1,0 +1,14 @@
+#!/bin/sh /etc/rc.common
+# batman-timesrc (#174 design v5 D4, D7): S13 — after S11 batclock (RUNDIR/rtc), S12 batman-faketime
+# (RUNDIR/faketime-restore) and before S98 sysntpd (which reads system.ntp.enabled). boot() only: a manual
+# start/restart must not overwrite RUNDIR/time "app" (set by time/set) with the boot decision.
+START=13
+BIN=/usr/sbin/batman-timesrc
+
+boot() {
+	"$BIN" boot
+}
+
+start() {
+	:
+}

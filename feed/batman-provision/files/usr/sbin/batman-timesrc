@@ -1,0 +1,124 @@
+#!/bin/sh
+# batman-timesrc — where the node's clock came from (V8) and the NTP switch (#174 design v5 D4, D7;
+# docs/design/174-rtc-boot-design-v5.md). The only writer of RUNDIR/time, RUNDIR/ntp and system.ntp.enabled.
+#
+#   boot                          S13 (init batman-timesrc): V8 from RUNDIR/rtc x rtc0/hctosys x RUNDIR/faketime-restore,
+#                                 then the NTP switch from the p6 marker. Takes RUNDIR/time.lock itself (5 tries).
+#   set app --locked --rtc <r>    provhelper time.set only: r = ok|failed|none|probe-failed
+#   ntp-off --locked              provhelper time.set only: NTP off now (system.ntp.enabled=0, sysntpd restart)
+# --locked: the caller holds RUNDIR/time.lock and passes it as fd 3; refused (exit 2) unless fd 3 IS that file
+# (busybox `test -ef`) and `flock -n 3` succeeds on it (the same open file description re-locks; another one does not).
+#
+# NTP switch (O3, O5): the phone is preferred to NTP. Marker = p6 mounted AND state/time-phone-set is a regular file
+# (not a link) AND no RUNDIR/reset-pending (a factory reset in progress forgets the owner). Marker -> enabled=0, else 1.
+# uci writes go through a private staging dir (-t RUNDIR/uci-time) and are refused while the default staging holds
+# someone else's change to `system` (a commit would carry it).
+
+RTC=/sys/class/rtc/rtc0
+P6=/opt/batdata
+MARK=/opt/batdata/state/time-phone-set
+UCISTAGE=/tmp/.uci
+SYSNTPD=/etc/init.d/sysntpd
+UPTIME=/proc/uptime
+. /usr/lib/batman/rundir.sh
+
+log(){ logger -t batman-timesrc "$*"; }
+rd(){ cat "$1" 2>/dev/null; }
+put(){   # put <name> <line>: atomic write into RUNDIR
+	{ echo "$2" > "$RUNDIR/$1.tmp" && mv -f "$RUNDIR/$1.tmp" "$RUNDIR/$1"; } 2>/dev/null
+}
+locked_ok(){ [ /proc/self/fd/3 -ef "$RUNDIR/time.lock" ] && flock -n 3; }
+# uci's default staging (/tmp/.uci, made root 0700 by base-files boot): rc 0 = someone else's change to `system` is
+# staged — or the dir is not uci's own root 0700 directory (a symlink, other modes): counted as staged, never read
+uci_staged(){
+	[ -e "$UCISTAGE" ] || [ -L "$UCISTAGE" ] || return 1
+	[ -d "$UCISTAGE" ] && [ ! -L "$UCISTAGE" ] && [ -O "$UCISTAGE" ] && [ "$(_rd_mode "$UCISTAGE")" = drwx------ ] || return 0
+	[ -s "$UCISTAGE/system" ]
+}
+
+marker(){
+	mount 2>/dev/null | grep -q " $P6 " || return 1
+	[ -f "$MARK" ] && [ ! -L "$MARK" ] || return 1
+	[ -e "$RUNDIR/reset-pending" ] && return 1
+	return 0
+}
+
+# ntp_set <0|1>: rc 0 = system.ntp.enabled is <want> now; RUNDIR/ntp says what it is
+ntp_set(){
+	local want=$1 cur rc=0
+	cur=$(uci -q get system.ntp.enabled)
+	if [ "$cur" != "$want" ]; then
+		if uci_staged; then
+			log "NTP switch to $want refused: $UCISTAGE holds an uncommitted change (or is not uci's own dir)"; rc=1
+		else
+			mkdir -p "$RUNDIR/uci-time" && chmod 700 "$RUNDIR/uci-time"
+			if uci -t "$RUNDIR/uci-time" set "system.ntp.enabled=$want" && uci -t "$RUNDIR/uci-time" commit system; then
+				cur=$want
+			else
+				log "NTP switch to $want: uci failed"; rc=1
+			fi
+		fi
+	fi
+	if [ "$cur" = 0 ]; then put ntp off; else put ntp on; fi
+	return $rc
+}
+
+decide(){   # prints "source=<s> rtc=<r>"
+	local r h fr fl
+	r=$(rd "$RUNDIR/rtc"); h=$(rd "$RTC/hctosys"); fr=$(rd "$RUNDIR/faketime-restore")
+	case "$fr" in "advanced "*) fl=floor;; *) fl=build;; esac
+	case "$r" in
+		present|other-rtc) if [ "$h" = 1 ]; then echo "source=rtc rtc=ok"; else echo "source=$fl rtc=invalid"; fi;;
+		present-stale|other-stale) echo "source=$fl rtc=invalid";;
+		probe-failed) echo "source=$fl rtc=probe-failed";;
+		absent) echo "source=$fl rtc=none";;
+		*) echo "source=unknown rtc=unknown";;
+	esac
+}
+
+cmd_boot(){
+	local tries=0 got=1
+	batman_rundir || { log "RUNDIR unusable — nothing written"; return 1; }
+	exec 3>"$RUNDIR/time.lock" || got=0
+	if [ $got = 1 ]; then
+		until flock -n 3; do
+			tries=$((tries + 1)); [ $tries -ge 5 ] && { got=0; break; }
+			sleep 1
+		done
+	fi
+	if [ $got = 1 ]; then put time "$(decide) set_uptime=-"
+	else log "time.lock busy — RUNDIR/time not written (reads as unknown)"; fi
+	if marker; then ntp_set 0; else ntp_set 1; fi
+	exec 3>&-
+	return 0
+}
+
+cmd_set(){   # set app --locked --rtc <r>
+	local src=$1 r="" up
+	shift
+	[ "$src" = app ] || { echo "batman-timesrc: set: source must be app" >&2; return 2; }
+	while [ $# -gt 0 ]; do
+		case "$1" in --locked) ;; --rtc) r=$2; shift;; *) return 2;; esac
+		shift
+	done
+	case "$r" in ok|failed|none|probe-failed) ;; *) echo "batman-timesrc: set: bad --rtc '$r'" >&2; return 2;; esac
+	locked_ok || { log "set refused: caller does not hold RUNDIR/time.lock on fd 3"; return 2; }
+	up=$(cut -d. -f1 "$UPTIME" 2>/dev/null)
+	case "$up" in ''|*[!0-9]*) up=0;; esac
+	put time "source=app rtc=$r set_uptime=$up" || return 1
+	return 0
+}
+
+cmd_ntp_off(){
+	[ "${1:-}" = --locked ] && locked_ok || { log "ntp-off refused: caller does not hold RUNDIR/time.lock on fd 3"; return 2; }
+	ntp_set 0 || return 1
+	"$SYSNTPD" restart >/dev/null 2>&1 || log "sysntpd restart failed (ntpd stays until the next start)"
+	return 0
+}
+
+case "$1" in
+	boot) cmd_boot;;
+	set) shift; cmd_set "$@";;
+	ntp-off) shift; cmd_ntp_off "$@";;
+	*) echo "usage: batman-timesrc boot | set app --locked --rtc <ok|failed|none|probe-failed> | ntp-off --locked" >&2; exit 1;;
+esac

@@ -1,0 +1,11 @@
+# busybox 1.36.1 applets enabled in the node image (ekh-bcm2711), generated from the firmware .config
+# (CONFIG_BUSYBOX_DEFAULT_<APPLET>=y, firmware 2026-12-10); each name in both _ and - spelling. Do not hand-edit.
+# Not there: stat, usleep, timeout, mountpoint, realpath. ash is also /bin/sh; test is also [ and [[.
+ash awk basename bb-sysctl bb_sysctl brctl cat chgrp chmod chown chroot clear cmp cp crond crontab cut date 
+dd df dirname dmesg du echo egrep env expr false fgrep find flock free fsync grep gunzip gzip halt head 
+hexdump hwclock id ifconfig ip kill killall less ln logger login ls md5sum mkdir mkfifo mknod mkswap mktemp 
+mount mv nc netstat nice nslookup ntpd passwd pgrep pidof ping ping6 pivot-root pivot_root poweroff printf ps 
+pwd readlink reboot reset resize rm rmdir route sed seq setsid sha256sum shell-ash shell_ash sleep sort 
+start-stop-daemon start_stop_daemon strings swapoff swapon switch-root switch_root sync tail tar taskset tee 
+test time top touch tr traceroute traceroute6 true udhcpc umount uname uniq uptime vi wc which xargs yes zcat 
+sh [ [[

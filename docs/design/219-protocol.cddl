@@ -110,6 +110,8 @@ whole-request = (
  // 2 => "update/status",   3 => empty
  // 2 => "bulk/open",       3 => bulk-open-req
  // 2 => "bulk/close",      3 => op-only-req, ? 7 => bytes16
+ // 2 => "time/set",        3 => time-set-req ; #174 nodes only (174-rtc-boot-design-v5 D5): the phone's time; owner
+                                             ;   only; reply time-set-resp. An older node answers E_UNSUPPORTED
  // 2 => "reset",           3 => reset-req  ; #255 nodes only (255-owner-reset §11): the node forgets its owner and
                                              ;   reboots; owner only; reply {5 reboot_in_s, 6 expected_down_s}. A v1.6
                                              ;   node answers E_UNSUPPORTED {1: "reset", 2: 9}
@@ -123,7 +125,7 @@ whole-request = (
 ;   status -> status-resp, peers/challenge -> peers-challenge-resp,
 ;   diag/summary -> diag-summary-resp, diag/bundle -> diag-bundle-resp (chunked),
 ;   update/check -> update-check-resp, update/prepare|apply|status -> update-progress,
-;   bulk/open -> bulk-open-resp, everything else -> empty.
+;   bulk/open -> bulk-open-resp, time/set -> time-set-resp, everything else -> empty.
 ; #255 nodes (255-sl3-write-side §4, §5) add sl3-fields to these responses (the keys are unused there):
 ;   a change that reboots — claim/finish, network/join, settings/set, silence/exit: sl3-reboot (settings/set then
 ;     carries no settings: they apply at the next boot); reset: keys 5 and 6 only (no op);
@@ -184,7 +186,7 @@ msg-type = "info" / "claim/begin" / "claim/finish" / "auth/owner"
          / "bulk/open" / "bulk/close" / "reset"
          / "claim/replay" / "op/nonce" / "ssh_keys/set" / "root_password/reset"
          / "silence/enter" / "silence/exit" / "network/switch" / "maint/enter" / "maint/exit"
-         / "id/prove"
+         / "id/prove" / "time/set"
 
 ; Message bodies accept (and ignore) unknown integer keys: "* uint => any".
 empty = { * uint => any }
@@ -304,6 +306,7 @@ status-resp = {
   ? 12 => maint-status,    ; #255 nodes, owner only (§10): maintenance mode now
   ? 13 => last-maint,      ; #255 nodes, owner only: the last maintenance-mode event in R; event "enter" with 12.1
                            ; false = ended by a reboot (not recorded on its own)
+  ? 14 => node-time,       ; #174 nodes (174-rtc-boot-design-v5 D6): where the clock came from; owner and member alike
   ? 15 => {* tstr => any},   ; #131 status fields not yet given integer keys; owner only. 254-p3-impl §3.4 / D-12 / D-6:
                              ; "stale": true (no current read), "age_s", "uci_staged": [* tstr] (packages with staged
                              ; uci changes: why settings/set answers E_BUSY), "ssid_unsaved": true (the phone AP ssid has a
@@ -428,6 +431,30 @@ bulk-open-resp = {
 ; #255 owner reset (docs/design/255-owner-reset.md §11): no arguments, no level — the body is the owner-op alone, and
 ; any other key is refused. The node forgets its owner (not a wipe); the OK may never arrive (the node reboots).
 reset-req = { 31 => owner-op }
+
+; #174 time/set (docs/design/174-rtc-boot-design-v5.md D5, D6): the phone's clock, stamped before op/nonce; the helper
+; adds the time since the nonce was issued; refused outside [image build time, 2100-01-01). Any other key is refused.
+time-set-req = { 1 => uint,         ; the phone's clock, unix ms
+                 31 => owner-op }
+time-set-resp = {
+  1 => bool,                        ; applied (false: the node's clock and RTC were already within 2 s, NTP off)
+  2 => time-source,                 ; where the clock came from before
+  3 => int,                         ; applied - the node's clock before, ms
+  4 => "ok" / "failed" / "none" / "probe-failed" ,  ; the RTC write
+  5 => bool,                        ; the floor (p6 .faketime) saved
+  6 => bool,                        ; the p6 log/time.log lines written (fail-open: the time is set either way)
+  7 => "persisted" / "runtime" / "failed",  ; NTP off: for good (p6 marker) / this boot only / not off
+  * uint => any,
+}
+time-source = "unknown" / "rtc" / "floor" / "build" / "app"
+node-time = {
+  1 => time-source,
+  2 => "ok" / "invalid" / "probe-failed" / "none" / "failed" / "unknown",  ; the RTC
+  3 => uint,                        ; the node's clock, unix s
+  ? 4 => uint,                      ; seconds since the App set it (uptime; absent: not this boot)
+  ? 5 => "on" / "off",              ; NTP (off after the first phone set, until factory reset)
+  * uint => any,
+}
 
 ; ------------------------------------------------------------------ node identity (§3.3)
 node-cert = {

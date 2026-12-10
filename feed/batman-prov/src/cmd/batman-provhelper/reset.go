@@ -145,7 +145,7 @@ var errNotOnP6 = errors.New("not on p6")
 
 const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 
-// cleanP6 removes everything under log/ and crash/ and the three network markers in state/, working from p6's root
+// cleanP6 removes everything under log/ and crash/, the three network markers and (#174) time-phone-set in state/, working from p6's root
 // directory rootfd (on device dev). It returns log/'s descriptor (-1 when p6 has no log/) for the one new line.
 // A name that is a symbolic link is unlinked, never followed; a directory on another device is refused (a mount
 // point is not crossed, and p6 itself going away under us is noticed).
@@ -185,7 +185,8 @@ func cleanP6(rootfd int, dev uint64) (logfd int, err error) {
 	}
 	if fd >= 0 {
 		defer unix.Close(fd)
-		for _, name := range []string{"mesh-expected", "mesh-joined", "ota-armed.mesh"} {
+		// #174 D7: time-phone-set too — the next owner starts with NTP on until their phone sets the time
+		for _, name := range []string{"mesh-expected", "mesh-joined", "ota-armed.mesh", "time-phone-set"} {
 			if err := removeEntry(fd, name, dev); err != nil {
 				return logfd, fmt.Errorf("state/%s: %w", name, err)
 			}

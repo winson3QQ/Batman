@@ -336,6 +336,9 @@ func (n *Node) statusGet(a cbor.Map, now time.Time, conn *bucket) (cbor.Map, *Er
 	if n.r != nil && n.r.Store != nil {
 		m = append(m, n.sl3Status(full)...)
 	}
+	if n.r != nil && n.r.Time != nil { // #174 D6: key 14, the owner and a member alike (F12)
+		m = append(m, cbor.Entry{K: uint64(14), V: n.timeStatus()})
+	}
 	if n.peers != nil { // 254-app-team-status §4.1: keys 8 / 9 for the owner and a member alike
 		inNet, netID := recNet(rec)
 		m = append(m, n.peers.keys(n.now(), inNet, netID)...)

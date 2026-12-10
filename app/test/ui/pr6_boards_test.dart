@@ -99,7 +99,7 @@ void main() {
       a.link.core.states[id]!.extra = StatusView(
           color: 'green', row: '3', sentence: 'x', lagNote: '', warning: '', note: '', nodeState: 2, netId: '', version: '',
           tech: const ['軟體版本 1.4.12', 'image openmanet-24.10 bcm2711', 'mesh bm-0123456789ab', '回覆\u001e代碼 7\u001f'],
-          fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false, maintNote: '', canLeave: false);
+          fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false, maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
       return DiagPage(app: a, keys: soft());
     }, check: (t) {
       expect(find.text('1.6.0+12'), findsOneWidget);

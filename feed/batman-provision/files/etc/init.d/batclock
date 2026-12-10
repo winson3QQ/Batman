@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# batclock (#174 design v5 D1): S11 — after S10 boot (kmodloader loads rtc-ds1307) and, by name, before
+# S11batdata-mount and S12 batman-faketime. Instantiates the DS3231 on I2C-1; the kernel's hctosys sets the clock.
+START=11
+BIN=/usr/sbin/batclock
+
+boot() {
+	"$BIN" boot
+}
+
+start() {
+	:
+}

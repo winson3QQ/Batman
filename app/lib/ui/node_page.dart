@@ -5,10 +5,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../src/nodelink/app_link.dart';
-import '../say.dart' show screenText;
+import '../say.dart' show screenText, stripMarkers;
 import '../src/nodelink/core.dart' as nl show Page;
 import '../src/nodelink/core.dart' show Why;
-import '../src/rust/api/owner.dart' show statusMembershipLine;
+import '../src/rust/api/owner.dart' show statusMembershipLine, StatusView;
 import 'home_logic.dart';
 import 'home_page.dart' show askBlePermission, nodeInfo, openSystemSettings;
 import '../src/flows/net_index.dart' show NetEntry;
@@ -21,15 +21,20 @@ import 'team_pages.dart' show MembersPage;
 
 import '../src/flows/rekey_send.dart' show rustLast4, sameLast4;
 import 'net_pages.dart' show CheckNetPage, NetFormPage, goMake;
-import 'settings_pages.dart' show WifiPage;
+import 'settings_pages.dart' show WifiPage, opDeps, opLine;
+import '../src/flows/op_session.dart' show OpDeps, OpSession, OpEnd;
+import '../src/flows/owner_console.dart' show ReplyKind;
+import '../src/flows/time_set.dart' show TimeAuto;
 import 'theme.dart';
 import 'update_route.dart' show openSwUpdate;
 import 'ui_state.dart';
 import 'widgets.dart';
 
 class NodePage extends StatefulWidget {
-  const NodePage({super.key, required this.app, required this.id, required this.ui, this.openUpdate = false});
+  const NodePage({super.key, required this.app, required this.id, required this.ui, this.openUpdate = false, this.deps});
   final AppLink app;
+  /// tests: the operation deps (time/set); null = the app's
+  final OpDeps? deps;
   final UiState ui;
   final String id;
 
@@ -42,6 +47,29 @@ class NodePage extends StatefulWidget {
 
 class _NodePageState extends State<NodePage> {
   StreamSubscription<void>? _sub;
+  // #174 D8 (O2): the phone's time, sent by itself on a fresh read that says so (once while this page is open), or
+  // by the 「校正時間」 button; the answer's line
+  late final OpDeps _d = widget.deps ?? opDeps(widget.app);
+  final _timeAuto = TimeAuto();
+  String _timeLine = '';
+  bool _timeSending = false;
+
+  Future<void> _sendTime({required bool auto, StatusView? v}) async {
+    if (_timeSending) return;
+    setState(() => _timeSending = true);
+    final r = auto
+        ? await _timeAuto.maybe(_d, widget.id, v, gone: () => !mounted)
+        : await OpSession.once(_d, widget.id, '校正時間', (c, gone) => c.timeSet(), gone: () => !mounted);
+    if (!mounted) return;
+    setState(() {
+      _timeSending = false;
+      if (r == null) return;
+      _timeLine = r.end == OpEnd.done && r.reply != null && r.reply!.kind != ReplyKind.notSent
+          ? stripMarkers(r.reply!.text)
+          : opLine(r);
+    });
+    widget.app.link.refresh(); // the next read shows the node's new time source
+  }
 
   @override
   void initState() {
@@ -220,6 +248,9 @@ class _NodePageState extends State<NodePage> {
     final n = nodeInfo(a, widget.id, widget.ui);
     final (look, line, meta) = nodeRowWords(n, firstRounds: a.link.core.firstRounds(widget.id));
     final v = n.view;
+    if (n.fresh && v != null && v.timeAuto && !_timeSending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _sendTime(auto: true, v: v) : null);
+    }
     final next = [
       // #329 PR 4 §2.3 (leave v4.1 §2): the unfinished-change line, right under the verdict when info key 10 is absent
       if (n.fresh && v != null && v.unfinished.isNotEmpty && v.unfinishedUnderVerdict) v.unfinished,
@@ -228,6 +259,9 @@ class _NodePageState extends State<NodePage> {
       if (n.fresh && v != null && v.lagNote.isNotEmpty) v.lagNote,
       // #255: the node says it is in maintenance mode (status key 12) — the owner sees a mode they opened is still on
       if (n.fresh && v != null && v.maintNote.isNotEmpty) v.maintNote,
+      // #174: what the node's clock is doing (status key 14), and the last time/set's answer
+      if (n.fresh && v != null) ...v.timeLines,
+      if (_timeLine.isNotEmpty) _timeLine,
       if (n.shownWhy != null) whyNext(n.shownWhy!),
       if (n.shownWhy == Why.notFound && n.state.strangers) strangersNext,
     ];
@@ -261,6 +295,15 @@ class _NodePageState extends State<NodePage> {
               title: '手機 Wi-Fi',
               sub: '給手機連的 Wi-Fi 名稱和密碼',
               onTap: () => _open(WifiPage(app: a, ui: widget.ui, id: widget.id))),
+        ]),
+        // #174 D8: 手動「校正時間」 is always there (the App also sends by itself when the node needs it)
+        BatCard(children: [
+          BatRow(
+              key: const Key('node-time'),
+              icon: Icons.schedule,
+              title: _timeSending ? '正在校正時間…' : '校正時間',
+              sub: '用這支手機的時間校正節點的時鐘',
+              onTap: _timeSending ? null : () => _sendTime(auto: false)),
         ]),
         const BatLabel('軟體更新'),
         BatCard(children: [

@@ -120,3 +120,24 @@ converged
 wireless-verified
 closed
 converge.log
+# #174 RTC (docs/design/174-rtc-boot-design-v5.md D1, D4, D7, D9). Writers / readers:
+#   rtc: batclock (S11, rebind) -> batman-timesrc, batman-faketime restore, provhelper time.set
+#   faketime-restore: batman-faketime restore (S12) -> batman-timesrc boot
+#   faketime.lock: batman-faketime save (flock, its own; never the slot lock)
+#   time: batman-timesrc (boot S13, set --locked) -> provhelper status key 14, time.set
+#   time.lock: batman-timesrc boot and provhelper time.set (the one outer holder; passed to timesrc as fd 3)
+#   ntp: batman-timesrc (boot, ntp-off) -> provhelper status key 14, time.set
+#   uci-time: batman-timesrc's private uci staging dir (uci -t)
+#   reset-pending: converge (S11, Go) writes it; batman-timesrc reads it (an owner reset in progress: NTP back on)
+reset-pending
+rtc
+rtc.tmp
+faketime-restore
+faketime-restore.tmp
+faketime.lock
+time
+time.tmp
+time.lock
+ntp
+ntp.tmp
+uci-time

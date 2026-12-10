@@ -2399,7 +2399,21 @@ bchk_174() {   # #174 faketime: the offline clock only moves forward across a re
   isint "$s" && isint "$t1" || { echo "FAIL saved bound [$s] or T1 [$t1] unreadable — not verified"; return 1; }
   echo "T0=$t0 ($(date -u -d @$t0 +%FT%TZ 2>/dev/null))  saved=$s  T1=$t1 ($(date -u -d @$t1 +%FT%TZ 2>/dev/null))  had-real-time=$([ "$t0" -ge 1767225600 ] && echo yes || echo no)"
   [ "$s" -ge "$t0" ] || { echo "FAIL shutdown save did not happen: saved bound $s < pre-reboot clock $t0"; rc=1; }
-  [ "$t1" -ge "$s" ] || { echo "FAIL boot restore did not happen: clock $t1 < saved bound $s"; rc=1; }
+  # #174 v5 O1: a node whose RTC is valid boots from the RTC and the floor is NOT applied — then the facts of that boot
+  # are checked (independent of NTP, which may move the clock after boot); a node without one keeps check 2
+  local f; f=$(fssh "$n" 10 "$RDR"'echo "rtc=$(cat "$R/rtc" 2>/dev/null) hct=$(cat /sys/class/rtc/rtc0/hctosys 2>/dev/null) restore=$(cat "$R/faketime-restore" 2>/dev/null) v8=[$(cat "$R/time" 2>/dev/null)] se=$(cat /sys/class/rtc/rtc0/since_epoch 2>/dev/null) build=$(sed -n "s/^BUILD=//p" /usr/share/batman/time-bounds 2>/dev/null)"' | tr -d '\r')
+  echo "boot facts: $f"
+  case "$f" in
+    "rtc=present hct=1 "*|"rtc=other-rtc hct=1 "*)
+      case "$f" in *" restore=unchanged "*) ;; *) echo "FAIL valid RTC but the floor was applied (#174 O1)"; rc=1;; esac
+      case "$f" in *"v8=[source=rtc rtc=ok "*) ;; *) echo "FAIL valid RTC but V8 does not say source=rtc rtc=ok"; rc=1;; esac
+      local se b; se=${f##* se=}; se=${se%% *}; b=${f##* build=}
+      { isint "$se" && isint "$b" && [ "$se" -ge "$b" ]; } || { echo "FAIL RTC since_epoch [$se] not >= BUILD [$b] (#174 O6)"; rc=1; }
+      ;;
+    *)
+      [ "$t1" -ge "$s" ] || { echo "FAIL boot restore did not happen: clock $t1 < saved bound $s"; rc=1; }
+      ;;
+  esac
   return $rc; }
 
 bchk_192() {   # clear the guardian from the overlay (as an A/B flash does), reboot, assert it auto-returns

@@ -39,7 +39,7 @@ class HintSession extends FakeSession {
       rateNote: '',
       unfinished: '',
       unfinishedUnderVerdict: false,
-      maintNote: '', canLeave: false);
+      maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
 
   @override
   UpdateHint updateHint({required List<int> recordPlain, required bool member}) {
