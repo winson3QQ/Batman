@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 760" font-family="sans-serif" font-size="13">
+<rect width="960" height="760" fill="#ffffff"/>
+<defs>
+<marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#222"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1565c0"/></marker>
+</defs>
+<text x="20" y="28" font-size="16" font-weight="bold" fill="#222">#174 時間子系統 — 狀態圖 v4（黑＝今天就有，藍＝這次新增或改變）</text>
+<text x="20" y="48" fill="#444">狀態＝電源 × RTC（V1 時間＋V2 OSF）× V8（source＋rtc）× V9 手機已校正標記（p6）</text>
+
+<ellipse cx="170" cy="120" rx="105" ry="34" fill="#f5f5f5" stroke="#222"/>
+<text x="170" y="116" text-anchor="middle" font-weight="bold">OFF-K</text>
+<text x="170" y="134" text-anchor="middle">斷電，RTC 在走 OSF=0</text>
+<ellipse cx="480" cy="120" rx="105" ry="34" fill="#f5f5f5" stroke="#222"/>
+<text x="480" y="116" text-anchor="middle" font-weight="bold">OFF-L</text>
+<text x="480" y="134" text-anchor="middle">斷電，RTC 停過 OSF=1</text>
+<ellipse cx="790" cy="120" rx="105" ry="34" fill="#f5f5f5" stroke="#222"/>
+<text x="790" y="116" text-anchor="middle" font-weight="bold">OFF-N</text>
+<text x="790" y="134" text-anchor="middle">斷電，沒有 RTC</text>
+<line x1="275" y1="120" x2="372" y2="120" stroke="#222" marker-end="url(#ak)"/>
+<text x="323" y="110" text-anchor="middle" font-size="11">[電池沒電／被拔]</text>
+<text x="323" y="138" text-anchor="middle" font-size="11">/ 硬體設 OSF</text>
+
+<ellipse cx="480" cy="270" rx="130" ry="36" fill="#fffde7" stroke="#222"/>
+<text x="480" y="266" text-anchor="middle" font-weight="bold">TB 開機</text>
+<text x="480" y="284" text-anchor="middle" font-size="11">S00 build → S10 kmod → S11 batclock+hctosys → S12 faketime → S13 timesrc（NTP 開關）</text>
+<line x1="200" y1="152" x2="400" y2="242" stroke="#222" marker-end="url(#ak)"/>
+<line x1="480" y1="154" x2="480" y2="232" stroke="#222" marker-end="url(#ak)"/>
+<line x1="760" y1="152" x2="560" y2="242" stroke="#222" marker-end="url(#ak)"/>
+<text x="292" y="192" font-size="11">[上電]</text>
+<text x="488" y="198" font-size="11">[上電]</text>
+<text x="652" y="192" font-size="11">[上電]</text>
+
+<ellipse cx="220" cy="450" rx="150" ry="42" fill="#f5f5f5" stroke="#222"/>
+<text x="220" y="444" text-anchor="middle" font-weight="bold">T1</text>
+<text x="220" y="462" text-anchor="middle" font-size="12">沒有有效 RTC：時鐘＝下限或 build</text>
+<ellipse cx="740" cy="450" rx="150" ry="42" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="740" y="444" text-anchor="middle" font-weight="bold" fill="#1565c0">T3</text>
+<text x="740" y="462" text-anchor="middle" font-size="12" fill="#1565c0">時鐘＝有效 RTC（下限不推它，O1）</text>
+
+<line x1="410" y1="300" x2="270" y2="410" stroke="#1565c0" stroke-width="2" marker-end="url(#ab)"/>
+<text x="150" y="350" font-size="11" fill="#1565c0">[absent／probe-failed／OSF=1]</text>
+<text x="150" y="364" font-size="11" fill="#1565c0">/ S12 下限較晚才推</text>
+<line x1="550" y1="300" x2="690" y2="410" stroke="#1565c0" stroke-width="2" marker-end="url(#ab)"/>
+<text x="640" y="350" font-size="11" fill="#1565c0">[hctosys=1] / RTC 設時鐘；</text>
+<text x="640" y="364" font-size="11" fill="#1565c0">S12 不推</text>
+
+<ellipse cx="220" cy="630" rx="160" ry="40" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="220" y="624" text-anchor="middle" font-weight="bold" fill="#1565c0">T6</text>
+<text x="220" y="642" text-anchor="middle" font-size="12" fill="#1565c0">source=app，RTC 沒寫（none／failed）</text>
+<ellipse cx="740" cy="630" rx="160" ry="40" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="740" y="624" text-anchor="middle" font-weight="bold" fill="#1565c0">T4</text>
+<text x="740" y="642" text-anchor="middle" font-size="12" fill="#1565c0">source=app，RTC 已寫、OSF=0</text>
+
+<line x1="220" y1="492" x2="220" y2="588" stroke="#1565c0" stroke-width="2" marker-end="url(#ab)"/>
+<text x="228" y="530" font-size="11" fill="#1565c0">[App 送，沒有 RTC／寫失敗]</text>
+<line x1="330" y1="482" x2="640" y2="600" stroke="#1565c0" stroke-width="2" marker-end="url(#ab)"/>
+<text x="400" y="505" font-size="11" fill="#1565c0">[App 送，rebind／寫 RTC ok]</text>
+<line x1="740" y1="492" x2="740" y2="588" stroke="#1565c0" stroke-width="2" marker-end="url(#ab)"/>
+<text x="748" y="530" font-size="11" fill="#1565c0">[App 送（|Δ|&gt;120 s）]</text>
+<line x1="380" y1="630" x2="578" y2="630" stroke="#1565c0" stroke-width="2" marker-end="url(#ab)"/>
+<text x="400" y="620" font-size="11" fill="#1565c0">[再送，RTC 寫 ok]</text>
+<text x="400" y="660" font-size="11" fill="#1565c0">每次 App 送成功：V9 未設 → 設並關 NTP</text>
+
+<rect x="20" y="690" width="920" height="62" fill="#fafafa" stroke="#999"/>
+<text x="32" y="708" font-size="12">共用轉移：任一 T ──[斷電／當機／關機]──▶ OFF-K／OFF-L／OFF-N（不寫 RTC）。V9 未設時 NTP 只改系統時鐘＝自環，不是轉移。</text>
+<text x="32" y="726" font-size="12" fill="#1565c0">V9（p6 time-phone-set）：手機第一次校正時設、只有恢復原廠清 → 單調，NTP 開關每次開機由 S13 依它重算。</text>
+<text x="32" y="744" font-size="12" fill="#1565c0">改變：K90 不再 hwclock -w；S00 用 build 時間；S11 batclock 建 DS3231；v3 的 R5（下限蓋過 RTC）不存在了。</text>
+</svg>

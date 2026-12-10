@@ -69,9 +69,10 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 | **開，不重開** | `owner.add`、`ssh_keys.set` 新增的公鑰 | 提交 → helper 寫 authorized_keys（§7） | 提交失敗 `EStorage`；寫檔失敗 → 保留舊檔、回報、下次 S11 |
 | **存待生效** | `net.apply` + `network/update` | §6 第 1 點 | — |
 | **維護模式** | `maint.enter`、`maint.exit` | §10 | — |
+| **時間（不改 R、不重開）**（#174 v5 D5） | `time.set` | 執行中寫 RTC、系統時鐘、下限（`--force`）、V8；第一次成功時建 p6 `state/time-phone-set` 並關 NTP | 拒絕時不寫；RTC 寫失敗照設系統時鐘並回報 `rtc=failed` |
 | **不改 R** | `diag.bundle`、`bulk.*`、`status.get`、`psks.get`、`nonce`、`info.*`、`sign.*` | — | 任何時候 |
 | **OTA** | `update.prepare` / `update.apply` | 只在維護模式中 | — |
-- 授權（R116）：關、開、cfg、維護模式 = owner-op（I-1）；`network.update` = 版本鏈（I-2）；`network.switch` = pending 版本的管理員簽。`silence.exit` 必須是新鮮 owner-op；可轉送的 `network.*` 提交時複製 HEAD 的 emcon（R90、Q31：可重放的 switch 不能讓靜默中的節點發射）。速率沿用 provd bucket（`status.go:281`）。
+- 授權（R116）：關、開、cfg、維護模式、時間（`time.set`，#174）= owner-op（I-1）；`network.update` = 版本鏈（I-2）；`network.switch` = pending 版本的管理員簽。`silence.exit` 必須是新鮮 owner-op；可轉送的 `network.*` 提交時複製 HEAD 的 emcon（R90、Q31：可重放的 switch 不能讓靜默中的節點發射）。速率沿用 provd bucket（`status.go:281`）。
 - 認領、`root_password.reset`、`claim.replay`：回覆帶新密碼；提交成功、寫 shadow 失敗 → 仍回新密碼。
 - 移除公鑰、`owner.remove`、`root_password.reset`、`claim.replay`：結束所有 root 的 dropbear 連線子程序（pidfd；`/proc/<pid>/exe` 是 dropbear、父程序是 dropbear 主程序、uid 0）；不解析日誌。
 
