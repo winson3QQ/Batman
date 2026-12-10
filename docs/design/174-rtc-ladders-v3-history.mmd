@@ -1,0 +1,161 @@
+%% #174 階梯圖 v3（mermaid sequenceDiagram）。一條直線一個元件；請求由左往右，回覆由右往左。
+%% 限制與來源寫在 174-rtc-boot-design-v3.md §14；B-n 取自 255-threat-model.md §2。v3 沒有新邊界（v2 的 B17 撤回）。
+%% v2 版留作歷史：174-rtc-ladders-v2-history.mmd
+
+%% L1 正常：App 讀 status（helper 組），時間未知 → 自動送；節點接受
+sequenceDiagram
+  participant App
+  participant provd as provd (uid 471, jail)
+  participant helper as provhelper (root)
+  participant sub as faketime / timesrc (root, cleanEnv)
+  participant K as kernel + DS3231
+  Note over App,provd: B5 (BLE Noise / HTTP 8095)
+  App->>provd: status
+  provd->>helper: status.get (ro conn, B6)
+  helper->>helper: read RUNDIR/time (V8); scan /proc/*/comm for ntpd
+  helper-->>provd: {.., 14: {1:"floor",2:"invalid",3:node_s,5:ntp_running=false}}
+  provd-->>App: same (integer keys passed through)
+  App->>App: phone AUTO_TIME on? rule D8 -> auto-send; build body, stamp unix_ms
+  App->>provd: op/nonce
+  provd->>helper: op.nonce (B6)
+  helper-->>provd: nonce (60 s; exp-60 s = issue time, monotonic)
+  provd-->>App: nonce
+  App->>provd: time/set {1: unix_ms, 31: owner-op}
+  provd->>helper: time.set {1:h, 2:raw}
+  helper->>helper: open time.lock, LOCK_NB retry <= 5 s
+  helper->>helper: verify sig+nonce; applied = unix_ms + (mono_now - mono_issue); range; read old, delta
+  helper->>helper: p6 log "requested" (O_NOFOLLOW|O_APPEND)
+  helper->>K: open /dev/rtc0 (EBUSY: 3 x 100 ms), RTC_SET_TIME (backport clears OSF) (B7)
+  helper->>K: settimeofday
+  helper->>sub: faketime save --force --strict (takes .faketime.lock, <= 5 s)
+  sub-->>helper: rc 0
+  helper->>sub: timesrc set app --locked --rtc ok (fd 3 = locked time.lock via ExtraFiles)
+  sub->>sub: flock -n 3 succeeds (same open file description) -> write V8 tmp+mv
+  sub-->>helper: rc 0
+  helper->>helper: p6 log "result"; close lock
+  helper-->>provd: {1:true,2:"floor",3:delta_ms,4:"ok",5:true,6:true,7:false}
+  provd-->>App: same
+  Note over App,K: end: App believes node time = phone time (error <= op/nonce uplink); true (V8 app/ok, RTC written, floor saved)
+
+%% L2 拒絕：非擁有者／試用／F5／恢復中／範圍外／鎖忙
+sequenceDiagram
+  participant App
+  participant provd
+  participant helper
+  App->>provd: time/set
+  alt role != owner
+    provd-->>App: E_FORBIDDEN (session.go:660-661)
+  else trial slot / verdict != valid / factory-pending
+    provd->>helper: time.set
+    helper-->>provd: EBusy / EState (stateChanging gate, node.go:231-253)
+    provd-->>App: E_BUSY / E_STATE
+  else time.lock not obtained in 5 s
+    provd->>helper: time.set
+    helper-->>provd: EBusy
+    provd-->>App: E_BUSY ("busy, retry")
+  else out of range
+    provd->>helper: time.set
+    helper-->>provd: refused reason "range"
+    provd-->>App: refused + reason
+  end
+  Note over App,helper: end: refusals -> App believes not applied; true (nothing written, no p6 log line; syslog only, R119 gap as today)
+
+%% L3 沒有回覆：BLE 斷線、provd 重啟、helper 逾時（HelperWait 330 s）
+sequenceDiagram
+  participant App
+  participant provd
+  participant helper
+  App->>provd: time/set
+  provd->>helper: time.set
+  helper->>helper: applied (RTC, clock, floor, V8)
+  helper--xprovd: reply lost
+  Note over App: TIME_SET in owner.rs sent-list -> "outcome unknown"
+  App->>provd: status (next connection)
+  provd->>helper: status.get
+  helper-->>App: V8 = app/ok, node_s ~ phone
+  Note over App,helper: end: App first "unknown", then reads app = true. Re-send idempotent: |delta| < 2 s and rtc ok -> applied=false
+
+%% L4 對方中途重開：寫完 RTC 之後 helper 被 TERM／節點斷電
+sequenceDiagram
+  participant App
+  participant helper
+  participant K as kernel + DS3231
+  App->>helper: time.set
+  helper->>helper: p6 log "requested"
+  helper->>K: RTC_SET_TIME
+  Note over helper: TERM / power cut here (time.lock released by kernel)
+  Note over K: next boot: S11 batclock -> rtc0 -> hctosys reads new RTC -> clock = phone time; V8 = rtc/ok
+  Note over App,K: end: App believes "unknown"; node runs new time; App sees rtc ok and |delta| < 120 s -> no auto-send (consistent)
+
+%% L5 惡意擁有者（或被盜的擁有者手機）送遠未來
+sequenceDiagram
+  participant App as App (hostile owner)
+  participant helper
+  App->>helper: time.set {1: 2099-12-31}
+  helper->>helper: sig ok; range [2025-01-01, 2100-01-01) ok
+  helper-->>App: applied
+  Note over helper: accepted: no security decision uses the clock (R41, R113, T-ND11(c)); p6 log has signer, old, new
+  Note over App,helper: end: both believe 2099; true. Recovery: real owner's App auto-sends at next login (|delta| > 120 s)
+
+%% L6 開機（節點內，同一個信任區）
+sequenceDiagram
+  participant s00 as S00 sysfixtime
+  participant boot as S10 boot (kmodloader)
+  participant bc as S11 batclock (root)
+  participant K as kernel
+  participant fk as S12 batman-faketime
+  participant ts as S13 batman-timesrc
+  s00->>s00: date -s build time (only if clock earlier); no hwclock -w
+  boot->>K: load i2c-bcm2835, rtc-ds1307
+  bc->>K: i2ctransfer read 0x68 regs 0x00-0x12, expect 0x13 NACK
+  alt address NACK
+    bc->>bc: RUNDIR/rtc = absent
+  else read error or mismatch (retry once after 100 ms)
+    bc->>bc: RUNDIR/rtc = probe-failed
+  else DS3231 signature
+    bc->>K: new_device ds3231 0x68 (retry once if no rtc0 in 1 s)
+    K->>K: register rtc0 -> hctosys: OSF=0 set clock / OSF=1 -EINVAL
+    bc->>bc: RUNDIR/rtc = present (or probe-failed)
+  end
+  fk->>fk: restore: hctosys=1 -> advance only if floor - clock > 3600 s; write RUNDIR/faketime-restore
+  ts->>ts: flock -w 5 time.lock; decide V8 from rtc + rtc0/hctosys + faketime-restore (table D4)
+
+%% L7 NTP 在場（B11/B12，未驗證）：ntpd 只對 kernel，不和本設計的元件對話
+sequenceDiagram
+  participant net as NTP server (B11/B12)
+  participant ntpd as busybox ntpd (ujail, user ntp, CAP_SYS_TIME)
+  participant K as kernel (system clock)
+  participant App
+  participant helper
+  net-->>ntpd: NTP reply (unauthenticated; may be hostile or DHCP-given)
+  ntpd->>K: step settimeofday / adjtimex (as today)
+  App->>helper: status -> {14: {.., 5: ntp_running=true}}; |delta| > 120 s -> auto time/set
+  helper->>K: RTC_SET_TIME, settimeofday (app time)
+  helper-->>App: applied, 7: ntp_running=true -> App shows "may follow NTP (unverified)"
+  net-->>ntpd: next poll
+  ntpd->>K: step back to NTP time (RTC untouched)
+  Note over ntpd,K: hostile/compromised ntpd: can set the system clock only (it already could); no RTC, no V8, floor only forward via faketime run (as today)
+  Note over App,K: end: App believes "set, may be changed back by NTP"; true: clock follows NTP while reachable, RTC keeps app time (C9, one round per login)
+
+%% L8 helper 與 timesrc／faketime 的鎖（節點內，同一個信任區：都是 root）
+sequenceDiagram
+  participant helper as provhelper time.set
+  participant fk as batman-faketime
+  participant ts as batman-timesrc
+  participant K as /dev/rtc0
+  helper->>helper: hold time.lock (outer, only holder at runtime)
+  helper->>K: open
+  alt EBUSY (root/bench has it open)
+    helper->>K: retry 3 x 100 ms -> still busy -> rtc = failed (clock still set)
+  end
+  helper->>fk: save --force --strict
+  alt .faketime.lock busy > 5 s (run loop wedged)
+    fk-->>helper: rc != 0 -> floor_saved = false
+  end
+  helper->>ts: set app --locked --rtc X (fd 3)
+  alt fd 3 missing or not the same lock (caller bug)
+    ts-->>helper: exit 2, V8 not written -> helper logs rc in p6 log; V8 stays stale until the next time/set (caller bug, caught by T25)
+  else ok
+    ts-->>helper: rc 0
+  end
+  Note over helper,K: end: helper believes what the reply says (rtc, floor_saved, logged); true. No nested lock: faketime never takes time.lock; order time.lock -> .faketime.lock

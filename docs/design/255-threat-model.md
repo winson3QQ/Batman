@@ -41,6 +41,10 @@ v2 → v2.1: review v3-B = APPROVE-WITH-CHANGES (0 / 1 / 7). §3.0 now states th
     (user, 2026-11-25); it is chosen and checked on an evaluation board in #426 (v2.2) and bound to the CM4 in #414
     (v2.3). Certification type and level are not yet stated. Until v2.0 (#174), residual risk 3 holds as
     written; after it, the node has a clock that a holder of the node can set (R41 and R113 still apply).
+  - Time (#174, design frozen 2026-12-10, `docs/design/174-rtc-boot-design-v5.md`): the RTC is written only by the owner's phone (`time/set`, owner-op) and
+    bench tools; NTP, GPS and the kernel's SYSTOHC (disabled) never write it. A valid RTC wins at boot over the saved floor;
+    the image build time is a hard floor. The phone is preferred to NTP: ntpd runs only until the owner's first
+    successful phone time set, then stays off until factory reset. The phone's own time is not authenticated (accepted, §10-18).
 - Follow-up outside this file, not done here (v2.2): devices on the bridged segment can act as a rogue DHCP server,
   send IPv6 router advertisements, or forge alfred / openmanetd address-reservation data. That is network-layer and
   belongs in `docs/threat-model.md`; it is not a management-plane threat and is not scored here.
@@ -138,8 +142,8 @@ confidentiality of the mesh password. A leaked password is fixed by a rekey; a l
 | B4 | Issuing station <-> node (equipment enrolment) | phone as courier, or direct | does not exist yet |
 | B5 | Phone <-> provd | BLE GATT; HTTP 8095 from phone-AP clients only **[V feed/batman-prov/files/batman-http.nft]** | Noise NX / NXpsk0, owner-op per verb **[D docs/design/219-protocol.md §3, §5.7]** |
 | B6 | provd <-> provhelper | unix socket; provd uid 471, no capabilities, `requirejail` **[V feed/batman-prov/files/batman-provd.init:34-36, 39]**, **[V feed/batman-prov/files/batman-provd.json]**, **[V feed/batman-prov/Makefile:40]** | helper recomputes challenges and verifies owner-op on the raw body **[D 219-protocol.md §5.4, §5.7]** |
-| B7 | root on the node <-> SE | I2C, shared bus | none: root may issue any chip command |
-| B8 | Anyone with a card reader <-> SD card | physical | none in state OFF (§3): p5/p6 plaintext by decision **[D docs/design/219-field-provisioning.md:27]**; record integrity is a bare SHA-256 in `prov.meta` **[V feed/batman-prov/src/provstore/provstore.go:10]** |
+| B7 | root on the node <-> SE | I2C, shared bus (also the RTC: DS3231 0x68 on the bench, RV-3028 0x52 on HAT v2, #174) | none: root may issue any chip command or set the RTC |
+| B8 | Anyone with a card reader <-> SD card | physical | none in state OFF (§3): p5/p6 plaintext by decision **[D docs/design/219-field-provisioning.md:27]**; record integrity is a bare SHA-256 in `prov.meta` **[V feed/batman-prov/src/provstore/provstore.go:10]**; the time floor `.faketime`, the p6 marker `state/time-phone-set` (turns NTP off) and `log/time.log` are plain files on p6 (#174) |
 | B9 | Factory / reseller / repair <-> node and label | physical, tooling | does not exist yet (file backend creates the identity on the card **[V feed/batman-prov/src/keystore/keystore.go:1-5]**) |
 | B10 | Paper and human channels | body QR, recovery sheet, chat images, voice | QR = 256-bit claim secret; SAS = 6 digits |
 | B11 | Phone-AP clients <-> node LAN | WPA-PSK | phone AP, `eth0` and `bat0` are ports of one bridge **[D docs/design/254-p3-impl.md:62]** — the AP password or the Ethernet jack is L2 access to the mesh |
@@ -188,7 +192,7 @@ the merge.
 |---|---|---|---|
 | S1 | Whoever holds the node can boot any OS on it and drive the SE from that OS | **Yes.** OFF: true. ON: the holder cannot boot their own OS — as far as the chain reaches (root filesystem included only with dm-verity or equivalent). Driving the SE from *another* host wired to the HAT is not prevented by secure boot [A] | OFF: task statement; ON: [A] |
 | S2 | The SD partitions holding the provisioning record are plaintext | **Yes.** OFF: true. ON: encrypted (#111, design not written [A]) | **[D 219-field-provisioning.md:27, :492]** |
-| S3 | The node has no trusted clock | No. An RTC (#174) is a separate product choice and is trustworthy only if set by an authenticated source. [v2.2] Decided: RTC from v2.0 (#174) (header), still settable by the holder | task statement |
+| S3 | The node has no trusted clock | No. An RTC (#174) is a separate product choice and is trustworthy only if set by an authenticated source. [v2.2] Decided: RTC from v2.0 (#174) (header), still settable by the holder. [#174 v5] The RTC is set only by an owner-signed `time/set` carrying the phone's (unauthenticated) time, or by a holder; NTP and SYSTOHC never write it | task statement |
 | S4 | Node identity today = a P-256 key file on the card; a reflash makes a new identity | No (changes with the SE backend, not with the boot state) | **[V keystore/keystore.go:1-5]**, **[D 219-field-provisioning.md:335]** |
 | S5 | Purpose labels ("the node never signs a caller's value") are enforced by helper software, not by the key store | No: true in both unless the SE configuration enforces it | **[V keystore/keystore.go:78-98]** |
 | S6 | At most 4 owners and 4 admins per node; the last owner cannot be removed except by reflash | No | **[V provstore/provstore.go:147, 181]**, **[V node/node.go:954, 983-984]** |
@@ -654,7 +658,8 @@ administrator, "after-the-fact attribution") have nothing to be found with. -> *
 **T-ND11 (R, D) The record is erased, flushed or mis-timed.** (a) Whoever gains root (T-PH1's planted SSH key, X2)
 deletes or edits the node's record; a hash chain does not help, because root can recompute it. (b) Anyone in BLE
 range sends invalid requests until a bounded record has dropped the real changes. (c) Before v2.0 (#174) the node's time is
-only monotonic (`batman-faketime`, #174); after it, a holder of the node can set the RTC; a forward jump is then kept.
+only monotonic (`batman-faketime`, #174); after it, a holder of the node can set the RTC, and the owner's phone sets it (`time/set`)
+with a time the phone itself did not authenticate; a forward jump is then kept until the next phone set.
 -> **R120, R123, R119 (records ordered independently of any clock), R41, R113.** Res: §10-16.
 
 ### 5.5 Mesh and inter-organisation (B12)
@@ -750,6 +755,7 @@ new wireless parameters; a view-level credential that can read the signed state 
 | **F13 A second administrator takes over a network** [review v1-B B2; review v2-A M1, M2] | T-PH9; (D) the only copy of the member list and of the nodes' encryption keys is on the lost phone; (T) the takeover edit undoes the first administrator's last change (T-PH11) | R105, R106, R107, R93 | A still-valid administrator reads what they administer |
 | **F14 Update the software of the organisation's nodes** [review v2-A M8; review v2-B M9] | T-OR12; (E) the right to start an update used to downgrade or to keep nodes rebooting; (E) a member updates or downgrades the node they carry; (D) no one in the field holds the right | R115, R77, R82 | The release signer is trusted (§10-7) |
 | **F15 A member picks up a node at turn-out** [review v1-B M9; review v2-B M3] | (D) the member's phone lacks what it needs for *this* node (recognition secret, a credential scoped to it, the access-point password) because assignment is delivered by a station that is unreachable; (E) the workaround is a shared password by voice | R111, R48, R45 | — |
+| **F16 The owner gives the node the phone's time** [#174 v5] | (S) a non-owner sets time — owner-op + nonce (R44); (T) the phone's own time is wrong or spoofed (NITZ, manual setting) and is written into the RTC without anyone looking — accepted by the owner (§10-18); (T) a compromised provd holds the nonce request to age the time — the App discards a round trip > 2 s; (D) a marker planted or removed on the card turns NTP off or on | R44, R116, R119, R41, R113 | §10-3, §10-18 |
 
 ### 5.7 Lifecycle
 
@@ -1268,9 +1274,14 @@ None has been tested.
     the deletion visible and keeps what was read; nothing recovers what was not yet read.
 17. **A record attributes an action to a credential, not to a person** [v2.2]. A stolen phone or a coerced
     administrator is recorded as its rightful holder (item 8, T-PH1).
+18. **The node's time is the owner's phone's time** [#174 v5]. The phone's automatic time is itself unauthenticated
+    network time (NTP / NITZ) or a manual setting; the App sends it without anyone looking and it is kept in the RTC. Before
+    the first phone set, ntpd (OpenWrt default servers and DHCP-given servers) can set the running clock and push the
+    saved floor forward; a valid RTC is not overridden by the floor. A node without a valid RTC whose NTP is off keeps
+    the floor or build time until the owner next logs in. Authenticated time is #90 (chrony-nts).
 
 How items 1–10 read per platform state: item 1 is the state-OFF statement; in state ON see §3.2 (possession alone
-gives less, the three exceptions remain). Items 2–10 are the same in both states. Items 16–17 hold in both; in state
+gives less, the three exceptions remain). Items 2–10 are the same in both states. Items 16–18 hold in both; in state
 ON item 16 first needs root, that is, a software flaw.
 
 ---
