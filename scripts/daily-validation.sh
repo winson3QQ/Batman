@@ -964,6 +964,19 @@ chk_p5churn_263() { local n a b rc=0 tested=0; declare -A A
   return $rc; }
 # #263 M0 feature test on one node: the installed batman-config-save --on-join mounts p5 once per change, not per tick.
 chk_p5onjoin_263() { timeout 120 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8 "root@$1" sh -s < "$REPO/scripts/node/p5-onjoin-263.sh"; }
+# #174 T15 / T20 / T25 on each node (read-mostly: the clock and RUNDIR/time are put back): scripts/node/rtc-local-174.sh
+# prints PASS / FAIL lines and exits 0 only when all passed; an image without the #174 scripts FAILs (not a #174 image).
+chk_rtc_local_174() { local n o rc=0 tested=0
+  for n in "$@"; do
+    o=$(timeout 180 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8 "root@$n" sh -s < "$REPO/scripts/node/rtc-local-174.sh" 2>&1) || rc=1
+    printf '%s
+' "$o" | sed "s/^/  $n: /"
+    printf '%s
+' "$o" | grep -q '^== summary PASS=[1-9][0-9]* FAIL=0$' || { echo "FAIL $n: no clean summary line"; rc=1; }
+    tested=$((tested+1))
+  done
+  [ "$tested" -gt 0 ] || { echo "FAIL no node to test"; return 1; }
+  return $rc; }
 # #275: every board patch the image was BUILT with is visible in /rom of the running image — its Batman-Witness,
 # baked by the firmware stamp into /etc/batman-patch-witness (file <glob> <string> | pkg <name> <ver-prefix> |
 # none <reason>). 1.5.5-wsl.2 (Pi 4) shipped without a board patch and only the #263 probe noticed. Checks the
@@ -2265,6 +2278,7 @@ if up "$MESH_NODE"; then
   suite p5-churn-263 "no p5 mount churn from joinwatch save-on-join on a joined node (M0), on: $BV_NODES (#263)" "chk_p5churn_263 $BV_NODES"
   if up "$BENCH_NODE"; then suite p5-onjoin-263 "save-on-join mounts p5 once per change, not per tick: unchanged/changed/other-writer/--save cases, on $BENCH_NODE (#263 M0)" "chk_p5onjoin_263 $BENCH_NODE"
   else suite p5-onjoin-263 "save-on-join p5 cache (#263 M0) — BENCH_NODE $BENCH_NODE did not answer" ""; fi
+  suite rtc-local-174 "non-root reaches no RTC / I2C / RUNDIR / p6 state / clock / helper socket; timesrc needs the time.lock fd; FAKETIME_* cannot move the floor back, on: $BV_NODES (#174 T15/T20/T25)" "chk_rtc_local_174 $BV_NODES"
   suite board-patches-275 "every firmware board patch is witnessed in the running image (/rom), not only applied at build time, on: $BV_NODES (#275)" "chk_patches_275 $BV_NODES"
   suite runc-cve-247 "runc >= 1.3.6 (container-escape CVEs) and /proc/self/exe sealed via overlayfs, on: $BV_NODES (#247-2)" "chk_runc_247 $BV_NODES"
   suite container-lifecycle-247 "container stack: limits, exec, OOM containment, restart policy, exeseal, tty, cp, logs -f, healthcheck, pids, runc features, CRI off — $LC_EXPECT items each, on: $BV_NODES (#268 B1)" "chk_lifecycle $BV_NODES"
@@ -2414,6 +2428,36 @@ bchk_174() {   # #174 faketime: the offline clock only moves forward across a re
       [ "$t1" -ge "$s" ] || { echo "FAIL boot restore did not happen: clock $t1 < saved bound $s"; rc=1; }
       ;;
   esac
+  return $rc; }
+
+bchk_174_ntp() {   # #174 T27 (node half; O2/O3/D7): with the phone marker, NTP stays off across a reboot and every
+  # interface / sysntpd event, and an owner's hand edit to enabled=1 is put back to 0 at the next boot.
+  # Positive control in the same run: the hand edit + reload DOES start ntpd (the check sees a running ntpd).
+  # Uses `pgrep -x ntpd` (pgrep -f matches this ssh command line itself). A marker the test made is removed at the end
+  # (one more reboot: NTP back on); a marker that was already there is left as it was.
+  local n=$1 rc=0 had st
+  had=$(fssh "$n" 10 '[ -f /opt/batdata/state/time-phone-set ] && echo yes || echo no' | tr -d '')
+  case "$had" in yes|no) ;; *) echo "FAIL marker state unreadable [$had]"; return 1;; esac
+  [ "$had" = no ] && { fssh "$n" 10 'mountpoint -q /opt/batdata && mkdir -p /opt/batdata/state && touch /opt/batdata/state/time-phone-set && sync' || { echo "FAIL could not plant the marker (p6 not mounted?)"; return 1; }; echo "marker planted by the test"; }
+  local ST='echo "enabled=$(uci -q get system.ntp.enabled) rundir=$(cat /tmp/run/batman/ntp 2>/dev/null) ntpd=$(pgrep -x ntpd >/dev/null && echo running || echo stopped)"'
+  reboot_and_wait "$n" reboot 300 || return 1
+  st=$(fssh "$n" 20 "$ST" | tr -d ''); echo "boot with marker: $st"
+  [ "$st" = "enabled=0 rundir=off ntpd=stopped" ] || { echo "FAIL marker boot"; rc=1; }
+  for ev in '/etc/init.d/sysntpd restart' '/etc/init.d/sysntpd reload' 'ifup wan' 'ubus call network reload'; do
+    st=$(fssh "$n" 40 "$ev >/dev/null 2>&1; sleep 8; $ST" | tr -d ''); echo "after $ev: $st"
+    [ "$st" = "enabled=0 rundir=off ntpd=stopped" ] || { echo "FAIL ntpd came back after: $ev"; rc=1; }
+  done
+  st=$(fssh "$n" 30 "uci set system.ntp.enabled=1; uci commit system; /etc/init.d/sysntpd reload; sleep 5; $ST" | tr -d ''); echo "positive control (hand edit + reload): $st"
+  case "$st" in "enabled=1 "*"ntpd=running") ;; *) echo "FAIL positive control: hand edit did not start ntpd — the check cannot see ntpd"; rc=1;; esac
+  reboot_and_wait "$n" reboot 300 || return 1
+  st=$(fssh "$n" 20 "$ST" | tr -d ''); echo "after reboot (O2): $st"
+  [ "$st" = "enabled=0 rundir=off ntpd=stopped" ] || { echo "FAIL the hand edit was not put back at boot"; rc=1; }
+  if [ "$had" = no ]; then
+    fssh "$n" 10 'rm -f /opt/batdata/state/time-phone-set; sync'
+    reboot_and_wait "$n" reboot 300 || return 1
+    st=$(fssh "$n" 20 "$ST" | tr -d ''); echo "marker removed, after reboot: $st"
+    [ "$st" = "enabled=1 rundir=on ntpd=running" ] || { echo "FAIL NTP not back after the marker went"; rc=1; }
+  fi
   return $rc; }
 
 bchk_192() {   # clear the guardian from the overlay (as an A/B flash does), reboot, assert it auto-returns
@@ -2774,6 +2818,7 @@ if [ "$FEATURE_MODE" = --destructive ]; then
     # way into the mesh. Tier A never reboots DNODE.
     suite rejoin-245-246 "mesh peer (re)join does not panic peers (#245) and the leaver does not rtnl-hang (#246), destructive" "bchk_rejoin_245 $DNODE" D
     suite faketime-174 "offline clock moves only forward across a reboot: shutdown save + boot restore happened (#174, destructive)" "bchk_174 $DNODE" D
+    suite ntp-switch-174 "phone marker keeps NTP off across reboot / sysntpd / ifup / network reload; a hand edit is put back at boot (#174 T27, destructive: 2-3 reboots)" "bchk_174_ntp $DNODE" D
     if [ "$(soc_of "$DNODE")" = bcm2710 ]; then
       na guardian-192 "DNODE $DNODE is a Pi 3: it carries no tenant/guardian by design (#209 D6)"
     else
@@ -2791,7 +2836,7 @@ if [ "$FEATURE_MODE" = --destructive ]; then
     #    is covered by field-status-130.
     #  config-survival: asserted during the flash/burn (a fresh slot's firstboot restores mesh_id/key/channel).
   else
-    for s in faketime-174 guardian-192 ramoops-173 rejoin-245-246; do suite "$s" "DNODE $DNODE has no ethernet — destructive refused (no out-of-band recovery)" ""; done
+    for s in faketime-174 ntp-switch-174 guardian-192 ramoops-173 rejoin-245-246; do suite "$s" "DNODE $DNODE has no ethernet — destructive refused (no out-of-band recovery)" ""; done
   fi
   # #274 runs on the OTS node (the only one with a tenant), NOT behind DNODE's ethernet gate: a plain, clean
   # reboot and guardian restarts are the node's normal life and never touch the mesh config, so they need no
