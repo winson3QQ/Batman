@@ -390,7 +390,7 @@ claim committed to R generation 49; rebooting in 5s
 01:18:05 apply claim: reported ok
 ```
 
-開機代號 `392a313c` 前後不變；按下後約 10 s `f1`→`valid`；提交（uptime≈162 s）之後 398 s（uptime 560 s）仍是同一次開機。測完把掛載卸掉、重啟 helper，節點回到映像自己的 helper。
+開機代號 `392a313c` 前後不變；按下後約 10 s `f1`→`valid`；提交（uptime≈162 s）之後 398 s（uptime 560 s）仍是同一次開機。測完停 helper、卸掉掛載、再啟動（直接卸載會因為執行中的程式而失敗）：執行中的 helper 與 `/rom` 的同一個雜湊（`65be1bb632091bc8…`），節點仍是同一次開機、`valid`。
 
 ### 還沒量的
 
