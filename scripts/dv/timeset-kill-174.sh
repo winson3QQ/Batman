@@ -41,6 +41,7 @@ pre=$(or_ssh "$n" 10 'echo "ntp=$(cat /tmp/run/batman/ntp) marker=$([ -f /opt/ba
 echo "before: $pre"
 
 # the watcher: the regex's [ ] keeps it from matching its own command line
+# pidof, not `pgrep -x batman-provhelper`: the kernel keeps 15 bytes of comm ("batman-provhelp"), so -x never matches
 or_ssh "$n" 10 'mkdir -p -m 0700 /tmp/run/batman-dv; rm -f /tmp/run/batman-dv/t7.kill; ( i=0; while ! pgrep -f "batman-faketime[ ]save" >/dev/null; do i=$((i+1)); [ $i -gt 20000 ] && { echo timeout; exit; }; done; h=$(pidof batman-provhelper); kill -9 $h && echo "killed $h" ) > /tmp/run/batman-dv/t7.kill 2>&1 < /dev/null & echo armed' >/dev/null
 o=$(or_pc "$n" "$OR_PCD" "$kd/owner.pem" time-set "$ow" 300)
 k=$(or_ssh "$n" 10 'cat /tmp/run/batman-dv/t7.kill')
