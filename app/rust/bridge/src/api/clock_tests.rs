@@ -126,3 +126,15 @@ fn a_refused_time_set_names_the_protocol_reason() {
     }
     assert!(!refused(E_FORBIDDEN).contains("忙碌"), "E_FORBIDDEN is not busy");
 }
+
+// Found on 6c89 (wsl.10, no time/set) 2026-12-11 (T9 / T14 "time/set gone -> the App says unsupported"): the manual
+// 「校正時間」 is always on the page, and an older provd answers an unknown type with E_UNKNOWN_TYPE 2 (session.go:646);
+// a node that knows the type but not the op answers E_UNSUPPORTED 6. Both must read "not supported", not "refused".
+#[test]
+fn an_older_node_says_time_set_is_not_supported() {
+    use batman_proto::flow::{E_UNKNOWN_TYPE, E_UNSUPPORTED};
+    for code in [E_UNKNOWN_TYPE, E_UNSUPPORTED] {
+        let s = refused(code);
+        assert!(s.contains("不支援"), "code {code}: {s:?}");
+    }
+}
