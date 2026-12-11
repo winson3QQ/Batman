@@ -522,6 +522,7 @@ scripts/dv/addr-defer-reconcile-254.sh:reboot_guarded "${b0:0:8}" "$sl" 1 adr-25
 scripts/dv/ble-254.sh:reboot_guarded "${b0:0:8}" "$sl" 1 ble-254
 scripts/dv/brewrite-254.sh:rb_guarded "${b0:0:8}" B any e3-254
 scripts/dv/bt-uart-305.sh:reboot_guarded "${b0:0:8}" "$sl" 1 "$2"
+scripts/dv/timeset-kill-174.sh:reboot_guarded "${b0:0:8}" "$sl" 1 dv-174-t7
 scripts/dv/chain1-254.sh:rb_guarded "$BA" A 0 ch1-b
 scripts/dv/chain1-254.sh:rb_guarded "$BA" A 0 ch1-b
 scripts/dv/chain1-254.sh:release_guarded "$BT" B
