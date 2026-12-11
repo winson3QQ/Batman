@@ -560,3 +560,9 @@ T1 有效 RTC 開機（負對照：今天映像）；T2 OSF=1（負對照：無 
 
 4. **#255 套用設定期間的 E_BUSY（待做，跟 #255 的 App 改動一起）。** #255 的 runtime-apply 設計 v3，套用期間（幾秒，最長約 2 分鐘）對改狀態的動詞回 E_BUSY 7；`time/set` 也在內。現在 App 顯示「節點忙碌中…」，這次登入不重試，下次登入才再送。
    - 擁有者決定：改成「下一次讀狀態時靜默重送，不顯示錯誤」，在 #255 的 App 改動時一起做（#174 先合併，#255 疊在上面）。
+
+5. **新 overlay 第一次開機時，開機紀錄比 RTC 早（實作細節，已修）。** §8 依賴表那列（batdata-mount 開機紀錄「S11 後用 RTC」）在第一次開機不成立：OpenWrt `/etc/init.d/boot` 先跑 kmodloader、再跑 uci-defaults，`95-batman-storage` 第 5 步在 S10 就執行 `batdata-mount boot`，比 S11 batclock 早，boot-reasons／ota-trace／autocommit 的 FW-OVERRIDE 行／crash 檔名拿到的是 build 時間。觸發：OTA 後每個新槽的第一次開機、新卡（恢復原廠待真機確認）。
+   - 影響：只有紀錄的時間值。autocommit、joinwatch 依 boot_id 與行序，不看時間；halow-status 顯示錯的時間；診斷包用 `ls -t crash/*` 取最新 5 個，第一次開機搬進來的 crash 檔可能被擠掉。RTC 沒被寫（SYSTOHC 關）。
+   - 真機：47ee build 13，boot 5a3f5f53 → `20261211-000010`，RTC 到 21.65 s 才設時鐘（#174 留言）。
+   - 修正：第 5 步先跑 `batclock boot`（這時 rtc-ds1307 已載入）；`batclock boot` 每次開機只做一次（`RUNDIR/rtc` 已有結果就不再量測），否則 S11 第二次會看到自己的 `rtc0` 而寫成 `other-rtc`。介面、擁有權不變。
+   - 測試：`batclock-174` B12、B13；真機 T34（追溯表 L12）。

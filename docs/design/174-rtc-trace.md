@@ -103,6 +103,7 @@
 | L9 | I2C-1 被 DS3231 拉住時 608B | T24（bench） | 未寫 |
 | L10 | RTC 無效＋NTP 關（O5） | T31 | 未寫 |
 | L11 | OTS 在跑時 ±1 年校正 | T17 | 未寫 |
+| L12 | 新 overlay 的第一次開機（OTA 後新槽、新卡）：batdata-mount 在 S10 的 uci-defaults 裡就跑（`95-batman-storage` 第 5 步），開機紀錄要在 RTC 設好時鐘之後才寫（§22-5） | `batclock-174` B12、B13（離線）；T34（真機） | 離線 ✅；真機未跑 |
 
 ## 8. 不在本次範圍（理由）
 
@@ -122,7 +123,7 @@
 | `tests/rtc174/harness-174.sh`（harness 自我測試：節點沒有的 applet、busybox flock 只有 `-sxnu`、fake 優先） | 測試環境本身 | — | 8／8 |
 | `tests/rtc174/faketime-174.sh` | I1、I2、I8（T20）、C7、S1–S3 離線部分、O1／O6 | 17 FAIL／4 ok（ok＝既有行為；E1 證實環境變數能讓下限往回） | 21／21 |
 | `tests/rtc174/timesrc-174.sh` | F2（T19）、I5（T25）、I9、I10、S10（T27 離線、T32）、O2、O3 | 沒有腳本 → FAIL | 41／41 |
-| `tests/rtc174/batclock-174.sh` | F1、S3（T33 離線）、I1 寫入端 | 沒有腳本 → FAIL | 12／12 |
+| `tests/rtc174/batclock-174.sh` | F1、S3（T33 離線）、I1 寫入端、L12（B12、B13） | 沒有腳本 → FAIL；B12／B13 在修正前 5 FAIL（同一次開機跑兩次 → `other-rtc`／`other-stale` 並再設一次時鐘；第 5 步沒有 batclock） | 17／17 |
 | `node/timeset_test.go`（13） | S5–S7、F3–F6、X2、X8、I3、I4、F4 閘門表 | 編不過（`TimeOps` 不存在） | 13／13 |
 | `provd/timeset_test.go` | F4（provd 表）、X2、I7 | unknown type | 1／1 |
 | `cmd/batman-provhelper/timeops_test.go`（6；含真 busybox 跑 timesrc 經 fd 3 的整合 T25） | I5、I10、X5、C12、O3 | 編不過 | 6／6 |
@@ -168,6 +169,7 @@
 | T30 kernel 不寫 RTC | ✅ | SYSTOHC=y 的 wbox kernel 約 2 s 內把 RTC 拉回 | …7820 | — |
 | T31 RTC 無效＋NTP 關 | ✅ 節點＋App 半 | 只拿掉標記 → NTP 修正時鐘 | …5294、…7310 | — |
 | T33 RTC 早於 BUILD | ✅ 主情境＋變體（`other-rtc`／`other-stale`） | — | …3472、…7310 | — |
+| T34 新映像第一次開機的紀錄時間 | 發現（修正前，build 13）：boot 5a3f5f53 的 boot-reasons／ota-trace 是 `20261211-000010`（build 日期＋10 s），batdata-mount 20.66 s、RTC 21.65 s 才設時鐘；下一次開機正常 | 修正前再 sysupgrade 一次重現（負對照）；修正映像：時間戳＝RTC 時間、`RUNDIR/rtc=present`（不是 `other-rtc`）、batclock 只量測一次 | — | 修正版真機未跑 |
 | T6 拒絕 | ✅ 未認領（22）、別的金鑰（3）、沒有 owner-op（20）、早於 BUILD（20，時鐘不變）（`timeset-owner-174`）；試用槽 → helper EBusy 7／協定 E_BUSY（`t22-ota-174`） | 正向對照：擁有者送 → applied；commit 後同一節點 → 接受 | …6957、…6593 | F5／恢復中的拒絕沒跑 |
 | T10 nonce 與時鐘 | ✅ nonce 後、送出前把時鐘撥快 1 h：`delta_ms=-3599048`，節點對 PC 的偏移前後都是 14 s（單調時鐘） | 判斷本身有區辨力：牆上時鐘的實作會得 delta≈0、節點留在 +1 h | …6957 | — |
 | T16 重放 | ✅ 同一份 envelope 第二次被拒（3） | 第一次被接受 | …6957 | — |

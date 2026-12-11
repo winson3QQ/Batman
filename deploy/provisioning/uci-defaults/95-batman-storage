@@ -747,7 +747,10 @@ INITBODY
 } > "$INIT"
 chmod +x "$INIT"; "$INIT" enable 2>/dev/null
 
-# 5. bring it up now for this first boot (the S11 link was created after rcS enumerated it)
+# 5. bring it up now for this first boot (the S11 link was created after rcS enumerated it). The RTC first (#174): this
+#    runs inside S10 boot, before S11 batclock, and batdata-mount stamps boot-reasons / ota-trace / crash names with
+#    the clock — without it they get the build time. batclock is once per boot, so S11 keeps this result.
+[ -x /usr/sbin/batclock ] && /usr/sbin/batclock boot
 "$INIT" boot
 # SL-4 rule R-b: nothing leaves this script with "/opt/batdata not mounted" and no verdict, or without the init
 if mount | grep -q " $MOUNT "; then

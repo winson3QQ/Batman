@@ -2,6 +2,9 @@
 # batclock — instantiate the DS3231 RTC on I2C-1 at boot (#174 design v5 D1, O6; docs/design/174-rtc-boot-design-v5.md).
 #
 #   boot     S11 (init batclock), after S10 kmodloader (rtc-ds1307) and before S11 batdata-mount / S12 faketime.
+#            Once per boot: on a first boot 95-batman-storage runs it inside S10 (before its own batdata-mount boot) and
+#            S11 then finds RUNDIR/rtc already written and keeps that result (a second probe would see its own rtc0
+#            and call it other-rtc).
 #   rebind   provhelper time.set only (holding RUNDIR/time.lock), when RUNDIR/rtc is probe-failed or absent.
 # Result in RUNDIR/rtc: present | present-stale | probe-failed | absent | other-rtc | other-stale.
 #
@@ -93,6 +96,10 @@ probe(){   # identify + bind -> prints the result word
 }
 
 cmd_boot(){
+	if batman_rundir 2>/dev/null && [ -s "$RUNDIR/rtc" ]; then
+		log "boot: already ran this boot (rtc: $(cat "$RUNDIR/rtc" 2>/dev/null)), not again"
+		return 0
+	fi
 	if [ -e "$RTCSYS/rtc0" ]; then
 		if stale; then result other-stale; else result other-rtc; fi
 		return 0
