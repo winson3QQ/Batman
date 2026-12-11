@@ -538,3 +538,25 @@ T1 有效 RTC 開機（負對照：今天映像）；T2 OSF=1（負對照：無 
 - [ ] HAT v2 規格（PR #303）§8 的時間來源順序「GNSS ＞ ntpd ＞ RTC ＞ faketime」與 O3 衝突 → #174 凍結後照本設計改
 - [x] owner-reset 留下限與 RTC、清 log 與 `time-phone-set`
 - [x] faketime tmp 名稱不固定 → 開頭清
+
+## 22. 實作後附註（2026-12-11，真機測試後，擁有者決定）
+
+本設計已凍結。下面幾條不改結構，只把真機上看到、擁有者決定「照現在的行為、寫進文件」的事寫清楚。證據在 #174 的留言與追溯表 §10。
+
+1. **假 NTP 推高的下限（O5 的補充）。** 手機第一次校正之前，NTP 開著（O3）。如果這時連到一個時間錯、偏向未來的 NTP，`batman-faketime` 會把那個未來的時間存成下限（只往前）。之後若 RTC 也失效（電池沒電、OSF=1），開機時鐘會停在那個未來時間，直到 App 登入自動修正（O2）。
+   - 範圍：只限「手機從沒校正過」的節點。手機一校正，`time.set` 會執行 `batman-faketime save --force`，用手機時間重設下限。
+   - 真機：T29＋T31。T31 App 半的 `time.log` 是 `floor=true`。
+   - 決定：不改程式，接受；這比 O5 原本寫的「停在過去」多一種「停在未來」的情況。
+
+2. **`RUNDIR/rtc=present` 不代表 RTC 有效（§6 格式表的補充）。** `present` 的意思是 DS3231 有回應、`rtc0` 已註冊。OSF=1（停過振）時仍是 `present`，但 kernel 拒讀（`hctosys=0`）。
+   - 判斷 RTC 能不能用，一律看 `hctosys` 與 V8 `RUNDIR/time` 的 `rtc=`（`ok`／`invalid`），這兩個讀者本來就這樣做（timesrc `decide`、faketime `rtc_valid`）。
+   - 真機：T2、T18。
+   - 決定：不新增 `present-invalid`，只寫進文件。
+
+3. **手改 `system.ntp.enabled` 後，`RUNDIR/ntp` 到下次開機前可能不對（O2／D7 的補充）。** 擁有者 ssh 手動改 `enabled=1` 並 reload 後，ntpd 會起來；但 `RUNDIR/ntp` 只在開機與 `ntp-off` 時由 timesrc 寫，仍是 `off`，status 鍵 14 欄位 5 與 App 顯示也跟著錯。下次開機 timesrc 會把設定蓋回去，兩者又一致。
+   - 範圍：只有手動 ssh 改設定才會碰到。
+   - 真機：T27 正向對照。
+   - 決定：不改程式，寫進文件。
+
+4. **#255 套用設定期間的 E_BUSY（待做，跟 #255 的 App 改動一起）。** #255 的 runtime-apply 設計 v3，套用期間（幾秒，最長約 2 分鐘）對改狀態的動詞回 E_BUSY 7；`time/set` 也在內。現在 App 顯示「節點忙碌中…」，這次登入不重試，下次登入才再送。
+   - 擁有者決定：改成「下一次讀狀態時靜默重送，不顯示錯誤」，在 #255 的 App 改動時一起做（#174 先合併，#255 疊在上面）。
