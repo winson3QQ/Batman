@@ -110,10 +110,13 @@ pub fn reply_text(o: &batman_proto::envelope::Outcome) -> String {
     let b = match o {
         Outcome::Ok(b) => b,
         Outcome::Err { code, .. } => {
+            // the protocol table (219 §5.2), never literals: 47ee T6 found 3 / 12 crossed and 7 unnamed
+            use batman_proto::flow::{E_BUSY, E_FORBIDDEN, E_RATE, E_REJECTED};
             let why = match *code {
-                3 => "節點忙碌中，請稍後再試",
-                11 => "節點現在不接受變更（更新試用中或狀態不明）",
-                12 => "沒有權限：只有擁有者可以校正時間",
+                E_FORBIDDEN => "沒有權限：只有擁有者可以校正時間",
+                E_BUSY => "節點忙碌中（正在更新或處理別的變更），請稍後再試",
+                E_REJECTED => "節點現在不接受變更（狀態不明）",
+                E_RATE => "太頻繁了，請稍等再試",
                 _ => "節點拒絕了",
             };
             return format!("[REQ_FAIL] 校正時間沒有成功：{why}\u{1E}code {code}\u{1F}");

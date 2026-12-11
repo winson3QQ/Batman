@@ -108,3 +108,21 @@ fn the_applied_line_shows_its_seconds_outside_the_technical_detail() {
         assert!(!s.contains('\u{1E}') && !s.contains('\u{1F}'), "{s:?}: the seconds are for the user, not technical detail");
     }
 }
+
+// Found on 47ee 2026-12-11 (T6, trial slot): reply_text read the codes by hand and had them crossed — 3 (E_FORBIDDEN)
+// said "busy", 12 (E_RATE) said "no permission", and 7 (E_BUSY, what the helper answers in a trial slot and what
+// #255's apply window answers) fell to the generic line. The protocol table is batman_proto::flow (219 §5.2).
+fn refused(code: u64) -> String {
+    use batman_proto::envelope::Outcome;
+    super::clock::reply_text(&Outcome::Err { code, detail: Value::Null })
+}
+
+#[test]
+fn a_refused_time_set_names_the_protocol_reason() {
+    use batman_proto::flow::{E_BUSY, E_FORBIDDEN, E_RATE, E_REJECTED};
+    for (code, want) in [(E_FORBIDDEN, "沒有權限"), (E_BUSY, "忙碌"), (E_REJECTED, "不接受變更"), (E_RATE, "太頻繁")] {
+        let s = refused(code);
+        assert!(s.contains(want), "code {code}: {s:?} should say {want:?}");
+    }
+    assert!(!refused(E_FORBIDDEN).contains("忙碌"), "E_FORBIDDEN is not busy");
+}
