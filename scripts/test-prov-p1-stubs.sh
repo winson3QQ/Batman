@@ -19,14 +19,16 @@ stub(){ local want=$1 t=$2 o; shift 2; n=$((n + 1))
 [ -f "$F/usr/libexec/batman-addr-defer" ] || { echo "FAIL prov-p1-stubs: product in this checkout is pre-P1 (no usr/libexec/batman-addr-defer) — KNOWN until feat/254-p1 lands (#254)"; exit 1; }
 stub 'fails=0$' addr-defer "$F/usr/libexec/batman-addr-defer"
 stub 'fails=0$' autocommit-prov-case "$F/usr/bin/batman-autocommit"
-stub 'fails=0$' 99zz-mesh-expect "$F/etc/uci-defaults/99zz-batman-prov-state"
+# (99zz-mesh-expect: the product file and its test were removed by #255 SL-3, 17bf5389)
 stub 'fails=0$' batman-slot-addr-defer "$F/usr/sbin/batman-slot"
-# #254 claim-lock fix (docs/design/254-claim-lock-fix.md §11.2)
-if [ -f "$F/etc/init.d/batman-prov-lock" ]; then
+# #254 claim-lock fix (docs/design/254-claim-lock-fix.md §11.2). #255 (07d0551f) replaced the S13 batman-prov-lock init
+# with batconverge (S11); prov-lock.sh stays (the helper's ApplyLock). Same rule as CI's claim-lock step: either init
+# present = the fix is in; the init's own test runs only while that init exists.
+if [ -f "$F/etc/init.d/batman-prov-lock" ] || [ -f "$F/etc/init.d/batconverge" ]; then
 	command -v busybox >/dev/null || { echo "FAIL prov-p1-stubs: no busybox on this host — the claim-lock stubs run the product under busybox ash"; r=1; }
 	stub ' 0 failed$' prov-apply-lock "$F/usr/lib/batman/prov-lock.sh"
 	stub 'fails=0$' prov-root-hash "$F/usr/lib/batman/prov-lock.sh"
-	stub ' 0 failed$' prov-lock-init "$F/etc/init.d/batman-prov-lock" "$F/usr/lib/batman/prov-lock.sh"
+	[ -f "$F/etc/init.d/batman-prov-lock" ] && stub ' 0 failed$' prov-lock-init "$F/etc/init.d/batman-prov-lock" "$F/usr/lib/batman/prov-lock.sh"
 	stub 'fails=0$' claim-lock-lints .
 else echo "FAIL prov-p1-stubs: product in this checkout predates the claim-lock fix (no etc/init.d/batman-prov-lock) — KNOWN until fix/254-claim-lock lands (#254)"; r=1; fi
 stub 'fails=0$' prov-base-names scripts/node/prov-base-254.sh   # no root needed (review A-m10)
@@ -40,7 +42,7 @@ if grep -q -- '--forget-mesh' "$F/usr/bin/halow-setkey"; then
 	stub 'fails=0$' setkey-forget-lock "$F/usr/bin/halow-setkey" "$F/usr/lib/batman/rundir.sh"
 	stub 'fails=0$' chanfix-lock "$F/etc/uci-defaults/99-batman-chanfix" "$F/usr/lib/batman/rundir.sh"
 	stub 'fails=0$' halow-status-txn "$F/usr/bin/halow-status"
-	stub 'fails=0' slot-p5gate-txn "$F/usr/sbin/batman-slot"
+	# (slot-p5gate-txn: removed by #255 SL-3, 17bf5389 — batman-slot no longer writes p5)
 	# v8 (§15.1 / §15.6): --check-only, the operator refusal while .txn exists, the hand-disabled forget
 	if grep -q -- '--check-only' "$F/usr/bin/halow-setkey"; then stub 'fails=0$' setkey-checkonly-txn "$F/usr/bin/halow-setkey" "$F/usr/lib/batman/rundir.sh"
 	else echo "FAIL prov-p1-stubs: halow-setkey in this checkout predates wireless-txn v8 (no --check-only) — KNOWN until feat/254-p1b-seams lands (#254)"; r=1; fi
@@ -52,21 +54,14 @@ if [ ! -d "$P3T" ]; then echo "FAIL prov-p1-stubs: no $P3T in this checkout — 
 else
 	if grep -q '^verdict_code()' "$F/usr/bin/joinwatch"; then T=$P3T stub ' 0 failed \(' joinwatch-code "$F/usr/bin/joinwatch"
 	else echo "FAIL prov-p1-stubs: joinwatch in this checkout predates P3 status (no verdict_code) — KNOWN until feat/254-p3 lands (#254)"; r=1; fi
-	if grep -q -- '--ap-ssid' "$F/usr/bin/halow-setkey"; then T=$P3T stub 'fails=0$' setkey-settings "$F/usr/bin/halow-setkey" "$F/usr/lib/batman/rundir.sh"
-	else echo "FAIL prov-p1-stubs: halow-setkey in this checkout predates P3 settings (no --ap-ssid) — KNOWN until feat/254-p3 lands (#254)"; r=1; fi
+	# (setkey-settings: the test was removed by #255 SL-3, 17bf5389 — settings are written to R, not by halow-setkey)
 fi
 if [ "$(id -u)" = 0 ] && command -v losetup >/dev/null 2>&1; then
-	if [ -d "$P3T" ] && grep -q '^wireless\.default_radio0\.ssid$' "$F/usr/bin/batman-config-save"; then PROV_SRC=$REPO/$F T=$P3T stub 'FAIL=0$' cfgsave-ssid "$F/usr/bin/batman-config-save"
-	else echo "FAIL prov-p1-stubs: batman-config-save in this checkout does not persist the AP ssid (P3 §3.3) or $P3T is missing — KNOWN until feat/254-p3 lands (#254)"; r=1; fi
-	if grep -q -- '--save \[--promote-lkg\] \[--txn' "$F/usr/bin/batman-config-save"; then PROV_SRC=$REPO/$F stub 'FAIL=0$' cfgsave-txn-save "$F/usr/bin/batman-config-save"
-	else echo "FAIL prov-p1-stubs: batman-config-save in this checkout has no --save --txn — KNOWN until feat/254-p1b-seams lands (#254)"; r=1; fi
-	for t in cfgsave-identity-freeze cfgsave-frozen-nomount cfgsave-provget-rc10; do PROV_SRC=$REPO/$F stub 'FAIL=0|PASS$' $t "$F/usr/bin/batman-config-save"; done
-	# docs/design/cfgsave-stage-enospc.md: a full / read-only / failing p5 is never reported "saved" (loop + device-mapper;
-	# CFGSAVE_REQUIRE_DM=1: a host without dm / dm-flakey FAILs instead of skipping the I/O-error cases)
-	CFGSAVE_REQUIRE_DM=1 PROV_SRC=$REPO/$F stub 'PASS=[1-9][0-9]* FAIL=0$' cfgsave-stage-enospc "$F/usr/bin/batman-config-save"
+	# (cfgsave-ssid / -txn-save / -identity-freeze / -frozen-nomount / -provget-rc10 / -stage-enospc: batman-config-save and
+	# these tests were removed by #255 SL-3, 17bf5389 — p5 is written through R)
 	stub 'fails=0$' prov-base-statecmp scripts/node/prov-base-254.sh
 	stub 'fails=0$' prov-base-mask scripts/node/prov-base-254.sh
 	stub 'fails=0$' prov-base-stateset scripts/node/prov-base-254.sh
 	stub 'fails=0$' batman-slot-stage-root "$F/usr/sbin/batman-slot" "$F/usr/lib/batman/prov-lock.sh"
-else echo "note: loop-device tests (config-save incl. stage-enospc, prov-base compare, stage-root, P3 cfgsave-ssid) skipped here — need root + losetup (CI prov-p1 / ab-card run them)"; fi
+else echo "note: loop-device tests (prov-base compare, stage-root) skipped here — need root + losetup (CI prov-p1 / ab-card run them)"; fi
 echo "PROV-P1-STUBS stubs=$n fails=$([ $r = 0 ] && echo 0 || echo some)"; [ "$n" -gt 0 ] && [ $r = 0 ]
