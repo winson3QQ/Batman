@@ -171,7 +171,7 @@ func TestTimeOpsTimesrcLockedFd3(t *testing.T) {
 	os.Chmod(rd, 0o700)
 	rundirSh, _ := os.ReadFile(filepath.Join(files, "usr/lib/batman/rundir.sh"))
 	rs := filepath.Join(t.TempDir(), "rundir.sh")
-	os.WriteFile(rs, []byte(strings.Replace(string(rundirSh), "RUNDIR=/tmp/run/batman", "RUNDIR="+rd, 1)), 0o644)
+	os.WriteFile(rs, []byte(strings.Replace(string(rundirSh), "RUNDIR=/tmp/run/batman", "RUNDIR="+rd, 1)), 0o644) // tmp-trust: ok — a host test: rundir.sh's one definition is pointed at this test's t.TempDir(); nothing runs on a node
 	src, err := os.ReadFile(filepath.Join(files, "usr/sbin/batman-timesrc"))
 	if err != nil {
 		t.Fatal(err)
