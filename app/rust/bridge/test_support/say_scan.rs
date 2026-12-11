@@ -22,6 +22,8 @@ const ALLOW: &[Allow] = &[
     Allow { file: "api/rekey.rs", has: "你這台節點（…{l}）", why: "last four" },
     Allow { file: "api/rekey.rs", has: "這台（…{last4}）", why: "last four" },
     Allow { file: "api/replay.rs", has: "（節點 …{}）", why: "last four" },
+    // #174: the seconds the clock moved — wrapped, the main line read 「調整  秒」 on 47ee (clock_tests)
+    Allow { file: "api/clock.rs", has: "（調整 {delta_s} 秒）", why: "user value (seconds adjusted)" },
     // a fragment only ever inserted into a technical part (I MINOR-2 (c)): owner.rs join2_text SettingsError, error_text
     Allow { file: "api/owner.rs", has: "，原因 {r}", why: "fragment of a technical part" },
 ];
