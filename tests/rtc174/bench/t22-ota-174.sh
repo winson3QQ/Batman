@@ -41,7 +41,8 @@ case "$f1" in *"restore=[unchanged]"*) pass "the old image's floor file is read,
 case "$f1" in *"ntp=1/on ntpd=run marker=no"*) pass "NTP on, no marker (never set by a phone)" ;; *) fail "NTP / marker on the first boot: $f1" ;; esac
 OR_PCD=$(or_node_tool "$n" "$s") || { echo "FAIL the tool could not be put back"; echo "OR-STILL-CLAIMED keys in $kd"; exit 1; }
 o=$(or_pc "$n" "$OR_PCD" "$kd/owner.pem" time-set "$ow" 5); c=$(sed -n 's/^RESULT time.set code=\([0-9]*\).*/\1/p' <<< "$o" | head -1)
-[ "$c" = 11 ] && pass "T6 time.set in the uncommitted trial is refused (code 11)" || fail "T6 trial: code [$c] [$(tr '\n' '|' <<< "$o")]"
+# the helper answers EBusy (7, node.go dispatch "trial slot (updating)"); provd passes 7 on as protocol E_BUSY (mapHelper)
+[ "$c" = 7 ] && pass "T6 time.set in the uncommitted trial is refused (helper EBusy 7 -> protocol E_BUSY)" || fail "T6 trial: code [$c] [$(tr '\n' '|' <<< "$o")]"
 # commit, then the same facts on the committed new image
 r=$(or_ssh "$n" 200 'batman-autocommit release --wait 2>&1 | tail -2')
 echo "release: $(tr '\n' '|' <<< "$r")"
