@@ -11,24 +11,27 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
 type fakeRadio struct {
-	t      *testing.T
-	st     map[string]*radioStatus
-	calls  []string
-	now    time.Time
-	ssid   map[string]string
-	meshOK bool
-	hardif map[string]bool
-	conf   map[string]string   // radio -> hash of its generated config
-	upDevs map[string][]string // radio -> netdevs UP in the kernel
-	onUp   func(radio string)
-	onLoad func()
-	onDown func(radio, dev string)
+	t       *testing.T
+	st      map[string]*radioStatus
+	calls   []string
+	now     time.Time
+	ssid    map[string]string
+	meshOK  bool
+	hardif  map[string]bool
+	conf    map[string]string   // radio -> hash of its generated config
+	upDevs  map[string][]string // radio -> netdevs UP in the kernel ("" = a phy no radio owns)
+	confErr error
+	kernErr error
+	onUp    func(radio string)
+	onLoad  func()
+	onDown  func(radio, dev string)
 }
 
 func newFakeRadio(t *testing.T) *fakeRadio {
@@ -69,11 +72,20 @@ func (f *fakeRadio) sys() radioSys {
 			}
 			return nil
 		},
-		ifSSID:    func(dev string) (string, error) { return f.ssid[dev], nil },
-		meshUp:    func() bool { return f.meshOK },
-		hardif:    func(dev string) bool { return f.hardif[dev] },
-		confHash:  func(r string) string { return f.conf[r] },
-		upDevs:    func(r string) ([]string, error) { return f.upDevs[r], nil },
+		ifSSID:   func(dev string) (string, error) { return f.ssid[dev], nil },
+		meshUp:   func() bool { return f.meshOK },
+		hardif:   func(dev string) bool { return f.hardif[dev] },
+		confHash: func(r string) (string, error) { return f.conf[r], f.confErr },
+		kernPhys: func() ([]kernPhy, error) {
+			if f.kernErr != nil {
+				return nil, f.kernErr
+			}
+			var out []kernPhy
+			for r, devs := range f.upDevs {
+				out = append(out, kernPhy{Name: "phy-of-" + r, Radio: r, UpDevs: devs})
+			}
+			return out, nil
+		},
 		radioDown: func(r string) error { f.calls = append(f.calls, "netifd-down:"+r); return nil },
 		linkDown: func(r, dev string) error {
 			f.calls = append(f.calls, "link-down:"+dev)
@@ -221,6 +233,18 @@ func TestRadioStepAP(t *testing.T) {
 	if err := radioStep(f.sys(), p, 30*time.Second); err == nil {
 		t.Fatal("passed with the old SSID on the air")
 	}
+	// an AP that is not beaconing has no ssid line, and a plan without an SSID is no plan: "" never equals ""
+	f, p = mk()
+	p.APSSID = ""
+	if err := radioStep(f.sys(), p, 30*time.Second); err == nil {
+		t.Fatal("passed with an empty SSID on both sides")
+	}
+	f, p = mk()
+	f.st["radio0"].Interfaces[0].Ifname = "phy1-ap0; reboot"
+	f.ssid["phy1-ap0; reboot"] = "want-ssid"
+	if err := radioStep(f.sys(), p, 30*time.Second); err == nil {
+		t.Fatal("an interface name with shell characters reached a command")
+	}
 	f, p = mk()
 	f.st["radio0"].Interfaces = nil
 	f.ssid[""] = "want-ssid" // whatever a lookup without a device answers
@@ -280,6 +304,12 @@ func TestRadioStepKeyChangeNeedsANewSetup(t *testing.T) {
 	if err := radioStep(f.sys(), p, 30*time.Second); err == nil || f.n("up:radio0") != 1 {
 		t.Fatalf("passed with the old generated config: %v %v", err, f.calls)
 	}
+	// a hash that could not be taken proves nothing (security review: "unreadable" read as "changed")
+	f, p = mk()
+	f.conf["radio0"], f.confErr = "", errors.New("ubus timed out")
+	if err := radioStep(f.sys(), p, 30*time.Second); err == nil {
+		t.Fatal("an unreadable generated config counted as a new setup")
+	}
 }
 
 // §5.4 points 5 and 6: a radio the plan disables must have no interface UP in the kernel, whatever netifd says; the
@@ -312,6 +342,20 @@ func TestRadioStepDisabledRadioMustBeDownInTheKernel(t *testing.T) {
 	if !errors.As(radioStep(f.sys(), p, 30*time.Second), &e) {
 		t.Fatal("not a radioErr")
 	}
+	// security review (MAJOR): a phy that is no radio of netifd — a radio whose path does not match, or one netifd
+	// never listed — with an interface up is a failure: there is nothing to ask netifd to take down
+	f = newFakeRadio(t)
+	f.upDevs[""] = []string{"wlan7"}
+	p = radioPlan{Enabled: []string{"radio0"}, All: []string{"radio0", "radio1"}}
+	if err := radioStep(f.sys(), p, 30*time.Second); err == nil || f.n("link-down") != 0 {
+		t.Fatalf("passed with an unowned phy up: %v %v", err, f.calls)
+	}
+	// the kernel could not be read: never "nothing is up"
+	f = newFakeRadio(t)
+	f.kernErr = errors.New("sysfs")
+	if err := radioStep(f.sys(), p, 30*time.Second); err == nil {
+		t.Fatal("passed without reading the kernel")
+	}
 }
 
 // The plan of the radio step is read from the wireless file as the keys step left it (named uci gets) and from
@@ -319,20 +363,22 @@ func TestRadioStepDisabledRadioMustBeDownInTheKernel(t *testing.T) {
 func TestBuildRadioPlan(t *testing.T) {
 	f := newFakeRadio(t)
 	uci := map[string]string{
+		"wireless.@wifi-device[0]":         "wifi-device",
+		"wireless.@wifi-device[1]":         "wifi-device",
 		"wireless.radio0.type":             "mac80211",
 		"wireless.radio1.type":             "morse",
 		"wireless.radio1.disabled":         "1",
 		"wireless.@wifi-iface[0]":          "wifi-iface",
 		"wireless.@wifi-iface[0].device":   "radio0",
 		"wireless.@wifi-iface[0].mode":     "ap",
-		"wireless.@wifi-iface[0].ssid":     "want-ssid",
+		"wireless.@wifi-iface[0].ssid":     "whatever-the-file-says", // the plan's SSID is the plan's, not this
 		"wireless.@wifi-iface[1]":          "wifi-iface",
 		"wireless.@wifi-iface[1].device":   "radio1",
 		"wireless.@wifi-iface[1].mode":     "mesh",
 		"wireless.@wifi-iface[1].disabled": "1",
 	}
 	get := func(k string) (string, bool) { v, ok := uci[k]; return v, ok }
-	in := radioPlanIn{Status: f.st, Get: get, WantAP: true, WantMesh: false, ShaBefore: "a", ShaNow: "b",
+	in := radioPlanIn{Status: f.st, Get: get, WantAP: true, APSSID: "want-ssid", WantMesh: false, ShaBefore: "a", ShaNow: "b",
 		Changed:    []string{"wireless.@wifi-iface[0].key", "wireless.@wifi-iface[0].ssid", "dropbear.@dropbear[0].PasswordAuth"},
 		ConfBefore: map[string]string{"radio0": "h1"}}
 	p, err := buildRadioPlan(in)
@@ -372,6 +418,22 @@ func TestBuildRadioPlan(t *testing.T) {
 	if _, err := buildRadioPlan(in); err == nil {
 		t.Fatal("a plan with a mesh and no mesh interface in the file")
 	}
+	// the file has a radio netifd has not loaded (or the other way round): no plan
+	uci["wireless.@wifi-iface[1].mode"] = "mesh"
+	uci["wireless.@wifi-device[2]"] = "wifi-device"
+	if _, err := buildRadioPlan(in); err == nil {
+		t.Fatal("a plan although the file and netifd disagree about the radios")
+	}
+	delete(uci, "wireless.@wifi-device[2]")
+	if _, err := buildRadioPlan(in); err != nil {
+		t.Fatal(err)
+	}
+	// an AP without an SSID in the plan
+	in.APSSID = ""
+	if _, err := buildRadioPlan(in); err == nil {
+		t.Fatal("a plan with an AP and no SSID")
+	}
+	in.APSSID = "want-ssid"
 	// a radio name that is not a plain name never reaches a command line
 	in.Status = map[string]*radioStatus{"radio0; reboot": {}}
 	in.WantAP, in.WantMesh = false, false
@@ -396,5 +458,66 @@ func TestRadioParsers(t *testing.T) {
 	}
 	if !linkFlagsUp("0x1003\n") || linkFlagsUp("0x1002\n") || linkFlagsUp("") || linkFlagsUp("zz") {
 		t.Fatal("link flags")
+	}
+}
+
+// The kernel's side of "which radios are up", read from sysfs: every phy, the radio that owns it by netifd's path
+// rule, its devices that are UP. A phy nobody owns is listed as such; what cannot be read is an error.
+func TestNodeKernPhys(t *testing.T) {
+	root := t.TempDir()
+	mk := func(p string) string {
+		d := filepath.Join(root, p)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	link := func(target, name string) {
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spi := mk("sys/devices/platform/soc/fe204000.spi/spi_master/spi0/spi0.0")
+	mmc := mk("sys/devices/platform/soc/fe300000.mmcnr/mmc_host/mmc1/mmc1:0001/mmc1:0001:1")
+	usb := mk("sys/devices/platform/usb/1-1")
+	for phy, dev := range map[string]string{"phy0": spi, "phy1": mmc, "phy2": usb} {
+		mk("sys/class/ieee80211/" + phy)
+		link(dev, "sys/class/ieee80211/"+phy+"/device")
+	}
+	netdev := func(name, phy, flags string) {
+		mk("sys/class/net/" + name)
+		if phy != "" {
+			link(filepath.Join(root, "sys/class/ieee80211", phy), "sys/class/net/"+name+"/phy80211")
+		}
+		os.WriteFile(filepath.Join(root, "sys/class/net", name, "flags"), []byte(flags+"\n"), 0o644)
+	}
+	netdev("morse0", "phy0", "0x1003")
+	netdev("wlan0", "phy1", "0x1002")
+	netdev("wlan7", "phy2", "0x1003")
+	netdev("eth0", "", "0x1003")
+	f := newFakeRadio(t)
+	phys, err := nodeKernPhys(root, f.st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range phys {
+		got[p.Name] = p.Radio + ":" + strings.Join(p.UpDevs, ",")
+	}
+	if got["phy0"] != "radio1:morse0" || got["phy1"] != "radio0:" || got["phy2"] != ":wlan7" || len(got) != 3 {
+		t.Fatalf("phys %v", got)
+	}
+	// a radio without a path owns no phy: its phy shows as nobody's
+	f.st["radio1"].Config.Path = ""
+	phys, _ = nodeKernPhys(root, f.st)
+	for _, p := range phys {
+		if p.Name == "phy0" && (p.Radio != "" || len(p.UpDevs) != 1) {
+			t.Fatalf("phy0 %+v", p)
+		}
+	}
+	// a device whose flags cannot be read is an error, not "down"
+	os.Remove(filepath.Join(root, "sys/class/net/morse0/flags"))
+	if _, err := nodeKernPhys(root, f.st); err == nil {
+		t.Fatal("an unreadable device counted as down")
 	}
 }

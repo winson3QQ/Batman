@@ -394,8 +394,9 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 	n.SetRStore(st)
 	logf("sl3: R open (HEAD generation %d)", st.HeadGen())
 	// #255 runtime apply: an open is applied in this boot when the helper can (H2), by one applier at a time
-	ap := nodeApply(n, st, lk, rundir, rom, ks)
-	n.SetRApply(nodeRuntimeOK(st), func(kind string, op []byte, start time.Duration) { go runApplier(ap, kind, op, start) })
+	n.SetRApply(nodeRuntimeOK(st), func(kind string, op []byte, start time.Duration) {
+		go runApplier(nodeApply(n, st, lk, rundir, rom, ks), kind, op, start) // its own state per apply
+	})
 	go runCC(nodeCC(rundir, st, trial, n.InMaint)) // S8: the carried commit, once per boot
 	// S7 D3: p6 prov-state fields 4 / 6 from R (boot.Run and 99zz wrote them from the v1 record)
 	state := ""

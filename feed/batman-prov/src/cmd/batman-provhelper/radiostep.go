@@ -70,18 +70,29 @@ type radioPlan struct {
 // radioSys is the node (tests give fakes).
 type radioSys struct {
 	status    func() (map[string]*radioStatus, error)
-	reload    func() error                         // ubus call network reload
-	wifiUp    func(radio string) error             // /sbin/wifi up <radio>
-	ifSSID    func(dev string) (string, error)     // the SSID the kernel has on dev
-	meshUp    func() bool                          // meshjoin_radio_up
-	hardif    func(dev string) bool                // dev is a batman-adv hard interface
-	confHash  func(radio string) string            // hash of the radio's generated hostapd / supplicant config ("" none)
-	upDevs    func(radio string) ([]string, error) // the radio's network devices that are UP in the kernel
-	radioDown func(radio string) error             // ubus call network.wireless down
-	linkDown  func(radio, dev string) error        // ip link set down (and iw del on the HaLow radio)
+	reload    func() error                       // ubus call network reload
+	wifiUp    func(radio string) error           // /sbin/wifi up <radio>
+	ifSSID    func(dev string) (string, error)   // the SSID the kernel has on dev
+	meshUp    func() bool                        // meshjoin_radio_up
+	hardif    func(dev string) bool              // dev is a batman-adv hard interface
+	confHash  func(radio string) (string, error) // hash of the radio's generated hostapd / supplicant config ("" none)
+	kernPhys  func() ([]kernPhy, error)          // every wireless phy of the kernel, with its devices that are UP
+	radioDown func(radio string) error           // ubus call network.wireless down
+	linkDown  func(radio, dev string) error      // ip link set down (and iw del on the HaLow radio)
 	sleep     func(time.Duration)
 	now       func() time.Time
 }
+
+// kernPhy is one wireless phy as the kernel has it. Radio is the netifd radio whose path is this phy's device, ""
+// when no radio of the status owns it.
+type kernPhy struct {
+	Name   string
+	Radio  string
+	UpDevs []string
+}
+
+// reIfName: a network device name that may go on a command line.
+var reIfName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
 
 // radioErr: the radio step did not pass (F2).
 type radioErr struct{ why string }
@@ -164,7 +175,7 @@ func radioCheck(s radioSys, p radioPlan, kicked, rekicked map[string]bool) error
 			}
 			return fmt.Errorf("%s: not up", name)
 		}
-		if p.KeyChanged[name] && s.confHash(name) == p.ConfBefore[name] {
+		if p.KeyChanged[name] && !confChanged(s, p, name) {
 			if !rekicked[name] {
 				rekicked[name] = true
 				if err := s.wifiUp(name); err != nil {
@@ -179,13 +190,16 @@ func radioCheck(s radioSys, p radioPlan, kicked, rekicked map[string]bool) error
 		if dev == "" {
 			return errors.New("the AP has no interface")
 		}
-		if got, err := s.ifSSID(dev); err != nil || got != p.APSSID {
+		if !reIfName.MatchString(dev) || p.APSSID == "" {
+			return errors.New("the AP's interface name or the plan's SSID is not usable")
+		}
+		if got, err := s.ifSSID(dev); err != nil || got == "" || got != p.APSSID {
 			return errors.New("the AP is not on the SSID of the plan") // never the values
 		}
 	}
 	if p.MeshRadio != "" && contains(p.Enabled, p.MeshRadio) {
 		dev := ifaceOf(st[p.MeshRadio], "mesh")
-		if dev == "" {
+		if dev == "" || !reIfName.MatchString(dev) {
 			return errors.New("the mesh has no interface")
 		}
 		if !s.meshUp() {
@@ -198,30 +212,51 @@ func radioCheck(s radioSys, p radioPlan, kicked, rekicked map[string]bool) error
 	return nil
 }
 
-// radioOff is points 5 and 6: every radio the file disables has no interface UP in the kernel; the measured remedy
-// (netifd down, link down) is tried once.
+// confChanged: the radio's generated config is proven to differ from the one before the window. A hash that could
+// not be taken proves nothing.
+func confChanged(s radioSys, p radioPlan, name string) bool {
+	h, err := s.confHash(name)
+	return err == nil && h != p.ConfBefore[name]
+}
+
+// radioOff is points 5 and 6, from the kernel's side: every wireless phy that is not an enabled radio's has no
+// interface UP — a disabled radio's phy, and a phy no radio of netifd owns (then there is nothing to ask netifd to
+// take down: it is a failure). The measured remedy (netifd down, link down) is tried once per disabled radio.
 func radioOff(s radioSys, p radioPlan) error {
-	for _, name := range p.All {
-		if contains(p.Enabled, name) {
+	phys, err := s.kernPhys()
+	if err != nil {
+		return rfail("kernel state not read: %v", err)
+	}
+	tried := false
+	for _, ph := range phys {
+		if len(ph.UpDevs) == 0 || (ph.Radio != "" && contains(p.Enabled, ph.Radio)) {
 			continue
 		}
-		devs, err := s.upDevs(name)
-		if err != nil {
-			return rfail("%s: kernel state not read: %v", name, err)
+		if ph.Radio == "" {
+			return rfail("%s is no radio of the plan and has an interface up (%s)", ph.Name, strings.Join(ph.UpDevs, " "))
 		}
-		if len(devs) == 0 {
-			continue
+		tried = true
+		if err := s.radioDown(ph.Radio); err != nil {
+			return rfail("%s: disabled but up; netifd down: %v", ph.Radio, err)
 		}
-		if err := s.radioDown(name); err != nil {
-			return rfail("%s: disabled but up; netifd down: %v", name, err)
-		}
-		for _, d := range devs {
-			if err := s.linkDown(name, d); err != nil {
-				return rfail("%s: disabled but %s is up; link down: %v", name, d, err)
+		for _, d := range ph.UpDevs {
+			if !reIfName.MatchString(d) {
+				return rfail("%s: a device name that is not a plain name", ph.Radio)
+			}
+			if err := s.linkDown(ph.Radio, d); err != nil {
+				return rfail("%s: disabled but %s is up; link down: %v", ph.Radio, d, err)
 			}
 		}
-		if devs, err = s.upDevs(name); err != nil || len(devs) > 0 {
-			return rfail("%s: disabled but still up in the kernel (%s) %v", name, strings.Join(devs, " "), err)
+	}
+	if !tried {
+		return nil
+	}
+	if phys, err = s.kernPhys(); err != nil {
+		return rfail("kernel state not read: %v", err)
+	}
+	for _, ph := range phys {
+		if len(ph.UpDevs) > 0 && !(ph.Radio != "" && contains(p.Enabled, ph.Radio)) {
+			return rfail("%s (%s): disabled but still up in the kernel (%s)", ph.Name, ph.Radio, strings.Join(ph.UpDevs, " "))
 		}
 	}
 	return nil
@@ -254,6 +289,7 @@ type radioPlanIn struct {
 	Status     map[string]*radioStatus
 	Get        func(key string) (string, bool) // a named uci get
 	WantAP     bool                            // the keys step wrote an AP
+	APSSID     string                          // its SSID, from the plan (never read back from the file)
 	WantMesh   bool                            // the keys step wrote a mesh
 	ShaBefore  string                          // the wireless file before the window
 	ShaNow     string
@@ -280,6 +316,16 @@ func buildRadioPlan(in radioPlanIn) (radioPlan, error) {
 	}
 	sort.Strings(p.All)
 	sort.Strings(p.Enabled)
+	// netifd's radios are the file's wifi-devices: one the file has and netifd has not loaded would be in neither list
+	n := 0
+	for ; n <= maxIfaces; n++ {
+		if _, ok := in.Get(fmt.Sprintf("wireless.@wifi-device[%d]", n)); !ok {
+			break
+		}
+	}
+	if n != len(p.All) {
+		return radioPlan{}, fmt.Errorf("radio: the wireless file has %d radios, netifd lists %d", n, len(p.All))
+	}
 	for i := 0; i < maxIfaces; i++ {
 		s := fmt.Sprintf("wireless.@wifi-iface[%d]", i)
 		if _, ok := in.Get(s); !ok {
@@ -292,11 +338,13 @@ func buildRadioPlan(in radioPlanIn) (radioPlan, error) {
 		typ, _ := in.Get("wireless." + dev + ".type")
 		switch mode, _ := in.Get(s + ".mode"); {
 		case mode == "ap" && typ != "morse" && in.WantAP && p.APRadio == "":
-			p.APRadio = dev
-			p.APSSID, _ = in.Get(s + ".ssid")
+			p.APRadio, p.APSSID = dev, in.APSSID
 		case mode == "mesh" && typ == "morse" && in.WantMesh && p.MeshRadio == "":
 			p.MeshRadio = dev
 		}
+	}
+	if in.WantAP && in.APSSID == "" {
+		return radioPlan{}, errors.New("radio: the plan has an AP without an SSID")
 	}
 	if in.WantAP && p.APRadio == "" {
 		return radioPlan{}, errors.New("radio: the plan has an AP and the wireless file names none")

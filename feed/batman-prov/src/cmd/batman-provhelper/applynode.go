@@ -4,12 +4,10 @@ package main
 // converge.Runtime and applierDeps — every command with its own time limit — and their wiring into the node.
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -49,31 +47,86 @@ func runT(limit time.Duration, name string, args ...string) (string, error) {
 	return out, nil
 }
 
-// phyOfRadio: the kernel phy whose device is the radio's path (netifd's own rule).
-func phyOfRadio(path string) string {
-	if path == "" {
-		return ""
+// nodeKernPhys lists every wireless phy of the kernel (from sysRoot, / on the node): the netifd radio whose path is
+// the phy's device (netifd's own rule; "" = none) and the phy's network devices that are UP. Anything that cannot be
+// read is an error: this is what "the radio is off" is decided from.
+func nodeKernPhys(sysRoot string, st map[string]*radioStatus) ([]kernPhy, error) {
+	phys, err := filepath.Glob(filepath.Join(sysRoot, "sys/class/ieee80211/*"))
+	if err != nil {
+		return nil, err
 	}
-	phys, _ := filepath.Glob("/sys/class/ieee80211/*")
+	nets, err := filepath.Glob(filepath.Join(sysRoot, "sys/class/net/*"))
+	if err != nil {
+		return nil, err
+	}
+	var out []kernPhy
 	for _, p := range phys {
 		dev, err := filepath.EvalSymlinks(filepath.Join(p, "device"))
-		if err == nil && strings.HasSuffix(dev, "/"+path) {
-			return filepath.Base(p)
+		if err != nil {
+			return nil, err
 		}
+		k := kernPhy{Name: filepath.Base(p)}
+		for name, r := range st {
+			if r.Config.Path != "" && strings.HasSuffix(filepath.ToSlash(dev), "/"+r.Config.Path) {
+				if k.Radio != "" {
+					return nil, fmt.Errorf("%s is the device of two radios", k.Name)
+				}
+				k.Radio = name
+			}
+		}
+		for _, n := range nets {
+			l, err := filepath.EvalSymlinks(filepath.Join(n, "phy80211"))
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					continue // not a wireless device
+				}
+				return nil, err
+			}
+			if filepath.Base(l) != k.Name {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(n, "flags"))
+			if err != nil {
+				return nil, err
+			}
+			if linkFlagsUp(string(b)) {
+				k.UpDevs = append(k.UpDevs, filepath.Base(n))
+			}
+		}
+		out = append(out, k)
 	}
-	return ""
+	return out, nil
 }
 
-// devsOfPhy: the network devices of a phy.
-func devsOfPhy(phy string) []string {
-	var out []string
-	nets, _ := filepath.Glob("/sys/class/net/*")
-	for _, n := range nets {
-		if l, err := filepath.EvalSymlinks(filepath.Join(n, "phy80211")); err == nil && filepath.Base(l) == phy {
-			out = append(out, filepath.Base(n))
-		}
+// phyDevs: the phy of a radio and every network device of it (for the generated config names).
+func phyDevs(radio string) (phy string, devs []string, err error) {
+	st, err := nodeWirelessStatus()
+	if err != nil {
+		return "", nil, err
 	}
-	return out
+	if st[radio] == nil {
+		return "", nil, fmt.Errorf("%s: netifd does not list it", radio)
+	}
+	phys, err := nodeKernPhys("/", st)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, p := range phys {
+		if p.Radio != radio {
+			continue
+		}
+		nets, err := filepath.Glob("/sys/class/net/*")
+		if err != nil {
+			return "", nil, err
+		}
+		for _, n := range nets {
+			if l, err := filepath.EvalSymlinks(filepath.Join(n, "phy80211")); err == nil && filepath.Base(l) == p.Name {
+				devs = append(devs, filepath.Base(n))
+			}
+		}
+		return p.Name, devs, nil
+	}
+	return "", nil, fmt.Errorf("%s: no phy in the kernel", radio)
 }
 
 func nodeWirelessStatus() (map[string]*radioStatus, error) {
@@ -86,16 +139,6 @@ func nodeWirelessStatus() (map[string]*radioStatus, error) {
 
 // nodeRadioSys is the node.
 func nodeRadioSys() radioSys {
-	radioPath := func(radio string) (string, error) {
-		st, err := nodeWirelessStatus()
-		if err != nil {
-			return "", err
-		}
-		if st[radio] == nil {
-			return "", fmt.Errorf("%s: netifd does not list it", radio)
-		}
-		return st[radio].Config.Path, nil
-	}
 	return radioSys{
 		status: nodeWirelessStatus,
 		reload: func() error { _, err := runT(applyRadioFor, "/bin/ubus", "call", "network", "reload"); return err },
@@ -112,33 +155,19 @@ func nodeRadioSys() radioSys {
 			out, err := runT(applyExecFor, "/usr/sbin/batctl", "if")
 			return err == nil && batctlHasIf(out, dev)
 		},
-		confHash: func(r string) string {
-			path, err := radioPath(r)
+		confHash: func(r string) (string, error) {
+			phy, devs, err := phyDevs(r)
 			if err != nil {
-				return ""
+				return "", err
 			}
-			return radioConfHash(phyOfRadio(path))
+			return radioConfHash(phy, devs)
 		},
-		upDevs: func(r string) ([]string, error) {
-			path, err := radioPath(r)
+		kernPhys: func() ([]kernPhy, error) {
+			st, err := nodeWirelessStatus()
 			if err != nil {
 				return nil, err
 			}
-			phy := phyOfRadio(path)
-			if phy == "" {
-				return nil, nil // no phy: no interface of it can be up
-			}
-			var up []string
-			for _, d := range devsOfPhy(phy) {
-				b, err := os.ReadFile(filepath.Join("/sys/class/net", d, "flags"))
-				if err != nil {
-					return nil, err
-				}
-				if linkFlagsUp(string(b)) {
-					up = append(up, d)
-				}
-			}
-			return up, nil
+			return nodeKernPhys("/", st)
 		},
 		radioDown: func(r string) error {
 			arg, _ := json.Marshal(map[string]string{"device": r})
@@ -159,22 +188,25 @@ func nodeRadioSys() radioSys {
 	}
 }
 
-// radioConfHash: one hash over the generated hostapd / supplicant configs of a phy and of its devices ("" = none).
-func radioConfHash(phy string) string {
-	if phy == "" {
-		return ""
-	}
+// radioConfHash: one hash over the generated hostapd / supplicant configs of a phy and of its devices. "" = none of
+// them exists; a file that is there and cannot be read is an error (never "it changed").
+func radioConfHash(phy string, devs []string) (string, error) {
 	var parts []string
 	names := []string{"hostapd-" + phy + ".conf", "hostapd_s1g-" + phy + ".conf"}
-	for _, d := range devsOfPhy(phy) {
+	for _, d := range devs {
 		names = append(names, "wpa_supplicant-"+d+".conf", "wpa_supplicant_s1g-"+d+".conf")
 	}
 	for _, n := range names {
-		if h, err := fileSHA256(filepath.Join(genConfDir, n)); err == nil {
-			parts = append(parts, n+":"+h)
+		h, err := fileSHA256(filepath.Join(genConfDir, n))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, n+":"+h)
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(parts, " "), nil
 }
 
 // applyRun is what the steps of one apply hand each other.
@@ -191,7 +223,7 @@ type applyRun struct {
 func nodeApply(n *node.Node, st *rwrite.Store, lk *helperLock, rundir string, rom ckeys.Rom, ks any) applierDeps {
 	rs := nodeRadioSys()
 	wirelessSHA := func() (string, error) { return fileSHA256(wirelessFile) }
-	var run *applyRun
+	run := &applyRun{} // this apply's own: nodeApply is called once per applier (wireR)
 	keys := nodeKeys(rundir)
 	keys.onChanged = func(c []string) { run.mu.Lock(); run.changed = append([]string(nil), c...); run.mu.Unlock() }
 	env := converge.Env{
@@ -232,7 +264,11 @@ func nodeApply(n *node.Node, st *rwrite.Store, lk *helperLock, rundir string, ro
 				}
 				conf := map[string]string{}
 				for name := range st {
-					conf[name] = rs.confHash(name)
+					if h, err := rs.confHash(name); err == nil {
+						conf[name] = h
+					} else {
+						conf[name] = "unread: " + err.Error() // equals no later hash: "changed" is then never proven by it
+					}
 				}
 				run.mu.Lock()
 				run.shaBefore, run.confBefore = sha, conf
@@ -274,7 +310,12 @@ func nodeApply(n *node.Node, st *rwrite.Store, lk *helperLock, rundir string, ro
 					return err
 				}
 				run.mu.Lock()
+				ssid := ""
+				if d.AP != nil {
+					ssid = d.AP.SSID
+				}
 				in := radioPlanIn{Status: status, WantAP: d.AP != nil && !d.RadioOff, WantMesh: d.Mesh != nil && !d.RadioOff,
+					APSSID:    ssid,
 					ShaBefore: run.shaBefore, ShaNow: sha, Changed: run.changed, ConfBefore: run.confBefore,
 					Get: func(k string) (string, bool) { v, ok, err := ckeys.NodeUCI.Get(k); return v, ok && err == nil }}
 				run.mu.Unlock()
@@ -294,11 +335,8 @@ func nodeApply(n *node.Node, st *rwrite.Store, lk *helperLock, rundir string, ro
 		}
 	}
 	return applierDeps{
-		verdict: func() string { c, _ := converge.ReadVerdict(rundir, bootID()); return c },
-		apply: func(op []byte, extend func() bool) converge.Outcome {
-			run = &applyRun{}
-			return converge.Apply(env, rt(op, extend))
-		},
+		verdict:   func() string { c, _ := converge.ReadVerdict(rundir, bootID()); return c },
+		apply:     func(op []byte, extend func() bool) converge.Outcome { return converge.Apply(env, rt(op, extend)) },
 		extend:    st.Extend,
 		rebootNow: st.RebootNow,
 		report:    st.Report,
@@ -332,7 +370,7 @@ func applyJudgeOnce(st *rwrite.Store, rundir, kind string, radioEnd int) string 
 	f := bootFacts{joined: joinedSince(rundir, radioEnd)}
 	switch kind {
 	case "claim":
-		f.servicesOK = servicesUp()
+		f.servicesOK = servicesUpT()
 	default:
 		if a, _ := st.Effective(); a != nil {
 			if rec, err := provstore.Decode(a.Record); err == nil {
@@ -384,26 +422,45 @@ func applyServicesStep(rundir, v0 string) {
 			core = append(core, n)
 		}
 	}
-	applyServices(core, gateAllows, enabled, run)
+	applyServices(core, gateAllowsT, enabled, run)
 	if v0 == converge.F1 {
+		// as rcS runs it: its boot() writes the latches and stops the guardians before it returns, and detaches the
+		// loader itself — so the guardians below are started only where firstload does not start them
 		if _, err := os.Stat(firstloadInit); err == nil {
-			c := exec.CommandContext(context.Background(), firstloadInit, "boot")
-			c.Env = cleanEnv
-			c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-			if err := c.Start(); err != nil {
-				logf("apply: firstload: %v", err)
-			} else {
-				go c.Wait()
-			}
+			_, err := runT(applySvcExecFor, firstloadInit, "boot")
+			logf("apply: firstload boot (%v)", err)
 		}
 	}
-	applyServices(payload, gateAllows, enabled, run)
+	applyServices(payload, gateAllowsT, enabled, run)
 	for _, g := range stage2.GuardiansToStart("/", rundir, rstore.Valid, func(n string) bool {
 		_, err := runT(applySvcExecFor, "/etc/init.d/"+n, "running")
 		return err == nil
 	}) {
 		run(g, "start")
 	}
+}
+
+// gateAllowsT is gateAllows with a time limit and the helper's clean environment (the applier's path).
+func gateAllowsT(n string) bool {
+	_, err := runT(applyExecFor, "/bin/sh", "-c", ". \"$1\" && batman_gate \"$2\"", "gate", gateScript, n)
+	return err == nil
+}
+
+// servicesUpT is servicesUp with a time limit on every command (the applier asks once a second).
+func servicesUpT() bool {
+	for _, n := range gatedServices() {
+		if !gateAllowsT(n) {
+			continue
+		}
+		out, err := runT(applyExecFor, "/bin/ubus", "call", "service", "list", `{"name":"`+n+`"}`)
+		if err != nil {
+			return false
+		}
+		if cf, run := procdRunning([]byte(out), n); cf && !run {
+			return false
+		}
+	}
+	return true
 }
 
 // nodeRuntimeOK is H2: the helper can apply a change in this boot.

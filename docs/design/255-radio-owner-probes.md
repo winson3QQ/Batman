@@ -377,6 +377,21 @@ claim committed to R generation 49; rebooting in 5s
 
 重開後暫存目錄只剩 0 位元組的 `firewall`、`uci changes` 是空的；那次開機的 `converge.log` 有 `drift: … files [主機金鑰兩把、etc/shadow]`——也就是這一輪是由開機流程套用的，與今天的行為相同。
 
+### 第二次（安全審查修正之後的執行檔）
+
+獨立的安全審查（1 個 MAJOR、8 個 MINOR，全部已修或列入清單，見 PR）之後重建的 helper（sha256 `79a81b4eecfebb7e…`：關閉電台改由核心這一側列舉、雜湊讀不到不算「變了」、起服務與判斷的指令都帶期限、firstload 改成同步、每次套用自己的狀態），同樣的步驟再跑一次，n＝1：
+
+```
+01:18:00 claim committed to R generation 52; applying it in this boot (starts in 3s)
+01:18:03 apply: radio step: reload false, enabled [radio0], AP false, mesh false
+01:18:03 apply claim: published without a reboot
+01:18:04 apply: start dropbear / stop uhttpd / start rpcd / stop ttyd / stop dpp-handler / start openmanetd / start dockerd
+01:18:04 apply: firstload boot (<nil>)
+01:18:05 apply claim: reported ok
+```
+
+開機代號 `392a313c` 前後不變；按下後約 10 s `f1`→`valid`；提交（uptime≈162 s）之後 398 s（uptime 560 s）仍是同一次開機。測完把掛載卸掉、重啟 helper，節點回到映像自己的 helper。
+
 ### 還沒量的
 
 失敗類 F1／F2 的真機注入（要測試縫）、套用中拔電、套用中 helper 被殺（§5.5）、有 AP／mesh 的電台步驟（認領時 E 只有一支沒有介面的電台）、非 bench rom、檔案映像（47ee）、App 端（§10b）。成功路徑只跑了一次。
