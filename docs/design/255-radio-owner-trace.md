@@ -11,9 +11,9 @@
 
 | # | 設計的陳述（出處） | 測試 | 種類 | 負對照 |
 |---|---|---|---|---|
-| A1 | 六個開／改動詞不重開就生效（§0） | T1-claim、T1-join、T1-switch、T1-ap、T1-country、T1-silence-exit：boot id 前後相同、`last_op=ok`（或 isolated／ok(silent)）、那一列顯示讀回的值 — **節點已有（認領，晶片節點，n＝1，2026-12-11，probes「第一次真機」）**：boot id 不變、f1→valid、reported ok、400 s 內不重開、重開後開機流程無改寫；其餘五個動詞與手機端缺 | 節點＋手機；join／switch 兩台 | **已記（2026-12-11，`255-radio-owner-probes.md`「A1」）**：改 AP、認領各一次，節點重開、約 42–45 s 回來；改國碼、結束靜默從 App 送不出來，入網、換金鑰缺第二台——這四個還沒有實機的負對照 |
+| A1 | 六個開／改動詞不重開就生效（§0） | T1-claim、T1-join、T1-switch、T1-ap、T1-country、T1-silence-exit：boot id 前後相同、`last_op=ok`（或 isolated／ok(silent)）、那一列顯示讀回的值 — **節點已有（認領，晶片節點，n＝1，2026-12-11，probes「第一次真機」）**：boot id 不變、f1→valid、reported ok、400 s 內不重開、重開後開機流程無改寫；其餘五個動詞與手機端缺 — **節點已有（改 AP，晶片節點，2026-12-11，probes「第二次真機」）**：四種情況各一次不重開；手機端缺 | 節點＋手機；join／switch 兩台 | **已記（2026-12-11，`255-radio-owner-probes.md`「A1」）**：改 AP、認領各一次，節點重開、約 42–45 s 回來；改國碼、結束靜默從 App 送不出來，入網、換金鑰缺第二台——這四個還沒有實機的負對照 |
 | A2 | 驗收上限：認領、結束靜默 ≤ 10 s；改 AP、改國碼 ≤ 20 s；`converged` 不在 p95 ≤ 10 s；join ≤ 20 s 到 mesh 介面起來（§16） | T1 每個動詞 n ≥ 5 的計時，原始輸出附 PR | 節點＋手機 | 超過即不通過 |
-| A3 | 任何失敗退回「重開 → S11 → 回報」，結果與今天相同（§0、§5.2） | T2-F0、T2-F1、T2-F2：各注入一次 → 重開 → 新的一代生效、`last_op` 正確 | 節點（測試縫） | 拿掉 `RebootNow` → 節點停在 `converged` 不在 |
+| A3 | 任何失敗退回「重開 → S11 → 回報」，結果與今天相同（§0、§5.2） | T2-F0、T2-F1、T2-F2：各注入一次 → 重開 → 新的一代生效、`last_op` 正確 — **節點已有（F2，改 AP，n＝1）**：hostapd 起不來 → 30 s 後不公布 → 重開 → 開機流程套用、回報 ok | 節點（測試縫） | 拿掉 `RebootNow` → 節點停在 `converged` 不在 |
 
 ## B. 擁有權（§2）
 
@@ -51,7 +51,7 @@
 | D6 | A6：第二次暫存檢查不過 → F0（不上鎖、不 commit） | NT-d（H2 後、A6 前） — **單元已有**：`TestRuntimeStagedBeforeKeysIsF0`；節點部分缺 | 節點（valid 成員；測試縫） | 改回 `lockDown` → 重開後 delta 在檔案裡 |
 | D7 | A7：只用讀回的第一段；不過 → F1 | NT-a、NT-d（batch 後、A7 前） — **單元已有**：`TestRuntimeKeysAndReadBackFailures`（沒有任何 f5 的 keys／verify 呼叫）；節點部分缺 | 單元＋節點 | 12-08 分支的程式在同一個縫下公布了 valid |
 | D8 | F1：只鎖存取檔、不下 `uci commit`、封印不在 | NT-h、NT-d — **單元已有**：`TestLockAccessFiles`；節點部分缺 | 節點 | — |
-| D9 | A8：不同才 reload；E 裡沒起來的逐支 `wifi up`；AP SSID／mesh id／batman-adv hardif；金鑰改到的電台要有設定檔雜湊改變；不在 E 的以核心為準放下 | T5、NT-q、NT-r、NT-s、T16 — **單元已有**：`radiostep_test.go` 9 個測試（18 個負對照）；真機只驗過認領的形狀（E＝一支沒有介面的電台、不 reload） | 節點＋手機 | NT-s：讓 reload 不重跑 setup → 必須 F2 |
+| D9 | A8：不同才 reload；E 裡沒起來的逐支 `wifi up`；AP SSID／mesh id／batman-adv hardif；金鑰改到的電台要有設定檔雜湊改變；不在 E 的以核心為準放下 | T5、NT-q、NT-r、NT-s、T16 — **單元已有**：`radiostep_test.go` 9 個測試（18 個負對照）；真機只驗過認領的形狀（E＝一支沒有介面的電台、不 reload） — **節點已有（AP 那支電台，n＝1）**：reload、SSID、金鑰改了設定檔雜湊會變、`wifi down` 過的電台被叫起來；mesh 與「不在 E 的電台」真機缺 | 節點＋手機 | NT-s：讓 reload 不重跑 setup → 必須 F2 |
 | D10 | A9：重驗 (a)–(f) → `Extend` → 寫 verdict 與 `converged`；只允許 f1→valid、valid→valid | NT-b、NT-c、T13 — **單元已有**：`TestRuntimeTailVerifiesStoredValues`（(a)–(f) 與第二次雜湊共 10 例）、`TestRuntimeFiredPublishesNothing`、`TestRuntimePanicIsAFailure`、`TestRuntimeRadioFailureIsF2` | 單元 | 上鎖設定被封印的狀態 → (f) 必須擋下。**已跑**：(a)–(f) 與第二次雜湊各關掉一次，各自讓對應的例子失敗 |
 | D11 | A10：非 payload 服務 → firstload → guardian；每個 exec 20 s、整步 60 s | NT-n、NT-m | 節點 | 讓一個 init 腳本卡住 → 20 s 後其餘照起 |
 | D12 | A11：`sl3Judge` 同一個函式、每 1 s、牆上時間 120 s；`joined` 的時戳晚於 A8；work==head 由「內含這個 op」決定 | T18（單元：`Audit` 插一代仍 ok；舊的 JOINED 不算）；T1-join — **單元已有**（每 1 s、牆上時間 120 s、ok 即停）：`TestApplierJudgeIsBoundedByWallTime`（`helper/applier_test.go`）；`joined` 時戳與 work==head 的部分缺 | 單元＋兩台 | 用舊的 JOINED → 假的 ok |

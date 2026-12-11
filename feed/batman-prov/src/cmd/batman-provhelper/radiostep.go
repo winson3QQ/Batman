@@ -97,7 +97,7 @@ var reIfName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
 // radioErr: the radio step did not pass (F2).
 type radioErr struct{ why string }
 
-func (e *radioErr) Error() string { return "radio: " + e.why }
+func (e *radioErr) Error() string { return e.why } // the caller names the step
 
 func rfail(format string, a ...any) error { return &radioErr{fmt.Sprintf(format, a...)} }
 
