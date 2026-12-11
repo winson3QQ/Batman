@@ -242,6 +242,11 @@ func runConverge(rundir string) int {
 		WirelessHash: func() (string, error) { return fileSHA256("/etc/config/wireless") },
 	}
 	v, err := converge.Boot(e)
+	if errors.Is(err, converge.ErrVerdictExists) {
+		// S11 ran: a second run would be a second writer of the verdict (#255 runtime apply, design v3 §5.3)
+		log("converge: refused, this boot already has a verdict (%s); nothing written", v.Code)
+		return 0
+	}
 	if err != nil {
 		log("converge: %v (gate stays closed)", err)
 		return 0

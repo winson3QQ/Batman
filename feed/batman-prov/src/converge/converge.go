@@ -72,9 +72,23 @@ type Env struct {
 
 func internal() rstore.Verdict { return rstore.Verdict{Code: rstore.F5, Reason: ReasonInternal} }
 
+// ErrVerdictExists: this boot already has a verdict — S11 ran. A second Boot (a manual `batman-provhelper --converge`)
+// would be a second writer of the verdict; it is refused and writes nothing (#255 runtime apply, design v3 §5.3).
+var ErrVerdictExists = errors.New("converge: this boot already has a verdict")
+
 // Boot is the S11 step. It returns the verdict it wrote; err only when RUNDIR is unusable or a RUNDIR write failed
-// (then `converged` is not written and the gate stays closed).
+// (then `converged` is not written and the gate stays closed), or when this boot already has a verdict.
 func Boot(e Env) (rstore.Verdict, error) {
+	verdictMu.Lock()
+	defer verdictMu.Unlock()
+	if checkRunDir(e.RunDir) == nil {
+		// a file that is missing, another boot's or not in the format is no verdict of this boot: S11 writes over it
+		if c, why := ReadVerdict(e.RunDir, e.BootID()); c != rstore.F5 ||
+			(why != ReasonMissing && why != ReasonStale && why != ReasonMalformed) {
+			e.Log("this boot already has a verdict (%s): nothing written", c)
+			return rstore.Verdict{Code: c, Reason: why}, ErrVerdictExists
+		}
+	}
 	v, _, err := boot(e)
 	return v, err
 }
@@ -126,21 +140,13 @@ func readBack(e Env, v rstore.Verdict) (rstore.Verdict, bool) {
 		return v, false
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		h1, herr := e.WirelessHash()
-		err := e.Verify(v)
-		h2, herr2 := e.WirelessHash()
-		switch {
-		case err == nil && herr == nil && herr2 == nil && h1 == h2 && h1 != "":
-			if werr := writeAtomic(e.RunDir, VerifiedFile, e.BootID()+" "+h1+"\n"); werr != nil {
-				e.Log("%s: %v", VerifiedFile, werr)
-				return v, false
-			}
+		sealed, err := verifyAndSeal(e, v)
+		if sealed {
 			return v, true
-		case err == nil:
-			e.Log("read-back of %s passed but the wireless file changed or could not be hashed: not verified", v.Code)
+		}
+		if err == nil {
 			return v, false
 		}
-		e.Log("read-back of %s failed: %v", v.Code, err)
 		if v.Code == rstore.F5 && v.Reason == ReasonInternal {
 			return v, false
 		}
@@ -150,6 +156,28 @@ func readBack(e Env, v rstore.Verdict) (rstore.Verdict, bool) {
 		}
 	}
 	return v, false
+}
+
+// verifyAndSeal is one read-back, shared by the boot and the runtime transaction: the plan of v is empty and the
+// wireless file is the same before and after — then, and only then, the seal is written. sealed=false with err=nil:
+// the plan was empty but the file changed, could not be hashed, or the seal could not be written; err: the plan.
+func verifyAndSeal(e Env, v rstore.Verdict) (sealed bool, err error) {
+	h1, herr := e.WirelessHash()
+	err = e.Verify(v)
+	h2, herr2 := e.WirelessHash()
+	switch {
+	case err == nil && herr == nil && herr2 == nil && h1 == h2 && h1 != "":
+		if werr := writeAtomic(e.RunDir, VerifiedFile, e.BootID()+" "+h1+"\n"); werr != nil {
+			e.Log("%s: %v", VerifiedFile, werr)
+			return false, nil
+		}
+		return true, nil
+	case err == nil:
+		e.Log("read-back of %s passed but the wireless file changed or could not be hashed: not verified", v.Code)
+		return false, nil
+	}
+	e.Log("read-back of %s failed: %v", v.Code, err)
+	return false, err
 }
 
 // lockDown applies the keys of f5 (no secrets, no keys); its own failure is logged and returned as ok=false: the
@@ -529,12 +557,20 @@ func ChildStage1(bin string) func(ctx context.Context, root, work string) (rstor
 // SetVerdict is the only runtime verdict change (SL-2 §6.1, stage 2): factory-pending -> f1, or any -> f5. The keys of
 // pending / f1 / f5 are the same (ckeys desired.go), so nothing is written but the verdict: remove converged ->
 // verdict -> converged -> the services follow. wireless-verified is left alone. Anything else is refused: at runtime
-// a verdict only gets stricter; opening is a commit to R and a reboot (SL-3).
+// a verdict only gets stricter; opening is a commit to R and a reboot (SL-3) or the runtime transaction (Apply).
+// While `converged` is absent (the transaction's window, or what its failure left for the reboot) it is refused and
+// writes nothing: it would read f5, allow f5 -> f5 and put `converged` back over keys that may already be the new
+// valid ones (#255 runtime apply, design v3 §5.3).
 func SetVerdict(e Env, v rstore.Verdict) error {
+	verdictMu.Lock()
+	defer verdictMu.Unlock()
 	if err := checkRunDir(e.RunDir); err != nil {
 		return err
 	}
-	cur, _ := ReadSettled(e.RunDir, e.BootID())
+	cur, why := ReadSettled(e.RunDir, e.BootID())
+	if cur == rstore.F5 && why == ReasonNotConverged {
+		return fmt.Errorf("converge: runtime verdict %s refused: this boot is not converged (keys may be changing)", v.Code)
+	}
 	switch {
 	// f5 only from a verdict whose keys are already the locked ones: valid -> f5 would leave R's secrets on the air
 	// (that close is SL-3's: closed, drop wireless-verified, wifi down)

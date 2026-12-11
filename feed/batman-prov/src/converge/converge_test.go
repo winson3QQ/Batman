@@ -181,8 +181,10 @@ func TestBootResetPendingMarker(t *testing.T) {
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 {
 		t.Fatalf("marker %v %v", st, err)
 	}
-	for _, v := range []rstore.Verdict{{Code: rstore.FactoryPending}, {Code: rstore.Valid}, {Code: rstore.F5, Reason: "broken"}} {
+	for i, v := range []rstore.Verdict{{Code: rstore.FactoryPending}, {Code: rstore.Valid}, {Code: rstore.F5, Reason: "broken"}} {
 		e := env(t, rd, r, fixed(v))
+		// each a boot of its own: a second Boot in one boot is refused (#255 runtime apply, design v3 §5.3)
+		e.BootID = func() string { return fmt.Sprintf("%s-%d", bid, i) }
 		if _, err := Boot(e); err != nil {
 			t.Fatal(err)
 		}

@@ -19,8 +19,8 @@
 
 | # | 規則 | 測試 | 種類 | 負對照 |
 |---|---|---|---|---|
-| B1 | verdict／`converged` 在執行中只由握 `verdictMu` 的兩個入口寫 | NT-c；`TestSetVerdictOnlyStricter` 加斷言 | 單元 | 今天的 `SetVerdict` 在 `converged` 不在時會寫回（今天可記） |
-| B2 | 手動 `--converge` 在這次開機已有 verdict 時拒絕 | NT-k | 節點（6c89：先做單元） | **已記（2026-12-11，probes「NT-k／B2」）**：valid 的晶片節點被寫成 `f5 identity-lost`、root 欄上鎖、`r/` 被刪 |
+| B1 | verdict／`converged` 在執行中只由握 `verdictMu` 的兩個入口寫 | NT-c；`TestSetVerdictOnlyStricter` 加斷言 — **單元已有**：`TestSetVerdictRefusedWhileNotConverged`、`TestSetVerdictWaitsForTheTransaction`、`TestBootRefusedWhenThisBootHasAVerdict`（`converge/runtime_test.go`） | 單元 | 今天的 `SetVerdict` 在 `converged` 不在時會寫回（今天可記） |
+| B2 | 手動 `--converge` 在這次開機已有 verdict 時拒絕 | NT-k — **單元已有**：`TestBootRefusedWhenThisBootHasAVerdict`；節點部分缺 | 節點（6c89：先做單元） | **已記（2026-12-11，probes「NT-k／B2」）**：valid 的晶片節點被寫成 `f5 identity-lost`、root 欄上鎖、`r/` 被刪 |
 | B3 | 上膛計時只由 `rwrite.Store` 擁有：`Apply` 上膛、`Extend` 一次、`RebootNow`、`Report` 成功即解除；擊發後 `Extend`／`Report` 拒絕 | T13 — **單元已有**：`rwrite/deadman_test.go` 全部 13 個 | 單元 | 不解除 → 成功後仍重開；不上膛 → NT-m。**已跑**：12 個改壞的版本各自讓對應測試失敗 |
 | B4 | `helper.flock` 只包碰 p5 的步驟；唯讀動詞最多被擋約 9 s；`status.get` 不被擋 | T4 | 節點 | 全程握鎖 → `info.state` 逾時、provd ctl 重連 |
 | B5 | `applying` 為真時其他狀態變更動詞 `EBusy`；同一個請求重送由 C9 回同一個答案（含鍵 8） | NT-g、T-dup | 單元＋節點 | 沒有旗標 → 回 `EState` |
@@ -46,13 +46,13 @@
 | D1 | H2：`/tmp/.uci` 由 helper 確保是 root 0700 且無暫存；degraded 開機 → 重開模式 | NT-d（H2 前）、NT-e、T-degraded | 節點＋單元 | 不先建目錄 → 非 root 建得出（Q12 已量：libuci 會讀） |
 | D2 | H3：提交＋pending＋上膛（起跑延遲＋T_WIN） | T13、NT-m — **單元已有**：`TestDeadManFiresWhenNobodyReports`；節點部分缺 | 單元＋節點 | 不上膛 → 卡住時停在 `converged` 不在（單元：不上膛 → 測試失敗，已跑） |
 | D3 | H4：起跑延遲 0（計畫不動無線檔）／3 s／switch 20 s | T-delay；T1-ap 手機連在節點 AP 上 | 單元＋手機 | 0 s 改 AP → 回覆被切斷 |
-| D4 | A1–A4：V0∈{f1,valid}、等安定、重讀晶片、移除 `converged` 與封印 | T2-F0、T6、T16 | 節點 | — |
-| D5 | A5：stage 1 在子行程、8 s、握 `helper.flock`、卸載重試、`Pdeathsig` | T11、NT-j；單元（逾時、輸出不是一行） | 單元＋節點 | — |
-| D6 | A6：第二次暫存檢查不過 → F0（不上鎖、不 commit） | NT-d（H2 後、A6 前） | 節點（valid 成員；測試縫） | 改回 `lockDown` → 重開後 delta 在檔案裡 |
-| D7 | A7：只用讀回的第一段；不過 → F1 | NT-a、NT-d（batch 後、A7 前） | 單元＋節點 | 12-08 分支的程式在同一個縫下公布了 valid |
+| D4 | A1–A4：V0∈{f1,valid}、等安定、重讀晶片、移除 `converged` 與封印 | T2-F0、T6、T16 — **單元已有**（順序與拒絕的起點）：`TestRuntimeRefusedStarts`、`TestRuntimeFailsBeforeTheWindow`、`TestRuntimePublishes`；節點部分缺 | 節點 | 單元：接受任何起點／不移除 `converged`／不移除封印，各自讓測試失敗（已跑） |
+| D5 | A5：stage 1 在子行程、8 s、握 `helper.flock`、卸載重試、`Pdeathsig` | T11、NT-j；單元（逾時、輸出不是一行） — **單元已有**（只試一次、握鎖、只換成「內含這個 op 的 valid」）：`TestRuntimeStage1Failures`；8 s、卸載重試、`Pdeathsig` 屬 helper 那一塊，缺 | 單元＋節點 | 單元：不查 op／接受非 valid／不握鎖，各自失敗（已跑） |
+| D6 | A6：第二次暫存檢查不過 → F0（不上鎖、不 commit） | NT-d（H2 後、A6 前） — **單元已有**：`TestRuntimeStagedBeforeKeysIsF0`；節點部分缺 | 節點（valid 成員；測試縫） | 改回 `lockDown` → 重開後 delta 在檔案裡 |
+| D7 | A7：只用讀回的第一段；不過 → F1 | NT-a、NT-d（batch 後、A7 前） — **單元已有**：`TestRuntimeKeysAndReadBackFailures`（沒有任何 f5 的 keys／verify 呼叫）；節點部分缺 | 單元＋節點 | 12-08 分支的程式在同一個縫下公布了 valid |
 | D8 | F1：只鎖存取檔、不下 `uci commit`、封印不在 | NT-h、NT-d | 節點 | — |
 | D9 | A8：不同才 reload；E 裡沒起來的逐支 `wifi up`；AP SSID／mesh id／batman-adv hardif；金鑰改到的電台要有設定檔雜湊改變；不在 E 的以核心為準放下 | T5、NT-q、NT-r、NT-s、T16 | 節點＋手機 | NT-s：讓 reload 不重跑 setup → 必須 F2 |
-| D10 | A9：重驗 (a)–(f) → `Extend` → 寫 verdict 與 `converged`；只允許 f1→valid、valid→valid | NT-b、NT-c、T13 | 單元 | 上鎖設定被封印的狀態 → (f) 必須擋下 |
+| D10 | A9：重驗 (a)–(f) → `Extend` → 寫 verdict 與 `converged`；只允許 f1→valid、valid→valid | NT-b、NT-c、T13 — **單元已有**：`TestRuntimeTailVerifiesStoredValues`（(a)–(f) 與第二次雜湊共 10 例）、`TestRuntimeFiredPublishesNothing`、`TestRuntimePanicIsAFailure`、`TestRuntimeRadioFailureIsF2` | 單元 | 上鎖設定被封印的狀態 → (f) 必須擋下。**已跑**：(a)–(f) 與第二次雜湊各關掉一次，各自讓對應的例子失敗 |
 | D11 | A10：非 payload 服務 → firstload → guardian；每個 exec 20 s、整步 60 s | NT-n、NT-m | 節點 | 讓一個 init 腳本卡住 → 20 s 後其餘照起 |
 | D12 | A11：`sl3Judge` 同一個函式、每 1 s、牆上時間 120 s；`joined` 的時戳晚於 A8；work==head 由「內含這個 op」決定 | T18（單元：`Audit` 插一代仍 ok；舊的 JOINED 不算）；T1-join | 單元＋兩台 | 用舊的 JOINED → 假的 ok |
 | D13 | A12：`Report` 成功解除上膛；寫不進 → 計時到重開 → 下一次開機回報 | NT-l — **單元已有**：`TestReportDisarms`、`TestReportNotWrittenStaysArmed`；節點部分缺 | 單元＋節點 | 不解除 → `TestReportDisarms` 失敗（已跑） |
@@ -90,8 +90,8 @@
 | # | 主張 | 測試 | 負對照 |
 |---|---|---|---|
 | G1 | 讀回不過不公布 | NT-a | 12-08 分支 |
-| G2 | 公布的尾端自己重驗，不靠上一步的回傳值 | NT-b | 每一項各拿掉一次 |
-| G3 | 只變嚴的入口不會在視窗內把 `converged` 寫回 | NT-c | 今天的 `SetVerdict` |
+| G2 | 公布的尾端自己重驗，不靠上一步的回傳值 | NT-b — **單元已有**（同 D10） | 每一項各拿掉一次（已跑） |
+| G3 | 只變嚴的入口不會在視窗內把 `converged` 寫回 | NT-c — **單元已有**（同 B1） | 今天的 `SetVerdict`（已跑：拿掉拒絕 → 測試失敗） |
 | G4 | 暫存的 delta 不落地（H2 前、H2–A6、batch–A7 三個時點） | NT-d | F1 用完整 `lockDown` |
 | G5 | 非 root 放不進 delta | NT-e | helper 不先建目錄 |
 | G6 | 無線檔在 commit 當中不對 group／other 可讀 | NT-f（Q13 已量：暫存檔與結果都是 0600） | — |
