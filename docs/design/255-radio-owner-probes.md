@@ -332,3 +332,52 @@ t=44.9 node: boot=5e2d6157 verdict=[valid] conv=y rgen=[43] r0=true ap=[] r1=fal
 - 入網、換 mesh 金鑰：要第二台節點（或至少一個網路）；沒做。這兩個今天會重開是從程式讀的（`node/sl3verbs.go` 的 `reboot`、`node/sl3net.go` 的 `rebootAfter`），不是量的。
 
 **節點現在的狀態**（與今天開始時相同）：由這支手機認領、valid、非成員、沒有 AP；`r/gen`＝43；今天重開了四次（NT-k 之後一次、改 AP、恢復出廠、認領）。
+
+## 第一次真機：認領不重開（T1-claim，晶片節點，2026-12-11）
+
+節點：6c89（晶片映像 `2.0.2-wsl.10`，bench rom）。helper 換成分支 `feat/255-apply-node` 的 arm64 建置（`-tags prov_se -trimpath -ldflags "-s -w"`，sha256 `c1efb516c4ac393e…`），bind-mount 蓋在 `/usr/bin/batman-provhelper` 上、重啟服務；provd 沒換（認領的回覆由 provd 整包轉送）。手機：S20，App 是 main（含 #174）的 dev build，**還不認得回覆鍵 8**。每一輪都先從 App 對節點做恢復出廠（節點重開、回到 f1），再換一次 helper。時間以主機時鐘與節點 uptime 為準（節點時鐘慢約 6.5 小時）。n＝1。
+
+### 成功路徑
+
+| 量到的 | 結果 |
+|---|---|
+| 開機代號 | 認領前後都是 `228267b7`；之後 400 s 內沒有重開（提交在 uptime≈318 s，看到 uptime 715 s） |
+| 判定 | 按下後 ≤9 s 由 `f1` 變 `valid`；`converged`、封印都在；`r/gen` 46 |
+| 節點可達 | 全程 ssh 可達（每 2–3 s 一次，沒有一次失敗） |
+| 受閘服務 | `rpcd` 由拒絕（rc 1）變成在跑（rc 0）；`dropbear`、`openmanetd`、`dockerd` 在跑；`uhttpd`、`ttyd`、`dpp-handler` 被停（閘門在 valid 就是拒絕它們） |
+| 新的主機金鑰 | 節點對外提供的 ed25519 指紋＝認領時產生的那一把 |
+
+helper 的紀錄（節點時鐘）：
+
+```
+00:28:52 claim committed to R generation 46; applying it in this boot (starts in 3s)
+00:28:55 drift: carried keys for valid rewritten: uci [] files [etc/dropbear/dropbear_ed25519_host_key etc/dropbear/dropbear_rsa_host_key etc/shadow]
+00:28:55 carried keys for valid applied: wireless from-r; continuity kept for commit []
+00:28:56 apply: radio step: reload false, enabled [radio0], AP false, mesh false
+00:28:56 apply claim: published without a reboot
+00:28:56 apply: start dropbear / stop uhttpd / start rpcd / stop ttyd / stop dpp-handler / start openmanetd
+00:28:57 apply: start dockerd
+00:28:57 apply claim: reported ok
+```
+
+提交到公布 4 s（其中 3 s 是固定的起跑延遲），到回報 5 s。
+
+**與開機套用的結果相同**：之後主動重開一次（新代號 `b341fc25`，原廠 helper）。重開前後 `/etc/config/wireless`、`/etc/shadow`、`authorized_keys`、ed25519 主機金鑰、`/etc/config/dropbear` 五個檔的 sha256 完全相同，那次開機的 `converge.log` 只有 `carried keys for valid applied` 與 `verdict valid`，**沒有任何 `drift: … rewritten`**——開機流程認為沒有東西要改。
+
+**App 看到的**（現行 App，還沒做 §10b）：取名頁仍寫「節點正在重開，約 150 秒後回來」，那是錯的（節點沒有重開）；按儲存、完成後首頁正常讀到節點。這是 App 那一塊要改的，不是節點的問題。
+
+### 負對照：uci 有未提交的暫存 → 退回重開（H2）
+
+同樣的步驟，認領前在節點上放一筆未提交的暫存（`uci set system.@system[0].nc255=1`，暫存目錄裡出現 27 位元組的 `system`）。結果：節點在按下後約 10 s 斷線、約 90 s 回來，新代號 `dfbfcca3`、`valid`。上一開機存下來的紀錄：
+
+```
+apply: not at runtime (staged uci changes [system]): this change reboots
+claim committed to R generation 49; rebooting in 5s
+```
+
+重開後暫存目錄只剩 0 位元組的 `firewall`、`uci changes` 是空的；那次開機的 `converge.log` 有 `drift: … files [主機金鑰兩把、etc/shadow]`——也就是這一輪是由開機流程套用的，與今天的行為相同。
+
+### 還沒量的
+
+失敗類 F1／F2 的真機注入（要測試縫）、套用中拔電、套用中 helper 被殺（§5.5）、有 AP／mesh 的電台步驟（認領時 E 只有一支沒有介面的電台）、非 bench rom、檔案映像（47ee）、App 端（§10b）。成功路徑只跑了一次。
+

@@ -96,6 +96,15 @@ func (n *Node) settingsReread() {
 	}
 }
 
+// RereadCaches: the settings and status caches read the node again now — after a change was applied in this boot
+// (#255 runtime apply, design v3 §5.2 A12), so the app's next read shows the applied values, not the cached ones.
+func (n *Node) RereadCaches() {
+	n.settingsReread()
+	if n.status != nil {
+		n.status.refreshJS()
+	}
+}
+
 // touch: someone looked at status — keep the settings cache read too (ssid_unsaved comes from it; A r3 m6)
 func (c *settingsCache) touch() {
 	c.mu.Lock()

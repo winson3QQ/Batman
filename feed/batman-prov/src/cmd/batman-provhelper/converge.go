@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 
@@ -33,6 +34,8 @@ type keyAppliers struct {
 	verifyFiles func(ckeys.Desired) ([]string, error)
 	// S8: the kernel hostname, when S11 wrote a carried one into uci (nil: not set — tests)
 	hostname func(string) error
+	// #255 runtime apply: told the uci keys a successful apply changed (names only; nil: nobody asks)
+	onChanged func([]string)
 }
 
 // verify re-plans the carried keys of v without writing: nil only when nothing is left to write. Key names only in
@@ -91,6 +94,9 @@ func (k keyAppliers) apply(v rstore.Verdict) error {
 	ur, uerr := k.uci(d)
 	if uerr != nil && v.Code == rstore.Valid {
 		return uerr // valid stops here; converge then locks down
+	}
+	if uerr == nil && k.onChanged != nil {
+		k.onChanged(ur.Changed) // #255 runtime apply: the radio step needs the names of the keys that changed
 	}
 	if uerr == nil && ur.Hostname != "" && k.hostname != nil {
 		// S8 §5: S10 set the kernel's hostname from the overlay's old value; the one R carried takes effect now
@@ -276,8 +282,24 @@ func cmdlineBypass() bool {
 }
 
 func runStage1(args []string) int {
-	if len(args) != 2 {
+	root, work, live, ok := stage1Args(args)
+	if !ok {
 		return 2
 	}
-	return converge.Stage1Child(args[0], args[1], liveID(args[0]), os.Stdout)
+	return converge.Stage1Child(root, work, live, os.Stdout)
 }
+
+// stage1Args: `<root> <work>` (S11: the child finds the live identity itself) or `<root> <work> --live-id <id>`
+// (#255 runtime apply: the running helper read it from the chip it holds). The id is 18 lowercase hex characters.
+func stage1Args(args []string) (root, work string, live func() (string, error), ok bool) {
+	switch {
+	case len(args) == 2:
+		return args[0], args[1], liveID(args[0]), true
+	case len(args) == 4 && args[2] == "--live-id" && reLiveID.MatchString(args[3]):
+		id := args[3]
+		return args[0], args[1], func() (string, error) { return id, nil }, true
+	}
+	return "", "", nil, false
+}
+
+var reLiveID = regexp.MustCompile(`^[0-9a-f]{18}$`)

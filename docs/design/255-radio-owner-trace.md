@@ -11,7 +11,7 @@
 
 | # | 設計的陳述（出處） | 測試 | 種類 | 負對照 |
 |---|---|---|---|---|
-| A1 | 六個開／改動詞不重開就生效（§0） | T1-claim、T1-join、T1-switch、T1-ap、T1-country、T1-silence-exit：boot id 前後相同、`last_op=ok`（或 isolated／ok(silent)）、那一列顯示讀回的值 | 節點＋手機；join／switch 兩台 | **已記（2026-12-11，`255-radio-owner-probes.md`「A1」）**：改 AP、認領各一次，節點重開、約 42–45 s 回來；改國碼、結束靜默從 App 送不出來，入網、換金鑰缺第二台——這四個還沒有實機的負對照 |
+| A1 | 六個開／改動詞不重開就生效（§0） | T1-claim、T1-join、T1-switch、T1-ap、T1-country、T1-silence-exit：boot id 前後相同、`last_op=ok`（或 isolated／ok(silent)）、那一列顯示讀回的值 — **節點已有（認領，晶片節點，n＝1，2026-12-11，probes「第一次真機」）**：boot id 不變、f1→valid、reported ok、400 s 內不重開、重開後開機流程無改寫；其餘五個動詞與手機端缺 | 節點＋手機；join／switch 兩台 | **已記（2026-12-11，`255-radio-owner-probes.md`「A1」）**：改 AP、認領各一次，節點重開、約 42–45 s 回來；改國碼、結束靜默從 App 送不出來，入網、換金鑰缺第二台——這四個還沒有實機的負對照 |
 | A2 | 驗收上限：認領、結束靜默 ≤ 10 s；改 AP、改國碼 ≤ 20 s；`converged` 不在 p95 ≤ 10 s；join ≤ 20 s 到 mesh 介面起來（§16） | T1 每個動詞 n ≥ 5 的計時，原始輸出附 PR | 節點＋手機 | 超過即不通過 |
 | A3 | 任何失敗退回「重開 → S11 → 回報」，結果與今天相同（§0、§5.2） | T2-F0、T2-F1、T2-F2：各注入一次 → 重開 → 新的一代生效、`last_op` 正確 | 節點（測試縫） | 拿掉 `RebootNow` → 節點停在 `converged` 不在 |
 
@@ -43,15 +43,15 @@
 
 | # | 步驟／規則 | 測試 | 種類 | 負對照 |
 |---|---|---|---|---|
-| D1 | H2：`/tmp/.uci` 由 helper 確保是 root 0700 且無暫存；degraded 開機 → 重開模式 | NT-d（H2 前）、NT-e、T-degraded | 節點＋單元 | 不先建目錄 → 非 root 建得出（Q12 已量：libuci 會讀） |
+| D1 | H2：`/tmp/.uci` 由 helper 確保是 root 0700 且無暫存；degraded 開機 → 重開模式 | NT-d（H2 前）、NT-e、T-degraded — **節點已有（H2 前的暫存，認領，n＝1）**：有暫存 → 重開模式，紀錄寫明原因；單元：`TestUCISaveDirIsMadeBeforeItIsTrusted`、`TestUCISaveDirRefusals` | 節點＋單元 | 不先建目錄 → 非 root 建得出（Q12 已量：libuci 會讀） |
 | D2 | H3：提交＋pending＋上膛（起跑延遲＋T_WIN） | T13、NT-m — **單元已有**：`TestDeadManFiresWhenNobodyReports`；節點部分缺 | 單元＋節點 | 不上膛 → 卡住時停在 `converged` 不在（單元：不上膛 → 測試失敗，已跑） |
 | D3 | H4：起跑延遲 0（計畫不動無線檔）／3 s／switch 20 s | T-delay；T1-ap 手機連在節點 AP 上 | 單元＋手機 | 0 s 改 AP → 回覆被切斷 |
 | D4 | A1–A4：V0∈{f1,valid}、等安定、重讀晶片、移除 `converged` 與封印 | T2-F0、T6、T16 — **單元已有**（順序與拒絕的起點）：`TestRuntimeRefusedStarts`、`TestRuntimeFailsBeforeTheWindow`、`TestRuntimePublishes`；節點部分缺 | 節點 | 單元：接受任何起點／不移除 `converged`／不移除封印，各自讓測試失敗（已跑） |
 | D5 | A5：stage 1 在子行程、8 s、握 `helper.flock`、卸載重試、`Pdeathsig` | T11、NT-j；單元（逾時、輸出不是一行） — **單元已有**（只試一次、握鎖、只換成「內含這個 op 的 valid」）：`TestRuntimeStage1Failures`；8 s、卸載重試、`Pdeathsig` 屬 helper 那一塊，缺 | 單元＋節點 | 單元：不查 op／接受非 valid／不握鎖，各自失敗（已跑） |
 | D6 | A6：第二次暫存檢查不過 → F0（不上鎖、不 commit） | NT-d（H2 後、A6 前） — **單元已有**：`TestRuntimeStagedBeforeKeysIsF0`；節點部分缺 | 節點（valid 成員；測試縫） | 改回 `lockDown` → 重開後 delta 在檔案裡 |
 | D7 | A7：只用讀回的第一段；不過 → F1 | NT-a、NT-d（batch 後、A7 前） — **單元已有**：`TestRuntimeKeysAndReadBackFailures`（沒有任何 f5 的 keys／verify 呼叫）；節點部分缺 | 單元＋節點 | 12-08 分支的程式在同一個縫下公布了 valid |
-| D8 | F1：只鎖存取檔、不下 `uci commit`、封印不在 | NT-h、NT-d | 節點 | — |
-| D9 | A8：不同才 reload；E 裡沒起來的逐支 `wifi up`；AP SSID／mesh id／batman-adv hardif；金鑰改到的電台要有設定檔雜湊改變；不在 E 的以核心為準放下 | T5、NT-q、NT-r、NT-s、T16 | 節點＋手機 | NT-s：讓 reload 不重跑 setup → 必須 F2 |
+| D8 | F1：只鎖存取檔、不下 `uci commit`、封印不在 | NT-h、NT-d — **單元已有**：`TestLockAccessFiles`；節點部分缺 | 節點 | — |
+| D9 | A8：不同才 reload；E 裡沒起來的逐支 `wifi up`；AP SSID／mesh id／batman-adv hardif；金鑰改到的電台要有設定檔雜湊改變；不在 E 的以核心為準放下 | T5、NT-q、NT-r、NT-s、T16 — **單元已有**：`radiostep_test.go` 9 個測試（18 個負對照）；真機只驗過認領的形狀（E＝一支沒有介面的電台、不 reload） | 節點＋手機 | NT-s：讓 reload 不重跑 setup → 必須 F2 |
 | D10 | A9：重驗 (a)–(f) → `Extend` → 寫 verdict 與 `converged`；只允許 f1→valid、valid→valid | NT-b、NT-c、T13 — **單元已有**：`TestRuntimeTailVerifiesStoredValues`（(a)–(f) 與第二次雜湊共 10 例）、`TestRuntimeFiredPublishesNothing`、`TestRuntimePanicIsAFailure`、`TestRuntimeRadioFailureIsF2` | 單元 | 上鎖設定被封印的狀態 → (f) 必須擋下。**已跑**：(a)–(f) 與第二次雜湊各關掉一次，各自讓對應的例子失敗 |
 | D11 | A10：非 payload 服務 → firstload → guardian；每個 exec 20 s、整步 60 s | NT-n、NT-m | 節點 | 讓一個 init 腳本卡住 → 20 s 後其餘照起 |
 | D12 | A11：`sl3Judge` 同一個函式、每 1 s、牆上時間 120 s；`joined` 的時戳晚於 A8；work==head 由「內含這個 op」決定 | T18（單元：`Audit` 插一代仍 ok；舊的 JOINED 不算）；T1-join — **單元已有**（每 1 s、牆上時間 120 s、ok 即停）：`TestApplierJudgeIsBoundedByWallTime`（`helper/applier_test.go`）；`joined` 時戳與 work==head 的部分缺 | 單元＋兩台 | 用舊的 JOINED → 假的 ok |

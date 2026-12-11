@@ -287,3 +287,32 @@ func TestSESendsNoWrites(t *testing.T) {
 		}
 	}
 }
+
+// #255 runtime apply (docs/design/255-radio-owner-design-v3.md §5.2 A3): the running helper reads the chip's identity
+// key again — the id of the key the chip holds NOW, not the one read at start — with the usual one retry and the
+// fault hook. Written before the code.
+func TestSELiveID(t *testing.T) {
+	k, chip, keys, _ := burnedSE(t)
+	id, err := k.LiveID()
+	want := secert.DeviceID(keys.Identity)
+	if err != nil || id != hex.EncodeToString(want[:]) || id != k.DeviceID() {
+		t.Fatalf("live id %q %v (device id %q)", id, err, k.DeviceID())
+	}
+	// the chip stops answering: one retry, then the fault hook and a transient error — never the id read at start
+	faults := 0
+	k.SetFaultHook(func() { faults++ })
+	chip.DropWakes = 1000
+	if id, err := k.LiveID(); err == nil || !errors.Is(err, ErrTransient) || id != "" || faults != 1 {
+		t.Fatalf("a silent chip: id %q err %v faults %d", id, err, faults)
+	}
+	// another key in the identity slot (another chip on the bus): the live id is that key's, not the one in memory
+	chip.DropWakes = 0
+	other, _, _, err := fakechip.NewProvisioned([32]byte{9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chip.Keys[se608.SlotIdentity] = other.Keys[se608.SlotIdentity]
+	if id, err := k.LiveID(); err != nil || id == k.DeviceID() || len(id) != 18 {
+		t.Fatalf("after the identity key changed: %q %v", id, err)
+	}
+}

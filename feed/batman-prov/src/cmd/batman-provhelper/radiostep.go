@@ -1,0 +1,345 @@
+package main
+
+// The radio step of a change applied without a reboot (#255, docs/design/255-radio-owner-design-v3.md §5.4) and the
+// settle before the window (§5.2 A2). The wireless file is already written and read back: this makes the radios
+// follow it and passes only on what netifd and the kernel both say. It never takes a radio down on the way to
+// success, and "there was nothing to check" is not a pass.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"batman-prov/ckeys"
+)
+
+// radioStatus is one radio of `ubus call network.wireless status` (the fields this step reads).
+type radioStatus struct {
+	Up               bool `json:"up"`
+	Pending          bool `json:"pending"`
+	Disabled         bool `json:"disabled"`
+	RetrySetupFailed bool `json:"retry_setup_failed"`
+	Config           struct {
+		Path string `json:"path"`
+	} `json:"config"`
+	Interfaces []radioIface `json:"interfaces"`
+}
+
+type radioIface struct {
+	Section string `json:"section"`
+	Ifname  string `json:"ifname"`
+	Config  struct {
+		Mode string `json:"mode"`
+	} `json:"config"`
+}
+
+// parseWirelessStatus: an answer that is not netifd's shape, or lists no radio, is an error (never "all good").
+func parseWirelessStatus(js []byte) (map[string]*radioStatus, error) {
+	var st map[string]*radioStatus
+	if err := json.Unmarshal(js, &st); err != nil {
+		return nil, fmt.Errorf("wireless status: %v", err)
+	}
+	if len(st) == 0 {
+		return nil, errors.New("wireless status: no radio")
+	}
+	for name, r := range st {
+		if r == nil {
+			return nil, fmt.Errorf("wireless status: %s is empty", name)
+		}
+	}
+	return st, nil
+}
+
+// radioPlan is what the wireless file asks for, as written by the keys step.
+type radioPlan struct {
+	FileChanged bool              // the wireless file differs from the one before the window
+	Enabled     []string          // E: the radios the file leaves enabled
+	All         []string          // every radio of the file
+	APRadio     string            // the radio of the AP the file names ("" = no AP)
+	APSSID      string            // its SSID
+	MeshRadio   string            // the radio of the mesh interface the file names ("" = none)
+	KeyChanged  map[string]bool   // radios whose secret options this apply changed
+	ConfBefore  map[string]string // their generated config's hash before the window
+}
+
+// radioSys is the node (tests give fakes).
+type radioSys struct {
+	status    func() (map[string]*radioStatus, error)
+	reload    func() error                         // ubus call network reload
+	wifiUp    func(radio string) error             // /sbin/wifi up <radio>
+	ifSSID    func(dev string) (string, error)     // the SSID the kernel has on dev
+	meshUp    func() bool                          // meshjoin_radio_up
+	hardif    func(dev string) bool                // dev is a batman-adv hard interface
+	confHash  func(radio string) string            // hash of the radio's generated hostapd / supplicant config ("" none)
+	upDevs    func(radio string) ([]string, error) // the radio's network devices that are UP in the kernel
+	radioDown func(radio string) error             // ubus call network.wireless down
+	linkDown  func(radio, dev string) error        // ip link set down (and iw del on the HaLow radio)
+	sleep     func(time.Duration)
+	now       func() time.Time
+}
+
+// radioErr: the radio step did not pass (F2).
+type radioErr struct{ why string }
+
+func (e *radioErr) Error() string { return "radio: " + e.why }
+
+func rfail(format string, a ...any) error { return &radioErr{fmt.Sprintf(format, a...)} }
+
+const radioPoll = time.Second
+
+// radioSettle is A2: every radio is settled in netifd (a setup in flight would be torn by what follows).
+func radioSettle(s radioSys, limit time.Duration) error {
+	end := s.now().Add(limit)
+	for {
+		st, err := s.status()
+		if err == nil {
+			var busy []string
+			for name, r := range st {
+				if r.Pending {
+					busy = append(busy, name)
+				}
+			}
+			if len(busy) == 0 {
+				return nil
+			}
+			sort.Strings(busy)
+			err = fmt.Errorf("pending: %s", strings.Join(busy, " "))
+		}
+		if !s.now().Before(end) {
+			return rfail("not settled in %s (%v)", limit, err)
+		}
+		s.sleep(radioPoll)
+	}
+}
+
+// radioStep is A8.
+func radioStep(s radioSys, p radioPlan, limit time.Duration) error {
+	end := s.now().Add(limit)
+	if p.FileChanged {
+		if err := s.reload(); err != nil {
+			return rfail("network reload: %v", err)
+		}
+	}
+	kicked := map[string]bool{}   // one `wifi up` per radio that is down
+	rekicked := map[string]bool{} // one more per radio whose new secret is not in use yet
+	var last error
+	for {
+		last = radioCheck(s, p, kicked, rekicked)
+		if last == nil {
+			break
+		}
+		if !s.now().Before(end) {
+			return rfail("%v (after %s)", last, limit)
+		}
+		s.sleep(radioPoll)
+	}
+	return radioOff(s, p)
+}
+
+// radioCheck is one round of points 2–4: nil = every enabled radio is where the file wants it.
+func radioCheck(s radioSys, p radioPlan, kicked, rekicked map[string]bool) error {
+	st, err := s.status()
+	if err != nil {
+		return err
+	}
+	for _, name := range p.Enabled {
+		r := st[name]
+		if r == nil {
+			return fmt.Errorf("%s: netifd does not list it", name)
+		}
+		if r.Pending {
+			return fmt.Errorf("%s: pending", name)
+		}
+		if !r.Up || r.RetrySetupFailed {
+			if !kicked[name] {
+				kicked[name] = true
+				if err := s.wifiUp(name); err != nil {
+					return fmt.Errorf("%s: wifi up: %v", name, err)
+				}
+			}
+			return fmt.Errorf("%s: not up", name)
+		}
+		if p.KeyChanged[name] && s.confHash(name) == p.ConfBefore[name] {
+			if !rekicked[name] {
+				rekicked[name] = true
+				if err := s.wifiUp(name); err != nil {
+					return fmt.Errorf("%s: wifi up: %v", name, err)
+				}
+			}
+			return fmt.Errorf("%s: its setup did not run again (the new secret is not in use)", name)
+		}
+	}
+	if p.APRadio != "" && contains(p.Enabled, p.APRadio) {
+		dev := ifaceOf(st[p.APRadio], "ap")
+		if dev == "" {
+			return errors.New("the AP has no interface")
+		}
+		if got, err := s.ifSSID(dev); err != nil || got != p.APSSID {
+			return errors.New("the AP is not on the SSID of the plan") // never the values
+		}
+	}
+	if p.MeshRadio != "" && contains(p.Enabled, p.MeshRadio) {
+		dev := ifaceOf(st[p.MeshRadio], "mesh")
+		if dev == "" {
+			return errors.New("the mesh has no interface")
+		}
+		if !s.meshUp() {
+			return errors.New("the mesh is not up on its mesh id")
+		}
+		if !s.hardif(dev) {
+			return errors.New("the mesh interface is not in batman-adv")
+		}
+	}
+	return nil
+}
+
+// radioOff is points 5 and 6: every radio the file disables has no interface UP in the kernel; the measured remedy
+// (netifd down, link down) is tried once.
+func radioOff(s radioSys, p radioPlan) error {
+	for _, name := range p.All {
+		if contains(p.Enabled, name) {
+			continue
+		}
+		devs, err := s.upDevs(name)
+		if err != nil {
+			return rfail("%s: kernel state not read: %v", name, err)
+		}
+		if len(devs) == 0 {
+			continue
+		}
+		if err := s.radioDown(name); err != nil {
+			return rfail("%s: disabled but up; netifd down: %v", name, err)
+		}
+		for _, d := range devs {
+			if err := s.linkDown(name, d); err != nil {
+				return rfail("%s: disabled but %s is up; link down: %v", name, d, err)
+			}
+		}
+		if devs, err = s.upDevs(name); err != nil || len(devs) > 0 {
+			return rfail("%s: disabled but still up in the kernel (%s) %v", name, strings.Join(devs, " "), err)
+		}
+	}
+	return nil
+}
+
+func ifaceOf(r *radioStatus, mode string) string {
+	if r == nil {
+		return ""
+	}
+	for _, i := range r.Interfaces {
+		if i.Config.Mode == mode && i.Ifname != "" {
+			return i.Ifname
+		}
+	}
+	return ""
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- the plan, from the file -----------------------------------------------------------------------------------------
+
+type radioPlanIn struct {
+	Status     map[string]*radioStatus
+	Get        func(key string) (string, bool) // a named uci get
+	WantAP     bool                            // the keys step wrote an AP
+	WantMesh   bool                            // the keys step wrote a mesh
+	ShaBefore  string                          // the wireless file before the window
+	ShaNow     string
+	Changed    []string // the uci keys the keys step changed (names)
+	ConfBefore map[string]string
+}
+
+var reRadioName = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
+
+const maxIfaces = 64
+
+// buildRadioPlan reads what the wireless file asks for now.
+func buildRadioPlan(in radioPlanIn) (radioPlan, error) {
+	p := radioPlan{FileChanged: in.ShaBefore != in.ShaNow || in.ShaNow == "", KeyChanged: map[string]bool{},
+		ConfBefore: in.ConfBefore}
+	for name := range in.Status {
+		if !reRadioName.MatchString(name) {
+			return radioPlan{}, errors.New("radio: a radio name that is not a plain name")
+		}
+		p.All = append(p.All, name)
+		if v, _ := in.Get("wireless." + name + ".disabled"); v != "1" {
+			p.Enabled = append(p.Enabled, name)
+		}
+	}
+	sort.Strings(p.All)
+	sort.Strings(p.Enabled)
+	for i := 0; i < maxIfaces; i++ {
+		s := fmt.Sprintf("wireless.@wifi-iface[%d]", i)
+		if _, ok := in.Get(s); !ok {
+			break
+		}
+		dev, _ := in.Get(s + ".device")
+		if off, _ := in.Get(s + ".disabled"); off == "1" || !contains(p.All, dev) {
+			continue
+		}
+		typ, _ := in.Get("wireless." + dev + ".type")
+		switch mode, _ := in.Get(s + ".mode"); {
+		case mode == "ap" && typ != "morse" && in.WantAP && p.APRadio == "":
+			p.APRadio = dev
+			p.APSSID, _ = in.Get(s + ".ssid")
+		case mode == "mesh" && typ == "morse" && in.WantMesh && p.MeshRadio == "":
+			p.MeshRadio = dev
+		}
+	}
+	if in.WantAP && p.APRadio == "" {
+		return radioPlan{}, errors.New("radio: the plan has an AP and the wireless file names none")
+	}
+	if in.WantMesh && p.MeshRadio == "" {
+		return radioPlan{}, errors.New("radio: the plan has a mesh and the wireless file names none")
+	}
+	for _, k := range in.Changed {
+		f := strings.Split(k, ".")
+		if len(f) != 3 || f[0] != "wireless" || !ckeys.IsSecretOpt(f[2]) {
+			continue
+		}
+		if dev, ok := in.Get("wireless." + f[1] + ".device"); ok && contains(p.All, dev) {
+			p.KeyChanged[dev] = true
+		}
+	}
+	return p, nil
+}
+
+// ---- what the kernel tools print -------------------------------------------------------------------------------------
+
+// iwSSID: the ssid line of `iw dev <dev> info` ("" = none).
+func iwSSID(out string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if s, ok := strings.CutPrefix(l, "\tssid "); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+// batctlHasIf: `batctl if` lists dev as an active hard interface.
+func batctlHasIf(out, dev string) bool {
+	for _, l := range strings.Split(out, "\n") {
+		if l == dev+": active" {
+			return true
+		}
+	}
+	return false
+}
+
+// linkFlagsUp: IFF_UP in /sys/class/net/<dev>/flags.
+func linkFlagsUp(s string) bool {
+	v, err := strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(s), "0x"), 16, 32)
+	return err == nil && v&1 == 1
+}

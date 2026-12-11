@@ -372,6 +372,16 @@ var secretOpts = []string{"key", "key1", "key2", "key3", "key4", "sae_password",
 	"priv_key2_pwd", "private_key", "private_key_passwd", "multi_ap_backhaul_key", "wps_pin", "identity",
 	"anonymous_identity"}
 
+// IsSecretOpt: opt is one of the options that can hold a secret or a credential (secretOpts).
+func IsSecretOpt(opt string) bool {
+	for _, o := range secretOpts {
+		if o == opt {
+			return true
+		}
+	}
+	return false
+}
+
 func delSecrets(p *uciPlan, s string) { delSecretsExcept(p, s, "") }
 
 // delSecretsExcept removes every secret option of s but keep.

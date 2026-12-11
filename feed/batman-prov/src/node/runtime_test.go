@@ -217,3 +217,19 @@ func TestRuntimeTimes(t *testing.T) {
 		}
 	}
 }
+
+// The helper wires the runtime apply after R is open (SetRApply), and A12's re-read reaches the settings source.
+func TestRuntimeWiring(t *testing.T) {
+	r, _ := rRigClaimed(t)
+	started := 0
+	r.n.SetRApply(func() bool { return true }, func(string, []byte, time.Duration) { started++ })
+	if c, res := r.op("settings.set", "settings/set", cbor.M(2, "TW"), r.owner); c != OK || val(res, 8) == nil || started != 1 {
+		t.Fatalf("settings through SetRApply: %d %v started %d", c, res, started)
+	}
+	reads := 0
+	r.n.SetSettingsSource(func() (Settings, error) { reads++; return Settings{Country: "TW"}, nil })
+	r.n.RereadCaches()
+	if reads != 1 {
+		t.Fatalf("the settings source was read %d times by RereadCaches", reads)
+	}
+}
