@@ -43,6 +43,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // p3NeedsFd3: ops whose values arrive on fd 3 (read before the drop; cmdNode)
@@ -276,6 +277,16 @@ func fmtSettings(r cmap) string {
 
 func str(v any) string { s, _ := v.(string); return s }
 
+// fmtTimeReply renders time.set's reply (#174 D5): {1 applied, 2 previous source, 3 delta_ms, 4 rtc, 5 floor_saved,
+// 6 logged, 7 ntp}; delta_ms may be negative (CBOR major type 1).
+func fmtTimeReply(r cmap) string {
+	if r == nil {
+		return ""
+	}
+	return fmt.Sprintf(" applied=%v src=%s delta_ms=%v rtc=%s floor=%v logged=%v ntp=%s",
+		r.get(1), str(r.get(2)), r.get(3), str(r.get(4)), r.get(5), r.get(6), str(r.get(7)))
+}
+
 // ifOK: the body rendering only on code 0 (an error reply has an empty / reason-only result)
 func ifOK(code uint64, s string) string {
 	if code != 0 {
@@ -410,6 +421,38 @@ func fmtDiagSummary(r cmap) string {
 // (nil unless p3NeedsFd3).
 func p3Op(cl *client, op string, args []string, fd3 map[string]string, hexArg func(int) []byte) bool {
 	switch op {
+	case "time-set": // #174 D5: time-set <owner_pub> [offset_s] [replay] — {1: this host's unix ms + offset}
+		// replay: the same signed envelope sent a second time (T16: the nonce is spent -> refused).
+		// PROVCLIENT_TS_PAUSE=<s>: sleep after signing, before sending (T10: change the node's clock in between).
+		hexArg(1)
+		off := int64(0)
+		if len(args) > 2 {
+			v, err := strconv.ParseInt(args[2], 10, 64)
+			if err != nil {
+				die("time-set: offset_s %q is not an integer", args[2])
+			}
+			off = v
+		}
+		ms := time.Now().UnixMilli() + off*1000
+		if ms < 0 {
+			die("time-set: negative time")
+		}
+		env := cl.ownerOp("time/set", cmap{{uint64(1), uint64(ms)}})
+		if p := os.Getenv("PROVCLIENT_TS_PAUSE"); p != "" {
+			s, err := strconv.Atoi(p)
+			if err != nil || s < 0 || s > 600 {
+				die("PROVCLIENT_TS_PAUSE=%q: want 0..600", p)
+			}
+			fmt.Printf("PAUSE %d s after signing (stated_ms=%d)\n", s, ms)
+			time.Sleep(time.Duration(s) * time.Second)
+		}
+		req := cmap{{uint64(1), cl.h}, {uint64(2), env}}
+		code, r := cl.call("time.set", req)
+		fmt.Println(resultLine("time.set", code, r, ifOK(code, fmtTimeReply(r))))
+		if len(args) > 3 && args[3] == "replay" {
+			code, r = cl.call("time.set", req)
+			fmt.Println(resultLine("time.set(replay)", code, r, ifOK(code, fmtTimeReply(r))))
+		}
 	case "settings-get":
 		hexArg(1)
 		code, r := cl.call("settings.get", cmap{})
