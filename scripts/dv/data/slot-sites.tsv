@@ -47,7 +47,10 @@ scripts/daily-validation.sh	1	text	suite cleanstop-274 "clean reboot stop/start 
 scripts/daily-validation.sh	1	text	suite cleanstop-274 "clean reboot: tiered graceful stop recorded before the shutdown capture, postgres clean, same containers started in order, boot-to-ready <= 90 s (#274, destructive)" "bchk_cleanstop_274 $OTS_NODE" D
 scripts/daily-validation.sh	1	text	suite faketime-174 "offline clock moves only forward across a reboot: shutdown save + boot restore happened (#174, destructive)" "bchk_174 $DNODE" D
 scripts/daily-validation.sh	1	text	suite guardian-192 "guardian auto-restores after an overlay-clear+reboot (#192, destructive)"     "bchk_192 $DNODE" D
+scripts/daily-validation.sh	1	text	suite harness-owner-reset-255 "reset-refuse-255's judge offline: refused on a claimed / an unclaimed node passes; accepted, a reboot, a changed verdict / record, no answer, a tool without the op each FAIL; the tier-B judges on a good and a bad case each (#255 item 7)" "self_test dv/test-owner-reset-255.sh"
 scripts/daily-validation.sh	1	text	suite hold-274 "firstload hold (a tar docker load rejects): guardian started for the boot, K09 kept; a reboot during the hold stops both halves (#274 §12, destructive)" "bchk_hold_274 $OTS_NODE" D
+scripts/daily-validation.sh	1	text	suite sl-boot-nowrite-255 "clean reboot of $DNODE0: p5 sectors written during the next boot = 0 (#255 N14, #41)" "bchk_sl_boot_nowrite_255 $DNODE0" D
+scripts/daily-validation.sh	1	text	suite sl-drift-255 "drift planted in $DNODE0 overlay (an authorized_keys line, the AP key) is gone after a reboot, logged by key name without the value; the node is restored afterwards (#255 N5)" "bchk_sl_drift_255 $DNODE0" D
 scripts/daily-validation.sh	1	text	suite unclean-boot-274 "reboot -f (as on power loss): nothing revives by itself, one ordered start by the guardian; a planted p6 .init never runs — the stub is generated (#274 §12, destructive)" "bchk_unclean_274 $OTS_NODE" D
 scripts/daily-validation.sh	1	text	waitboot "$b0" 600 || { echo "FAIL node did not reboot after sysupgrade -F (stage 2 should refuse and reboot; log: $(q 'tail -2 /opt/batdata/sysup-f.log' | tr '\n' ' '))"; exit 1; }
 scripts/dv/addr-defer-reconcile-254.sh	1	text	. "$REPO/scripts/dv/slot-guard-254.sh"   # reboot_guarded: the reboot checks boot / slot / committed / tryboot on the node
@@ -77,6 +80,11 @@ scripts/dv/eeprom-sbx-254.sh	1	text	[ "$(cat /proc/sys/kernel/random/boot_id)" =
 scripts/dv/eeprom-sbx-254.sh	1	allowlisted:inside a host sandbox, asserted NOT to reboot (sites §4)	b0=$(cat /proc/sys/kernel/random/boot_id); sbx "$SR" strict /bin/busybox reboot -f >/dev/null 2>&1
 scripts/dv/fresh-254.sh	1	text	[ "$o" = SENT ] || { say "RESTORE: the reboot on A not sent ($o): a tryboot may be armed — needs a person"; return 1; }
 scripts/dv/known-failures.sh	1	text	NEVER_KNOWN='restore|cleanup|CONNECTION-LOST|CONNLOST|reboot did not happen|unreadable|not verified|rc=3 without|NEEDS-PERSON|blocked: DNODE'
+scripts/dv/owner-reset-255.sh	1	text	OR_BOOTWAIT=${OR_BOOTWAIT:-180}   # a reboot and the convergence that follows it, per N1 / N4 (38-70 s measured)
+scripts/dv/owner-reset-255.sh	1	text	OR_PCD=$2   # a global: every reboot makes a new one and the caller removes the last
+scripts/dv/owner-reset-255.sh	1	text	case "$v" in "f1 after"*) echo "PASS the node is unclaimed after the reboot ($v)" ;; *) echo "FAIL the node did not reach f1: $v" ;; esac
+scripts/dv/owner-reset-255.sh	1	text	echo "FAIL the bench tool could not be put back after the reboot: $p" >&2; return 1
+scripts/dv/owner-reset-255.sh	1	text	echo "PASS the helper logged the commit before the reboot" || echo "FAIL the commit was not logged before the reboot"
 scripts/dv/prov-254.sh	1	text	PRD=/tmp/run/batman-dv/bt/$RUN          # node: staged scripts (root 0700); gone with every reboot -> pr_find re-stages
 scripts/dv/prov-254.sh	1	text	[ "$o" = SENT ] || { pr_needs_person "restore: reboot refused [${o:-no answer}] — p5 and the overlay are restored, the node is not rebooted"; return 1; }
 scripts/dv/prov-254.sh	1	text	[ "$v" = same ] && ok "restore: kept dir /$d lists as /rom (before the reboot)" || no "restore: kept dir /$d lists differently from /rom [$v] before the reboot"
@@ -130,6 +138,12 @@ scripts/dv/prov-update-254.sh	1	text	r=$(ud_poll 120 0 23); ud_phase "$r" 0 23 &
 scripts/dv/prov-wbox-nocommit-254.sh	1	text	[ "$o" = SENT ] || { pr_needs_person "wbox slot B committed and the rollback to A was refused — run on 04: batman-slot rollback; batman-slot reboot committed"; return 1; }
 scripts/dv/pty-commit-254.sh	1	text	settle || { LANDED=1; stop "not reachable after the OTA reboot"; }
 scripts/dv/pty-commit-254.sh	1	text	waitboot "$b0" || stop "no reboot (sysup: $(q 'tail -3 /opt/batdata/sysup-ptyc.log'))"
+scripts/dv/state-layout-255.sh	1	text	[ "$(sed -n 2p <<< "$o")" = 0 ] && echo "PASS planted AP key replaced by R's value" || echo "FAIL planted AP key survived the reboot"
+scripts/dv/state-layout-255.sh	1	text	[ -n "$b0" ] && [ "$(sed -n 3p <<< "$o")" != "$b0" ] && echo "PASS rebooted" || echo "FAIL the node did not reboot"
+scripts/dv/state-layout-255.sh	1	allowlisted:the state-layout test's own plain reboot of the node under test, on its committed slot (#255 N5 / N14)	sl_ssh "$n" 10 'sync; (sleep 1; reboot) >/dev/null 2>&1 &' ; sleep 60
+scripts/dv/state-layout-255.sh	1	allowlisted:the state-layout test's own plain reboot of the node under test, on its committed slot (#255 N5 / N14)	sl_ssh "$n" 10 'sync; (sleep 1; reboot) >/dev/null 2>&1 &'; sleep 60
+scripts/dv/state-layout-255.sh	1	text	{ [ "$(sed -n 1p <<< "$o")" = 0 ] && echo "PASS planted authorized_keys line removed" || echo "FAIL planted authorized_keys line survived the reboot"
+scripts/dv/state-layout-255.sh	1	text	{ [ "$(sed -n 2p <<< "$a")" != "$(sed -n 3p <<< "$b")" ] && echo "PASS rebooted" || echo "FAIL the node did not reboot"
 scripts/fault-injection.sh	1	text	&& ok "P5 AP key back to the placeholder (md5 $apn), blocked (disabled=1), p5 fresh, no AP interface after the reboot" \
 scripts/fault-injection.sh	1	text	[ "$o" = SENT ] || { no "F1 reboot $r refused [${o:-no answer}] — not rebooted"; return; }
 scripts/fault-injection.sh	1	text	[ "$o" = SENT ] || { p5_person "P5: AP restore: the reboot out of the trial was refused [${o:-no answer}] — AP key NOT restored, needs a person"; return; }

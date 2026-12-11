@@ -5,13 +5,13 @@
 設計改了，先改這張表。
 
 **種類**：單元＝Go／Rust／Dart 的單元測試（進每日驗證）；節點＝真機（6c89 晶片映像；檔案映像與兩台的項目要 47ee）；手機＝S20 上的 App。
-**狀態**：全部是「缺」——程式與測試都還沒寫。「負對照」欄是這個測試在沒有對應控制時必須失敗的樣子；標「今天」的可以現在就在現行映像上記下來。
+**狀態**：除標「**單元已有**」的列以外都是「缺」。「單元已有」＝單元測試已寫、已通過，負對照（拿掉對應的那一行程式）已跑過會失敗；同一列的節點部分仍缺。「負對照」欄是這個測試在沒有對應控制時必須失敗的樣子；標「今天」的可以現在就在現行映像上記下來。
 
 ## A. 需求與驗收
 
 | # | 設計的陳述（出處） | 測試 | 種類 | 負對照 |
 |---|---|---|---|---|
-| A1 | 六個開／改動詞不重開就生效（§0） | T1-claim、T1-join、T1-switch、T1-ap、T1-country、T1-silence-exit：boot id 前後相同、`last_op=ok`（或 isolated／ok(silent)）、那一列顯示讀回的值 | 節點＋手機；join／switch 兩台 | 今天：每一個都重開（boot id 換、約 54 s）——現在就記 |
+| A1 | 六個開／改動詞不重開就生效（§0） | T1-claim、T1-join、T1-switch、T1-ap、T1-country、T1-silence-exit：boot id 前後相同、`last_op=ok`（或 isolated／ok(silent)）、那一列顯示讀回的值 | 節點＋手機；join／switch 兩台 | **已記（2026-12-11，`255-radio-owner-probes.md`「A1」）**：改 AP、認領各一次，節點重開、約 42–45 s 回來；改國碼、結束靜默從 App 送不出來，入網、換金鑰缺第二台——這四個還沒有實機的負對照 |
 | A2 | 驗收上限：認領、結束靜默 ≤ 10 s；改 AP、改國碼 ≤ 20 s；`converged` 不在 p95 ≤ 10 s；join ≤ 20 s 到 mesh 介面起來（§16） | T1 每個動詞 n ≥ 5 的計時，原始輸出附 PR | 節點＋手機 | 超過即不通過 |
 | A3 | 任何失敗退回「重開 → S11 → 回報」，結果與今天相同（§0、§5.2） | T2-F0、T2-F1、T2-F2：各注入一次 → 重開 → 新的一代生效、`last_op` 正確 | 節點（測試縫） | 拿掉 `RebootNow` → 節點停在 `converged` 不在 |
 
@@ -20,8 +20,8 @@
 | # | 規則 | 測試 | 種類 | 負對照 |
 |---|---|---|---|---|
 | B1 | verdict／`converged` 在執行中只由握 `verdictMu` 的兩個入口寫 | NT-c；`TestSetVerdictOnlyStricter` 加斷言 | 單元 | 今天的 `SetVerdict` 在 `converged` 不在時會寫回（今天可記） |
-| B2 | 手動 `--converge` 在這次開機已有 verdict 時拒絕 | NT-k | 節點（6c89：先做單元） | 今天：整個 `boot()` 再跑一次 |
-| B3 | 上膛計時只由 `rwrite.Store` 擁有：`Apply` 上膛、`Extend` 一次、`RebootNow`、`Report` 成功即解除；擊發後 `Extend`／`Report` 拒絕 | T13 | 單元 | 不解除 → 成功後仍重開；不上膛 → NT-m |
+| B2 | 手動 `--converge` 在這次開機已有 verdict 時拒絕 | NT-k | 節點（6c89：先做單元） | **已記（2026-12-11，probes「NT-k／B2」）**：valid 的晶片節點被寫成 `f5 identity-lost`、root 欄上鎖、`r/` 被刪 |
+| B3 | 上膛計時只由 `rwrite.Store` 擁有：`Apply` 上膛、`Extend` 一次、`RebootNow`、`Report` 成功即解除；擊發後 `Extend`／`Report` 拒絕 | T13 — **單元已有**：`rwrite/deadman_test.go` 全部 13 個 | 單元 | 不解除 → 成功後仍重開；不上膛 → NT-m。**已跑**：12 個改壞的版本各自讓對應測試失敗 |
 | B4 | `helper.flock` 只包碰 p5 的步驟；唯讀動詞最多被擋約 9 s；`status.get` 不被擋 | T4 | 節點 | 全程握鎖 → `info.state` 逾時、provd ctl 重連 |
 | B5 | `applying` 為真時其他狀態變更動詞 `EBusy`；同一個請求重送由 C9 回同一個答案（含鍵 8） | NT-g、T-dup | 單元＋節點 | 沒有旗標 → 回 `EState` |
 | B6 | `RUNDIR/r` 的讀者只有 helper | grep 測試（腳本裡不得出現 `RUNDIR/r`） | 單元 | — |
@@ -44,7 +44,7 @@
 | # | 步驟／規則 | 測試 | 種類 | 負對照 |
 |---|---|---|---|---|
 | D1 | H2：`/tmp/.uci` 由 helper 確保是 root 0700 且無暫存；degraded 開機 → 重開模式 | NT-d（H2 前）、NT-e、T-degraded | 節點＋單元 | 不先建目錄 → 非 root 建得出（Q12 已量：libuci 會讀） |
-| D2 | H3：提交＋pending＋上膛（起跑延遲＋T_WIN） | T13、NT-m | 單元＋節點 | 不上膛 → 卡住時停在 `converged` 不在 |
+| D2 | H3：提交＋pending＋上膛（起跑延遲＋T_WIN） | T13、NT-m — **單元已有**：`TestDeadManFiresWhenNobodyReports`；節點部分缺 | 單元＋節點 | 不上膛 → 卡住時停在 `converged` 不在（單元：不上膛 → 測試失敗，已跑） |
 | D3 | H4：起跑延遲 0（計畫不動無線檔）／3 s／switch 20 s | T-delay；T1-ap 手機連在節點 AP 上 | 單元＋手機 | 0 s 改 AP → 回覆被切斷 |
 | D4 | A1–A4：V0∈{f1,valid}、等安定、重讀晶片、移除 `converged` 與封印 | T2-F0、T6、T16 | 節點 | — |
 | D5 | A5：stage 1 在子行程、8 s、握 `helper.flock`、卸載重試、`Pdeathsig` | T11、NT-j；單元（逾時、輸出不是一行） | 單元＋節點 | — |
@@ -55,7 +55,7 @@
 | D10 | A9：重驗 (a)–(f) → `Extend` → 寫 verdict 與 `converged`；只允許 f1→valid、valid→valid | NT-b、NT-c、T13 | 單元 | 上鎖設定被封印的狀態 → (f) 必須擋下 |
 | D11 | A10：非 payload 服務 → firstload → guardian；每個 exec 20 s、整步 60 s | NT-n、NT-m | 節點 | 讓一個 init 腳本卡住 → 20 s 後其餘照起 |
 | D12 | A11：`sl3Judge` 同一個函式、每 1 s、牆上時間 120 s；`joined` 的時戳晚於 A8；work==head 由「內含這個 op」決定 | T18（單元：`Audit` 插一代仍 ok；舊的 JOINED 不算）；T1-join | 單元＋兩台 | 用舊的 JOINED → 假的 ok |
-| D13 | A12：`Report` 成功解除上膛；寫不進 → 計時到重開 → 下一次開機回報 | NT-l | 單元＋節點 | — |
+| D13 | A12：`Report` 成功解除上膛；寫不進 → 計時到重開 → 下一次開機回報 | NT-l — **單元已有**：`TestReportDisarms`、`TestReportNotWrittenStaysArmed`；節點部分缺 | 單元＋節點 | 不解除 → `TestReportDisarms` 失敗（已跑） |
 | D14 | §5.5：身分載不起來的分支補排重開；與 `Open` 的補排互斥 | NT-p；單元（`ensureIdentitySE` 回錯、HEAD pending 本次開機 → 重開已排） | 單元→節點（晶片映像） | 沒有 §5.5 → 停在 S-helper-idle |
 
 ## E. 狀態、轉移、循環、死路（§8）
@@ -66,7 +66,7 @@
 | E2 | S2→S4（H2 不過：重開模式） | NT-d、NT-e | 節點 |
 | E3 | S3a／S3／S3j→S4（失敗、計時到、helper 重啟） | T2、NT-m、T11、NT-p | 節點 |
 | E4 | 重開後不再嘗試執行中套用（`commit_boot_id` 不是這次開機） | T2 的每一項確認只重開一次 | 節點 |
-| E5 | S4→S5／S5′（重開失敗兩次；Store 不在的分支只記 log） | T13 | 單元（`RebootOrFail` 的假重開） |
+| E5 | S4→S5／S5′（重開失敗兩次；Store 不在的分支只記 log） | T13 — **單元已有**：`TestRebootNowFailsTwice`（Store 在的分支）；Store 不在的分支缺（隨 §5.5） | 單元（`RebootOrFail` 的假重開） |
 | E6 | S5′ 的出路：拔電；reset 長按（A17） | T13-真機（6c89 不在可切換的插座：用 reset 長按，或等 47ee） | 節點 |
 | E7 | 每一步斷電 → S11 套用已提交的一代 | T14 | 節點（47ee 的 Shelly） |
 
