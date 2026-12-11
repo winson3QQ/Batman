@@ -177,3 +177,8 @@ scripts/node/prov-undo-lib-254.sh	1	text	rm-shutdown-reason)\t# the trial label 
 scripts/node/tmp-trust-280.sh	1	text	CAND="/tmp/batman-autocommit.hold /tmp/batman-fw-override /tmp/autocommit.committed /tmp/batman-reboot.want /tmp/batman-slot.busy /tmp/autocommit.decided /tmp/autocommit.wd /tmp/sysupgrade.tt280"
 scripts/node/tmp-trust-280.sh	1	text	for p in /tmp/batman-autocommit.hold /tmp/batman-fw-override /tmp/autocommit.committed /tmp/batman-reboot.want /tmp/batman-slot.busy; do
 scripts/node/ud9-watch-254.sh	1	allowlisted:deliberate hard-reset proxy while batman-slot write streams (UD9)	echo b > "$UR/proc/sysrq-trigger"
+scripts/daily-validation.sh	1	text	bchk_174_ntp() {   # #174 T27 (node half; O2/O3/D7): with the phone marker, NTP stays off across a reboot and every
+scripts/daily-validation.sh	3	prechecked	reboot_and_wait "$n" reboot 300 || return 1
+scripts/daily-validation.sh	1	text	st=$(fssh "$n" 20 "$ST" | tr -d ''); echo "after reboot (O2): $st"
+scripts/daily-validation.sh	1	text	st=$(fssh "$n" 20 "$ST" | tr -d ''); echo "marker removed, after reboot: $st"
+scripts/daily-validation.sh	1	text	suite ntp-switch-174 "phone marker keeps NTP off across reboot / sysntpd / ifup / network reload; a hand edit is put back at boot (#174 T27, destructive: 2-3 reboots)" "bchk_174_ntp $DNODE" D
