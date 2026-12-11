@@ -16,7 +16,7 @@ v1（`255-radio-owner-design-v1.md`）第一輪：A REJECT（1 BLOCKER、5 MAJOR
 4. 拿掉三樣 v1 的東西：`RUNDIR/apply-tried`、`last_op.mode`、「帶結果的 SetVerdict」。新增的東西列在 §0 末。
 
 前置文件：盤點（`255-radio-owner-inventory.md`，含待查的項目，放私有 repo）、`255-radio-owner-prior-art.md`、`255-radio-owner-probes.md`（Q1–Q9）、
-分支 `feat/255-claim-runtime-open` 的 `255-live-apply-probes.md`（P1–P28）。圖：`255-radio-owner-states.svg`、`255-radio-owner-ladders.mmd`（兩個都已改成 v2）。
+同目錄的 `255-live-apply-probes.md`（P1–P28；原先只在一個沒有推上來的本機分支，2026-12-11 補上 main）。圖：`255-radio-owner-states.svg`、`255-radio-owner-ladders.mmd`（兩個都已改成 v2）。
 v1 時期的狀態模型草稿（`255-radio-owner-state-model.md`）已被本文 §8–§11 取代，不進 repo。
 以下源碼路徑省略 `feed/batman-prov/src/`；`helper/`＝`cmd/batman-provhelper/`；行號對 origin/main `85981b4d`。
 

@@ -1,7 +1,7 @@
 # #255 執行中套用 — 第三批真機量測（2026-12-11，晶片節點 `BCM2711-6c89`）
 
 目的：設計 v2 要涵蓋改無線的動詞（擁有者 2026-12-11：「都放，不要只挑簡單的做」）。寫 v2 之前先量五件 v1 沒有證據的事。
-前兩批在分支 `feat/255-claim-runtime-open` 的 `255-live-apply-probes.md`（P1–P28）；這一批編號 Q1–Q9。
+前兩批在同目錄的 `255-live-apply-probes.md`（P1–P28；2026-12-11 補上 main）；這一批編號 Q1–Q9。
 
 **條件**：映像 `2.0.2-wsl.10+b81fa45`（節點產品檔案＝main）；verdict valid、已認領、非成員；有線連線（`br-ahwlan` 的 eth0）。
 radio0＝5 GHz、brcmfmac、AP；radio1＝HaLow、morse、mesh。量測時間 2026-12-10 23:53Z–23:58Z。擁有者核准。
@@ -395,4 +395,38 @@ claim committed to R generation 49; rebooting in 5s
 ### 還沒量的
 
 失敗類 F1／F2 的真機注入（要測試縫）、套用中拔電、套用中 helper 被殺（§5.5）、有 AP／mesh 的電台步驟（認領時 E 只有一支沒有介面的電台）、非 bench rom、檔案映像（47ee）、App 端（§10b）。成功路徑只跑了一次。
+
+## 第二次真機：改手機 Wi-Fi（AP）不重開（T1-ap，晶片節點，2026-12-11）
+
+節點：6c89，helper 換成 main `698bd13e` 的 arm64 建置（sha256 `5ef49f6a0f0eeca3…`），provd 與腳本是映像自己的（所以回覆的鍵 8 被舊 provd 濾掉，App 看不到；節點端的行為不受影響）。從 App 的「手機 Wi-Fi」頁送出，名稱是測試用的 `t255-apN`，密碼每次隨機產生、沒有顯示也沒有記錄。起點：已認領、`valid`、沒有 AP（`radio0` 啟用但沒有介面）、沒有 `hostapd-phy1.conf`。每個情況 n＝1。
+
+| # | 情況 | uci 改到的鍵 | 結果 | 提交→公布 |
+|---|---|---|---|---|
+| 1 | 第一次設 AP（名稱＋密碼） | `ssid`、`key`、`disabled` | 開機代號不變；`phy1-ap0` 以新名稱上線；`reported ok` | 8 s（電台步驟 4 s） |
+| 2 | 只換密碼（名稱不變） | `key` | 開機代號不變；產生的 `hostapd-phy1.conf` 雜湊 `1745a393`→`464b55ab`；`reported ok` | 6 s |
+| 3 | 換名稱＋密碼 | `ssid`、`key` | 開機代號不變；AP 改以新名稱上線；雜湊再變；`reported ok` | 6 s |
+| 4 | 先在節點上 `wifi down radio0`（`up=false`、`autostart=false`），再換名稱＋密碼 | `ssid`、`key` | 開機代號不變；套用把電台叫起來（之後 `up=true`、`autostart=true`），AP 以新名稱上線；`reported ok` | 8 s（電台步驟 5 s） |
+| 5 | **負對照**：把 `/usr/sbin/wpad`（hostapd 的本體）用 bind-mount 換成 `/bin/false` 並殺掉 hostapd，再換名稱＋密碼 | `ssid`、`key` | 視窗開著約 36 s 始終沒有公布 → `runtime apply: f2: radio: radio0: pending (after 30s)` → `apply settings: f2: rebooting` → 重開（新代號）→ 開機流程套用：AP 以新名稱上線、`valid`、`sl3: settings generation 63 reported ok` | 不公布；送出到節點回來約 120 s |
+
+視窗（`converged` 不在）的長度：情況 1–4 每次都在 8 s 以內（每 2–3 s 取樣一次看到的）。四次成功之後節點都還是同一次開機 `392a313c`（從換 helper 到情況 5 的重開，uptime 3177→3626 s）。
+
+情況 1 的 helper 紀錄（節點時鐘）：
+
+```
+02:09:32 settings committed to R generation 55; applying it in this boot (starts in 3s)
+02:09:36 drift: carried keys for valid rewritten: uci [wireless.@wifi-iface[0].ssid wireless.@wifi-iface[0].key wireless.@wifi-iface[0].disabled] files []
+02:09:36 apply: radio step: reload true, enabled [radio0], AP true, mesh false
+02:09:40 apply settings: published without a reboot
+02:09:41 apply settings: reported ok
+```
+
+**這次確認了先前標為推測的兩件事**：(1) 5 GHz 那支電台產生的設定檔就是 `/var/run/hostapd-phy1.conf`，只換金鑰時它的雜湊會變（設計的假設 A21「只改金鑰、不改 SSID」）；(2) `wifi down` 過的電台，逐支 `wifi up` 叫得起來，`autostart` 也回來（設計 §5.4 第 3 點）。
+
+**App 看到的**（#174 分支的舊 dev build）：送出後顯示「已更新；目前的名稱要重新讀取才看得到。」，「目前的名稱」那一列一直是更早一次測試留下的舊名稱（節點恢復出廠又重新認領之後也還在）——畫面不是節點的實情，屬於 App 那一塊（§10b）。另外 App 要求名稱與密碼一起填才送得出去，所以「只改名稱」這個情況不存在。
+
+測完：恢復出廠（清掉測試用的 AP）→ 用映像自己的 helper 重新認領（照舊重開）。節點最後是已認領、`valid`、沒有 AP、映像自己的 helper、沒有殘留的掛載。
+
+### 還沒量的
+
+有手機連在 AP 上時換密碼（舊連線被踢、新密碼連得上）、改國碼（App 只給 US）、mesh 那支電台（入網、換金鑰，要兩台）、結束靜默、F1 的注入、套用中斷電或 helper 被殺、檔案映像、非 bench rom。
 
