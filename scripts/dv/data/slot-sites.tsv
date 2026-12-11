@@ -197,3 +197,4 @@ scripts/daily-validation.sh	1	text	st=$(fssh "$n" 20 "$ST" | tr -d '\r'); echo "
 scripts/daily-validation.sh	1	text	st=$(fssh "$n" 20 "$ST" | tr -d '\r'); echo "marker removed, after reboot: $st"
 scripts/daily-validation.sh	1	text	suite ntp-switch-174 "phone marker keeps NTP off across reboot / sysntpd / ifup / network reload; a hand edit is put back at boot (#174 T27, destructive: 2-3 reboots)" "bchk_174_ntp $DNODE" D
 scripts/dv/timeset-kill-174.sh	1	text	[ "$r" = SENT ] || { echo "FAIL reboot refused [${r:-no answer}] — not rebooted; the node is still claimed"; echo "OR-STILL-CLAIMED keys in $kd"; exit 1; }
+scripts/node/addr-defer-254.sh	1	text	present:*) no "address reserved (dhcpconfigured=1) but procd runs openmanetd without the deferral variable — its reservation worker can reboot the node (#439)" ;;
