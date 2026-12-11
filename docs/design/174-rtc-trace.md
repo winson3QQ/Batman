@@ -115,7 +115,7 @@
 
 ## 9. 實作進度（2026-12-10，分支 `feat/174-rtc`；firmware `feat/174-rtc`）
 
-離線測試都已寫好，並在今天的 main（`85981b4d`）上跑出負對照，再寫產品碼讓它們通過。真機項目還沒跑。
+離線測試都已寫好，並在今天的 main（`85981b4d`）上跑出負對照，再寫產品碼讓它們通過。真機結果見 §10。
 
 | 測試檔 | 涵蓋的列 | main 上（負對照） | 實作後 |
 |---|---|---|---|
@@ -127,10 +127,10 @@
 | `provd/timeset_test.go` | F4（provd 表）、X2、I7 | unknown type | 1／1 |
 | `cmd/batman-provhelper/timeops_test.go`（6；含真 busybox 跑 timesrc 經 fd 3 的整合 T25） | I5、I10、X5、C12、O3 | 編不過 | 6／6 |
 | `cmd/batman-provhelper/reset_test.go`（擴充） | L7（恢復原廠清 `time-phone-set`） | 4 FAIL | 全過 |
-| `app/rust/bridge/src/api/clock_tests.rs`（6）＋ `owner.rs` `time_set_tests`（3） | I6、I7、X6 | `clock` 模組不存在 → 編不過 | 9／9 |
+| `app/rust/bridge/src/api/clock_tests.rs`（7）＋ `owner.rs` `time_set_tests`（3） | I6、I7、X6；回覆文字（真機發現，見 §10） | `clock` 模組不存在 → 編不過；第 7 項在 `d27903cb` 之前的程式上失敗 | 10／10 |
 | `app/test/flows/time_set_test.dart`（2） | I6（自動送一次、不新鮮不送） | `TimeAuto` 不存在 | 2／2 |
 | firmware `scripts/test-sysfixtime-174.sh` | S9（T3 離線）、O6 | 3 FAIL／2 ok | 5／5 |
-| firmware `scripts/check-kernel-rtc.sh`（build 斷言） | X1（O4） | FAIL：`CONFIG_RTC_SYSTOHC=y`、沒有 backport | 待 build（backport 補丁尚未加入） |
+| firmware `scripts/check-kernel-rtc.sh`（build 斷言） | X1（O4） | FAIL：`CONFIG_RTC_SYSTOHC=y`、沒有 backport | build 11 通過；翻 SYSTOHC 的 wbox build 被擋（T30 負對照另用 gate 修改過的副本） |
 
 既有測試的回歸：Go 全套、bridge 121、Flutter 2407、protocol vectors 271、`s5-lock-lint`、`lint-install(-mode)`、`check-tmp-trust` 都已重跑（結果附在 PR）。
 
@@ -139,4 +139,36 @@
 - `/tmp/.uci` 只在它是 root 0700 目錄時才讀，其他一律當成「有別人的暫存變更」而拒絕（照 halow-setkey／helper 的既有規則；`check-tmp-trust` 抓到）。
 - faketime 的鎖改用 fd 7（fd 9 是 slot lock 的慣例；`s5-lock-lint` 抓到）。
 
-還沒做：DS3231 OSF backport 補丁（要從上游取 `a091e1ba3b68`）、firmware `--update-lock` 與 build、所有真機項目（T1、T2、T4、T5 真機、T7、T12、T14、T17、T18、T22–T24、T26–T31、T33）。
+離線部分當時還沒做的 backport、`--update-lock`、build 都已完成（build 11，見 §10）。
+
+## 10. 真機結果（47ee：Pi 4＋DS3231＋608B，build 11 `2.0.2-wsl.11+45773a5.fw64f5897.bench`，2026-12-10／11）
+
+證據都在 #174 留言（下表「留言」欄是留言編號的後四碼：…0632＝7600950632）；bench 原始紀錄在私有 bench 資料夾。需要斷電、第二個槽、本機 NTP 或改開機分割區的項目，做法在 `tests/rtc174/bench/README.md`；其餘進了 `daily-validation`（`rtc-local-174`、`ntp-switch-174`、`faketime-174`）。
+
+| 列 | 結果 | 負對照／翻轉 | 留言 | 缺 |
+|---|---|---|---|---|
+| T1 有效 RTC 冷開機 | ✅ | — | 狀態塊 | 只一次（之後每次重開都同樣結果，見 T24 ×10） |
+| T2 OSF=1 不採用 | ✅ EOSC＋斷電設出 OSF：`hctosys=0`、`source=floor rtc=invalid` | 同映像只翻 OSF：採用 RTC | …7252 | 無 backport 的 kernel 沒跑 |
+| T3 關機不寫 RTC | ✅（由 T29 紀錄：系統時鐘快 2 天時 reboot，RTC 不變） | — | …3472 | 不是專門跑的 |
+| T5 `time/set` 接受 | ✅ App 自動送、p6 log、下限、V8、NTP 關 | — | …7310 | RTC `EBUSY` 注入、p6 卸載 |
+| T8 NTP 改時鐘、RTC 不動 | ✅（T29、T30 紀錄） | T30 | …3472 | — |
+| T9 App 自動送條件 | 部分：NTP 開、差 >120 s、RTC 無效 → 送；一致 → 不送 | — | …7310 | 舊節點（沒有鍵 14）、來回 > 2 s |
+| T11 OSF 保持 | ✅（T31 對照組：warm reboot 後仍 0x88） | — | …3472 | — |
+| T13 status 鍵 14 | ✅ App 讀到並顯示 | — | …7310 | — |
+| T14 回滾到 build 9 | ✅ 舊映像無 rtc0、時鐘＝下限；hold-commit、902 s 自動退回，回 B 後正常 | — | …7310 | — |
+| T15 X3 非 root | ✅ 20/20（`rtc-local-174`） | 正向對照：nobody 能寫 `/tmp` | …3472 | X4 容器（47ee 沒有 dockerd；只有原始碼證據）、T15b、T15c |
+| T17 OTS ±1 年 | 部分：App 顯示憑證提示 | — | …7310 | OTS 沒在 47ee 跑 |
+| T20 faketime 不讀環境變數 | ✅ | 離線 E1（舊 faketime 會往回） | …3472 | 真機負對照 |
+| T23 依賴不服務 | 部分：faketime 鎖忙 → `floor=false`、4 s | — | …7310 | helper 不服務、I2C 被佔 |
+| T24 I2C 被拉住時 608B | ✅ 讀取中斷電 ×10 全過 | — | …7310 | 風險未重現（依設計不加 SCL 脈衝） |
+| T25 timesrc fd 3 | ✅ 四種拒絕＋正向 | — | …3472 | — |
+| T26 0x13 行為 | 記錄：寫指標 0x13 → NACK；連讀過 0x12 繞回 0x00 | — | …5294 | — |
+| T27 NTP 開關 | ✅ 節點部分（`ntp-switch-174`）＋App 第一次校正後 ntpd 停 | 正向對照：手改 1＋reload → ntpd 起 | …3472、…7310 | 「OTA 後仍關」只由 T14 間接 |
+| T29 假 NTP +2 天 | ✅ 有效 RTC 重開回 RTC | — | …5294 | v3 規則的負對照沒跑 |
+| T30 kernel 不寫 RTC | ✅ | SYSTOHC=y 的 wbox kernel 約 2 s 內把 RTC 拉回 | …7820 | — |
+| T31 RTC 無效＋NTP 關 | ✅ 節點＋App 半 | 只拿掉標記 → NTP 修正時鐘 | …5294、…7310 | — |
+| T33 RTC 早於 BUILD | ✅ 主情境＋變體（`other-rtc`／`other-stale`） | — | …3472、…7310 | — |
+| T4、T6、T7、T10、T16、T18、T22、T28、T32 | 未跑 | | | T6／T10／T16 用 `provclient time-set`（已加）；T28／T32 要手機；T4 要無 RTC 節點；T18 要人；T22 要舊卡 |
+
+真機發現、已修：App `time/set` 回覆的秒數被包在技術資訊標記裡，主訊息只剩「調整　秒」（`d27903cb`，`clock_tests` 第 7 項）。
+真機發現、待擁有者決定（#174 檢查清單）：假 NTP 汙染下限後時鐘停在未來；OSF=1 時 `RUNDIR/rtc` 仍寫 `present`；手改 NTP 後 `RUNDIR/ntp` 到重開才更新；#255 套用設定期間 `time/set` 的 E_BUSY 不重試。
