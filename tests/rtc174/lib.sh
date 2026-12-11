@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # tests/rtc174/lib.sh — shared harness for the #174 script tests (sourced by bash).
 #
 # The node runs busybox 1.36.1 with the applets in openwrt-busybox-applets.txt. A test host's busybox has more of
