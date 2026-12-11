@@ -111,8 +111,10 @@ pub fn reply_text(o: &batman_proto::envelope::Outcome) -> String {
         Outcome::Ok(b) => b,
         Outcome::Err { code, .. } => {
             // the protocol table (219 §5.2), never literals: 47ee T6 found 3 / 12 crossed and 7 unnamed
-            use batman_proto::flow::{E_BUSY, E_FORBIDDEN, E_RATE, E_REJECTED};
+            use batman_proto::flow::{E_BUSY, E_FORBIDDEN, E_RATE, E_REJECTED, E_UNKNOWN_TYPE, E_UNSUPPORTED};
             let why = match *code {
+                // an older node (before #174): its provd does not know time/set (6c89 wsl.10: E_UNKNOWN_TYPE)
+                E_UNKNOWN_TYPE | E_UNSUPPORTED => "這台節點的軟體還不支援校正時間，請先更新節點",
                 E_FORBIDDEN => "沒有權限：只有擁有者可以校正時間",
                 E_BUSY => "節點忙碌中（正在更新或處理別的變更），請稍後再試",
                 E_REJECTED => "節點現在不接受變更（狀態不明）",

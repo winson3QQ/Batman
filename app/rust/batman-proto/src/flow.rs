@@ -6,6 +6,8 @@ use crate::cbor::Value;
 use crate::envelope::Outcome;
 
 // protocol codes, S/provd/session.go:39-50 (helper codes are mapped onto these, session.go:564-580)
+/// a type this provd does not know (session.go route: an older node asked for a newer verb, e.g. #174 time/set)
+pub const E_UNKNOWN_TYPE: u64 = 2;
 pub const E_FORBIDDEN: u64 = 3;
 pub const E_BAD_OBJECT: u64 = 4;
 pub const E_UNSUPPORTED: u64 = 6;
