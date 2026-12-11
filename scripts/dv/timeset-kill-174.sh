@@ -37,7 +37,7 @@ grep -q '^RESULT claim.verify code=0' <<< "$o" || { echo "FAIL the claim: [$(tr 
 v=$(or_wait "$n" valid "$OR_BOOTWAIT") || { echo "FAIL not valid after the claim: $v"; echo "OR-STILL-CLAIMED keys in $kd"; exit 1; }
 OR_PCD=$(or_node_tool "$n" "$s") || { echo "FAIL the tool could not be put back"; echo "OR-STILL-CLAIMED keys in $kd"; exit 1; }
 pass "claimed ($v)"
-pre=$(or_ssh "$n" 10 'echo "ntp=$(cat /tmp/run/batman/ntp) marker=$([ -f /opt/batdata/state/time-phone-set ] && echo yes || echo no) log=$(wc -l < /opt/batdata/log/time.log 2>/dev/null || echo 0)"')
+pre=$(or_ssh "$n" 10 '. /usr/lib/batman/rundir.sh; echo "ntp=$(cat $RUNDIR/ntp) marker=$([ -f /opt/batdata/state/time-phone-set ] && echo yes || echo no) log=$(wc -l < /opt/batdata/log/time.log 2>/dev/null || echo 0)"')
 echo "before: $pre"
 
 # the watcher: the regex's [ ] keeps it from matching its own command line
@@ -55,7 +55,7 @@ r=$(or_ssh "$n" 30 "$(reboot_guarded "${b0:0:8}" "$sl" 1 dv-174-t7)")
 sleep 20
 v=$(or_wait "$n" valid "$OR_BOOTWAIT") || { fail "not valid after the guarded restart: $v"; }
 OR_PCD=$(or_node_tool "$n" "$s") || { echo "FAIL the tool could not be put back"; echo "OR-STILL-CLAIMED keys in $kd"; exit 1; }
-boot=$(or_ssh "$n" 10 'echo "time=[$(cat /tmp/run/batman/time)] hctosys=$(cat /sys/class/rtc/rtc0/hctosys) ntp=$(cat /tmp/run/batman/ntp) marker=$([ -f /opt/batdata/state/time-phone-set ] && echo yes || echo no)"; grep -c " result " /opt/batdata/log/time.log 2>/dev/null; tail -2 /opt/batdata/log/time.log 2>/dev/null')
+boot=$(or_ssh "$n" 10 '. /usr/lib/batman/rundir.sh; echo "time=[$(cat $RUNDIR/time)] hctosys=$(cat /sys/class/rtc/rtc0/hctosys) ntp=$(cat $RUNDIR/ntp) marker=$([ -f /opt/batdata/state/time-phone-set ] && echo yes || echo no)"; grep -c " result " /opt/batdata/log/time.log 2>/dev/null; tail -2 /opt/batdata/log/time.log 2>/dev/null')
 off1=$(offset); echo "next boot: $(tr '\n' '|' <<< "$boot")  node - host: ${off1}s"
 gain=$((off1 - off0))
 { [ "$gain" -ge 290 ] && [ "$gain" -le 310 ]; } && pass "the next boot uses the new time from the RTC (+${gain}s)" || fail "the next boot is at +${gain}s, not the +300 s that was written"

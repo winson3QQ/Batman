@@ -2445,7 +2445,7 @@ bchk_174_ntp() {   # #174 T27 (node half; O2/O3/D7): with the phone marker, NTP 
   had=$(fssh "$n" 10 '[ -f /opt/batdata/state/time-phone-set ] && echo yes || echo no' | tr -d '')
   case "$had" in yes|no) ;; *) echo "FAIL marker state unreadable [$had]"; return 1;; esac
   [ "$had" = no ] && { fssh "$n" 10 'mountpoint -q /opt/batdata && mkdir -p /opt/batdata/state && touch /opt/batdata/state/time-phone-set && sync' || { echo "FAIL could not plant the marker (p6 not mounted?)"; return 1; }; echo "marker planted by the test"; }
-  local ST='echo "enabled=$(uci -q get system.ntp.enabled) rundir=$(cat /tmp/run/batman/ntp 2>/dev/null) ntpd=$(pgrep -x ntpd >/dev/null && echo running || echo stopped)"'
+  local ST="$RDR"'echo "enabled=$(uci -q get system.ntp.enabled) rundir=$(cat "$R/ntp" 2>/dev/null) ntpd=$(pgrep -x ntpd >/dev/null && echo running || echo stopped)"'
   reboot_and_wait "$n" reboot 300 || return 1
   st=$(fssh "$n" 20 "$ST" | tr -d ''); echo "boot with marker: $st"
   [ "$st" = "enabled=0 rundir=off ntpd=stopped" ] || { echo "FAIL marker boot"; rc=1; }
