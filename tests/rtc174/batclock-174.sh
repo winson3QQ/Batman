@@ -16,6 +16,10 @@
 #   B9  rebind when RUNDIR/rtc=present -> exit 2, nothing done
 #   B10 rebind when RUNDIR/rtc=probe-failed and the driver binds -> exit 0, RUNDIR/rtc=present
 #   B11 init script: START=11, boot() runs `batclock boot`
+#   B12 boot twice in one boot (first-boot path: 95-batman-storage runs it in S10, then S11 again): the second run
+#       keeps the first result (present, not other-rtc) and touches no I2C; same for absent and present-stale
+#   B13 95-batman-storage (both copies): step 5 runs `batclock boot` before batdata-mount's boot, so the first boot's
+#       records are stamped after the RTC set the clock (found on 47ee 2026-12-11: boot-reasons 20261211-000010)
 # Written before the code: on main 85981b4d there is no batclock -> every row FAILs.
 set -u
 F=$(readlink -f "${1:-$(dirname "$0")/../../feed/batman-provision/files}")
@@ -94,4 +98,25 @@ if [ -f "$INIT" ]; then
 else
 	ck "B11 init script exists" no yes
 fi
+# B12: the same boot, twice (RUNDIR/rtc is per boot: tmpfs)
+for c in present absent present-stale; do
+	reset
+	case $c in
+		present) printf '%s\n' "$GOOD" > "$T/replies"; touch "$T/binds" ;;
+		absent) printf 'err\nerr\n' > "$T/replies" ;;
+		present-stale) printf '%s\n' "$GOOD" > "$T/replies"; touch "$T/binds"; echo 1700000000 > "$T/since" ;;
+	esac
+	run boot >/dev/null 2>&1; r1=$(res); n1=$(reads); d1=$(grep -c . "$T/date.log" 2>/dev/null || echo 0)
+	run boot >/dev/null 2>&1; r2=$(res); n2=$(reads); d2=$(grep -c . "$T/date.log" 2>/dev/null || echo 0)
+	ck "B12 boot twice ($c): second run keeps the result, no I2C, no clock set" "$r1 -> $r2 reads +$((n2 - n1)) date +$((d2 - d1))" "$c -> $c reads +0 date +0"
+done
+# B13: step 5 of the first-boot storage script (both copies) runs batclock before batdata-mount's boot
+for s95 in "$F/etc/uci-defaults/95-batman-storage" "$F/../../../deploy/provisioning/uci-defaults/95-batman-storage"; do
+	case $s95 in */deploy/*) nm="deploy copy";; *) nm="feed copy";; esac
+	[ -f "$s95" ] || { ck "B13 $nm exists" no yes; continue; }
+	lb=$(grep -n '^\[ -x /usr/sbin/batclock \] && /usr/sbin/batclock boot' "$s95" | head -1 | cut -d: -f1)
+	li=$(grep -n '^"\$INIT" boot$' "$s95" | head -1 | cut -d: -f1)
+	ok=no; [ -n "$lb" ] && [ -n "$li" ] && [ "$lb" -lt "$li" ] && ok=yes
+	ck "B13 $nm: batclock boot (line ${lb:-none}) before \"\$INIT\" boot (line ${li:-none})" "$ok" yes
+done
 summary batclock-174
