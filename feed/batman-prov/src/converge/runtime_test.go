@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -520,5 +521,26 @@ func TestBootRefusedWhenThisBootHasAVerdict(t *testing.T) {
 	os.WriteFile(filepath.Join(g2.rd, "verdict"), []byte("v1 other valid\n"), 0o600)
 	if v, err := Boot(g2.e); err != nil || v.Code != rstore.Valid {
 		t.Fatalf("Boot over a stale verdict: %v %v", v, err)
+	}
+}
+
+// A5: the runtime stage 1 is the boot's child with two differences — the live identity the running helper read from
+// its chip is handed over (the child cannot open a chip the daemon holds), and the child dies with its parent.
+func TestRuntimeStage1Command(t *testing.T) {
+	c := stage1Cmd(context.Background(), "/usr/bin/batman-provhelper", "/mnt/p5", "/run/w", "0123456789abcdef01")
+	want := "/usr/bin/batman-provhelper --stage1 /mnt/p5 /run/w --live-id 0123456789abcdef01"
+	if got := strings.Join(c.Args, " "); got != want {
+		t.Fatalf("args %q", got)
+	}
+	if c.SysProcAttr == nil || c.SysProcAttr.Pdeathsig != syscall.SIGTERM {
+		t.Fatal("the child does not die with its parent")
+	}
+	if len(c.Env) != 1 || !strings.HasPrefix(c.Env[0], "PATH=") {
+		t.Fatalf("env %v", c.Env)
+	}
+	// a file image: no live id to hand over — the child reads R's own
+	c = stage1Cmd(context.Background(), "/usr/bin/batman-provhelper", "/mnt/p5", "/run/w", "")
+	if got := strings.Join(c.Args, " "); got != "/usr/bin/batman-provhelper --stage1 /mnt/p5 /run/w" {
+		t.Fatalf("args %q", got)
 	}
 }

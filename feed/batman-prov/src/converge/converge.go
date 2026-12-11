@@ -554,6 +554,28 @@ func ChildStage1(bin string) func(ctx context.Context, root, work string) (rstor
 	}
 }
 
+// RuntimeStage1 is the Env.Stage1 of the runtime transaction (#255, design v3 §5.2 A5): the same child, told the live
+// identity when live gives one (a chip image: the running helper holds the chip, so it reads the id and hands it over;
+// "" = the child finds it itself, as at boot), and killed when the helper dies.
+func RuntimeStage1(bin string, live func() string) func(ctx context.Context, root, work string) (rstore.Verdict, error) {
+	return func(ctx context.Context, root, work string) (rstore.Verdict, error) {
+		return runChild(ctx, func(ctx context.Context, root string) *exec.Cmd {
+			return stage1Cmd(ctx, bin, root, work, live())
+		}, root)
+	}
+}
+
+func stage1Cmd(ctx context.Context, bin, root, work, liveID string) *exec.Cmd {
+	args := []string{"--stage1", root, work}
+	if liveID != "" {
+		args = append(args, "--live-id", liveID)
+	}
+	c := exec.CommandContext(ctx, bin, args...)
+	c.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+	c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	return c
+}
+
 // SetVerdict is the only runtime verdict change (SL-2 §6.1, stage 2): factory-pending -> f1, or any -> f5. The keys of
 // pending / f1 / f5 are the same (ckeys desired.go), so nothing is written but the verdict: remove converged ->
 // verdict -> converged -> the services follow. wireless-verified is left alone. Anything else is refused: at runtime

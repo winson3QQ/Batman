@@ -177,7 +177,7 @@ func stage1Once(e Env, rt Runtime) error {
 	if v.Code != rstore.Valid {
 		return fmt.Errorf("verdict %s %s", v.Code, v.Reason)
 	}
-	if err := holdsOp(work, rt.Op); err != nil {
+	if err := HoldsOp(work, rt.Op); err != nil {
 		return err
 	}
 	old := filepath.Join(e.RunDir, WorkDir)
@@ -191,9 +191,9 @@ func stage1Once(e Env, rt Runtime) error {
 	return nil
 }
 
-// holdsOp: the working copy in dir is of a generation whose last_op is op, pending (§5.3 "內含這個 op": not by
+// HoldsOp: the working copy in dir is of a generation whose last_op is op, pending (§5.3 "內含這個 op": not by
 // generation number — an Audit may have added one).
-func holdsOp(dir string, op []byte) error {
+func HoldsOp(dir string, op []byte) error {
 	a, _, err := rstore.LoadWork(dir)
 	if err != nil {
 		return err
@@ -221,7 +221,7 @@ func reverify(e Env, rt Runtime, v0 string) error {
 	if err != nil || string(seal) != bid+" "+h1+"\n" {
 		return errors.New("(c) the seal is not this boot's seal of the wireless file as it is now")
 	}
-	if err := holdsOp(filepath.Join(e.RunDir, WorkDir), rt.Op); err != nil { // (d)
+	if err := HoldsOp(filepath.Join(e.RunDir, WorkDir), rt.Op); err != nil { // (d)
 		return fmt.Errorf("(d) %v", err)
 	}
 	if err := staged(rt); err != nil { // (e)

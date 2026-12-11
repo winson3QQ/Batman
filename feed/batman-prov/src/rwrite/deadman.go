@@ -52,8 +52,8 @@ func (s *Store) await(a *arm) bool {
 			s.armMu.Unlock()
 			continue
 		}
-		if !a.fired {
-			s.env.Logf("rwrite: the change was not reported in time: rebooting")
+		if !a.fired && a.extended {
+			s.env.Logf("rwrite: the change was published and not reported in time: rebooting")
 		}
 		a.fired = true
 		s.armMu.Unlock()

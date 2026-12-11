@@ -1,0 +1,45 @@
+{
+	"radio0": {
+		"up": true,
+		"pending": false,
+		"autostart": true,
+		"disabled": false,
+		"retry_setup_failed": false,
+		"config": {
+			"path": "platform/soc/fe300000.mmcnr/mmc_host/mmc1/mmc1:0001/mmc1:0001:1",
+			"band": "5g",
+			"channel": "36",
+			"htmode": "VHT80",
+			"country": "US"
+		},
+		"interfaces": [
+			
+		]
+	},
+	"radio1": {
+		"up": false,
+		"pending": false,
+		"autostart": true,
+		"disabled": true,
+		"retry_setup_failed": false,
+		"config": {
+			"path": "platform/soc/fe204000.spi/spi_master/spi0/spi0.0",
+			"band": "s1g",
+			"hwmode": "11ah",
+			"channel": "40",
+			"country": "US",
+			"enable_ps": false,
+			"enable_dynamic_ps_offload": false,
+			"enable_twt": false,
+			"enable_mcast_whitelist": false,
+			"enable_mcast_rate_control": true,
+			"enable_ext_xtal_init": true,
+			"bcf": "bcf_fgh100mhaamd.bin",
+			"reconf": false,
+			"disabled": true
+		},
+		"interfaces": [
+			
+		]
+	}
+}

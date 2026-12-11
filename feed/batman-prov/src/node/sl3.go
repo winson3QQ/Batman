@@ -67,6 +67,15 @@ func (n *Node) SetRStore(st *rwrite.Store) {
 	}
 }
 
+// SetRApply wires the runtime apply (#255): H2's answer and the applier's start. Without it every open reboots.
+func (n *Node) SetRApply(runtime func() bool, applier func(kind string, op []byte, startDelay time.Duration)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.r != nil {
+		n.r.Runtime, n.r.Applier = runtime, applier
+	}
+}
+
 // OTABusy: an OTA is being written or uploaded (C7's "OTA in progress").
 func (n *Node) OTABusy() bool { return n.otaBusy() }
 

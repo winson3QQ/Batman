@@ -108,6 +108,21 @@ func LoadSE(dev *se608.Dev) (*SE, error) {
 	return k, nil
 }
 
+// LiveID reads the identity key from the chip again and returns its device id (lowercase hex, 18 characters): what
+// the chip holds now, not what LoadSE read (#255 runtime apply: the id a generation is checked against before it is
+// applied in a running boot). One retry, then the fault hook and ErrTransient, as every chip operation.
+func (k *SE) LiveID() (string, error) {
+	var pub [64]byte
+	err := k.chip("identity key", func() error {
+		return k.dev.Do(func(s *se608.Session) (e error) { pub, e = s.PubKey(se608.SlotIdentity); return e })
+	})
+	if err != nil {
+		return "", err
+	}
+	id := secert.DeviceID(pub)
+	return hex.EncodeToString(id[:]), nil
+}
+
 // SetFaultHook sets what is called when a chip operation failed and its one immediate retry failed too (§3.4: the
 // helper then drops provd-stable for this boot).
 func (k *SE) SetFaultHook(f func()) { k.fault = f }
