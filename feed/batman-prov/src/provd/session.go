@@ -726,11 +726,12 @@ func (ss *Session) route(id uint64, typ string, body cbor.Map, idem, raw []byte)
 }
 
 // withSL3: a #255 helper's SL-3 reply fields go on to the app (255-sl3-write-side §4, §5, §12.3) — 4 op, 5 reboot_in_s,
-// 6 expected_down_s (a change that reboots), 7 persisted (a close); nothing else of the helper's body. A v1 helper's
-// reply has none: the response is base, as before.
+// 6 expected_down_s (a change that reboots), 7 persisted (a close), 8 apply_max_s (#255 runtime apply: a change applied
+// in this boot — then there is no key 5); nothing else of the helper's body. A v1 helper's reply has none: the
+// response is base, as before.
 func withSL3(base, helper cbor.Map) cbor.Map {
 	out := append(cbor.Map(nil), base...)
-	for _, k := range []uint64{4, 5, 6, 7} {
+	for _, k := range []uint64{4, 5, 6, 7, 8} {
 		if v, ok := helper.Get(k); ok {
 			out = append(out, cbor.Entry{K: k, V: v})
 		}

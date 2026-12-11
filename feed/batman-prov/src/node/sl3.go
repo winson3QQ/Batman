@@ -33,6 +33,12 @@ type RSource struct {
 	EndRootSessions func() (int, error)                    // end every root dropbear session (pidfd)
 	RadioDown       func(all bool) error                   // all: every radio (silence); else the HaLow mesh radio (leave)
 	AfterReply      func(f func())                         // I12: f runs once the reply has left (nil: after 3 s)
+	// #255 runtime apply (docs/design/255-radio-owner-design-v3.md §5.1): Runtime is H2 — the helper can apply a change
+	// in this boot (its uci save directory is its own and holds no staged delta, this is not a degraded boot); Applier
+	// starts the applier of a committed change (kind, op) after startDelay and calls Node.ApplyDone when the change is
+	// published or has failed. Either nil, or Runtime false: an open reboots as before.
+	Runtime func() bool
+	Applier func(kind string, op []byte, startDelay time.Duration)
 	// S6 (§10): batman-slot power-ok (nil: no check), uptime (s) and this boot's id for maintenance mode (nil: refused)
 	PowerOK func() error
 	Uptime  func() uint64
@@ -168,8 +174,9 @@ func (n *Node) claimVerifyR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error
 		return nil, fail(ESchema, "%v", err)
 	}
 	op := sha256.Sum256(raw)
+	runtime, start, arm, max := n.openMode(0)
 	rep, err := n.r.Store.Apply(rwrite.Change{
-		Kind: "claim", Op: op[:], Reboot: true, Plan: n.r.Plan, Identity: n.KS.DeviceID(),
+		Kind: "claim", Op: op[:], Reboot: true, Plan: n.r.Plan, Identity: n.KS.DeviceID(), Delay: arm,
 		Mutate: func(cur *rstore.Auth, _ *rstore.Cfg) (*rstore.Auth, *rstore.Cfg, error) {
 			if cur != nil {
 				return nil, nil, errors.New("R already holds a generation")
@@ -201,6 +208,10 @@ func (n *Node) claimVerifyR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error
 	})
 	if err != nil {
 		return nil, rErr(err)
+	}
+	if runtime {
+		n.startApply("claim", op[:], rep, start)
+		return cbor.M(1, tag, 2, adv, 3, pw, 4, op[:], 6, uint64(expectedDown/time.Second), 8, uint64(max/time.Second)), nil
 	}
 	n.Log("claim committed to R generation %d; rebooting in %s", rep.Gen, rep.RebootIn)
 	return cbor.M(1, tag, 2, adv, 3, pw, 4, op[:], 5, uint64(rep.RebootIn/time.Second), 6,

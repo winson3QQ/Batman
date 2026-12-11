@@ -92,3 +92,35 @@ func same(a, b cbor.Map) bool {
 	y, _ := cbor.Encode(b)
 	return string(x) == string(y)
 }
+
+// #255 runtime apply (docs/design/255-radio-owner-design-v3.md §3): a change applied without a reboot answers
+// {4 op, 6 expected_down_s, 8 apply_max_s} and no key 5 — key 8 must reach the app through the same whitelist, and
+// still nothing else may. Written before the code.
+func TestSL3ApplyMaxRelayed(t *testing.T) {
+	k, pub := ownerKey(t)
+	f, psks := claimedHelper(t, pub)
+	op := randB(32)
+	f.set(func(f *fakeHelper) {
+		f.handler = func(v string, a cbor.Map) (int, cbor.Map, bool) {
+			switch v {
+			case "net.apply":
+				return 0, cbor.M(1, uint64(1), 4, op, 6, uint64(150), 8, uint64(333)), true
+			case "silence.exit":
+				return 0, cbor.M(4, op, 6, uint64(150), 8, uint64(333), 9, "not for the app"), true
+			}
+			return 0, nil, false
+		}
+	})
+	s := startServer(t, f, TestEnv{})
+	p := dial(t, s)
+	p.handshake("", psks[0])
+	p.do("auth/owner", cbor.M(1, kidOf(pub), 2, authSig(t, k, p.h, kidOf(pub))))
+	code, body := p.do("network/join", cbor.M(1, randB(8), 2, randB(8), 3, randB(8), 31, cbor.M(1, "network/join", 2, randB(64))))
+	if code != 0 || !same(body, cbor.M(1, uint64(0), 4, op, 6, uint64(150), 8, uint64(333))) {
+		t.Fatalf("network/join %d %v", code, body)
+	}
+	code, body = p.do("silence/exit", cbor.M(31, cbor.M(1, "silence/exit", 2, randB(64))))
+	if code != 0 || !same(body, cbor.M(4, op, 6, uint64(150), 8, uint64(333))) {
+		t.Fatalf("silence/exit %d %v", code, body)
+	}
+}
