@@ -395,11 +395,13 @@ suite reset-refuse-255 "a reset signed by a key that is not the owner's is refus
 if [ "$FEATURE_MODE" != --destructive ]; then
   suite reset-owner-255 "#255 owner reset tier B — needs FEATURE_MODE=--destructive" ""
   suite timeset-owner-174 "#174 time.set owner-op tier B — needs FEATURE_MODE=--destructive" ""
+  suite timeset-kill-174 "#174 time.set interrupted after the RTC write — needs FEATURE_MODE=--destructive" ""
 else
   suite reset-owner-255 "the owner's reset on $DNODE0: claimed with this run's key, the node forgets its owner, finishes at the next boot (f1, no owner, p6 log/ emptied, factory-reset.log kind=owner) and can be claimed again by another owner; left unclaimed (#255 item 7, trace N1)" "chk_reset_owner_255 $DNODE0" D
   # #174 T6 / T10 / T16 (scripts/dv/timeset-owner-174.sh): the same base state (an UNCLAIMED file node, left unclaimed);
   # needs a provclient with the time-set op in DV_PROV_TOOLS (scripts/dv-provclient-tools.sh at feat/174-rtc 18c5af59+)
   suite timeset-owner-174 "time.set on $DNODE0 claimed with this run's key: accepted for the owner; refused unclaimed, for another key, without an owner-op, before BUILD; a replayed envelope refused; a +1 h clock jump between nonce and send does not move the applied time (monotonic); left unclaimed (#174 T6/T10/T16)" "bash $REPO/scripts/dv/timeset-owner-174.sh $DNODE0" D
+  suite timeset-kill-174 "time.set on $DNODE0 with the helper SIGKILLed right after the RTC write (+300 s): the next boot uses the new time from the RTC, NTP still on, no marker, p6 log has the request and no result; left unclaimed, clock put back (#174 T7)" "bash $REPO/scripts/dv/timeset-kill-174.sh $DNODE0" D
 fi
 SL_B="sl-boot-nowrite-255 sl-drift-255"
 if [ "$FEATURE_MODE" != --destructive ]; then
