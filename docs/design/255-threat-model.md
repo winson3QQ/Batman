@@ -1286,6 +1286,19 @@ ON item 16 first needs root, that is, a software flaw.
 
 ---
 
+13. **[#255 runtime apply — `255-radio-owner-design-v3.md`, frozen 2026-12-11, not implemented]** An open-type change
+    (claim, join, key switch, AP / country setting, end of silence) is applied in the boot that committed it. Kept: R44
+    (nothing but an owner-signed, committed generation is applied), R110 (the HEAD rename stays the only commit point; a
+    power cut at any step leaves the old or the whole new state at the next boot), R101 (the chip's public key is read
+    again at every runtime apply; a mismatch ends in a reboot and the boot-time verdict). New local inputs on B15, root
+    only: `batman-provhelper --stage1 … --live-id` (prints one line, writes no authoritative state) and a manual
+    `--converge` (refused once this boot has a verdict) — both belong in the R116 table as root CLI entries. For R60: a
+    failed open-type change goes forward (reboot, the boot applies the committed generation), never back.
+    Residual: (a) while a runtime apply is in progress (seconds; bounded by start delay + 120 s) every close — silence,
+    revoke, leave — is answered busy; (b) if the apply fails or the helper dies AND the reboot command fails twice, the
+    node rests with gated services closed, every close refused and its radios on the configuration they had, until a
+    person reboots it; (c) between a failed apply and the reboot the radios are not taken down.
+
 ## 11. Design-neutral requirements vs design choices
 
 The requirements must say **what has to be true**, not how. A requirement that names a mechanism quietly approves

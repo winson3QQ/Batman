@@ -59,9 +59,9 @@
 
 - 無線一律由承載鍵控制（非 valid / 非 member → `disabled=1`、移除秘密），因為 autocommit 需要這些服務在跑、wpad 是 AP 與 mesh 共用。
 - 新 overlay 那次開機 guardian 只在 S10 被啟動一次（閘門一定拒絕），S89 helper 補啟動沒有 latch 的 guardian。
-- 套用只在開機（S11）做一次；運作中不 re-converge、不重試（§6.1）。
-- 上鎖（非 valid）逐項盡力：root 欄位先寫；某個 uci 設定檔或某個檔寫不了（uci 讀到解析錯誤也算，只有 `Entry not found` 是不存在），不影響其他項，錯誤仍回報（→ `f5 internal`）。上鎖移除 mesh / AP 介面所有可放秘密的選項（`key`、`sae_password`、`key1`–`key4`）；介面的 radio 解析不出來時介面本身 `disabled=1`。sta（上行 Wi-Fi）不是承載鍵：它是現場網路的設定，不是節點的門；恢復原廠清 overlay 時一併清掉。#255 映像上 sta 也不能在運作中改（§6.1），改 sta 的動詞在 SL-3。valid 的套用是全有全無（失敗就上鎖）。
-- 第二段改判定之後：只讓每個受閘服務照閘門 start / stop；無線不動（pending / F1 / F5 的承載鍵相同）。
+- 套用只在開機（S11）做一次；運作中不 re-converge、不重試（§6.1）。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 擁有者的「開／改」提交之後，helper 的套用者把同一個交易（stage 1 → 承載鍵 → 讀回 → 封印）在執行中再跑一次；任何失敗都不重試、不放寬，退回「重開 → S11」。
+- 上鎖（非 valid）逐項盡力：root 欄位先寫；某個 uci 設定檔或某個檔寫不了（uci 讀到解析錯誤也算，只有 `Entry not found` 是不存在），不影響其他項，錯誤仍回報（→ `f5 internal`）。上鎖移除 mesh / AP 介面所有可放秘密的選項（`key`、`sae_password`、`key1`–`key4`）；介面的 radio 解析不出來時介面本身 `disabled=1`。sta（上行 Wi-Fi）不是承載鍵：它是現場網路的設定，不是節點的門；恢復原廠清 overlay 時一併清掉。#255 映像上 sta 也不能在運作中改（§6.1），改 sta 的動詞在 SL-3。valid 的套用是全有全無（失敗就上鎖）。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 執行中交易失敗時只鎖存取檔（root 欄、authorized_keys）、不下任何 `uci commit`、封印不在；完整的上鎖由隨後重開的 S11 做。
+- 第二段改判定之後：只讓每個受閘服務照閘門 start / stop；無線不動（pending / F1 / F5 的承載鍵相同）。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 執行中交易公布判定之後，服務同樣只照閘門 start／stop；無線由交易自己寫並重新封印。
 - 依判定行動的讀者（node 的狀態變更、S89、OTA 閘門）讀「已定案」：verdict → 這次開機的 `converged` → 再讀 verdict 一致；否則當 `f5 not-converged`（S89 視同沒收斂，重試）。
 - **承載鍵**：存取類（shadow root 行、authorized_keys、dropbear 密碼登入、openmanetd 的 auth / terminal / setup 鍵、rpcd login）；無線類；延續類（IP、hostname、主機金鑰）；rom 常數（`ttylogin=1`、`login.sh`、shadow `root:!`）。走 uci API 加鎖；非 uci 檔相同不寫、不同 tmp → fsync → rename。
 - **秘密檔權限**：converge 每次開機強制 wireless、shadow、authorized_keys、主機金鑰、openmanetd 設定、tailscale 狀態檔（tailnet 身分）為 root 0600；執行期 `/var/run` 的 hostapd / wpa_supplicant 設定檔改 `root:network 0640`。
@@ -77,9 +77,9 @@
   - 上鎖計畫是白名單：`mode` 不是 `sta` 的介面一律 `disabled=1`、刪除所有秘密選項。valid 計畫的 mesh 固定 `encryption=sae`；R 沒指名的非 sta 介面一律關。
   - 任何 config / 檔案失敗 → 判定 `f5 internal` → 無線改套上鎖計畫並確認。stage 1 逾時或 crash 在 S11 內重來，最多再 2 次。
 - **無線閘門**（rom `netifd-wireless.sh` 的 setup 分派；teardown 永遠放行）：`/rom` 或 `/etc` 有 batconverge 才閘；`wireless-verified` 是這次開機、`/tmp/.uci/wireless` 不大於 0 byte、設定檔 sha256 相符 → 放行；否則拒絕，這個 radio 這次開機關著。
-- **運作中**：converge 不寫 uci、不重試。判定只會變嚴；第二段（pending → F1 / F5）不動無線。
-- **關 / 上鎖 / 撤銷**（動詞在 SL-3）：寫 `closed` → 刪 `wireless-verified` → `wifi down` → 讀回 → 寫 R。立即、不回滾；R 寫失敗也照樣關、不自動重開。
-- **開 / 改**（認領、入網、換金鑰、結束靜默、改 cfg，SL-3）：新的一份以試用寫進 R、保留舊的一份 → 重開 → S11 套用 → 健康才確認，未確認回到舊的一份；撤銷類永不退回。
+- **運作中**：converge 不寫 uci、不重試。判定只會變嚴；第二段（pending → F1 / F5）不動無線。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 例外只有一個：擁有者的「開／改」觸發的執行中交易。判定的規則改成「跟著 R 的世代走」：只有把內含這個操作的世代套用完、讀回通過，才公布新判定（f1→valid、valid→valid）；其餘時候只會變嚴；失敗不放寬。
+- **關 / 上鎖 / 撤銷**（動詞在 SL-3）：寫 `closed` → 刪 `wireless-verified` → `wifi down` → 讀回 → 寫 R。立即、不回滾；R 寫失敗也照樣關、不自動重開。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 執行中交易進行期間（提交後到公布或失敗，典型數秒，上限＝起跑延遲＋120 s）「關」類回 `EBusy`。
+- **開 / 改**（認領、入網、換金鑰、結束靜默、改 cfg，SL-3）：新的一份以試用寫進 R、保留舊的一份 → 重開 → S11 套用 → 健康才確認，未確認回到舊的一份；撤銷類永不退回。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 提交時就把重開上膛（保險）→ 執行中套用 → 回報 → 解除；任何一步不過就走這一行原本的「重開 → S11 套用」。
 - **執行期的無線寫入者在源頭擋掉**（#255 映像）：openmanetd 寫入 wireless 的 RPC 與自動寫入回 `FailedPrecondition`；rpcd ACL 不給 wireless write；v1 無線動詞回 `EState`、開機不回放 v1 無線交易；dpp 短按、`rc.button/rfkill`、`rc.button/wps` 移除；`99-batman-chanfix` 停用，改修 `99_morse_radio_defaults`（它無條件把頻道寫成 42、國碼 US，排在還原 p5 設定之後；改成只在值不存在時寫）。rootfs lint 列出所有寫 wireless 的檔，每個要有處置。
 - **恢復**：joinwatch 自動重開帳本（每 5 次開機最多一次）加條款：valid 節點沒有 `wireless-verified` 或雜湊不符、沒有 `closed`；`f5 internal`。meshled 加「無線被拒 / f5 internal」樣式。現場恢復：reset 長按 ≥ 5 秒重開。
 

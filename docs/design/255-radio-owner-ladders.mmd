@@ -1,0 +1,205 @@
+%% #255 電台單一管理 — 跨元件對話（階梯圖），設計 v3（255-radio-owner-design-v3.md §10）。2026-12-11。
+%% 線：App ─B5─ provd ─B6─ helper（root：rwrite＋套用者）─ netifd／閘門／晶片（B7）。本機其他程式對 RUNDIR、/tmp/.uci、helper CLI 是 B15；手機連節點 AP 是 B11。
+%% 每條線的限制與來源：
+%%   App    ：等 last_op 最長＝回覆鍵 8（330 s）；退回重開時的搜尋視窗＝鍵 6 夾在 [30,600] s、缺鍵 150 s（app/rust/batman-proto/src/flow.rs:326-343）
+%%   provd  ：一個 ops 請求最長 330 s（provd/server.go:24）；ctl 請求 10 s 無回應就重連、60 s 無成功算不新鮮（:23,27）；
+%%            回覆鍵白名單 4–7，要加 8（provd/session.go:731-742）；claim/finish 整包轉送（:870-872）；一次一個 ops 請求（:861）
+%%   helper ：起跑延遲 0（計畫不動無線檔）／3 s（node/sl3verbs.go:30）／switch 20 s（node/sl3net.go:29）；T_WIN 120 s、T_JUDGE 210 s（新）；
+%%            A2 20 s、A5 8 s（握 helper.flock，唯讀動詞最多等這麼久）、A8 30 s、A10 每個 exec 20 s、判斷牆上時間 120 s／每 1 s（helper/sl3.go:30-33）；
+%%            重開 5 s、重試 10 s、判失敗 60 s（rwrite/rwrite.go:34-35、helper/sl3.go:361）
+%%   netifd ：量到的：開 AP 4 s、原地改 AP 1–5 s、mesh 1–2 s（probes Q1–Q5）
+%%   joinwatch：poll 15 s、t_reboot 3600 s、一次開機一個決定（joinwatch:20,234）
+
+%% ───────── L1 改 AP（valid 起點），成功 ─────────
+sequenceDiagram
+    autonumber
+    participant A as App（手機）
+    participant P as provd
+    participant H as helper（root）
+    participant N as netifd＋無線閘門
+    Note over A,N: 起點：S2（verdict valid、converged 在、封印在、r/gen＝N）
+    A->>P: [B5] settings.set（owner-op：SSID、密碼）
+    P->>H: [B6] settings.set（原樣轉送）
+    H->>H: H1 驗 owner-op（nonce、body 雜湊）；C9、C7；C4 試算
+    H->>H: H2 /tmp/.uci 整個目錄可信且無暫存 → 執行中模式（不過 → 重開模式，回覆鍵 5／6，同今天）
+    H->>H: H3 提交 R 第 N+1 代（HEAD rename）＋last_op pending＋重開上膛 T_WIN
+    H-->>P: H4 回覆 {4: op, 6: expected_down_s, 8: 330}；設 applying
+    P-->>A: [B5] 同上（withSL3 放行鍵 8）
+    Note over A: App：有鍵 8、沒有鍵 5 → 「正在套用」；每 2 s 讀 status.get 等 last_op 離開 pending，最長 330 s
+    Note over H: 3 s 後（計畫會改無線檔就等 3 s；不改則 0 s）套用者起跑，拿 verdictMu
+    H->>H: A1 V0＝valid、converged 是這次開機的
+    H->>N: A2 讀 network.wireless status，等每支電台 pending=false（≤20 s）
+    H->>H: A3 晶片映像重讀公鑰 [B7]；A4 移除 converged、移除封印（視窗開始：S3）
+    H->>H: A5 握 helper.flock：stage 1 子行程（--live-id，≤8 s）→ RUNDIR/r 換成 N+1
+    A->>P: [B5] status.get
+    P->>H: [B6] status.get（唯讀：照答；A5 期間最多等 8 s）
+    H-->>P: {10: last_op{result: pending, kind: settings, gen: N+1}}
+    P-->>A: 同上 → App 繼續等
+    H->>H: A6 再查 /tmp/.uci；Keys(valid)：uci batch＋commit（AP 的 ssid／key）
+    Note over N: 此刻無線檔 ≠ 封印：新的 setup 會被閘門拒；舊 AP 仍在空中（Q3）
+    H->>H: A7 readBack：四述詞 → 寫新封印；要求回傳 (valid, true)
+    H->>N: A8 ubus network reload
+    N-->>H: status：radio0 up=true、pending=false、rsf=false；iw：SSID＝新值（Q2：1–5 s）
+    H->>H: A9 尾端自己重驗（V0、converged 不在、封印＝現檔 sha、r 的 last_op＝這個 op、無暫存、Verify(valid)）→ Extend(T_JUDGE) → 寫 verdict valid → 寫回 converged；清 applying
+    H->>H: A10 服務照閘門（都已在跑：no-op）；A11 sl3Judge(settings)：每支沒停用的電台 up → ok
+    H->>H: A12 Report(op, ok)：提交第 N+2 代（只多了結果）→ 解除上膛
+    A->>P: [B5] status.get
+    P->>H: [B6] status.get
+    H-->>P: {10: last_op{result: ok}}
+    P-->>A: 同上 → App「已生效」
+    Note over A,N: 結束：App 以為「已生效、節點沒重開」；實際 S2、valid、新 AP 在空中、HEAD＝N+2、r/gen＝N+1。一致
+
+%% ───────── L2 認領（f1 起點），成功 ─────────
+sequenceDiagram
+    autonumber
+    participant A as App
+    participant P as provd
+    participant H as helper（root）
+    participant S as 受閘服務（procd）
+    Note over A,S: 起點：F1（verdict f1、converged 在、RUNDIR/r 不在、rpcd／dockerd 等未啟動）
+    A->>P: [B5] claim/finish（QR 認領證明＋主人金鑰）
+    P->>H: [B6] claim.verify
+    H->>H: 晶片 CheckMac 驗認領證明 [B7]；H2；H3 提交第一代＋上膛
+    H-->>P: {1: tag, 2: adv, 3: root 密碼, 4: op, 6, 8: 330}
+    P-->>A: [B5] 整包轉送（claim/finish 不經 withSL3）
+    Note over H: 回覆交出後立刻 A1–A9（無線檔通常不變 → 不 reload；E＝AP 那支電台，沒有介面：驗它 up）
+    H->>S: A10 公布之後才啟動：閘門放行的服務 start、firstload 脫離執行一次、再補啟動其餘 guardian
+    S-->>H: 每個 init 指令的 rc（20 s 期限；逾時殺掉、記 log、繼續）
+    H->>H: A11 sl3Judge(claim)：閘門放行的服務都在跑 → ok；A12 Report → 解除上膛
+    A->>P: [B5] status.get
+    P-->>A: last_op ok → 「已新增」
+    Note over A,S: 結束：App 以為 F3 已認領；實際 F3、valid、服務在跑。一致。密碼先到手機、公布後才生效
+
+%% ───────── L3 套用失敗 → 提前重開 ─────────
+sequenceDiagram
+    autonumber
+    participant A as App
+    participant P as provd
+    participant H as helper（root）
+    Note over A,H: 已回覆鍵 8、套用中（S3）
+    H->>H: A7 readBack 回的不是 (valid, true)（它已自己上鎖：F1）
+    H->>H: 不公布、不寫回 converged；清 applying；Store.RebootNow(op)（5 s）
+    A->>P: [B5] status.get
+    P->>H: [B6] status.get
+    H-->>P: {10: last_op{pending}}
+    P-->>A: 同上（App 仍顯示「正在套用」）
+    Note over H: 5 s：batman-slot reboot committed → 節點關機
+    Note over A: 連線斷 → 既有流程：「正在重開」，搜尋鍵 6 的秒數
+    Note over H: 開機：S11 套用已提交的一代；S89 的 sl3Report 寫結果（ok 或 failed(…)）
+    A->>P: [B5] 重連、status.get
+    P-->>A: last_op 定案 → 顯示結果
+    Note over A,H: 結束：斷線前的幾秒 App 以為「正在套用」、實際「即將重開」；斷線時畫面更正。一致
+
+%% ───────── L4 拒絕：視窗內的第二個請求（開或關） ─────────
+sequenceDiagram
+    autonumber
+    participant A as App（或第二位主人的手機）
+    participant P as provd
+    participant H as helper（root）
+    Note over H: applying＝真（S3a／S3）
+    A->>P: [B5] silence.enter（owner-op）
+    P->>H: [B6] silence.enter
+    H-->>P: E_BUSY「a change is being applied」（判定閘之前先看 applying；同一個請求重送則由 C9 回同一個答案）
+    P-->>A: E_BUSY → App「節點正在套用上一個變更，稍後再試」
+    Note over H: 公布後（S3j）：「關」照常允許；另一個開／改仍 E_BUSY（C7：pending）
+    Note over H: helper 重啟後（applying 不在、converged 不在）：E_STATE，此時重開已排定（≤5 s）
+    Note over A,H: 結束：App 以為「稍後可再試」；實際最長 T_WIN 後不是可用就是重開。一致
+
+%% ───────── L5 不回答／中途重啟：helper 在 A5–A8 死掉 ─────────
+sequenceDiagram
+    autonumber
+    participant A as App
+    participant P as provd
+    participant H as helper（root）
+    Note over A,H: 已回覆鍵 8；視窗開著（converged 不在）
+    Note over H: helper 當掉或被 TERM（上膛的計時與 applying 隨行程消失；stage-1 子行程收到 SIGTERM）
+    P->>H: [B6] ctl：info.state
+    Note over P: 10 s 無回應 → 關線重連；60 s 無成功 → 不新鮮
+    Note over H: procd 重啟 helper。檔案映像：wireR → rwrite.Open 見 pending＋本次開機 → 5 s 後重開
+    Note over H: 晶片映像：verdict 讀成 f5（converged 不在）→ 身分不載入 → §5.5：讀 HEAD、5 s 後重開 → 之後才 stayUp（不服務）
+    A->>P: [B5] status.get
+    P-->>A: 沒有新鮮的節點狀態／連線斷 → 「正在重開」
+    Note over H: 重開 → S11 套用已提交的一代 → 回報
+    Note over A,H: 結束：App「正在重開」；實際重開。一致
+    Note over A,H: 重開指令也失敗兩次 → S5′：App 等到鍵 8 的秒數仍 pending 或連不上 → 「請將節點斷電重開」。一致
+
+%% ───────── L6 手機連在被改的 AP 上（B11＋B5 的 HTTP） ─────────
+sequenceDiagram
+    autonumber
+    participant A as App（經節點 AP 的 HTTP:8095）
+    participant P as provd
+    participant H as helper（root）
+    participant N as netifd＋hostapd
+    A->>P: [B5 經 B11] settings.set（新 SSID、密碼）
+    P->>H: [B6] settings.set
+    H-->>P: {4, 6, 8}
+    P-->>A: 回覆先到（套用者 3 s 後才起跑，I12 的同一個掛鉤）
+    H->>N: A8 network reload → hostapd 換設定，舊 SSID 消失
+    Note over A: Wi-Fi 斷線 → App 走既有的重連（BLE，或用它自己剛設定的新 SSID／密碼）
+    A->>P: [B5] 重連、status.get
+    P-->>A: last_op ok
+    Note over A,N: 結束：斷線到重連之間 App 顯示「正在重新連線」（T9 要改字句：今天是「正在重開」）；實際節點沒重開。重連後一致
+
+%% ───────── L7 另一邊是惡意的：被攻破的 provd（B6） ─────────
+sequenceDiagram
+    autonumber
+    participant A as App
+    participant X as provd（被攻破）
+    participant H as helper（root）
+    X->>H: [B6] 重放先前錄下的 settings.set
+    H-->>X: 拒絕：owner-op 綁一次性 nonce 與 body 雜湊（R44）
+    X->>H: [B6] 視窗內連發狀態變更請求
+    H-->>X: E_BUSY（不佔 helper.flock；視窗有計時器）
+    X-->>A: [B5] 把回覆的鍵 8 拿掉或改掉／丟掉回覆
+    Note over A: App 畫面錯（顯示重開或失敗）；節點狀態不受影響。status.get 也經 provd：同一個既有殘餘
+    Note over A,H: helper 檢查的：簽章、nonce、認領證明（晶片）；套用的內容只來自已提交的 R。provd 觸發不了套用以外的任何寫入
+
+%% ───────── L8 另一邊是惡意的：本機 root 程式（B15） ─────────
+sequenceDiagram
+    autonumber
+    participant X as 本機 root 腳本
+    participant U as /tmp/.uci、/etc/config、RUNDIR
+    participant H as helper（root）
+    X->>U: H2 之前暫存一筆 uci delta（任何 config）
+    H->>U: H2 讀 /tmp/.uci → 有暫存 → 重開模式（今天的行為；S11 的讀回再擋一次）
+    X->>U: H2 之後、A6 之前才暫存
+    H->>U: A6 再查 → 有暫存 → F0（不上鎖、不 commit、重開），delta 不落地
+    X->>U: A6 之後才暫存
+    H->>U: A7 讀回見到暫存 → F1（只上鎖存取檔、不 commit、封印不在、重開），delta 不落地
+    X->>U: 視窗內直接改 /etc/config/wireless
+    H->>U: A7 兩次雜湊不同，或 A9 重驗封印≠現檔 → 不公布、重開
+    X->>H: [B15] batman-provhelper --converge（S11 之後）
+    H-->>X: 拒絕：這次開機已有 verdict
+    X->>H: [B15] batman-provhelper --stage1 … --live-id <別的 id>
+    H-->>X: 只印一行判定（f5 identity），不寫任何權威狀態
+    Note over X,H: 殘餘：A6 的檢查與 uci batch 之間的毫秒級空隙（只有 root 做得到；root 本來就是全部）
+
+%% ───────── L8b 另一邊是惡意的：本機非 root 程式（B15） ─────────
+sequenceDiagram
+    autonumber
+    participant X as 本機非 root 程序
+    participant U as /tmp（1777）
+    participant H as helper（root）
+    X->>U: helper 檢查之前先建 /tmp/.uci 並放 delta
+    H->>U: H2：目錄不是 root 的 0700 → 不可信 → 重開模式（＝今天）
+    H->>U: H2（目錄不存在時）：helper 自己建 root 0700 的 /tmp/.uci，再檢查
+    X->>U: 之後想建立或換掉 /tmp/.uci
+    U-->>X: 失敗（已存在、root 擁有、/tmp 有 sticky 位元）
+    Note over X,H: 結束：非 root 最多逼每次走重開模式；放不進任何 delta
+
+%% ───────── L9 helper 對本機三個對象：不回答／拒絕／中途重啟 ─────────
+sequenceDiagram
+    autonumber
+    participant H as helper（套用者）
+    participant N as netifd（ubus）
+    participant C as stage-1 子行程
+    participant S as procd（init 指令）
+    H->>N: A2／A8 network.wireless status、network reload
+    Note over N: 不回 → A2 20 s／A8 30 s 逾時 → F0／F2；中途 network restart → 電台沒起來 → F2
+    H->>C: A5 --stage1 <root> <work> --live-id <id>（8 s）
+    C-->>H: 一行 "<code> <reason> <gen> <last_gen> 0 <rp>"
+    Note over C: 不結束 → 殺掉 → F1；輸出不是剛好一行、rc≠0 → F1；回 f5 identity → F1
+    H->>S: A10 /etc/init.d/<svc> start（每個 20 s）
+    S-->>H: rc
+    Note over S: 卡住 → 殺掉、記 log、繼續；服務沒起來 → A11 報 failed(services)（不重開，同開機路徑）
+    Note over H,S: 結束：helper 以為的＝它自己讀到的狀態（核心的 netdev、procd 的 instance 清單、RUNDIR 的檔案）
