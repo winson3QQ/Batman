@@ -142,44 +142,45 @@
 
 離線部分當時還沒做的 backport、`--update-lock`、build 都已完成（build 11，見 §10）。
 
-## 10. 真機結果（47ee：Pi 4＋DS3231＋608B，build 11 `2.0.2-wsl.11+45773a5.fw64f5897.bench`，2026-12-10／11）
+## 10. 真機結果（47ee：Pi 4＋DS3231＋608B，build 11 `2.0.2-wsl.11+45773a5.fw64f5897.bench`，2026-12-10／11；2026-12-11／12 補跑在 build 14 `2.0.2-wsl.14+e40168c` 與 build 15 `2.0.2-wsl.15+73ca7ed`）
 
-證據都在 #174 留言（下表「留言」欄是留言編號的後四碼：…0632＝7600950632）；bench 原始紀錄在私有 bench 資料夾。需要斷電、第二個槽、本機 NTP 或改開機分割區的項目，做法在 `tests/rtc174/bench/README.md`；其餘進了 `daily-validation`（`rtc-local-174`、`ntp-switch-174`、`timeset-owner-174`、`faketime-174`）。
+證據都在 #174 留言（下表「留言」欄是留言編號的後四碼：…0632＝7600950632）；bench 原始紀錄在私有 bench 資料夾。需要斷電、第二個槽、本機 NTP 或改開機分割區的項目，做法在 `tests/rtc174/bench/README.md`；其餘進了 `daily-validation`（`rtc-local-174`、`ntp-switch-174`、`timeset-owner-174`、`timeset-kill-174`、`faketime-174`）。這五個 suite：`faketime-174`、`ntp-switch-174`、`rtc-local-174` 在 build 15 雙節點（47ee＋6c89）PASS（…4385）；`timeset-owner-174`、`timeset-kill-174` 用 build 11 的結果（擁有者 2026-12-12 接受：build 11→15 的 time/set 程式沒有改動）。全套 DV 只在 MVP 完成時跑（擁有者 2026-12-12）。
 
 | 列 | 結果 | 負對照／翻轉 | 留言 | 缺 |
 |---|---|---|---|---|
-| T1 有效 RTC 冷開機 | ✅ | — | 狀態塊 | 只一次（之後每次重開都同樣結果，見 T24 ×10） |
-| T2 OSF=1 不採用 | ✅ EOSC＋斷電設出 OSF：`hctosys=0`、`source=floor rtc=invalid` | 同映像只翻 OSF：採用 RTC | …7252 | 無 backport 的 kernel 沒跑 |
+| T1 有效 RTC 冷開機 | ✅；build 14 再冷開機 ×3（Shelly 斷電 20 s）：`hctosys=1`、`source=rtc`、與主機差 −3／−2／−2 s | — | 狀態塊、…7340 | — |
+| T2 OSF=1 不採用 | ✅ EOSC＋斷電設出 OSF：`hctosys=0`、`source=floor rtc=invalid` | 同映像只翻 OSF：採用 RTC；無 backport 的 `rtc-ds1307`（832 反向，同一棵 kernel 樹，build 15）：OSF=1 仍 `hctosys=1`、時鐘＝慢 12 h 的 RTC | …7252、…0093 | — |
 | T3 關機不寫 RTC | ✅（由 T29 紀錄：系統時鐘快 2 天時 reboot，RTC 不變） | — | …3472 | 不是專門跑的 |
-| T5 `time/set` 接受 | ✅ App 自動送、p6 log、下限、V8、NTP 關 | — | …7310 | RTC `EBUSY` 注入、p6 卸載 |
+| T5 `time/set` 接受 | ✅ App 自動送、p6 log、下限、V8、NTP 關；RTC `EBUSY`（由 T23）；p6 卸載（`umount -l`）：時鐘照設、`logged=false`、overlay 沒被寫 | — | …7310、…8209、…7340 | — |
 | T8 NTP 改時鐘、RTC 不動 | ✅（T29、T30 紀錄） | T30 | …3472 | — |
-| T9 App 自動送條件 | ✅ NTP 開、差 >120 s、RTC 無效 → 送；一致 → 不送；舊節點（6c89 wsl.10，沒有鍵 14）→ 不送、不顯示時間 | — | …7310、…6532 | 來回 > 2 s（單元測試）；舊節點按手動按鈕的訊息「不支援」只有單元測試（`13aa82c8`） |
+| T9 App 自動送條件 | ✅ NTP 開、差 >120 s、RTC 無效 → 送；一致 → 不送；舊節點（6c89 wsl.10，沒有鍵 14）→ 不送、不顯示時間；舊節點按手動按鈕 → 「不支援」（真機） | 修正前的 App 顯示「code 2」 | …7310、…6532 | 來回 > 2 s 只有單元測試：節點上注入不了（沒有 `/proc/<pid>/io`、busybox `sleep` 只收整數秒，長時間 SIGSTOP 會讓每個 helper 回答都變慢） |
 | T11 OSF 保持 | ✅（T31 對照組：warm reboot 後仍 0x88） | — | …3472 | — |
 | T13 status 鍵 14 | ✅ App 讀到並顯示 | — | …7310 | — |
 | T14 回滾到 build 9 | ✅ 舊映像無 rtc0、時鐘＝下限；hold-commit、902 s 自動退回，回 B 後正常 | — | …7310 | — |
-| T15 X3 非 root | ✅ 20/20（`rtc-local-174`） | 正向對照：nobody 能寫 `/tmp` | …3472 | X4 容器（47ee 沒有 dockerd；只有原始碼證據）、T15b、T15c |
-| T17 OTS ±1 年 | 部分：App 顯示憑證提示 | — | …7310 | OTS 沒在 47ee 跑 |
+| T15 X3 非 root | ✅ 20/20（`rtc-local-174`）；X4：OTS 5 個容器 `Privileged=false`、`CapDrop=[ALL]`、無 device、CapEff=0、看不到 rtc、`date -s` rc=1；T15b：`time.log` 是 symlink → 拒寫（ELOOP）、目標不變、`logged=false`；T15c：標記名被目錄／symlink 佔 → 換成一般檔、目標不變 | 正向對照：nobody 能寫 `/tmp`；主機 `SYS_TIME=1`、`date -s` rc=0 | …3472、…7340 | — |
+| T17 OTS ±1 年 | ✅ OTS 在 47ee 跑：−1 年、+1 年兩向，App 顯示憑證提示並校正回來；容器沒重啟（StartedAt 不變、restarts=0）、DB／MQ 健康 | — | …7310、…7340 | — |
 | T20 faketime 不讀環境變數 | ✅ | 離線 E1（舊 faketime 會往回） | …3472 | 真機負對照 |
 | T23 依賴不服務 | 部分：faketime 鎖忙 → `floor=false`、4 s | — | …7310 | helper 不服務、I2C 被佔 |
 | T24 I2C 被拉住時 608B | ✅ 讀取中斷電 ×10 全過 | — | …7310 | 風險未重現（依設計不加 SCL 脈衝） |
 | T25 timesrc fd 3 | ✅ 四種拒絕＋正向 | — | …3472 | — |
 | T26 0x13 行為 | 記錄：寫指標 0x13 → NACK；連讀過 0x12 繞回 0x00 | — | …5294 | — |
-| T27 NTP 開關 | ✅ 節點部分（`ntp-switch-174`）＋App 第一次校正後 ntpd 停 | 正向對照：手改 1＋reload → ntpd 起 | …3472、…7310 | 「OTA 後仍關」只由 T14 間接 |
-| T29 假 NTP +2 天 | ✅ 有效 RTC 重開回 RTC | — | …5294 | v3 規則的負對照沒跑 |
+| T27 NTP 開關 | ✅ 節點部分（`ntp-switch-174`）＋App 第一次校正後 ntpd 停；OTA 後仍關：App 軟體更新 build 14→15 後 `ntp.enabled=0`、ntpd 沒跑、標記保留、`RUNDIR/ntp=off` | 正向對照：手改 1＋reload → ntpd 起 | …3472、…7310、…2044 | — |
+| T29 假 NTP +2 天 | ✅ 有效 RTC 重開回 RTC；build 15 再做（下限 +2 天、重開）：`unchanged`、時鐘＝RTC | v3 規則（白箱拿掉 `rtc_valid` 那行）：`advanced`、時鐘 +2 天 | …5294、…0093 | — |
 | T30 kernel 不寫 RTC | ✅ | SYSTOHC=y 的 wbox kernel 約 2 s 內把 RTC 拉回 | …7820 | — |
 | T31 RTC 無效＋NTP 關 | ✅ 節點＋App 半 | 只拿掉標記 → NTP 修正時鐘 | …5294、…7310 | — |
 | T33 RTC 早於 BUILD | ✅ 主情境＋變體（`other-rtc`／`other-stale`） | — | …3472、…7310 | — |
-| T34 新映像第一次開機的紀錄時間 | 發現（修正前，build 13）：boot 5a3f5f53 的 boot-reasons／ota-trace 是 `20261211-000010`（build 日期＋10 s），batdata-mount 20.66 s、RTC 21.65 s 才設時鐘；下一次開機正常 | 修正前再 sysupgrade 一次重現（負對照）；修正映像：時間戳＝RTC 時間、`RUNDIR/rtc=present`（不是 `other-rtc`）、batclock 只量測一次 | — | 修正版真機未跑 |
-| T6 拒絕 | ✅ 未認領（22）、別的金鑰（3）、沒有 owner-op（20）、早於 BUILD（20，時鐘不變）（`timeset-owner-174`）；試用槽 → helper EBusy 7／協定 E_BUSY（`t22-ota-174`） | 正向對照：擁有者送 → applied；commit 後同一節點 → 接受 | …6957、…6593 | F5／恢復中的拒絕沒跑 |
+| T34 新映像第一次開機的紀錄時間 | ✅ 修正（#530）在 build 14：時間戳 `20261211-215458`＝RTC 時間、`RUNDIR/rtc=present` 寫於約 23 s 且 S11 後未改寫；發現（修正前，build 13）：boot 5a3f5f53 的 boot-reasons／ota-trace 是 `20261211-000010`（build 日期＋10 s），batdata-mount 20.66 s、RTC 21.65 s 才設時鐘；下一次開機正常 | 負對照：build 15（修正前）sysupgrade 與 App OTA 各一次，`20261211-000010`、`20261211-000014` | …7340、…2044 | batclock 的開機 log 在 logd 前，看不到「already ran」那行（另案） |
+| T6 拒絕 | ✅ 未認領（22）、別的金鑰（3）、沒有 owner-op（20）、早於 BUILD（20，時鐘不變）（`timeset-owner-174`）；試用槽 → helper EBusy 7／協定 E_BUSY（`t22-ota-174`）；F5、恢復中 → 22；鎖忙 → 7 | 正向對照：擁有者送 → applied；commit 後同一節點 → 接受 | …6957、…6593、…8209 | — |
 | T10 nonce 與時鐘 | ✅ nonce 後、送出前把時鐘撥快 1 h：`delta_ms=-3599048`，節點對 PC 的偏移前後都是 14 s（單調時鐘） | 判斷本身有區辨力：牆上時鐘的實作會得 delta≈0、節點留在 +1 h | …6957 | — |
 | T16 重放 | ✅ 同一份 envelope 第二次被拒（3） | 第一次被接受 | …6957 | — |
 | T28 恢復原廠留 RTC／下限 | ✅ App 恢復原廠：RTC 正確、下限只往前、`time.log` 與標記清掉 | — | …6957 | — |
 | T32 恢復後第一次開機 NTP 回來 | ✅ `enabled=1`、ntpd 在跑、`ntp=on` | 前狀態：標記在、NTP off | …6957 | — |
 | T7 寫完 RTC 後中斷 | ✅ 看門程式在 `batman-faketime save` 出現時 SIGKILL helper；下次開機 +301 s（RTC 的新時間）、`source=rtc rtc=ok`、NTP 仍開、無標記、log 只有 requested（`timeset-kill-174`） | 送的是 +300 s：沒寫進 RTC 的話會是 +0 | …6593 | — |
-| T22 舊卡 OTA | ✅ build 9（commit、已認領）→ build 11：DS3231 被綁定採用、舊下限檔讀得到、NTP 開、無標記（`tests/rtc174/bench/t22-ota-174.sh`） | — | …6593 | 用 bench `sysupgrade -n`，不是 App 的 update 流程 |
-| T23 helper 不服務 | 部分：節點不被寫、App 約 2 分鐘後說「連不到」，helper 回來後自動送成功 | — | …6593 | I2C 被佔；App 的「再確認一次」會導向「可能已恢復出廠／移除」（#255 的流程，已告知） |
+| T22 舊卡 OTA | ✅ build 9（commit、已認領）→ build 11：DS3231 被綁定採用、舊下限檔讀得到、NTP 開、無標記（`tests/rtc174/bench/t22-ota-174.sh`）；App 軟體更新流程本身在 T27 走過（build 14→15） | — | …6593、…2044 | 「#174 之前的舊映像經 App 更新」沒跑：舊映像在現在的 p6 上會 hold-commit 並退回（T14），要整張卡重燒 |
+| T23 helper 不服務 | ✅ 節點不被寫、App 約 2 分鐘後說「連不到」，helper 回來後自動送成功；rtc0 被別的程序佔住 → 時鐘照設、`rtc=failed`、RTC 不動，放開後 `rtc=ok` | — | …6593、…8209 | I2C 線路被拉低沒測（軟體碰不到）；App 的「再確認一次」會導向「可能已恢復出廠／移除」（#255 的流程，已告知） |
 | T18 拔電池冷開機 ×5＋C8 | ✅ 5/5（1 次拔電池時意外斷電、4 次 Shelly）：每次 OSF=1 → `hctosys=0`、`source=floor rtc=invalid`、正常開機；App 每次登入校正一次（2680 s、70 s）（`tests/rtc174/bench/t18-nobat-174.sh`） | — | …1312 | 沒電池＋頻繁斷電時時鐘停在同一個下限（30 分鐘才存一次）：既有限制，記錄 |
 | T4 沒有 RTC 的 Pi 4 | ✅ 6c89（晶片節點）試開 build 12（`--se`，main `75fa81ea`）：`absent`、`source=build rtc=none`、NTP 開、自動退回 | — | …2484 | 6c89 的下限被試開存成 2026-12-11（已告知 #255） |
 
 真機發現、已修：App `time/set` 回覆的秒數被包在技術資訊標記裡，主訊息只剩「調整　秒」（`d27903cb`）；App 的拒絕原因錯誤碼手寫且對錯（3／12 交錯、7 沒有），改用 `batman_proto::flow`（`7eca877f`）；舊節點回 E_UNKNOWN_TYPE 2 時顯示「不支援」（`13aa82c8`）。
-真機發現、待擁有者決定（#174 檢查清單）：假 NTP 汙染下限後時鐘停在未來；OSF=1 時 `RUNDIR/rtc` 仍寫 `present`；手改 NTP 後 `RUNDIR/ntp` 到重開才更新；#255 套用設定期間 `time/set` 的 E_BUSY 不重試。
+真機發現、擁有者已決定（2026-12-11）：假 NTP 汙染下限後時鐘停在未來、OSF=1 時 `RUNDIR/rtc` 仍寫 `present`、手改 NTP 後 `RUNDIR/ntp` 到重開才更新 → 不改程式，寫進設計 §22（#525）；#255 套用設定期間 `time/set` 的 E_BUSY 靜默重送 → 移到 #255。
+真機發現（2026-12-11／12，未歸因，#254／#255 的 App 流程，已記在 #174 …2044）：接續一個跨過節點重開的舊更新流程時顯示「節點正在處理另一個更新」（code 7），重新選檔即正常；App 更新傳完後手機沒有自動連回原本的 Wi-Fi。
