@@ -143,7 +143,7 @@
 
 ## 10. 真機結果（47ee：Pi 4＋DS3231＋608B，build 11 `2.0.2-wsl.11+45773a5.fw64f5897.bench`，2026-12-10／11）
 
-證據都在 #174 留言（下表「留言」欄是留言編號的後四碼：…0632＝7600950632）；bench 原始紀錄在私有 bench 資料夾。需要斷電、第二個槽、本機 NTP 或改開機分割區的項目，做法在 `tests/rtc174/bench/README.md`；其餘進了 `daily-validation`（`rtc-local-174`、`ntp-switch-174`、`faketime-174`）。
+證據都在 #174 留言（下表「留言」欄是留言編號的後四碼：…0632＝7600950632）；bench 原始紀錄在私有 bench 資料夾。需要斷電、第二個槽、本機 NTP 或改開機分割區的項目，做法在 `tests/rtc174/bench/README.md`；其餘進了 `daily-validation`（`rtc-local-174`、`ntp-switch-174`、`timeset-owner-174`、`faketime-174`）。
 
 | 列 | 結果 | 負對照／翻轉 | 留言 | 缺 |
 |---|---|---|---|---|
@@ -168,7 +168,12 @@
 | T30 kernel 不寫 RTC | ✅ | SYSTOHC=y 的 wbox kernel 約 2 s 內把 RTC 拉回 | …7820 | — |
 | T31 RTC 無效＋NTP 關 | ✅ 節點＋App 半 | 只拿掉標記 → NTP 修正時鐘 | …5294、…7310 | — |
 | T33 RTC 早於 BUILD | ✅ 主情境＋變體（`other-rtc`／`other-stale`） | — | …3472、…7310 | — |
-| T4、T6、T7、T10、T16、T18、T22、T28、T32 | 未跑 | | | T6／T10／T16 用 `provclient time-set`（已加）；T28／T32 要手機；T4 要無 RTC 節點；T18 要人；T22 要舊卡 |
+| T6 拒絕 | ✅ 未認領（22）、別的金鑰（3）、沒有 owner-op（20）、早於 BUILD（20，時鐘不變）（`timeset-owner-174`） | 正向對照：擁有者送 → applied | …6957 | 試用槽／F5／恢復中的拒絕沒跑 |
+| T10 nonce 與時鐘 | ✅ nonce 後、送出前把時鐘撥快 1 h：`delta_ms=-3599048`，節點對 PC 的偏移前後都是 14 s（單調時鐘） | 判斷本身有區辨力：牆上時鐘的實作會得 delta≈0、節點留在 +1 h | …6957 | — |
+| T16 重放 | ✅ 同一份 envelope 第二次被拒（3） | 第一次被接受 | …6957 | — |
+| T28 恢復原廠留 RTC／下限 | ✅ App 恢復原廠：RTC 正確、下限只往前、`time.log` 與標記清掉 | — | …6957 | — |
+| T32 恢復後第一次開機 NTP 回來 | ✅ `enabled=1`、ntpd 在跑、`ntp=on` | 前狀態：標記在、NTP off | …6957 | — |
+| T4、T7、T18、T22 | 未跑 | | | T4 要無 RTC 節點；T7 要在寫完 RTC 的瞬間殺 helper；T18 要人；T22 要舊卡 |
 
 真機發現、已修：App `time/set` 回覆的秒數被包在技術資訊標記裡，主訊息只剩「調整　秒」（`d27903cb`，`clock_tests` 第 7 項）。
 真機發現、待擁有者決定（#174 檢查清單）：假 NTP 汙染下限後時鐘停在未來；OSF=1 時 `RUNDIR/rtc` 仍寫 `present`；手改 NTP 後 `RUNDIR/ntp` 到重開才更新；#255 套用設定期間 `time/set` 的 E_BUSY 不重試。
