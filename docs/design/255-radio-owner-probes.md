@@ -335,7 +335,7 @@ t=44.9 node: boot=5e2d6157 verdict=[valid] conv=y rgen=[43] r0=true ap=[] r1=fal
 
 ## 第一次真機：認領不重開（T1-claim，晶片節點，2026-12-11）
 
-節點：6c89（晶片映像 `2.0.2-wsl.10`，bench rom）。helper 換成分支 `feat/255-apply-node` 的 arm64 建置（`-tags prov_se -trimpath -ldflags "-s -w"`，sha256 `c1efb516c4ac393e…`），bind-mount 蓋在 `/usr/bin/batman-provhelper` 上、重啟服務；provd 沒換（認領的回覆由 provd 整包轉送）。手機：S20，App 是 main（含 #174）的 dev build，**還不認得回覆鍵 8**。每一輪都先從 App 對節點做恢復出廠（節點重開、回到 f1），再換一次 helper。時間以主機時鐘與節點 uptime 為準（節點時鐘慢約 6.5 小時）。n＝1。
+節點：6c89（晶片映像 `2.0.2-wsl.10`，bench rom）。helper 換成分支 `feat/255-apply-node` 的 arm64 建置（`-tags prov_se -trimpath -ldflags "-s -w"`，sha256 `c1efb516c4ac393e…`），bind-mount 蓋在 `/usr/bin/batman-provhelper` 上、重啟服務；provd 沒換（認領的回覆由 provd 整包轉送）。手機：S20，App 是 #174 分支（`feat/174-rtc`，`d27903cb` 那一版）的 dev build，不是 main 的；**還不認得回覆鍵 8**。節點是「新 helper＋舊 provd／舊腳本」的混合狀態，所以節點頁出現過一次「校正時間沒有成功：節點拒絕了」——#174 那邊的判讀是舊 provd 不認得 `time/set`（推論，沒有抓 helper 紀錄），與本測試無關。每一輪都先從 App 對節點做恢復出廠（節點重開、回到 f1），再換一次 helper。時間以主機時鐘與節點 uptime 為準（節點時鐘慢約 6.5 小時）。n＝1。
 
 ### 成功路徑
 
