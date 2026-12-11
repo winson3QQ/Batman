@@ -93,6 +93,9 @@ type Store struct {
 
 	stop chan struct{}
 	wg   sync.WaitGroup
+
+	armMu sync.Mutex // after env.Lock, never before it
+	arm   *arm       // the reboot that is scheduled now (deadman.go)
 }
 
 // Open reads HEAD and unpersisted.cbor (C1) and, when this boot committed a change that is still waiting for its
@@ -119,7 +122,7 @@ func Open(env Env) (*Store, error) {
 	s.readUnpersisted()
 	if s.waitingReboot() {
 		env.Logf("rwrite: this boot committed a change that has not rebooted yet: rebooting again")
-		s.schedule(s.a.LastOp.Op, env.RebootDelay) // the reply left long ago: the store delay, not the change own
+		s.schedule(s.a.LastOp.Op, env.RebootDelay, true) // the reply left long ago: the store delay, not the change own
 	}
 	return s, nil
 }
@@ -256,7 +259,7 @@ func (s *Store) Apply(ch Change) (Reply, error) {
 		delay = ch.Delay
 	}
 	if ch.Reboot {
-		s.schedule(ch.Op, delay)
+		s.schedule(ch.Op, delay, false)
 	}
 	rep := Reply{Gen: g, Reboot: ch.Reboot}
 	if ch.Reboot {
@@ -304,7 +307,7 @@ func (s *Store) Reset() (Reply, error) {
 	}
 	s.clearUnpersisted()
 	s.wasReset = true
-	s.schedule(nil, s.env.RebootDelay)
+	s.schedule(nil, s.env.RebootDelay, true)
 	return Reply{Reboot: true, RebootIn: s.env.RebootDelay}, nil
 }
 
@@ -416,12 +419,16 @@ func (s *Store) Close(cl Close, runtime func() error) (bool, error) {
 
 // schedule: C6 — reboot; on an error retry once after 10 s; a reboot that returns but leaves us running for 60 s
 // failed too (I10). A failure is last_op failed(reboot) and clears the wait (the change is in R; any later boot
-// applies it).
-func (s *Store) schedule(op []byte, delay time.Duration) {
+// applies it). The wait before the reboot is the dead-man of deadman.go: ordered = nobody may move or disarm it.
+func (s *Store) schedule(op []byte, delay time.Duration, ordered bool) {
+	a := &arm{op: op, d: delay, fired: ordered, kick: make(chan struct{}, 1), cancel: make(chan struct{})}
+	s.armMu.Lock()
+	s.arm = a
+	s.armMu.Unlock()
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		if RebootOrFail(s.env.Reboot, s.env.After, delay, s.stop, s.env.Logf) {
+		if s.await(a) && RebootOrFail(s.env.Reboot, s.env.After, 0, s.stop, s.env.Logf) {
 			s.rebootFailed(op)
 		}
 	}()

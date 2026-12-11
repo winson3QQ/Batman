@@ -271,3 +271,64 @@ Q13 → A19 成立（先前的量測都在 umask 077 下，分不出來；這次
 12966.96 RESTORED sha=bb84272de23d340c orig=bb84272de23d340c seal=bb84272de23d340c gate r0=0 r1=0
 12967.08   verdict: valid converged=f82b7ad1 boot=f82b7ad1
 ```
+
+---
+
+# 負對照（現行映像 `2.0.2-wsl.10+b81fa45`，寫任何產品碼之前；對應 `255-radio-owner-trace.md`）
+
+## NT-k／B2：S11 之後手動 `batman-provhelper --converge`（2026-12-11，6c89，擁有者核准重開）
+
+**今天的行為（＝負對照；設計 v3 §5.3 要它變成「拒絕、什麼都不寫」）**：整個開機交易再跑一次，成為第二個判定寫入者。在服務中的晶片節點上，子行程開不了晶片（常駐行程握著），
+判定從 `valid` 被寫成 `f5 identity-lost`、root 欄被上鎖、`RUNDIR/r` 被刪掉，`converged` 仍在（所以讀者照新判定行動：`rpcd` 被拒）。重開後恢復（S11 重新讀晶片）。
+
+```
+BEFORE:   boot=f82b7ad1 up=16455 verdict=[valid] converged=[f82b7ad1] seal=[bb84272de23d] wsha=[bb84272de23d] rootfield=[set] akeys=1 rgen=[40]
+RUN: batman-provhelper --converge   rc=0 took=9.8 s
+AFTER:    boot=f82b7ad1 up=16465 verdict=[f5 identity-lost] converged=[f82b7ad1] seal=[bb84272de23d] wsha=[bb84272de23d] rootfield=[LOCKED] akeys=1 rgen=[]
+converge.log: drift: carried keys for f5 rewritten: uci [] files [etc/shadow]
+              converge: verdict f5 identity-lost
+AFTER 20 s: 同上；gate dropbear rc=0（bench rom）、gate rpcd rc=1
+還原：batman-slot reboot committed → 48 s 後回來：boot=98976ceb up=34 verdict=[valid] converged=[98976ceb] rgen=[40] rootfield=[set]，位址不變
+```
+
+無線檔與封印沒有變（已認領、非成員、沒有 AP：上鎖計畫對 uci 沒有東西要寫）。這一次也順帶量到：這台節點從下重開指令到 ssh 讀得到、判定 valid，是 48 s（n=1）。
+
+## A1：今天每個「開／改」都重開（2026-12-11，6c89，手機 S20 上的 App 經 adb 操作）
+
+條件：節點映像 `2.0.2-wsl.10+b81fa45`；App 是分支 `feat/174-rtc` 的 dev 建置（#174 的 session 當天裝的；它對沒有時鐘功能的節點不多送東西，這一點靠它的單元測試，沒有另外驗）。
+做法：在 App 按下按鈕的同時，從 PC 每幾秒用 ssh 讀節點的 boot id／判定，並讀 App 畫面上的文字。t＝按下之後的秒數；ssh 輪詢的解析度約 3–6 s。每項 n=1。
+
+| 操作（`last_op.kind`） | 節點 | App 畫面 |
+|---|---|---|
+| 改手機 Wi-Fi 名稱＋密碼（settings） | boot id `98976ceb`→`6964ea87`；t≈8.5 s 起 ssh 連不上；**t≈42 s** 回來：valid、`r/gen` 40→41、AP 以新名稱在空中 | t≈3 s：「已送出。節點會自己重新開機來套用；開機後手機請用新的名稱…和密碼連線。」之後**畫面沒有再變**：「目前的名稱」那一列一直是舊的名稱（看到 t≈150 s） |
+| 恢復出廠設定（reset；不是開／改，順帶記錄） | boot id `6964ea87`→`663bb416`；**t≈42 s** 回來：f1、`r/` 不在、AP 不在 | t≈3 s：「正在確認節點已經恢復出廠…（最多約 150 秒…）」；**t≈60 s**：「這台節點已恢復出廠，不再屬於這支手機。」 |
+| 認領（claim） | boot id `663bb416`→`5e2d6157`；t≈11 s 起連不上；**t≈45 s** 回來：valid、`r/gen`＝43、AP 不在（認領不寫 AP） | t≈8.6 s：取名頁「已加入這支手機：後四碼 5B63／節點正在重開，約 150 秒後回來…」。**節點回來之後（按下後兩分多鐘）這一句還在**，倒數的 150 秒沒有跟著實情更新 |
+
+```
+== NC-ap  02:54:23Z
+pre  node: boot=98976ceb up=489 verdict=[valid] conv=y rgen=[40] r0=true ap=[] r1=false
+t=0.2 node: boot=98976ceb verdict=[valid] conv=y rgen=[40] r0=true ap=[] r1=false
+t=8.5 node: UNREACHABLE
+t=42.0 node: boot=6964ea87 verdict=[valid] conv=y rgen=[41] r0=true ap=[nc1-712c] r1=false
+== NC-reset  02:58:11Z
+pre  node: boot=6964ea87 up=205 verdict=[valid] conv=y rgen=[41] r0=true ap=[nc1-712c] r1=false
+t=8.5 node: UNREACHABLE
+t=42.1 node: boot=663bb416 verdict=[f1] conv=y rgen=[] r0=true ap=[] r1=false
+t=59.7 app : …這台節點已恢復出廠，不再屬於這支手機。…
+== NC-claim (2nd try)  03:05:41Z
+pre  node: boot=663bb416 up=427 verdict=[f1] conv=y rgen=[] r0=true ap=[] r1=false
+t=8.6 app : 幫節點取名｜正常／已加入這支手機：後四碼 5B63／節點正在重開，約 150 秒後回來，之後會自己重新連上。
+t=11.4 node: UNREACHABLE
+t=44.9 node: boot=5e2d6157 verdict=[valid] conv=y rgen=[43] r0=true ap=[] r1=false
+節點 log：sl3: claim generation 43 reported ok
+```
+
+**❓ 沒有歸因的一次失敗**：第一次按「認領」時（03:03:08Z，節點開機後 274 s、判定 f1、廣播已註冊），App 顯示「60 秒內沒找到編號後四碼 …5B63 的未認領節點…附近有已認領的節點」，節點端那段時間沒有任何連線紀錄。
+兩分半鐘後原樣再按一次就成功。試過的：看節點的 provd／helper log（廣播在、沒有連線）。沒有翻轉測試，不能說是手機、App 還是節點的原因；「附近有已認領的節點」指的可能是同一支手機認領的 47ee。
+
+**沒做到的負對照**：
+- 改國碼：App 的國家頁只有一個選項（美國 US，就是目前的值），沒有辦法從 App 送出「改」；要用持有主人金鑰的工具才驅動得了。
+- 結束靜默：App 沒有入口（P23）。
+- 入網、換 mesh 金鑰：要第二台節點（或至少一個網路）；沒做。這兩個今天會重開是從程式讀的（`node/sl3verbs.go` 的 `reboot`、`node/sl3net.go` 的 `rebootAfter`），不是量的。
+
+**節點現在的狀態**（與今天開始時相同）：由這支手機認領、valid、非成員、沒有 AP；`r/gen`＝43；今天重開了四次（NT-k 之後一次、改 AP、恢復出廠、認領）。

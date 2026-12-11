@@ -12,6 +12,10 @@ import (
 // ErrNoReport: no last_op is awaiting a report (or it is not the one named).
 var ErrNoReport = errors.New("rwrite: nothing to report")
 
+// ErrFired: the reboot of this change is already ordered (its dead-man fired, RebootNow, or a helper that restarted
+// with the change still waiting); nothing was written and the next boot reports.
+var ErrFired = errors.New("rwrite: the reboot of this change is already ordered")
+
 // HeadGen is the generation HEAD names (0 for a factory HEAD).
 func (s *Store) HeadGen() uint64 {
 	unlock, err := s.env.Lock()
@@ -50,6 +54,9 @@ func (s *Store) Awaiting() (*rstore.LastOp, bool) {
 
 // Report commits result as last_op's result, if last_op is still the pending op named. A p5 that cannot be written
 // leaves it pending (ErrStorage; the caller records storage-ro in RUNDIR and the next boot reports again).
+// In the boot that committed the change (#255 runtime apply, A12) a report that is written disarms the reboot armed at
+// the commit; once that reboot is ordered the report is refused (ErrFired). The dead-man cannot fire while the report
+// is being written: it is held from the check to the disarm.
 func (s *Store) Report(op []byte, result string) error {
 	unlock, err := s.env.Lock()
 	if err != nil {
@@ -63,6 +70,15 @@ func (s *Store) Report(op []byte, result string) error {
 	if a == nil || a.LastOp == nil || a.LastOp.Result != "pending" || string(a.LastOp.Op) != string(op) {
 		return ErrNoReport
 	}
+	s.armMu.Lock()
+	defer s.armMu.Unlock()
+	arm := s.arm
+	if arm != nil && string(arm.op) != string(op) {
+		arm = nil
+	}
+	if arm != nil && arm.fired {
+		return ErrFired
+	}
 	a.LastOp.Result = result
 	un, err := s.env.MountRW()
 	if err != nil {
@@ -73,5 +89,10 @@ func (s *Store) Report(op []byte, result string) error {
 		return err
 	}
 	s.clearUnpersisted()
+	if arm != nil {
+		arm.disarmed = true
+		close(arm.cancel)
+		s.arm = nil
+	}
 	return nil
 }

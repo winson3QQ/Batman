@@ -1279,14 +1279,7 @@ None has been tested.
     the first phone set, ntpd (OpenWrt default servers and DHCP-given servers) can set the running clock and push the
     saved floor forward; a valid RTC is not overridden by the floor. A node without a valid RTC whose NTP is off keeps
     the floor or build time until the owner next logs in. Authenticated time is #90 (chrony-nts).
-
-How items 1–10 read per platform state: item 1 is the state-OFF statement; in state ON see §3.2 (possession alone
-gives less, the three exceptions remain). Items 2–10 are the same in both states. Items 16–18 hold in both; in state
-ON item 16 first needs root, that is, a software flaw.
-
----
-
-13. **[#255 runtime apply — `255-radio-owner-design-v3.md`, frozen 2026-12-11, not implemented]** An open-type change
+19. **[#255 runtime apply — `255-radio-owner-design-v3.md`, frozen 2026-12-11, not implemented]** An open-type change
     (claim, join, key switch, AP / country setting, end of silence) is applied in the boot that committed it. Kept: R44
     (nothing but an owner-signed, committed generation is applied), R110 (the HEAD rename stays the only commit point; a
     power cut at any step leaves the old or the whole new state at the next boot), R101 (the chip's public key is read
@@ -1298,6 +1291,12 @@ ON item 16 first needs root, that is, a software flaw.
     revoke, leave — is answered busy; (b) if the apply fails or the helper dies AND the reboot command fails twice, the
     node rests with gated services closed, every close refused and its radios on the configuration they had, until a
     person reboots it; (c) between a failed apply and the reboot the radios are not taken down.
+
+How items 1–10 read per platform state: item 1 is the state-OFF statement; in state ON see §3.2 (possession alone
+gives less, the three exceptions remain). Items 2–10 are the same in both states. Items 16–18 hold in both; in state
+ON item 16 first needs root, that is, a software flaw.
+
+---
 
 ## 11. Design-neutral requirements vs design choices
 
