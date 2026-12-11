@@ -2442,26 +2442,26 @@ bchk_174_ntp() {   # #174 T27 (node half; O2/O3/D7): with the phone marker, NTP 
   # Uses `pgrep -x ntpd` (pgrep -f matches this ssh command line itself). A marker the test made is removed at the end
   # (one more reboot: NTP back on); a marker that was already there is left as it was.
   local n=$1 rc=0 had st
-  had=$(fssh "$n" 10 '[ -f /opt/batdata/state/time-phone-set ] && echo yes || echo no' | tr -d '')
+  had=$(fssh "$n" 10 '[ -f /opt/batdata/state/time-phone-set ] && echo yes || echo no' | tr -d '\r')
   case "$had" in yes|no) ;; *) echo "FAIL marker state unreadable [$had]"; return 1;; esac
   [ "$had" = no ] && { fssh "$n" 10 'mountpoint -q /opt/batdata && mkdir -p /opt/batdata/state && touch /opt/batdata/state/time-phone-set && sync' || { echo "FAIL could not plant the marker (p6 not mounted?)"; return 1; }; echo "marker planted by the test"; }
   local ST="$RDR"'echo "enabled=$(uci -q get system.ntp.enabled) rundir=$(cat "$R/ntp" 2>/dev/null) ntpd=$(pgrep -x ntpd >/dev/null && echo running || echo stopped)"'
   reboot_and_wait "$n" reboot 300 || return 1
-  st=$(fssh "$n" 20 "$ST" | tr -d ''); echo "boot with marker: $st"
+  st=$(fssh "$n" 20 "$ST" | tr -d '\r'); echo "boot with marker: $st"
   [ "$st" = "enabled=0 rundir=off ntpd=stopped" ] || { echo "FAIL marker boot"; rc=1; }
   for ev in '/etc/init.d/sysntpd restart' '/etc/init.d/sysntpd reload' 'ifup wan' 'ubus call network reload'; do
-    st=$(fssh "$n" 40 "$ev >/dev/null 2>&1; sleep 8; $ST" | tr -d ''); echo "after $ev: $st"
+    st=$(fssh "$n" 40 "$ev >/dev/null 2>&1; sleep 8; $ST" | tr -d '\r'); echo "after $ev: $st"
     [ "$st" = "enabled=0 rundir=off ntpd=stopped" ] || { echo "FAIL ntpd came back after: $ev"; rc=1; }
   done
-  st=$(fssh "$n" 30 "uci set system.ntp.enabled=1; uci commit system; /etc/init.d/sysntpd reload; sleep 5; $ST" | tr -d ''); echo "positive control (hand edit + reload): $st"
+  st=$(fssh "$n" 30 "uci set system.ntp.enabled=1; uci commit system; /etc/init.d/sysntpd reload; sleep 5; $ST" | tr -d '\r'); echo "positive control (hand edit + reload): $st"
   case "$st" in "enabled=1 "*"ntpd=running") ;; *) echo "FAIL positive control: hand edit did not start ntpd — the check cannot see ntpd"; rc=1;; esac
   reboot_and_wait "$n" reboot 300 || return 1
-  st=$(fssh "$n" 20 "$ST" | tr -d ''); echo "after reboot (O2): $st"
+  st=$(fssh "$n" 20 "$ST" | tr -d '\r'); echo "after reboot (O2): $st"
   [ "$st" = "enabled=0 rundir=off ntpd=stopped" ] || { echo "FAIL the hand edit was not put back at boot"; rc=1; }
   if [ "$had" = no ]; then
     fssh "$n" 10 'rm -f /opt/batdata/state/time-phone-set; sync'
     reboot_and_wait "$n" reboot 300 || return 1
-    st=$(fssh "$n" 20 "$ST" | tr -d ''); echo "marker removed, after reboot: $st"
+    st=$(fssh "$n" 20 "$ST" | tr -d '\r'); echo "marker removed, after reboot: $st"
     [ "$st" = "enabled=1 rundir=on ntpd=running" ] || { echo "FAIL NTP not back after the marker went"; rc=1; }
   fi
   return $rc; }
