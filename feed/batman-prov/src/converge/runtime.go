@@ -39,7 +39,7 @@ type Runtime struct {
 	Settle    func() error           // A2: every radio is settled in netifd
 	Identity  func() error           // A3: the live identity can be read (nil: nothing to read)
 	Lock      func() (func(), error) // helper.flock, around stage 1 (A5)
-	Staged    func() error           // /tmp/.uci is ours and holds no staged delta (nil = it is)
+	Staged    func() error           // uci's save directory is ours and holds no staged delta (nil = it is)
 	LockFiles func() error           // F1: root's password field and authorized_keys as the locked plan has them
 	Radio     func() error           // A8
 	Extend    func() bool            // A9: Store.Extend(op, T_JUDGE)
