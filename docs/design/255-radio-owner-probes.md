@@ -1,0 +1,273 @@
+# #255 執行中套用 — 第三批真機量測（2026-12-11，晶片節點 `BCM2711-6c89`）
+
+目的：設計 v2 要涵蓋改無線的動詞（擁有者 2026-12-11：「都放，不要只挑簡單的做」）。寫 v2 之前先量五件 v1 沒有證據的事。
+前兩批在分支 `feat/255-claim-runtime-open` 的 `255-live-apply-probes.md`（P1–P28）；這一批編號 Q1–Q9。
+
+**條件**：映像 `2.0.2-wsl.10+b81fa45`（節點產品檔案＝main）；verdict valid、已認領、非成員；有線連線（`br-ahwlan` 的 eth0）。
+radio0＝5 GHz、brcmfmac、AP；radio1＝HaLow、morse、mesh。量測時間 2026-12-10 23:53Z–23:58Z。擁有者核准。
+SSID、mesh id、金鑰都在節點上隨機產生，金鑰沒有印出；量完刪除。
+每一項由 detached 的腳本執行，帶 trap 與 15 分鐘看門狗；腳本在本機 scratchpad（`la3/lib.sh restore.sh run.sh m1.sh m2.sh m3.sh`）。
+
+**還原（✅）**：`cmp` 無線檔與封印，兩者與量測前的備份逐位元組相同；sha256 `bb84272de23d340c8c2b63c014671948bf368370aa036f66224712b7fe7be42e`；
+verdict valid、`converged` 同一個 boot id（`f82b7ad1`，沒有重開，uptime 連續）；四個服務閘門 rc=0；暫存 0 bytes；探針行程 0；`/root/la3` 已刪。
+**殘留**：`phy1-ap0`（brcmfmac 的 AP 介面，admin DOWN、無 SSID、`iw dev del` rc=244 刪不掉，下次重開消失；量測前它叫 `wlan0`）。
+
+**作廢的一次**：第一輪 M1 的等待迴圈用了節點上不存在的 `usleep`（BusyBox 也不接受小數的 `sleep`），迴圈空轉，計時無效。改成 1 秒輪詢後重跑；
+下面的秒數解析度是 1 秒。另外節點沒有 `nohup`，第一次啟動根本沒跑（用 `setsid`）。
+
+## 結果
+
+| # | 事實 | 證據（原始輸出在下方） |
+|---|---|---|
+| Q1 | **AP 從關到開**：commit → 重新封印 → `wifi up radio0`，約 4 s 後 `up=true`、SSID 在空中 | M1 步驟 B：`up after 4.06 s`，`operstate=up type=AP` |
+| Q2 | **AP 開著時原地改 SSID＋金鑰**：用 `wifi up radio0` 約 5 s；用 `wifi reload` 約 1 s。兩者 hostapd 行程都沒換（設定檔雜湊換了），介面名不變 | M1 步驟 C `5.10 s`、步驟 D `1.13 s`；`hostapd pid before=2277,2221 now=2277,2221` |
+| Q3 | **改了檔還沒重新封印時，舊的 AP／mesh 繼續在空中**（閘門只擋新的 setup） | M1 C：`gate r0=1 essid still=[la3a-cb31] up=true`；M3 B：`gate r1=1 still on air … operstate=up` |
+| Q4 | **負對照：沒重新封印就 `wifi up` → 被拒並留 latch** | M1 A：`up=false … rsf=true`，`batman-gate: wireless radio0 refused: changed` |
+| Q5 | **mesh 從關到開約 2 s；開著時換金鑰**：`wifi up radio1` 約 2 s、`wifi reload` 約 1 s；兩者 `wpa_supplicant_s1g` 都換了行程、設定檔雜湊換了 | M3 A `2.02 s`、B `2.03 s`（pid 21203→22228）、C `1.01 s`（pid 22228→23125） |
+| Q6 | **AP（brcmfmac）在 setup 還在飛時被 `wifi down`：4 次有 3 次留在空中**（netdev UP、SSID 還在），而 netifd 回報 `up=false`、而且 5 s 後仍 `pending=true`。等 `up=true` 之後才 down：4 次都乾淨 | M2 C1–C4、D1–D4。P11 原本只在 morse mesh 上量過 |
+| Q7 | **mesh（morse）同一件事：4 次有 3 次留在空中**；等安定後 4 次都乾淨（與 P11 的 2/4 一致） | M3 D 段 C1–C4、D1–D4 |
+| Q8 | **補救有效**：`ubus call network.wireless down` → `ip link set <dev> down`（→ morse 再 `iw dev del`）。AP 3/3 變成 DOWN、無 SSID（`del` rc=244，介面留著但不發射）；mesh 3/3 介面消失、`wpa_supplicant_s1g` 行程消失 | M2／M3 的 `remedy on …` 與 `after remedy` 行 |
+| Q9 | **旁觀的元件**：joinwatch 的狀態檔全程沒變（它這次開機已在 up=3632 s 做過 `NOREBOOT` 決定）。**meshled 約每 5 s 取樣一次，封印對不上超過幾秒就記 `FAULT DARK wireless-refused`**（M1 A 的 4 s 負對照被它看到；C／D 不到 1 s 的沒被看到）；mesh 介面起落時它在 `FAULT DARK no-wlh0`／`OK ALONE`／`OK RF_DEAD` 之間跳。mesh11sd 在 mesh 介面被刪後重新啟動了一次 | M1 E、M3 E |
+
+**注意**：log 裡的 `batman-gate: … refused: changed` 有一部分是探針自己問閘門造成的（`gate()` 會呼叫 `logger`），不能用行數推論 netifd 問了幾次；
+Q4 的證據是 netifd 的 `rsf=true`，不是那幾行。
+
+## 對設計的意思
+
+1. 成功路徑不要自己 `wifi down`。原地改設定用「commit → 封印 → 逐支 `wifi up`（或 reload）」就夠，舊設定在空中到新設定接手為止（Q2、Q3、Q5）。
+2. **`wifi reload` 比逐支 `wifi up` 快（1 s 對 2–5 s）而且不會把沒動到的電台也 toggle**；但 reload 不會把被 `wifi down` 過的電台拉回來（P6）、也不清 latch（P16）。
+   所以：先 reload，再只對「該開而沒起來」的電台補 `wifi up`。這要在 v2 寫成步驟並有測試。
+3. 失敗路徑若要把電台拉下來，**不能相信 netifd 的 `up=false`**（Q6、Q7：兩種晶片都是 3/4 留在空中）。要用 Q8 的補救並以核心的 netdev 狀態為準。
+   AP 那支刪不掉介面，判準是 `operstate=down` 且沒有 SSID。
+4. 套用前先等 netifd 安定（既有的 `wl_wait_settled`）：Q6／Q7 的危險只在 setup 在飛時出現。
+5. meshled 會在視窗超過幾秒時閃錯誤燈號（Q9）。視窗內封印對不上的時間在成功路徑上不到 1 s；失敗而走重開時會看到。記錄，不改。
+
+## 這一批沒量到的
+
+- 空中側的獨立證據（第二台節點收到 beacon、兩台真的連上 mesh）：47ee 由 #174 的 session 使用。「在空中」的依據是核心回報的 netdev 與驅動狀態。
+- 手機連在被改的 AP 上時的行為（沒有動手機）。
+- 改國碼：沒有做發射測試（換國碼會換頻段）。
+- Q6 留在空中的 AP 若不補救會維持多久（只看了 down 之後 5 s）。
+- 每個數字 n=1（Q1–Q5）或 n=4（Q6–Q8）。
+
+## 原始輸出
+
+### M1（AP：開啟、原地改兩次）
+```
+6147.39 M1 start sha=bb84272de23d340c r0: up=true pending=false autostart=true rsf=false if=
+6147.43   observers: joinwatch.state=[NOT_JOINED 6145 mesh key NONE] jw_gate_r0=0 r1=0
+6147.43 A. enable the AP with SSID la3a-cb31 (file changed, NOT resealed) = negative control
+6147.45   commit rc=0 sha=97ab5278dc89b05d mode=-rw------- staged=0
+6147.49   gate r0=1 r1=1
+6147.52   observers: joinwatch.state=[NOT_JOINED 6145 mesh key NONE] jw_gate_r0=1 r1=1
+6147.57   wifi up rc=0
+6151.59   NC r0: up=false pending=false autostart=true rsf=true if= essid=[] conf=[]
+Fri Jun 27 16:09:43 2025 user.notice batman-gate: wireless radio1 refused: changed
+Fri Jun 27 16:09:43 2025 user.notice batman-gate: wireless radio0 refused: changed
+6151.61 B. reseal, wifi up radio0
+6151.64   gate r0=0 r1=0
+6155.73   wifi up rc=0 ; up after 4.06 s
+6155.77   r0: up=true pending=false autostart=true rsf=false if=phy1-ap0 essid=[la3a-cb31] netdev=phy1-ap0 operstate=up flags=0x1303 type=AP ssid_or_mesh=la3a-cb31 conf=[hostapd-phy1.conf:50a9716a72bb ]
+6155.78   r1 untouched: up=false pending=false autostart=true rsf=false if=
+6155.82   observers: joinwatch.state=[NOT_JOINED 6145 mesh key NONE] jw_gate_r0=0 r1=0
+6158.83 C. change SSID+key in place to la3b-0579 while the AP is on air; variant X = wifi up radio0
+6158.85   commit rc=0 sha=14e4e43a77326237 mode=-rw------- staged=0
+6158.89   after commit, before reseal: gate r0=1 essid still=[la3a-cb31] r0: up=true pending=false autostart=true rsf=false if=phy1-ap0
+6158.93   observers: joinwatch.state=[NOT_JOINED 6145 mesh key NONE] jw_gate_r0=1 r1=1
+6164.34   wifi up rc=0 ; new SSID on air after 5.10 s
+6164.39   r0: up=true pending=false autostart=true rsf=false if=phy1-ap0 essid=[la3b-0579] netdev=phy1-ap0 operstate=up flags=0x1303 type=AP ssid_or_mesh=la3b-0579 conf=[hostapd-phy1.conf:a3602cee10c4 ] hostapd pid before=2277,2221 now=2277,2221
+6164.47   wdevs: phy1-ap0 
+6167.47 D. change again to la3c-458f; variant Y = wifi reload (no explicit up)
+6167.49   commit rc=0 sha=4eb0577875a293b7 mode=-rw------- staged=0
+6168.79   wifi reload rc=0 ; new SSID on air after 1.13 s
+6168.82   r0: up=true pending=false autostart=true rsf=false if=phy1-ap0 essid=[la3c-458f] conf=[hostapd-phy1.conf:03b36ee05c3b ]
+6168.89   wdevs: phy1-ap0 
+6170.90 E. observers' log lines during the run
+Fri Jun 27 16:07:59 2025 user.notice batman-gate: wireless radio0 refused: changed
+Fri Jun 27 16:07:59 2025 user.notice batman-gate: wireless radio1 refused: changed
+Fri Jun 27 16:09:43 2025 user.notice batman-gate: wireless radio0 refused: changed
+Fri Jun 27 16:09:43 2025 user.notice batman-gate: wireless radio1 refused: changed
+Fri Jun 27 16:09:43 2025 user.notice batman-gate: wireless radio0 refused: changed
+Fri Jun 27 16:09:43 2025 user.notice batman-gate: wireless radio1 refused: changed
+Fri Jun 27 16:09:43 2025 user.notice batman-gate: wireless radio0 refused: changed
+Fri Jun 27 16:09:47 2025 user.notice meshled: FAULT DARK wireless-refused
+Fri Jun 27 16:09:52 2025 user.notice meshled: LOCKED DARK
+Fri Jun 27 16:09:55 2025 user.notice batman-gate: wireless radio0 refused: changed
+Fri Jun 27 16:09:55 2025 user.notice batman-gate: wireless radio0 refused: changed
+Fri Jun 27 16:09:55 2025 user.notice batman-gate: wireless radio1 refused: changed
+6170.93 M1 end
+DONE m1
+6178.17 RESTORED sha=bb84272de23d340c orig=bb84272de23d340c seal=bb84272de23d340c gate r0=0 r1=0
+6178.19   r0: up=true pending=false autostart=true rsf=false if=
+6178.21   r1: up=false pending=false autostart=true rsf=false if=
+6178.28   wdevs: phy1-ap0 
+6178.29   verdict: valid converged=f82b7ad1 boot=f82b7ad1
+```
+
+### M2（AP：setup 在飛時 down ＋補救）
+```
+6208.53 M2 start, AP config sealed (SSID la3d-5f96); gate r0=0
+6213.67 C1 (down at once, pending was true): netifd up=false pending=false autostart=false rsf=false if= | leftover AP=[phy1-ap0:down:flags=0x1002:ssid= ]
+6214.76     remedy on phy1-ap0: link down rc=0 del rc=244
+6215.86     after remedy: leftover=[phy1-ap0:down:flags=0x1002:ssid= ] hostapd bss: 
+6221.00 C2 (down at once, pending was true): netifd up=false pending=true autostart=false rsf=false if=phy1-ap0 | leftover AP=[phy1-ap0:up:flags=0x1303:ssid=la3d-5f96 ]
+6222.37     remedy on phy1-ap0: link down rc=0 del rc=244
+6223.46     after remedy: leftover=[phy1-ap0:down:flags=0x1002:ssid= ] hostapd bss: 
+6228.61 C3 (down at once, pending was true): netifd up=false pending=true autostart=false rsf=false if=phy1-ap0 | leftover AP=[phy1-ap0:up:flags=0x1303:ssid=la3d-5f96 ]
+6229.83     remedy on phy1-ap0: link down rc=0 del rc=244
+6230.92     after remedy: leftover=[phy1-ap0:down:flags=0x1002:ssid= ] hostapd bss: 
+6236.06 C4 (down at once, pending was true): netifd up=false pending=true autostart=false rsf=false if=phy1-ap0 | leftover AP=[phy1-ap0:up:flags=0x1303:ssid=la3d-5f96 ]
+6237.24     remedy on phy1-ap0: link down rc=0 del rc=244
+6238.33     after remedy: leftover=[phy1-ap0:down:flags=0x1002:ssid= ] hostapd bss: 
+6245.51 D1 (down after up=true, waited 1.01 s): netifd up=false pending=false autostart=false rsf=false if= | leftover AP=[phy1-ap0:down:flags=0x1002:ssid= ]
+6246.60     remedy on phy1-ap0: link down rc=0 del rc=244
+6247.69     after remedy: leftover=[phy1-ap0:down:flags=0x1002:ssid= ] hostapd bss: 
+6254.85 D2 (down after up=true, waited 1.01 s): netifd up=false pending=false autostart=false rsf=false if= | leftover AP=[phy1-ap0:down:flags=0x1002:ssid= ]
+6255.94     remedy on phy1-ap0: link down rc=0 del rc=244
+6257.03     after remedy: leftover=[phy1-ap0:down:flags=0x1002:ssid= ] hostapd bss: 
+6264.19 D3 (down after up=true, waited 1.01 s): netifd up=false pending=false autostart=false rsf=false if= | leftover AP=[phy1-ap0:down:flags=0x1002:ssid= ]
+6265.28     remedy on phy1-ap0: link down rc=0 del rc=244
+6266.37     after remedy: leftover=[phy1-ap0:down:flags=0x1002:ssid= ] hostapd bss: 
+6273.53 D4 (down after up=true, waited 1.02 s): netifd up=false pending=false autostart=false rsf=false if= | leftover AP=[phy1-ap0:down:flags=0x1002:ssid= ]
+6274.61     remedy on phy1-ap0: link down rc=0 del rc=244
+6275.71     after remedy: leftover=[phy1-ap0:down:flags=0x1002:ssid= ] hostapd bss: 
+6275.79 M2 end wdevs: phy1-ap0 
+DONE m2
+6280.90 RESTORED sha=bb84272de23d340c orig=bb84272de23d340c seal=bb84272de23d340c gate r0=0 r1=0
+6280.91   r0: up=true pending=false autostart=true rsf=false if=
+6280.93   r1: up=false pending=false autostart=true rsf=false if=
+6281.00   wdevs: phy1-ap0 
+6281.01   verdict: valid converged=f82b7ad1 boot=f82b7ad1
+```
+
+### M3（mesh：開啟、換金鑰兩次、setup 在飛時 down ＋補救）
+```
+6302.28 M3 start r1: up=false pending=false autostart=true rsf=false if= wdevs: phy1-ap0 
+6302.28 A. enable the mesh (mesh id la3m-c4fa), reseal, wifi up radio1
+6302.30   commit rc=0 sha=08ac77b061b1cb45
+6304.39   up after 2.02 s ; r1: up=true pending=false autostart=true rsf=false if=wlh0 ; netdev=wlh0 operstate=up flags=0x1003 type=mesh_point ssid_or_mesh= pids=20480 peers=0 ; conf=[wpa_supplicant-wlh0.conf:dfcb16801010 ]
+6304.41   r0 untouched: up=true pending=false autostart=true rsf=false if=
+6304.44   observers: joinwatch.state=[NOT_JOINED 6300 mesh key NONE] jw_gate_r0=0 r1=0
+6308.44 B. change the key in place; before reseal:
+6308.46   commit rc=0 sha=6aed3e3e556cc3e4
+6308.50   gate r1=1 still on air: netdev=wlh0 operstate=up flags=0x1003 type=mesh_point ssid_or_mesh= pids=21203 peers=0
+6308.54   observers: joinwatch.state=[NOT_JOINED 6300 mesh key NONE] jw_gate_r0=1 r1=1
+6308.54    variant X: reseal + wifi up radio1
+6310.71   up after 2.03 s ; r1: up=true pending=false autostart=true rsf=false if=wlh0 ; netdev=wlh0 operstate=up flags=0x1003 type=mesh_point ssid_or_mesh= pids=22228 peers=0 ; conf=[wpa_supplicant-wlh0.conf:a89d2f6da593 ]
+6314.71 C. change the key again; variant Y: reseal + wifi reload
+6314.73   commit rc=0 sha=96663cfb70f6e474
+6316.82   settled after 1.01 s ; r1: up=true pending=false autostart=true rsf=false if=wlh0 ; netdev=wlh0 operstate=up flags=0x1003 type=mesh_point ssid_or_mesh= pids=23125 peers=0 ; conf=[wpa_supplicant-wlh0.conf:504bd412a729 ]
+6319.83 D. remedy after a down while setup is in flight (4x) and after settled (4x)
+6324.96 C1 (down at once, pending was true): netifd up=false pending=false autostart=false rsf=false if= | leftover mesh=[]
+6331.11 C2 (down at once, pending was true): netifd up=false pending=true autostart=false rsf=false if=wlh0 | leftover mesh=[wlh0:up:flags=0x1003 ]
+6332.34     remedy on wlh0: link down rc=0 del rc=0
+6333.44     after remedy: leftover=[] s1g pids=[]
+6339.58 C3 (down at once, pending was true): netifd up=false pending=true autostart=false rsf=false if=wlh0 | leftover mesh=[wlh0:up:flags=0x1003 ]
+6340.79     remedy on wlh0: link down rc=0 del rc=0
+6341.88     after remedy: leftover=[] s1g pids=[]
+6348.02 C4 (down at once, pending was true): netifd up=false pending=true autostart=false rsf=false if=wlh0 | leftover mesh=[wlh0:up:flags=0x1003 ]
+6349.28     remedy on wlh0: link down rc=0 del rc=0
+6350.37     after remedy: leftover=[] s1g pids=[]
+6358.52 D1 (down after up, waited 1.01 s): netifd up=false pending=false autostart=false rsf=false if= | leftover mesh=[]
+6366.68 D2 (down after up, waited 1.01 s): netifd up=false pending=false autostart=false rsf=false if= | leftover mesh=[]
+6374.84 D3 (down after up, waited 1.02 s): netifd up=false pending=false autostart=false rsf=false if= | leftover mesh=[]
+6383.02 D4 (down after up, waited 1.02 s): netifd up=false pending=false autostart=false rsf=false if= | leftover mesh=[]
+6384.03 E. observers
+Fri Jun 27 16:12:24 2025 user.notice batman-gate: wireless radio1 refused: changed
+Fri Jun 27 16:12:39 2025 user.notice meshled: FAULT DARK no-wlh0
+Fri Jun 27 16:12:44 2025 user.notice meshled: OK ALONE
+Fri Jun 27 16:12:49 2025 user.notice meshled: FAULT DARK no-wlh0
+Fri Jun 27 16:12:55 2025 user.notice meshled: OK ALONE
+Fri Jun 27 16:13:05 2025 user.notice meshled: OK RF_DEAD
+Fri Jun 27 16:13:15 2025 user.notice meshled: FAULT DARK no-wlh0
+Fri Jun 27 16:13:25 2025 user.notice meshled: OK ALONE
+Fri Jun 27 16:13:29 2025 daemon.notice mesh11sd[4030]: mesh11sd v1.2.0 has started: mesh status mode 0
+Fri Jun 27 16:13:31 2025 user.notice meshled: FAULT DARK no-wlh0
+6384.15 M3 end wdevs: phy1-ap0 
+DONE m3
+6389.26 RESTORED sha=bb84272de23d340c orig=bb84272de23d340c seal=bb84272de23d340c gate r0=0 r1=0
+6389.27   r0: up=true pending=false autostart=true rsf=false if=
+6389.29   r1: up=false pending=false autostart=false rsf=false if=
+6389.37   wdevs: phy1-ap0 
+6389.37   verdict: valid converged=f82b7ad1 boot=f82b7ad1
+```
+
+---
+
+# 第四批（2026-12-11，同一台 `BCM2711-6c89`，擁有者核准；設計 v2 第二輪審查之後補量）
+
+條件同第三批（同一次開機 `f82b7ad1`，沒有重開）。5 GHz AP 發射約 30 秒（uptime 12887–12914 s）。腳本 `la3/m4.sh m5.sh m6.sh`，M4／M6 在同一個還原包裝（`run.sh`）下跑。
+**還原（✅）**：`cmp` 無線檔與封印都與備份逐位元組相同（sha `bb84272de23d340c…`）、verdict valid、`converged` 同一個 boot id、`/tmp/.uci` 回到 root 0700 且只有 0 bytes 的檔、
+`/etc/config/system` 的 sha 前後相同（`d82cd0133c578fd3`）、探針行程 0、`/root/la3` 已刪。
+
+| # | 事實 | 證據 |
+|---|---|---|
+| Q10 | **AP 只改金鑰（SSID 不變）：產生的 `hostapd-phy1.conf` 雜湊每次都變**，`wifi reload` 與 `wifi up radio0` 都是；hostapd 行程不換。`wifi up` 那次有完整的重新 setup（netifd「radio0 is now up」、hostapd `HT_SCAN->ENABLED`、`AP-ENABLED`）；`wifi reload` 那次看到 AP 介面重新加入橋接（`br-ahwlan: port 3(phy1-ap0) entered … forwarding state`） | M4 B、C |
+| Q11 | **負對照：沒有任何選項改變時**，`uci commit` 不重寫檔（inode 不變）、設定檔雜湊不變 | M4 D |
+| Q12 | **libuci 會讀不屬於 root 的 save dir**：把 `/tmp/.uci` 與裡面的 delta 改成 uid 65534、目錄 755 或 777，`uci changes`／`uci get` 照樣讀到那筆暫存；把 delta 檔刪掉就讀不到 | M5 B、C、D |
+| Q13 | **`uci commit` 是寫暫存檔再換名**（每次 commit 無線檔的 inode 都換）；**暫存檔 `/etc/config/.wireless.uci-XXXXXX` 與換名後的檔都是 0600，呼叫者 umask 022 時也是** | M6：6 次 commit，輪詢抓到 4 個暫存檔，全是 `-rw-------` |
+
+**對設計的意思**：Q10 → 「設定檔雜湊改變」可以當作那支電台 setup 重跑過的證據（v3 §5.4 第 4 點）。Q12 → 審查 B 的 MAJOR-1 的前提成立：非 root 建的 save dir 會被 root 的 uci 讀進去，所以 helper 必須先確保這個目錄是 root 的。
+Q13 → A19 成立（先前的量測都在 umask 077 下，分不出來；這次用 022）。
+
+**沒量到的**：用舊密碼連著的手機有沒有被踢掉（沒有動手機）；`wifi reload` 那次 hostapd 自己的 log 行被其他訊息擠出視窗，只有橋接埠的證據；每項 n=1–6。
+先前看到的 `/tmp/.uci/firewall`（0 bytes，root 0644）在這一批開始時已不在，原因沒查。
+
+## 原始輸出
+
+### M5（save dir 的擁有者）
+```
+12877.18 M5 start: drwx------    2 root     root            files=[mesh11sd:0 wireless:0 ] system sha=d82cd0133c578fd3
+12877.18 A. baseline: root stages one option in config system (never committed)
+12877.19   rc=0 staged bytes=30 ; uci changes system: [system.cfg01e48a.la5probe='1' ] ; get: [1]
+12877.19 B. the save dir and the delta now belong to uid 65534, dir mode 755
+12877.20   drwxr-xr-x    2 nobody   nogroup         ; uci changes system: [system.cfg01e48a.la5probe='1' ] ; get: [1] rc=0
+12877.20 C. dir mode 777 as well
+12877.21   drwxrwxrwx    2 nobody   nogroup         ; get: [1] rc=0
+12877.21 D. negative control: the delta file removed -> the option is gone
+12877.21   get: [] rc=0
+12877.23 RESTORED: drwx------    2 root     root            files=[mesh11sd:0 wireless:0 ] system sha=d82cd0133c578fd3 (was d82cd0133c578fd3) changes=[0]
+```
+
+### M4（AP 只改金鑰；節錄，其餘是 dropbear／openmanetd 的無關訊息）
+```
+12887.43 M4 start sha=bb84272de23d340c inode=161 mode=-rw------- r0: up=true pending=false autostart=true rsf=false if=
+12887.46   commit rc=0 inode before=161 after=173 mode=-rw------- staged=0
+12888.50   up after 1.02 s
+12891.54   r0: up=true pending=false autostart=true rsf=false if=phy1-ap0 essid=[la4-aa8b] conf=[hostapd-phy1.conf:1f69161e8884 wpa_supplicant-wlh0.conf:504bd412a729 ] hostapd pid=2277,2221
+12891.56 B. change ONLY the key; variant Y = reseal + wifi reload
+12891.58   commit rc=0 inode before=173 after=174 mode=-rw-------
+12899.70   r0: up=true pending=false autostart=true rsf=false if=phy1-ap0 essid=[la4-aa8b]
+12899.70   conf before=[hostapd-phy1.conf:1f69161e8884 …]
+12899.71   conf after =[hostapd-phy1.conf:e8c3b8963c1a …]
+12899.72   hostapd pid before=2277,2221 after=2277,2221
+            kernel: br-ahwlan: port 3(phy1-ap0) entered blocking state / disabled state / … / forwarding state
+12899.77 C. change ONLY the key again; variant X = reseal + wifi up radio0
+12899.79   commit rc=0 inode before=174 after=175 mode=-rw-------
+12907.89   conf before=[hostapd-phy1.conf:e8c3b8963c1a …] after=[hostapd-phy1.conf:4e4f3bfceba1 …]
+12907.90   hostapd pid before=2277,2221 after=2277,2221
+            netifd: Wireless device 'radio0' is now up ; hostapd: phy1-ap0: interface state HT_SCAN->ENABLED ; AP-ENABLED
+12907.95 D. negative control: commit with NO change of any option (touch nothing), reseal, wifi reload
+12913.99   inode before=175 after=175 conf before=[hostapd-phy1.conf:4e4f3bfceba1 …] after=[hostapd-phy1.conf:4e4f3bfceba1 …] hostapd pid=2277,2221
+12921.61 RESTORED sha=bb84272de23d340c orig=bb84272de23d340c seal=bb84272de23d340c gate r0=0 r1=0
+12921.72   verdict: valid converged=f82b7ad1 boot=f82b7ad1
+```
+
+### M6（commit 當中的檔案模式，umask 022）
+```
+12949.45 M6 start umask=0022 inode=176 -rw-------
+12949.47   commit 0 rc=0 umask=0022 inode 176 -> 180 mode=-rw-------
+12949.48   commit 1 rc=0 umask=0022 inode 180 -> 181 mode=-rw-------
+12949.50   commit 2 rc=0 umask=0022 inode 181 -> 182 mode=-rw-------
+12949.51   commit 3 rc=0 umask=0022 inode 182 -> 183 mode=-rw-------
+12949.53   commit 4 rc=0 umask=0022 inode 183 -> 184 mode=-rw-------
+12949.55   commit 5 rc=0 umask=0022 inode 184 -> 185 mode=-rw-------
+12961.86 names and modes seen in /etc/config while committing (count mode name):
+      1 -rw------- .wireless.uci-PdKblm
+      1 -rw------- .wireless.uci-bJblNo
+      1 -rw------- .wireless.uci-mMhLAp
+      1 -rw------- .wireless.uci-oElpln
+   4000 -rw------- wireless
+12966.96 RESTORED sha=bb84272de23d340c orig=bb84272de23d340c seal=bb84272de23d340c gate r0=0 r1=0
+12967.08   verdict: valid converged=f82b7ad1 boot=f82b7ad1
+```

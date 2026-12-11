@@ -55,7 +55,7 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 - **C3 未持久的關**（只在 p5 唯讀時；OTA 試用中的關回 `EBusy`，見 C7）：關照做在執行中（電台、shadow、authorized_keys、dropbear 連線），並寫進 RUNDIR `unpersisted.cbor`（helper 擁有、root 0600、在 0700 的 RUNDIR）；helper respawn 時讀回 → 有效狀態仍是「已關」；回 `persisted=false`。重開機 RUNDIR 清空 → 回到 R 的內容（app 已被告知「只維持到下次重開」）。之後任何一次成功提交會把它寫進 R（C2），然後從 `unpersisted.cbor` 移除。`unpersisted.cbor` 解不開 → 記錄、刪掉該檔、這次開機**只**做「進入靜默」（電台關、執行中，不寫 R；不改擁有者與金鑰），app 顯示需要現場處理。
 - **C4 提交前試算**：每個要重開的開 / 改，提交前用同一份 `ckeys.Compute` 對新的 auth / cfg 算一次開機計畫；算不過（例如成員卻沒有 mesh 介面，`ckeys/uci.go:250`）→ `EState{plan}`、不提交。
 - **C5 寫不進 p5**：開 / 改先檢查 → `EStorage`、不生效、不重開（在 C6 之前判斷，寫不進的請求不會留下 pending）。關 → C3。
-- **C6 排定重開**：`helper.flock` 後呼叫 `batman-slot reboot committed`；失敗 → 10 s 後重試一次；仍失敗 → `last_op.result = failed(reboot)`（變更已在 R，下一次任何原因的開機生效），清排定標記，不擋後續請求。
+- **C6 排定重開**：`helper.flock` 後呼叫 `batman-slot reboot committed`；失敗 → 10 s 後重試一次；仍失敗 → `last_op.result = failed(reboot)`（變更已在 R，下一次任何原因的開機生效），清排定標記，不擋後續請求。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 執行中模式：提交時以 `Change.Delay`（起跑延遲＋T_WIN 120 s）上膛；公布前延長一次（T_JUDGE 210 s）；回報寫成即解除；失敗即擊發（之後同本條）。
 - **C7 一次一個要重開的變更**：`last_op.result = pending` 且還沒重開、OTA 已 arm（tryboot armed 或 `otaBusy()`）→ 開 / 改回 `EBusy{retry_after}`；**OTA 試用中 → 開、改、關、存待生效全部 `EBusy{retry_after}`**（現有 `node.go:265-267`；使用者 12-01 選 a：OTA 只在維護模式、在基地做，試用 1–10 分鐘內不需要靜默或撤銷）。其餘時候關永遠可以（p5 唯讀時走 C3）。
 - **C8 分類依信封類型**；新請求類型列進 `stateChanging`、`otaBusy` 檢查、provd socket allowlist（N12）與角色表：`network/switch` → RoleOwner、RoleMember（可轉送物件，驗章在 helper）；`silence/*`、`maint/*` → RoleOwner。
 - **C9 冪等（範圍）**：授權通過之後才判斷。只對「會排定重開」的請求（認領、入網、`settings.set`、`silence.exit`、`network.switch`）與第一段 `network.update`：`op` = body 雜湊（owner-op 用 `proto.ArgsHash(body)`；`network.*` 用物件雜湊）；`op == last_op.op` 且 `result = pending` → 回目前狀態（不含任何密碼）、不重做。結果已定後再送同一請求 = 重試。`root_password.reset`、`claim.replay`、關類不去重。
@@ -77,7 +77,7 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 - 移除公鑰、`owner.remove`、`root_password.reset`、`claim.replay`：結束所有 root 的 dropbear 連線子程序（pidfd；`/proc/<pid>/exe` 是 dropbear、父程序是 dropbear 主程序、uid 0）；不解析日誌。
 
 ## 5. 開 / 改的生效與回報
-1. **提交**（鎖內）：C4 試算 → 新內容 ＋ `last_op = {op, kind, result: pending, commit_boot_id: 這次開機}` → 排定重開（C6）→ 回覆 `{op, reboot_in_s, expected_down_s = 150}`。
+1. **提交**（鎖內）：C4 試算 → 新內容 ＋ `last_op = {op, kind, result: pending, commit_boot_id: 這次開機}` → 排定重開（C6）→ 回覆 `{op, reboot_in_s, expected_down_s = 150}`。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 執行中模式的回覆是 `{op, expected_down_s, 8: apply_max_s}`、不帶 `reboot_in_s`；接著由 helper 的套用者在同一次開機套用並回報（設計 v3 §5）。
 2. **開機**：S11 照 HEAD 套用（基準不變）。
 3. **S89 helper**：
 | 條件 | 意義 | 動作 |
@@ -87,7 +87,7 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 | `pending`，boot_id 不同，OTA 試用中 | I-4 | 不判、不寫；OTA 結束後的下次開機再判 |
 | `pending`，boot_id 不同 | 套用後的開機 | 監看 120 s（helper respawn → 重新開始監看，冪等）→ 鎖內提交結果 |
 - **ok 的條件**（只決定回報，不觸發動作，與環境無關）：RUNDIR `converged` 記的世代 == HEAD 世代（S11 對這一代套用成功）**且**——認領：閘門放行的服務在跑；入網、結束靜默、切換：`meshjoin_radio_up`（鄰居只決定 ok 或 isolated）；AP：AP 介面在空中（`BulkSys.AP()`，`bulk.go:24-25`）；非成員國碼：各 radio up。
-- **superseded**：回報時 HEAD 世代 > `last_op.gen` 且之後的提交改到同一個欄位（例如 pending 期間的「關」）→ `superseded`。
+- **superseded**：回報時 HEAD 世代 > `last_op.gen` 且之後的提交改到同一個欄位（例如 pending 期間的「關」）→ `superseded`。 **〔2026-12-11 核對：這一條沒有實作——`helper/sl3.go:48` 在 HEAD 世代 ≠ 工作副本世代時回 `failed(converge)`。列在 #255 的清單。〕**
 - 寫不進 p5 → 結果只進 RUNDIR 與開機紀錄（`storage-ro`）。
 - 斷電在任何一步：提交點前 = 沒做；之後 = 下次開機照上表判。
 - **套用後當機迴圈 / 開機上鎖**：已接受的殘餘：重新佈建（換卡或重刷），同 Ignition；C4 試算讓這種情況只剩「算得過、開機才失敗」（驅動、硬體）。v3.0 前不部署，bench 重刷即可。
@@ -180,7 +180,7 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 | OTA 已 arm × 開 / 改 | `EBusy`（arm 時 `reboot committed` 退成 plain reboot，`batman-slot:1035`） |
 | 維護模式 × `owner.remove`（開啟者） | 結束維護模式 |
 | `last_op` pending × 開 / 改 | `EBusy{retry_after}` |
-| `last_op` pending × 關 | 允許；回報時 `superseded`（若改到同一欄位） |
+| `last_op` pending × 關 | 允許；回報時 `superseded`（若改到同一欄位） **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 執行中交易進行期間回 `EBusy`；公布後允許 |
 | 排定重開 × 關 | 重開等 `helper.flock` |
 | 排定重開失敗 | `failed(reboot)`、清標記、不擋 |
 | 靜默 × `network.switch` | 照切換、emcon 保持 |
@@ -264,7 +264,7 @@ v5 → v6（凍結）：第 5 輪 A REJECT（2 design MAJOR）、B APPROVE-WITH-
 | 套用後的開機斷電、當機、操作員 reboot | 下次開機仍 pending → 重新監看 | N49（Shelly） |
 | 套用後開機上鎖 | 殘餘：重新佈建 | N67 / C4 試算擋下的 auth 不會被提交（見 N66） |
 | 套用後當機迴圈 | 殘餘：重新佈建 | 文件化（N28 已涵蓋 S11 失敗上鎖） |
-| 提交後、重開前 helper 掛掉 | `commit_boot_id` → 補排定重開 | N50 / 拿掉 → 提交那次開機就回報 |
+| 提交後、重開前 helper 掛掉 | `commit_boot_id` → 補排定重開 | N50 / 拿掉 → 提交那次開機就回報 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 晶片映像在身分載不起來的分支也要補排（設計 v3 §5.5）；執行中模式下「提交那次開機就回報」是正常路徑，N50 的負對照改成「helper 重啟後不重試套用、只排重開」 |
 | 排定重開失敗 | `failed(reboot)`、不擋 | N68 / stub `batman-slot reboot` 失敗 → 之後的開 / 改不是 `EBusy` |
 | p5 唯讀 × 關、helper respawn | C3 `unpersisted.cbor` | N52 / 唯讀 p5 移除公鑰 → kill helper → 該公鑰仍登不進；拿掉 unpersisted → 登得進 |
 | p5 唯讀 × 開 / 改 | `EStorage`、不留 pending | N69 / 拿掉先檢查 → pending 卡住 |

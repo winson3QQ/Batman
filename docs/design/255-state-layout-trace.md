@@ -132,7 +132,7 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 上鎖計畫是白名單；valid 的 mesh `encryption=sae`；R 沒指名的非 sta 介面關 | `TestUCILockedAllowlistNonStaOff`、`TestUCIValidMeshIsSAE`、`TestUCIValidUnnamedNonStaOff` | ✅ |
 | 依最終判定套用：非無線失敗 → f5 internal → 驗證上鎖計畫 | `TestBootFinalVerdictPlanIsVerified` | ✅ |
 | S11 暫時性失敗重來最多 2 次；持續性不重來 | `TestBootRetriesTransientStage1`、`TestBootTransientStage1Bounded`、`TestBootPersistentStage1NotRetried` | ✅ |
-| 運作中不 re-converge、不重試；判定只會變嚴、不寫承載鍵、不動 `wireless-verified` | `TestSetVerdictNoKeysKeepsWireless`、`TestSetVerdictOnlyStricter`、`TestS89NoRuntimeRetry`、`TestS89LoopFixedInterval`、`TestApplyServices` | ✅ |
+| 運作中不 re-converge、不重試；判定只會變嚴、不寫承載鍵、不動 `wireless-verified` | `TestSetVerdictNoKeysKeepsWireless`、`TestSetVerdictOnlyStricter`、`TestS89NoRuntimeRetry`、`TestS89LoopFixedInterval`、`TestApplyServices` | ✅ **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** `TestSetVerdictOnlyStricter` 加：`converged` 不在時拒絕且不寫回；放寬只在執行中交易的尾端（新測試，見 `255-radio-owner-trace.md`） |
 | 無線閘門：`/rom` 或 `/etc` 有 batconverge 才閘；verified 這次開機、暫存 ≤ 0 byte、雜湊相符才放行；不讀 converged / verdict | **N40** `tests/sl2/wireless-gate-255.sh`；firmware `test-wireless-gate-255.sh`（netifd setup 分派：拒絕、gate.sh 缺或沒函式都拒、teardown 不問）、`test-rc-gate-255.sh`（`/rom`）；真機 | ✅（腳本）＋✅ 真機 build 44：改檔後 `wifi up` → radio0 拒絕（retry_setup_failed）；改回 → 放行；重開後 S11 依 R 寫回、radio 恢復 |
 | netifd handler 都是 shell、source netifd-wireless.sh、走 `init_wireless_driver "$@"`（閘門接在 shell 分派） | firmware `test-wireless-handlers-255.sh`（建好的 rootfs；負向對照：ucode handler、自己分派的 handler） | ✅（build 44：mac80211.sh、morse.sh） |
 | root 為 `!` 時 LuCI、rpcd、openmanetd、ssh 都登不進去（A5，#439） | **`chk_sl_login_255`**（daily-validation tier A `sl-login-255`，root＋空密碼）；負向對照：v1.6 映像 `passwd -d root` 後 4 個 FAIL、還原後 5/5 PASS。真機 build 46（同一套探測）：F1 → openmanetd 401、LuCI / rpcd 沒在聽、ssh 只收公鑰；valid → 五個入口全拒（LuCI 403、rpcd `[6]`、openmanetd 401）；負向對照：`passwd -d root` 後 LuCI / rpcd / openmanetd 登入成功；重開後 converge 寫回 `!`、又全拒 | ✅ 真機 build 46（47ee，2026-12-01） |
@@ -169,7 +169,7 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 套用後的開機斷電、當機、操作員 reboot：下次開機仍 pending → 重新監看 | N49（Shelly） | 新 |
 | 套用後開機上鎖：殘餘：重新佈建 | N67 / C4 試算擋下的 auth 不會被提交（見 N66） | 新 |
 | 套用後當機迴圈：殘餘：重新佈建 | 文件化（N28 已涵蓋 S11 失敗上鎖） | 新 |
-| 提交後、重開前 helper 掛掉：`commit_boot_id` → 補排定重開 | N50 / 拿掉 → 提交那次開機就回報 | 新 |
+| 提交後、重開前 helper 掛掉：`commit_boot_id` → 補排定重開 | N50 / 拿掉 → 提交那次開機就回報 | 新 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 見 `255-radio-owner-trace.md` NT-p |
 | 排定重開失敗：`failed(reboot)`、不擋 | N68 / stub `batman-slot reboot` 失敗 → 之後的開 / 改不是 `EBusy` | 新 |
 | p5 唯讀 × 關、helper respawn：C3 `unpersisted.cbor` | N52 / 唯讀 p5 移除公鑰 → kill helper → 該公鑰仍登不進；拿掉 unpersisted → 登得進 | 離線 ✅ `TestCloseReadOnlyP5SurvivesRespawn`、`TestS4SSHKeys`；✅ 真機 47ee build 53：p5 設唯讀（BLKROSET）移除公鑰 → persisted=false、連線被結束、登不進、R 不變；kill helper → 仍登不進；p5 可寫後加另一把 → R 兩件事都在 |
 | p5 唯讀 × 開 / 改：`EStorage`、不留 pending | N69 / 拿掉先檢查 → pending 卡住 | 新 |
