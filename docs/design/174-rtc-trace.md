@@ -176,7 +176,8 @@
 | T7 寫完 RTC 後中斷 | ✅ 看門程式在 `batman-faketime save` 出現時 SIGKILL helper；下次開機 +301 s（RTC 的新時間）、`source=rtc rtc=ok`、NTP 仍開、無標記、log 只有 requested（`timeset-kill-174`） | 送的是 +300 s：沒寫進 RTC 的話會是 +0 | …6593 | — |
 | T22 舊卡 OTA | ✅ build 9（commit、已認領）→ build 11：DS3231 被綁定採用、舊下限檔讀得到、NTP 開、無標記（`tests/rtc174/bench/t22-ota-174.sh`） | — | …6593 | 用 bench `sysupgrade -n`，不是 App 的 update 流程 |
 | T23 helper 不服務 | 部分：節點不被寫、App 約 2 分鐘後說「連不到」，helper 回來後自動送成功 | — | …6593 | I2C 被佔；App 的「再確認一次」會導向「可能已恢復出廠／移除」（#255 的流程，已告知） |
-| T4、T18 | 未跑 | | | T4 要無 RTC 節點（擁有者決定）；T18 要人 |
+| T18 拔電池冷開機 ×5＋C8 | ✅ 5/5（1 次拔電池時意外斷電、4 次 Shelly）：每次 OSF=1 → `hctosys=0`、`source=floor rtc=invalid`、正常開機；App 每次登入校正一次（2680 s、70 s）（`tests/rtc174/bench/t18-nobat-174.sh`） | — | …1312 | 沒電池＋頻繁斷電時時鐘停在同一個下限（30 分鐘才存一次）：既有限制，記錄 |
+| T4 沒有 RTC 的 Pi 4 | ✅ 6c89（晶片節點）試開 build 12（`--se`，main `75fa81ea`）：`absent`、`source=build rtc=none`、NTP 開、自動退回 | — | …2484 | 6c89 的下限被試開存成 2026-12-11（已告知 #255） |
 
 真機發現、已修：App `time/set` 回覆的秒數被包在技術資訊標記裡，主訊息只剩「調整　秒」（`d27903cb`）；App 的拒絕原因錯誤碼手寫且對錯（3／12 交錯、7 沒有），改用 `batman_proto::flow`（`7eca877f`）；舊節點回 E_UNKNOWN_TYPE 2 時顯示「不支援」（`13aa82c8`）。
 真機發現、待擁有者決定（#174 檢查清單）：假 NTP 汙染下限後時鐘停在未來；OSF=1 時 `RUNDIR/rtc` 仍寫 `present`；手改 NTP 後 `RUNDIR/ntp` 到重開才更新；#255 套用設定期間 `time/set` 的 E_BUSY 不重試。
