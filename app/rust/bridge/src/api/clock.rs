@@ -129,7 +129,8 @@ pub fn reply_text(o: &batman_proto::envelope::Outcome) -> String {
         Some(Value::Uint(d)) => (*d as f64 / 1000.0).round() as i64,
         _ => 0,
     };
-    let mut out = format!("[TIME] 已用手機時間校正（調整 \u{1E}{delta_s}\u{1F} 秒）");
+    // the seconds are for the user: never inside the \u{1E}..\u{1F} technical-detail markers (47ee T5, 2026-12-11)
+    let mut out = format!("[TIME] 已用手機時間校正（調整 {delta_s} 秒）");
     match text(get(m, 4)).as_deref() {
         Some("failed") => out.push_str("；節點的時鐘寫入失敗，下次連線會再試"),
         Some("none") | Some("probe-failed") => out.push_str("；節點沒有可用的時鐘，重開機後會再請手機校正"),

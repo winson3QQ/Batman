@@ -84,3 +84,27 @@ fn the_status_page_part() {
     let old = Value::Map(vec![(Value::Uint(1), Value::Uint(2))]);
     assert_eq!(view(&old, PHONE_MS), (false, vec![]), "an older node: nothing sent, nothing said");
 }
+
+// Found on 47ee 2026-12-11 (T5): the App showed 「已用手機時間校正（調整  秒）」 — the delta sat inside the
+// \u{1E}..\u{1F} technical-detail markers (lib/say.dart techOpen), so the main line lost its number.
+fn reply(delta: Value) -> String {
+    use batman_proto::envelope::Outcome;
+    super::clock::reply_text(&Outcome::Ok(Value::Map(vec![
+        (Value::Uint(1), Value::Bool(true)),
+        (Value::Uint(2), Value::Text("app".into())),
+        (Value::Uint(3), delta),
+        (Value::Uint(4), Value::Text("ok".into())),
+        (Value::Uint(5), Value::Bool(true)),
+        (Value::Uint(6), Value::Bool(true)),
+        (Value::Uint(7), Value::Text("persisted".into())),
+    ])))
+}
+
+#[test]
+fn the_applied_line_shows_its_seconds_outside_the_technical_detail() {
+    for (delta, want) in [(Value::Uint(0), "調整 0 秒"), (Value::Uint(31_400), "調整 31 秒"), (Value::Nint(4_999), "調整 -5 秒")] {
+        let s = reply(delta);
+        assert!(s.contains(want), "{s:?} should contain {want:?}");
+        assert!(!s.contains('\u{1E}') && !s.contains('\u{1F}'), "{s:?}: the seconds are for the user, not technical detail");
+    }
+}
