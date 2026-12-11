@@ -206,9 +206,54 @@ func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Ma
 // ---- opens -------------------------------------------------------------------------------------------------------
 
 func openReply(op []byte, rep rwrite.Reply, kv ...any) cbor.Map {
+	if rep.ApplyMax > 0 { // #255 runtime apply: no reboot is announced; key 8 bounds the apply (design v3 §3)
+		kv = append(kv, 4, op, 6, uint64(expectedDown/time.Second), 8, uint64(rep.ApplyMax/time.Second))
+		return cbor.M(kv...)
+	}
 	kv = append(kv, 4, op, 5, uint64(rep.RebootIn/time.Second), 6, uint64(expectedDown/time.Second))
 	return cbor.M(kv...)
 }
+
+// The applier's limits (#255 runtime apply, design v3 §5.2): the reboot armed at the commit fires applyWindow after
+// the applier starts unless it has published by then; after the publish it has applyJudge to report.
+const (
+	applyStart  = 3 * time.Second // I12: the reply leaves first (the fixed fallback of §5.1 H4)
+	applyWindow = 120 * time.Second
+	applyJudge  = 210 * time.Second
+)
+
+// applyTimes: for a change whose own delay is own (0, or the switch's 20 s) — when the applier starts, when the armed
+// reboot fires, and apply_max_s of the reply.
+func applyTimes(own time.Duration) (start, arm, max time.Duration) {
+	start = applyStart
+	if own > 0 {
+		start = own
+	}
+	return start, start + applyWindow, start + applyWindow + applyJudge
+}
+
+// openMode is H2: runtime = this change is applied in this boot. Otherwise arm is the change's own delay, as today.
+func (n *Node) openMode(own time.Duration) (runtime bool, start, arm, max time.Duration) {
+	if n.r.Runtime == nil || n.r.Applier == nil || !n.r.Runtime() {
+		return false, 0, own, 0
+	}
+	start, arm, max = applyTimes(own)
+	return true, start, arm, max
+}
+
+// startApply is H4, after the commit: `applying` is set (every state-changing verb answers EBusy until the applier is
+// done) and the applier is started.
+func (n *Node) startApply(kind string, op []byte, rep rwrite.Reply, start time.Duration) {
+	n.applying.Store(true)
+	n.Log("%s committed to R generation %d; applying it in this boot (starts in %s)", kind, rep.Gen, start)
+	n.r.Applier(kind, op, start)
+}
+
+// Applying: a committed change is being applied in this boot.
+func (n *Node) Applying() bool { return n.applying.Load() }
+
+// ApplyDone: the applier published the change or gave up (the reboot is ordered).
+func (n *Node) ApplyDone() { n.applying.Store(false) }
 
 // reboot commits an open that takes effect at the next boot (§5 step 1); C9 first.
 func (n *Node) reboot(kind string, op, signer []byte, check func() *Error,
@@ -229,10 +274,16 @@ func (n *Node) rebootAfter(kind string, op, signer []byte, delay time.Duration, 
 	if e := check(); e != nil {
 		return rwrite.Reply{}, e
 	}
+	runtime, start, arm, max := n.openMode(delay)
 	rep, err := n.r.Store.Apply(rwrite.Change{Kind: kind, Op: op, SignerHash: signer, Reboot: true, Plan: n.r.Plan,
-		Delay: delay, Mutate: recMutate(mut)})
+		Delay: arm, Mutate: recMutate(mut)})
 	if err != nil {
 		return rwrite.Reply{}, rErr(err)
+	}
+	if runtime {
+		rep.ApplyMax = max
+		n.startApply(kind, op, rep, start)
+		return rep, nil
 	}
 	n.Log("%s committed to R generation %d; rebooting in %s", kind, rep.Gen, rep.RebootIn)
 	return rep, nil

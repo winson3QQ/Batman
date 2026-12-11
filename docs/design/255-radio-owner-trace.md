@@ -54,9 +54,9 @@
 | D9 | A8：不同才 reload；E 裡沒起來的逐支 `wifi up`；AP SSID／mesh id／batman-adv hardif；金鑰改到的電台要有設定檔雜湊改變；不在 E 的以核心為準放下 | T5、NT-q、NT-r、NT-s、T16 | 節點＋手機 | NT-s：讓 reload 不重跑 setup → 必須 F2 |
 | D10 | A9：重驗 (a)–(f) → `Extend` → 寫 verdict 與 `converged`；只允許 f1→valid、valid→valid | NT-b、NT-c、T13 — **單元已有**：`TestRuntimeTailVerifiesStoredValues`（(a)–(f) 與第二次雜湊共 10 例）、`TestRuntimeFiredPublishesNothing`、`TestRuntimePanicIsAFailure`、`TestRuntimeRadioFailureIsF2` | 單元 | 上鎖設定被封印的狀態 → (f) 必須擋下。**已跑**：(a)–(f) 與第二次雜湊各關掉一次，各自讓對應的例子失敗 |
 | D11 | A10：非 payload 服務 → firstload → guardian；每個 exec 20 s、整步 60 s | NT-n、NT-m | 節點 | 讓一個 init 腳本卡住 → 20 s 後其餘照起 |
-| D12 | A11：`sl3Judge` 同一個函式、每 1 s、牆上時間 120 s；`joined` 的時戳晚於 A8；work==head 由「內含這個 op」決定 | T18（單元：`Audit` 插一代仍 ok；舊的 JOINED 不算）；T1-join | 單元＋兩台 | 用舊的 JOINED → 假的 ok |
-| D13 | A12：`Report` 成功解除上膛；寫不進 → 計時到重開 → 下一次開機回報 | NT-l — **單元已有**：`TestReportDisarms`、`TestReportNotWrittenStaysArmed`；節點部分缺 | 單元＋節點 | 不解除 → `TestReportDisarms` 失敗（已跑） |
-| D14 | §5.5：身分載不起來的分支補排重開；與 `Open` 的補排互斥 | NT-p；單元（`ensureIdentitySE` 回錯、HEAD pending 本次開機 → 重開已排） | 單元→節點（晶片映像） | 沒有 §5.5 → 停在 S-helper-idle |
+| D12 | A11：`sl3Judge` 同一個函式、每 1 s、牆上時間 120 s；`joined` 的時戳晚於 A8；work==head 由「內含這個 op」決定 | T18（單元：`Audit` 插一代仍 ok；舊的 JOINED 不算）；T1-join — **單元已有**（每 1 s、牆上時間 120 s、ok 即停）：`TestApplierJudgeIsBoundedByWallTime`（`helper/applier_test.go`）；`joined` 時戳與 work==head 的部分缺 | 單元＋兩台 | 用舊的 JOINED → 假的 ok |
+| D13 | A12：`Report` 成功解除上膛；寫不進 → 計時到重開 → 下一次開機回報 | NT-l — **單元已有**：`TestReportDisarms`、`TestReportNotWrittenStaysArmed`；節點部分缺 — 另有 applier 端：`TestApplierReportNotWritten`、`TestApplierPublishesAndReports` | 單元＋節點 | 不解除 → `TestReportDisarms` 失敗（已跑） |
+| D14 | §5.5：身分載不起來的分支補排重開；與 `Open` 的補排互斥 | NT-p；單元（`ensureIdentitySE` 回錯、HEAD pending 本次開機 → 重開已排） — **單元已有**：`TestPendingStartupOrdersTheReboot`、`TestPendingStartupOnlyForThisBootsPendingChange`；節點部分缺 | 單元→節點（晶片映像） | 沒有 §5.5 → 停在 S-helper-idle |
 
 ## E. 狀態、轉移、循環、死路（§8）
 
@@ -64,9 +64,9 @@
 |---|---|---|---|
 | E1 | S2→S3a→S3→S3j→S2（成功） | T1 全部 | 節點 |
 | E2 | S2→S4（H2 不過：重開模式） | NT-d、NT-e | 節點 |
-| E3 | S3a／S3／S3j→S4（失敗、計時到、helper 重啟） | T2、NT-m、T11、NT-p | 節點 |
+| E3 | S3a／S3／S3j→S4（失敗、計時到、helper 重啟） | T2、NT-m、T11、NT-p — **單元已有**（失敗與 panic → 重開）：`TestApplierFailureOrdersTheReboot`、`TestApplierPanicOrdersTheReboot`；節點部分缺 | 節點 |
 | E4 | 重開後不再嘗試執行中套用（`commit_boot_id` 不是這次開機） | T2 的每一項確認只重開一次 | 節點 |
-| E5 | S4→S5／S5′（重開失敗兩次；Store 不在的分支只記 log） | T13 — **單元已有**：`TestRebootNowFailsTwice`（Store 在的分支）；Store 不在的分支缺（隨 §5.5） | 單元（`RebootOrFail` 的假重開） |
+| E5 | S4→S5／S5′（重開失敗兩次；Store 不在的分支只記 log） | T13 — **單元已有**：`TestRebootNowFailsTwice`（Store 在的分支）；Store 不在的分支：`TestPendingStartupGivesUp` | 單元（`RebootOrFail` 的假重開） |
 | E6 | S5′ 的出路：拔電；reset 長按（A17） | T13-真機（6c89 不在可切換的插座：用 reset 長按，或等 47ee） | 節點 |
 | E7 | 每一步斷電 → S11 套用已提交的一代 | T14 | 節點（47ee 的 Shelly） |
 

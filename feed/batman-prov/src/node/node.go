@@ -132,6 +132,7 @@ type Node struct {
 	// SL-3 S6: what ota-gate reads without n.mu (I7) — SetR / SetRStore keep them; and maintenance mode (maint.go)
 	gateR       atomic.Pointer[RSource]
 	gateStore   atomic.Pointer[rwrite.Store]
+	applying    atomic.Bool // #255 runtime apply: a committed change is being applied (set in the handler, cleared by ApplyDone)
 	maintMu     sync.Mutex
 	maint       *maintState
 	maintLoaded bool
@@ -249,6 +250,12 @@ func (n *Node) dispatch(verb string, a cbor.Map) (cbor.Map, *Error) {
 	}
 	if stateChanging[verb] && n.R2Verdict != nil {
 		switch code := n.R2Verdict(); {
+		// #255 runtime apply (design v3 §4b, §5.1 H4): a committed change is being applied in this boot. Decided
+		// before the verdict is looked at: inside the window it reads as f5 (`converged` is absent), and the answer
+		// must be "wait". (A case of this switch, not a statement above it: tests/wbox helper-notrial patches the
+		// lines just above with these as its context.)
+		case n.applying.Load():
+			return nil, fail(EBusy, "a change is being applied — %s refused", verb)
 		case code == "valid":
 		case code == "f1" && verb == "claim.verify":
 		default:

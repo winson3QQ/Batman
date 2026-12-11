@@ -79,6 +79,7 @@ type Reply struct {
 	Reboot   bool
 	RebootIn time.Duration // reboot_in_s of the reply
 	Dup      bool          // C9: the same change already waits for its reboot; nothing was done again
+	ApplyMax time.Duration // set by the caller when the change is applied in this boot: apply_max_s of the reply
 }
 
 // Store is R as the helper holds it.

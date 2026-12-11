@@ -72,7 +72,7 @@ func rRig(t *testing.T) (*rig, *rSide) {
 		OTAArmed:   func() bool { return false },
 		ApplyClose: func(*rstore.Auth, rwrite.Close) error { return errors.New("no closes in this test") },
 		Reboot:     func() error { rs.reboots.Add(1); return nil },
-		After:      func(time.Duration) <-chan time.Time { return never },
+		After:      func(d time.Duration) <-chan time.Time { armed.note(d); return never },
 	})
 	if err != nil {
 		t.Fatal(err)

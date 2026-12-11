@@ -119,7 +119,7 @@ func (s *s4Side) reopen(t *testing.T, r *rig) {
 		OTAArmed:   func() bool { return false },
 		ApplyClose: ApplyClose,
 		Reboot:     func() error { s.reboots.Add(1); return nil },
-		After:      func(time.Duration) <-chan time.Time { return never },
+		After:      func(d time.Duration) <-chan time.Time { armed.note(d); return never },
 	})
 	if err != nil {
 		t.Fatal(err)

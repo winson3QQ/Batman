@@ -135,6 +135,13 @@ sl3-reboot = ( 4 => sha256,   ; op: last_op of the change (what the boot report 
                5 => uint,     ; reboot_in_s: the node reboots this many seconds after the response
                6 => uint )    ; expected_down_s: show the node as rebooting this long (150)
 sl3-close  = ( 7 => bool )    ; persisted: true = in R; false = p5 could not be written — holds until the next reboot
+;   #255 runtime apply (255-radio-owner-design-v3 §3): a node that applies the change in this boot answers sl3-apply
+;     where sl3-reboot is named above — no key 5 (no reboot is announced); the app waits up to apply_max_s for the
+;     change to be reported (status), then expected_down_s more, before it says the node needs a power cycle.
+;     While the change is being applied every state-changing request answers E_BUSY (7).
+sl3-apply  = ( 4 => sha256,   ; op: last_op of the change
+               6 => uint,     ; expected_down_s: as sl3-reboot (used when the apply falls back to a reboot)
+               8 => uint )    ; apply_max_s: start delay + apply window + report window (333; network/switch 350)
 response = ok-response / error-response / chunk-response
 ok-response    = { 1 => uint, 4 => 0, ? 3 => { * uint => any } }   ; body typed per table above
 error-response = { 1 => uint, 4 => error-code, 5 => error-detail } ; never carries a body (key 3)

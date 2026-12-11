@@ -295,6 +295,8 @@ func daemon(p provstore.Paths) {
 	if err != nil {
 		logf("no usable identity (%v): serving nothing", err)
 		idleSockDir(sockDir, provdGID)
+		// #255 runtime apply §5.5: a change this boot committed still waits and this helper will never open R
+		pendingStartup(nodePendingStart(p.RunDir), bootID())
 		stayUp() // stay up for procd; health still matters
 	}
 	stop := make(chan struct{})
