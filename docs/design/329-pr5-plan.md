@@ -421,6 +421,8 @@ static Future<OfflineReply<T>> run<T>(AppLink a, String name, OfflinePlatform p,
 
 
 **R14　送新密碼的結果，一律先經 `rekeyEnd(line, kind)` 分類，再由 `RekeyResult(member, line)` 顯示。** 結果只會從 R17 的兩個地方來：`sendNewKey` 與 `NetRun`。
+
+（2026-12-12，#255 `255-app-switch-design-v3.md`：分類不變。`current` 多一個句子「已收下新密碼，約半分鐘後換過去」（v2.0 的兩段式節點）；新增的失敗句都落在 `failed`。）
 - `NetRun`：舊的判斷 `starts('[UPDATED] ')` 會把「正在套用」當成成功。改成看 `rekeyEnd`：
   - `current` → 那一列是「已加入」；
   - `applying` → 那一列仍是「已加入」（加入本身已經成功），但用 warn 樣式，不是成功樣式，免得整排全綠藏住沒換完的節點（X-m7）。note 寫「新密碼正在套用，稍後到節點頁再送一次確認」。不走 `_failed`，不跳「繼續 / 停」，也沒有「再試這一台」（V-m2 / U-m3）；
