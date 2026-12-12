@@ -19,7 +19,9 @@ import 'ui_state_test.dart' show MemStore;
 void main() {
   final rust = nus.FakeRust();
   setUpAll(() => RustLib.initMock(api: rust));
-  setUp(() => timeBusyRetry = const Duration(milliseconds: 300));
+  // long: the retry must not fire inside this test (2026-12-12, CI: with 300 ms a slow runner let the refresh and the
+  // resend happen before the expects, and the row was back to 「校正時間」). The page cancels its timer when it goes.
+  setUp(() => timeBusyRetry = const Duration(hours: 1));
   tearDown(() {
     timeBusyRetry = const Duration(seconds: 10);
     answers.clear();
@@ -58,6 +60,6 @@ void main() {
     expect(find.textContaining('沒有成功'), findsNothing);
     expect(row().onTap, isNull, reason: 'owed: not tapped again');
     expect(row().title, '正在校正時間…');
-    await t.pump(const Duration(seconds: 1)); // the retry's refresh timer
+    await t.pumpWidget(const SizedBox()); // the page goes: its retry timer is cancelled (no pending timer left)
   });
 }

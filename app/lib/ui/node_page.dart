@@ -53,6 +53,7 @@ class _NodePageState extends State<NodePage> {
   final _timeAuto = TimeAuto();
   String _timeLine = '';
   bool _timeSending = false;
+  Timer? _busyTimer;
 
   Future<void> _sendTime({required bool auto, StatusView? v}) async {
     if (_timeSending) return;
@@ -64,7 +65,8 @@ class _NodePageState extends State<NodePage> {
     if (_timeAuto.owed(widget.id)) {
       // #255: the node is applying a change. No sentence; a read after the wait sends the time again.
       setState(() => _timeSending = false);
-      Timer(timeBusyRetry + const Duration(milliseconds: 200), () => mounted ? widget.app.link.refresh() : null);
+      _busyTimer?.cancel();
+      _busyTimer = Timer(timeBusyRetry + const Duration(milliseconds: 200), () => mounted ? widget.app.link.refresh() : null);
       return;
     }
     setState(() {
@@ -100,6 +102,7 @@ class _NodePageState extends State<NodePage> {
     widget.app.nets.removeListener(_netsChanged);
     widget.app.sw.removeListener(_netsChanged);
     _sub?.cancel();
+    _busyTimer?.cancel(); // the retry's refresh is this page's: it goes with the page
     super.dispose();
   }
 
