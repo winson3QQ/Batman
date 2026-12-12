@@ -1,0 +1,14 @@
+round 1 48MiB: ssh_after=50.0s up=30.73 batman_slot=A part=00000001 try=00000001 img=50331648
+  back on B after 36.7s: up=22.56 batman_slot=B part=00000002 try=00000000 img=50331648
+round 1 24MiB: ssh_after=45.2s up=30.52 batman_slot=A part=00000001 try=00000001 img=25165824
+  back on B after 36.6s: up=22.60 batman_slot=B part=00000002 try=00000000 img=25165824
+round 2 48MiB: ssh_after=47.3s up=31.41 batman_slot=A part=00000001 try=00000001 img=50331648
+  back on B after 36.7s: up=22.62 batman_slot=B part=00000002 try=00000000 img=50331648
+round 2 24MiB: ssh_after=45.5s up=30.98 batman_slot=A part=00000001 try=00000001 img=25165824
+  back on B after 36.8s: up=22.71 batman_slot=B part=00000002 try=00000000 img=25165824
+round 3 48MiB: ssh_after=47.4s up=31.10 batman_slot=A part=00000001 try=00000001 img=50331648
+  back on B after 35.6s: up=21.46 batman_slot=B part=00000002 try=00000000 img=50331648
+round 3 24MiB: ssh_after=45.7s up=30.94 batman_slot=A part=00000001 try=00000001 img=25165824
+  back on B after 36.7s: up=22.54 batman_slot=B part=00000002 try=00000000 img=25165824
+final slot A image: 164875ca6ca45877d43b253848fd2aeeeaada89caeabbb0e90b4aa7ea99fe6c7  /boot/boot.img
+T2 done 12:24:56Z
