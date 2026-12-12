@@ -13,6 +13,8 @@ Related: #74 (verified boot / A/B), #47 (encryption), #41 (read-only rootfs), #8
 
 GPT on the SD (Pi 4 EEPROM supports GPT/hybrid MBR since 2020-09; the bench EEPROM is
 2026-08-generation). **A/B** so an update writes the inactive slot and can roll back. Because
+[#405 — `405-signed-boot-design-v3.md`, frozen 2026-12-12, not implemented] New card format: the two boot partitions grow from 64 to 128 MiB (starts p1 4, p2 132, p3 1668, p4 1796, p5 3504, p6 4016 MiB; p5 and p6 unchanged); each holds `CONFIG.TXT` (`boot_ramdisk=1`), a fixed 48 MiB FAT16 `BOOT.IMG` (or `BOOTOFF.IMG` when the slot is disabled) and `BOOT.SIG`; partition numbers and firmware numbers (A = 1, B = 2) unchanged. The layout's single source is `/rom/usr/share/batman/ab-layout`.
+
 the Pi 4 bootloader's `tryboot_a_b` switches the **boot partition**, every slot owns its own
 boot partition (v1 of this table had a single boot — superseded).
 

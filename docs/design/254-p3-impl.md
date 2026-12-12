@@ -289,6 +289,8 @@ v7.4:本節已併入 v7.2 §12、v7.3 §12.5 與 v7.3 審查的所有決定;§12
 
 #### 3.7.1 鑰匙、簽章物件、版本規則(D4)
 
+〔#405：`405-signed-boot-design-v3.md`，2026-12-12 凍結、程式未寫〕新格式的更新包：`SHA256SUMS` 恰好三行（`boot.img`、`boot.sig`、`root.squashfs`），其他一律拒絕；`boot.img` 恰好 48 MiB。key 8 = 常數 `sha256("boot_ramdisk=1\n")`（外層 `config.txt`，只在燒卡時寫），發行工具強制它；key 9 = `boot.img` 加 `boot.sig` 的大小。`bootinfo` 欄位不變，`--` 之後為空，`bad=1` 也表示「不能被選」。`release-sign.sh` 的檢查換成該設計 §2.7 的十二列。新舊格式的更新包互相拒絕。
+
 | 鑰匙 | 演算法 | 在哪 | 用途 |
 |---|---|---|---|
 | 根鑰匙 R(prod) | ES256 | 離線產生;私鑰只在兩支加密 USB(不同地點);公鑰內建 `rel` 通道 image 的 `/usr/share/batman/release-root.pub`,指紋另外釘在 Batman repo 與 app repo(§3.7.2) | 只簽背書 |

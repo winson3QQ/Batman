@@ -44,12 +44,12 @@
 | 條 | 級 | 要求（摘要） | Batman 的做法 | 狀態 | 證據 |
 |---|---|---|---|---|---|
 | 4.1.1-1 | shall | 安全機制建立在信任根上 | CM4 OTP 存公鑰雜湊，bootrom 只開簽過的 EEPROM／`boot.img` | 🟡 v2.3 #115 | 待補 |
-| 4.1.1-2 | shall | 信任鏈以信任根為錨 | OTP → EEPROM → `boot.img`（含 verity 根雜湊）→ verity rootfs | 🟡 v2.0 #405、v2.3 #115 | 待補 |
+| 4.1.1-2 | shall | 信任鏈以信任根為錨 | OTP → EEPROM → `boot.img`（含 verity 根雜湊）→ verity rootfs | 🟡 v2.0 #405 建流水線與格式、**不強制**；v2.3 #115 強制 | 待補 |
 | 4.1.1-3 | shall | 信任根與信任鏈不可改或受完整性保護 | bootrom 是 ROM；EEPROM 驗章並硬體防寫；`boot.img` 驗章；rootfs 唯讀＋verity | 🟡 v2.3 #115、v3.0 #506 | 待補 |
 | 4.1.1-4 | shall | 非揮發儲存中的 CTU／CTD／CTRec 元素屬於平台韌體 | 驗章（`batman-prov release`）、退回（`batman-slot`、`batman-autocommit`）都在唯讀 rootfs 內 | 🟡 v2.0 #41 #109 | 待補 |
 | 4.1.1-5 | shall | 信任鏈功能抵抗 OS 上軟體的竄改 | 驗章程式在唯讀 verity rootfs；開機前的鏈由 bootrom／EEPROM 執行 | 🟡 v2.0 #109 | 待補 |
 | 4.1.1-6 | shall | 主機軟體傳給平台韌體的資訊視為不可信 | 更新清單與映像一律先驗章；不符 reason 11 fail-closed | ✅ `release.Verify` | 待補（單元測試清單） |
-| 4.1.1-7 | shall | 不在非揮發儲存的元素使用前由前一段驗證 | rootfs 每個區塊讀取時由 dm-verity 對照 `boot.img` 內的根雜湊 | 🟡 v2.0 #405 | 待補 |
+| 4.1.1-7 | shall | 不在非揮發儲存的元素使用前由前一段驗證 | rootfs 每個區塊讀取時由 dm-verity 對照 `boot.img` 內的根雜湊 | 🟡 dm-verity 由 #109 編進核心、還沒啟用；雜湊樹的位置未定（#405 v3 §16）。v2.0 不強制 | 待補 |
 | 4.1.1-8 | shall | 跨裝置的信任鏈用安全通道 | 主機↔安全晶片（#414 綁定）、主機↔HaLow／LoRa 模組 | 🟡 v3.0 #509 | — |
 | 4.1.2-1 | shall | 可改韌體的裝置靠 RTU／CTU 驗證更新 | `batman-prov release` 驗清單簽章，再比對映像雜湊 | ✅ | 待補 |
 | 4.1.2-2 | shall | 可改的 RTU／CTU 經驗章更新，斷電仍可運作或重開可復原 | 驗章程式在 rootfs 內，隨 A/B 映像更新；寫入另一槽，斷電不影響目前槽 | ✅ A/B | 待補（拔電測試） |
@@ -83,7 +83,7 @@
 | 條 | 級 | 要求（摘要） | Batman 的做法 | 狀態 | 證據 |
 |---|---|---|---|---|---|
 | 4.3.1-1 | shall | 韌體被攻破不會連帶攻破 RTD | RTD 在 ROM＋OTP，rootfs 改不到 | 🟡 v2.3 #115 | 待補 |
-| 4.3.1-2a | shall | RTD 外的程式執行前先驗章或雜湊 | EEPROM 驗 `boot.img` 簽章；verity 驗 rootfs | 🟡 v2.0 #405、v2.3 #115 | 待補 |
+| 4.3.1-2a | shall | RTD 外的程式執行前先驗章或雜湊 | EEPROM 驗 `boot.img` 簽章；verity 驗 rootfs | 🟡 v2.0 #405 只簽不驗（開機程式不讀 `boot.sig`，真機 E1b、E1c）；v2.3 #115 強制 | 待補 |
 | 4.3.1-2b | shall | symbiont 獨立開機時，執行前驗證；其韌體依 4.2.1 保護 | HaLow：#512；LoRa：#504 | 🟡 v3.0 #504 #512 | — |
 | 4.3.1-2d | may | 看門狗輔助偵測 | 開機健康檢查（試用槽要過 `batman-autocommit` 才提交） | ✅ | 待補 |
 | 4.3.1-3 | should | 偵測到損壞能啟動復原 | verity 錯誤或健康檢查不過 → 退回上一槽 | ✅ A/B；🟡 v2.5 #402 | 待補 |

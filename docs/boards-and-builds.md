@@ -16,6 +16,8 @@
 Pi 3 的 firmware 必須 **≥ 1.20250915**。1.20250430 無法從 MBR 分割 4 開機(上游 firmware `0ea2874060`)。實際把關的是 sha256 白名單 `feed/batman-provision/files/usr/share/batman/firmware-allowlist-bcm2710.sha256`,builder 和節點端的 `batman-slot apply` 都讀這一份。
 
 ### Pi 4 的 EEPROM bootloader 必須 ≥ 2025-08-20(2026-10-02 起的需求)
+
+〔#405：`405-signed-boot-design-v3.md`，2026-12-12 凍結、程式未寫〕新格式（從 `boot.img` 開機）把這條改成「**已驗證清單**」：rom 裡的 `/usr/share/batman/eeprom-verified`（timestamp 加設定的雜湊），今天只有 2026-09-23 那一版、那一組設定；不在清單上 → `batman-slot` 拒絕寫槽（rc 21），不再只是警告。新版本要先在實驗機上跑過 `405-bootloader-experiments.md` 那一組才加進清單。燒卡前先讀那塊板子的版本。
 A/B 的救援是分層的:Pi 提供 tryboot 一次性旗標,也就是「再重開一次就回預設 slot」;Batman 負責讓壞掉的試用重開或退回。其中「韌體層就開不了機」這一層只能靠 EEPROM 自己處理:
 
 | 試用中的失敗 | 誰讓它回到預設 slot | Pi 4 | Pi 3A+ |
