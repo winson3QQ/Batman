@@ -1,0 +1,36 @@
+name: firmware-ci-watch
+# #108 — the firmware repository is a fork, and GitHub stopped its Actions twice for the scale of its
+# usage (2026-10-08, 2026-11-18). Both times the API still said "active", firmware PRs merged with no
+# check at all, and nobody saw it for weeks. This repository is not a fork, so the watch lives here:
+# once a day it asks whether the newest pin on the firmware main branch has a whole build that passed.
+# Red means: the pin was merged without its build, or the fork's Actions are stopped again (look for
+# the banner on the firmware Actions page) — re-enable them and run "Build Firmware (PR) on bcm2711"
+# by hand on main. GitHub mails a failed scheduled run to the person who last changed this file.
+#
+# It reads the firmware workflow by its file name (build-pr-bcm2711.yml) and its build job by its name
+# ("Build ekh-bcm2711"): a rename there must be made here too (scripts/check-firmware-ci.py).
+# Not a check on pull requests of this repository, except that a change to the check runs its test.
+on:
+  schedule:
+    - cron: '17 1 * * *'   # 01:17 UTC every day
+  workflow_dispatch:
+  pull_request:
+    paths: ['scripts/check-firmware-ci.py', 'scripts/test-firmware-ci-watch.py', '.github/workflows/firmware-ci-watch.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    name: the check on a fake gh — every answer that cannot be read is a FAIL
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/test-firmware-ci-watch.py
+  watch:
+    name: the newest firmware pin has a passed whole build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-firmware-ci.py
