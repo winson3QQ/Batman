@@ -378,6 +378,15 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 		Access:          ckeys.Node.ApplyAccess,
 		EndRootSessions: nodeProcs.endRootSessions,
 		RadioDown:       radioDown,
+		// #255 radio silence (255-silence-design-v3 §3.2): the close's gate, read-back and second try
+		RadioClosed: func(on bool, why string) error {
+			if !on {
+				return converge.ReopenRadioGate(rundir)
+			}
+			return converge.CloseRadioGate(rundir, bootID(), why)
+		},
+		OnAir:     func() bool { return silenceOnAir("/") },
+		LinksDown: func() error { return silenceLinksDown(nodeRadioSys(), "/") },
 		PowerOK:         powerOK, // S6 §10: batman-slot power-ok
 		Uptime:          func() uint64 { return uint64(uptime()) },
 		Boot:            bootID,
@@ -415,10 +424,17 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 	if err := writeProvState(provstore.Default().State, bootID(), v, me); err != nil {
 		logf("sl3: %v", err)
 	}
-	if st.Degraded() { // I9: unpersisted.cbor was broken — this boot only silences
-		if err := radioDown(true); err != nil {
-			logf("sl3: silence after a broken unpersisted.cbor: %v", err)
+	// 255-silence-design-v3 §5.3: the node should be silent (R, a held close, or I9 — unpersisted.cbor was broken:
+	// this boot only silences) and a radio is or may be up: do the close again (gate, radios down, read-back)
+	want, _, serr := st.SilenceFacts()
+	if serr != nil {
+		logf("sl3: silence at start: R not readable for the check: %v", serr)
+	}
+	if serr == nil && silenceRedoAtStart(want, code, silenceOnAir("/"), st.Degraded()) {
+		if err := converge.CloseRadioGate(rundir, bootID(), "silence"); err != nil {
+			logf("sl3: silence at start: closing the radio gate: %v", err)
 		}
+		n.RadiosOff("sl3: silence at start")
 	}
 	sl3Report(sl3ReportDeps{rep: st, rundir: rundir, boot: bootID(), log: logf, sleep: time.Sleep,
 		judge: func(lo *rstore.LastOp) string {

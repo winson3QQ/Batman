@@ -33,6 +33,14 @@ type RSource struct {
 	EndRootSessions func() (int, error)                    // end every root dropbear session (pidfd)
 	RadioDown       func(all bool) error                   // all: every radio (silence); else the HaLow mesh radio (leave)
 	AfterReply      func(f func())                         // I12: f runs once the reply has left (nil: after 3 s)
+	// #255 radio silence (design 255-silence-design-v3 §3.2, §5.1): the close steps of silence.enter; nil = not wired.
+	// RadioClosed(true, why) writes RUNDIR/closed and drops the wireless seal, so that no radio setup passes the
+	// wireless gate again this boot; RadioClosed(false, "") drops RUNDIR/closed (silence.exit). OnAir reports whether
+	// the kernel may still have a wireless interface up — true also when the kernel cannot be read. LinksDown sets
+	// every wireless interface that is up down (the read-back's second try).
+	RadioClosed func(on bool, why string) error
+	OnAir       func() bool
+	LinksDown   func() error
 	// #255 runtime apply (docs/design/255-radio-owner-design-v3.md §5.1): Runtime is H2 — the helper can apply a change
 	// in this boot (its uci save directory is its own and holds no staged delta, this is not a degraded boot); Applier
 	// starts the applier of a committed change (kind, op) after startDelay and calls Node.ApplyDone when the change is

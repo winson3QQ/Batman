@@ -664,6 +664,22 @@ func (s *Store) Facts() (pending, emcon bool, err error) {
 	return a.LastOp != nil && a.LastOp.Result == "pending", a.EMCON, nil
 }
 
+// SilenceFacts is status key 16's read (#255 silence design v3 §3.1): want = the effective EMCON (a degraded boot
+// forces it); unsaved = want, while the generation R holds does not say so (held in unpersisted.cbor, or forced by a
+// degraded boot) — such a silence is gone after a reboot. Another held close alone is not an unsaved silence.
+func (s *Store) SilenceFacts() (want, unsaved bool, err error) {
+	unlock, err := s.env.Lock()
+	if err != nil {
+		return false, false, err
+	}
+	defer unlock()
+	a, _ := s.effective(s.unp)
+	if a == nil {
+		return false, false, errors.New("rwrite: R holds no claimed generation")
+	}
+	return a.EMCON, a.EMCON && (s.a == nil || !s.a.EMCON), nil
+}
+
 // Snapshot is the read-only verbs' read of R (info.*, adv.id, status.get; SL-3 S7 — they read the v1 overlay record
 // before): the effective auth under the store's lock, never under the node's mutex. nil = no claimed generation
 // (a factory HEAD: an unclaimed node).

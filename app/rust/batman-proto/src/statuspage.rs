@@ -74,6 +74,10 @@ pub enum Row {
     GuardedNotLinked,
     /// 9 (c): everything else
     NotLinked,
+    /// S: status key 16 says the node keeps radio silence (#255 silence design v3 §3.4)
+    Silent,
+    /// S!: it should be silent and the node cannot show that no radio is up
+    SilentOnAir,
 }
 
 impl Row {
@@ -96,6 +100,8 @@ impl Row {
             Row::Lost => "8",
             Row::GuardedNotLinked => "9a",
             Row::NotLinked => "9c",
+            Row::Silent => "S",
+            Row::SilentOnAir => "S!",
         }
     }
 }
@@ -275,7 +281,7 @@ fn color_of(r: Row) -> Color {
     match r {
         Row::Unsupported | Row::Unknown | Row::Refused => Color::Grey,
         Row::Linked => Color::Green,
-        Row::LinkedWeak | Row::Booting | Row::Linking => Color::Yellow,
+        Row::LinkedWeak | Row::Booting | Row::Linking | Row::Silent => Color::Yellow,
         _ => Color::Red,
     }
 }
@@ -309,6 +315,8 @@ fn sentence(r: Row, p: Option<&Parsed>, join: JoinButton) -> String {
         Row::Lost => S8,
         Row::GuardedNotLinked => S9A,
         Row::NotLinked => S9C,
+        Row::Silent => SILENT,
+        Row::SilentOnAir => SILENT_ON_AIR,
     };
     s.into()
 }
@@ -341,6 +349,35 @@ fn note(p: &Parsed) -> Option<&'static str> {
     (warning(p).is_none() && p.code.is_none() && p.plinks >= 1 && p.k2 == Some(2)).then_some(NOTE_JOINED_CRIT)
 }
 
+/// Status key 16 (#255 silence design v3 §3.1), owner sessions only: what the node says about its radio silence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Silence {
+    /// it should be silent (R's emcon, or a boot that only silences)
+    pub want: bool,
+    /// the silence is not in R: a reboot ends it
+    pub unsaved: bool,
+    /// it should be silent and the node cannot show that no wireless interface is up
+    pub on_air: bool,
+}
+
+pub const SILENT: &str = "無線電靜默中";
+pub const SILENT_ON_AIR: &str = "這台應該靜默，但無線電仍在發射 — 請關掉這台的電源";
+pub const SILENT_ON_AIR_UNSAVED: &str = "（這台的靜默還沒存下來，再開機會恢復發射）";
+pub const SILENT_UNSAVED: &str = "靜默還沒存下來，重新開機後會恢復發射";
+
+/// Key 16 of a status answer, read from its top level — before and apart from [`parse`], which gives up on a stale
+/// answer (a silenced node's cache is the one most likely to be stale). None = the node did not say: an older node,
+/// not the owner's session, an error, or a key 16 that is not `{1: bool, ...}`. Keys 2 / 3 count only as `true`.
+pub fn silence_of(a: Answer) -> Option<Silence> {
+    let Answer::Body(v) = a else { return None };
+    let Value::Map(_) = v else { return None };
+    let s = v.get(16)?;
+    let Value::Map(_) = s else { return None };
+    let Value::Bool(want) = *s.get(1)? else { return None };
+    let on = |k| s.get(k) == Some(&Value::Bool(true));
+    Some(Silence { want, unsaved: on(2), on_air: on(3) })
+}
+
 /// §3: the verdict of one status result.
 pub fn link_verdict(a: Answer) -> Verdict {
     link_verdict_for(a, JoinButton::Member)
@@ -348,6 +385,24 @@ pub fn link_verdict(a: Answer) -> Verdict {
 
 /// §3 with the k1 = 1 sentences naming `join`, the button this phone shows.
 pub fn link_verdict_for(a: Answer, join: JoinButton) -> Verdict {
+    // #255 silence design v3 §3.4: a node that says it keeps radio silence is shown as that — before the rows read
+    // from keys 2 / 5 / 15 (which call a silenced node a fault) and before a stale answer is given up on. Red has one
+    // source only: the node's own on_air.
+    if let Some(s) = silence_of(a).filter(|s| s.want) {
+        let row = if s.on_air { Row::SilentOnAir } else { Row::Silent };
+        let mut text = sentence(row, None, join);
+        if s.on_air && s.unsaved {
+            text.push_str(SILENT_ON_AIR_UNSAVED);
+        }
+        return Verdict {
+            row,
+            color: color_of(row),
+            sentence: text,
+            lag_note: None,
+            warning: (!s.on_air && s.unsaved).then_some(SILENT_UNSAVED),
+            note: None,
+        };
+    }
     let (row, p) = match a {
         Answer::Error(E_UNSUPPORTED) => (Row::Unsupported, None),
         Answer::Error(_) => (Row::Refused, None),

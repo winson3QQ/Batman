@@ -14,7 +14,7 @@ import '../src/flows/owner_console.dart';
 import '../src/nodelink/app_link.dart';
 import '../src/nodelink/lease.dart';
 import '../src/nodelink/node_link.dart' show NodeLink;
-import '../src/rust/api/owner.dart' show SettingsView;
+import '../src/rust/api/owner.dart' show SettingsView, silenceWords;
 import 'home_logic.dart' show last4;
 import 'home_page.dart' show nodeInfo;
 import 'net_pages.dart' show keepScreen;
@@ -356,6 +356,9 @@ class _WifiPageState extends State<WifiPage> {
             ),
             Text('改完之後，正連著這台 Wi-Fi 的手機（例如跑 TAK 的）會斷線，要用新的名稱和密碼重新連。',
                 style: TextStyle(fontSize: Fs.note, height: 1.55, color: t.ink)),
+            // #255 silence design v3 §4b: the node takes the new name, but its Wi-Fi is off until the silence ends
+            if (nodeInfo(widget.app, widget.id, widget.ui).view?.silent == true)
+              Text(silenceWords().wifiNote, key: const Key('wifi-silent'), style: TextStyle(fontSize: Fs.meta, height: 1.5, color: t.sub)),
             if (_line.isNotEmpty) SayLine(_line, key: const Key('wifi-line'), style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.ink)),
           ],
           foot: [

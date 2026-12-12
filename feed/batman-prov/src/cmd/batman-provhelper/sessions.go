@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -105,8 +104,9 @@ func radioDown(all bool) error {
 		}
 		args = append(args, r)
 	}
-	if out, err := exec.Command("/sbin/wifi", args...).CombinedOutput(); err != nil {
-		return fmt.Errorf("wifi %s: %v (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	// bounded (code review MAJOR-1): a netifd that does not answer must not hold the node's mutex for ever
+	if out, err := runT(applyRadioFor, "/sbin/wifi", args...); err != nil {
+		return fmt.Errorf("wifi %s: %v (%s)", strings.Join(args, " "), err, strings.TrimSpace(out))
 	}
 	return nil
 }

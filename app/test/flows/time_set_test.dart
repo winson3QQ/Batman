@@ -34,7 +34,7 @@ const busy = '[TIME_BUSY] 校正時間沒有成功：節點忙碌中（正在更
 StatusView v({bool fresh = true, bool auto = true}) => StatusView(
     color: 'green', row: 'r', sentence: 's', lagNote: '', warning: '', note: '', nodeState: 2, netId: '',
     version: '', tech: const [], fresh: fresh, rateNote: '', unfinished: '', unfinishedUnderVerdict: false,
-    maintNote: '', canLeave: false, timeAuto: auto, timeLines: const []);
+    maintNote: '', canLeave: false, timeAuto: auto, timeLines: const [], silentUnsaved: false, silentOnAir: false);
 
 void main() {
   final rust = FakeRust();

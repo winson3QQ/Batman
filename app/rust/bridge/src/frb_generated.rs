@@ -27,13 +27,13 @@
 
 // Section: imports
 
+use crate::api::rekey::*;
 use crate::api::owner::*;
 use crate::api::claim::*;
 use crate::api::member::*;
-use crate::api::rekey::*;
 use crate::api::replay::*;
-use crate::api::swupdate::*;
-use crate::api::reset::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::reset::*;
+use crate::api::swupdate::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -45,7 +45,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
                     default_rust_auto_opaque = RustAutoOpaqueMoi,
                 );
                 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 278401320;
+                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1609579946;
             
 
 // Section: executor
@@ -623,6 +623,24 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
         let mut api_that_guard = api_that_guard.unwrap();
  let output_ok = crate::api::owner::OwnerSession::request_settings(&mut *api_that_guard)?;   std::result::Result::Ok(output_ok)
                 })()) })
+            }fn wire__crate__api__owner__OwnerSession_request_silence_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "OwnerSession_request_silence", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OwnerSession>>>::sse_decode(&mut deserializer);
+let api_silent = <bool>::sse_decode(&mut deserializer);deserializer.end();
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                _ => unreachable!(),
+            }
+        }
+        let mut api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::owner::OwnerSession::request_silence(&mut *api_that_guard, api_silent)?;   std::result::Result::Ok(output_ok)
+                })()) })
             }fn wire__crate__api__owner__OwnerSession_request_ssh_keys_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "OwnerSession_request_ssh_keys", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
@@ -747,6 +765,23 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
         }
         let mut api_that_guard = api_that_guard.unwrap();
  let output_ok = Ok::<_, ()>(crate::api::owner::OwnerSession::signed(&mut *api_that_guard, api_der))?;   std::result::Result::Ok(output_ok)
+                })()) })
+            }fn wire__crate__api__owner__OwnerSession_silence_result_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "OwnerSession_silence_result", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OwnerSession>>>::sse_decode(&mut deserializer);deserializer.end();
+                transform_result_sse::<_, ()>((move || {
+                    let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                _ => unreachable!(),
+            }
+        }
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = Ok::<_, ()>(crate::api::owner::OwnerSession::silence_result(&*api_that_guard))?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__owner__OwnerSession_start_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "OwnerSession_start", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -1624,6 +1659,14 @@ let api_node = <String>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, ()>((move || {
                      let output_ok = Ok::<_, ()>(crate::api::simple::selftest())?;   std::result::Result::Ok(output_ok)
                 })()) })
+            }fn wire__crate__api__owner__silence_words_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "silence_words", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+                transform_result_sse::<_, ()>((move || {
+                     let output_ok = Ok::<_, ()>(crate::api::owner::silence_words())?;   std::result::Result::Ok(output_ok)
+                })()) })
             }fn wire__crate__api__ssh__ssh_fingerprint_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "ssh_fingerprint", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
@@ -2457,6 +2500,28 @@ let mut var_apSsid = <String>::sse_decode(deserializer);
 return crate::api::owner::SettingsView{read: var_read, reboot_s: var_rebootS, apply_s: var_applyS, name: var_name, country: var_country, channel: var_channel, bw_mhz: var_bwMhz, ap_ssid: var_apSsid};}
                 }
                 
+                impl SseDecode for crate::api::owner::SilenceResult {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_line = <String>::sse_decode(deserializer);
+let mut var_applyS = <i64>::sse_decode(deserializer);
+let mut var_rebootS = <i64>::sse_decode(deserializer);
+let mut var_closing = <bool>::sse_decode(deserializer);
+return crate::api::owner::SilenceResult{line: var_line, apply_s: var_applyS, reboot_s: var_rebootS, closing: var_closing};}
+                }
+                
+                impl SseDecode for crate::api::owner::SilenceWords {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_confirmTitle = <String>::sse_decode(deserializer);
+let mut var_confirmBody = <String>::sse_decode(deserializer);
+let mut var_confirmMaint = <String>::sse_decode(deserializer);
+let mut var_locked = <String>::sse_decode(deserializer);
+let mut var_closing = <String>::sse_decode(deserializer);
+let mut var_wifiNote = <String>::sse_decode(deserializer);
+let mut var_unsure = <String>::sse_decode(deserializer);
+let mut var_limitS = <u32>::sse_decode(deserializer);
+return crate::api::owner::SilenceWords{confirm_title: var_confirmTitle, confirm_body: var_confirmBody, confirm_maint: var_confirmMaint, locked: var_locked, closing: var_closing, wifi_note: var_wifiNote, unsure: var_unsure, limit_s: var_limitS};}
+                }
+                
                 impl SseDecode for crate::api::simple::StatusInfo {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_state = <String>::sse_decode(deserializer);
@@ -2488,7 +2553,10 @@ let mut var_canLeave = <bool>::sse_decode(deserializer);
 let mut var_maintNote = <String>::sse_decode(deserializer);
 let mut var_timeAuto = <bool>::sse_decode(deserializer);
 let mut var_timeLines = <Vec<String>>::sse_decode(deserializer);
-return crate::api::owner::StatusView{chip: var_chip, color: var_color, row: var_row, sentence: var_sentence, lag_note: var_lagNote, warning: var_warning, note: var_note, node_state: var_nodeState, net_id: var_netId, version: var_version, tech: var_tech, fresh: var_fresh, rate_note: var_rateNote, unfinished: var_unfinished, unfinished_under_verdict: var_unfinishedUnderVerdict, can_leave: var_canLeave, maint_note: var_maintNote, time_auto: var_timeAuto, time_lines: var_timeLines};}
+let mut var_silent = <Option<bool>>::sse_decode(deserializer);
+let mut var_silentUnsaved = <bool>::sse_decode(deserializer);
+let mut var_silentOnAir = <bool>::sse_decode(deserializer);
+return crate::api::owner::StatusView{chip: var_chip, color: var_color, row: var_row, sentence: var_sentence, lag_note: var_lagNote, warning: var_warning, note: var_note, node_state: var_nodeState, net_id: var_netId, version: var_version, tech: var_tech, fresh: var_fresh, rate_note: var_rateNote, unfinished: var_unfinished, unfinished_under_verdict: var_unfinishedUnderVerdict, can_leave: var_canLeave, maint_note: var_maintNote, time_auto: var_timeAuto, time_lines: var_timeLines, silent: var_silent, silent_unsaved: var_silentUnsaved, silent_on_air: var_silentOnAir};}
                 }
                 
                 impl SseDecode for crate::api::claim::StepKind {
@@ -2651,31 +2719,31 @@ return crate::api::rekey::UpdatePrep{state: var_state, eph_pub: var_ephPub, mnet
                 )  {
                     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
                     match func_id {
-                        62 => wire__crate__api__swupdate__SwUpdate_default_impl(port, ptr, rust_vec_len, data_len),
-75 => wire__crate__api__claim__claim_target_impl(port, ptr, rust_vec_len, data_len),
-77 => wire__crate__api__claim__der_to_raw_impl(port, ptr, rust_vec_len, data_len),
-78 => wire__crate__api__claim__frame_limit_impl(port, ptr, rust_vec_len, data_len),
-80 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-82 => wire__crate__api__member__list_mnets_impl(port, ptr, rust_vec_len, data_len),
-83 => wire__crate__api__owner__list_nets_impl(port, ptr, rust_vec_len, data_len),
-84 => wire__crate__api__owner__list_nodes_impl(port, ptr, rust_vec_len, data_len),
-85 => wire__crate__api__owner__list_pending_impl(port, ptr, rust_vec_len, data_len),
-86 => wire__crate__api__member__list_pends_impl(port, ptr, rust_vec_len, data_len),
-99 => wire__crate__api__claim__node_path_impl(port, ptr, rust_vec_len, data_len),
-100 => wire__crate__api__claim__owner_enc_sign_input_impl(port, ptr, rust_vec_len, data_len),
-101 => wire__crate__api__claim__parse_claim_qr_impl(port, ptr, rust_vec_len, data_len),
-103 => wire__crate__api__claim__pending_matches_qr_impl(port, ptr, rust_vec_len, data_len),
-104 => wire__crate__api__claim__pending_path_impl(port, ptr, rust_vec_len, data_len),
-113 => wire__crate__api__simple__store_has_records_impl(port, ptr, rust_vec_len, data_len),
-114 => wire__crate__api__claim__store_keep_copy_impl(port, ptr, rust_vec_len, data_len),
-115 => wire__crate__api__simple__store_read_marker_impl(port, ptr, rust_vec_len, data_len),
-116 => wire__crate__api__owner__store_read_sealed_impl(port, ptr, rust_vec_len, data_len),
-117 => wire__crate__api__claim__store_remove_impl(port, ptr, rust_vec_len, data_len),
-118 => wire__crate__api__claim__store_seal_params_impl(port, ptr, rust_vec_len, data_len),
-119 => wire__crate__api__simple__store_sweep_impl(port, ptr, rust_vec_len, data_len),
-120 => wire__crate__api__owner__store_write_cas_impl(port, ptr, rust_vec_len, data_len),
-121 => wire__crate__api__simple__store_write_marker_impl(port, ptr, rust_vec_len, data_len),
-122 => wire__crate__api__claim__store_write_sealed_impl(port, ptr, rust_vec_len, data_len),
+                        64 => wire__crate__api__swupdate__SwUpdate_default_impl(port, ptr, rust_vec_len, data_len),
+77 => wire__crate__api__claim__claim_target_impl(port, ptr, rust_vec_len, data_len),
+79 => wire__crate__api__claim__der_to_raw_impl(port, ptr, rust_vec_len, data_len),
+80 => wire__crate__api__claim__frame_limit_impl(port, ptr, rust_vec_len, data_len),
+82 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+84 => wire__crate__api__member__list_mnets_impl(port, ptr, rust_vec_len, data_len),
+85 => wire__crate__api__owner__list_nets_impl(port, ptr, rust_vec_len, data_len),
+86 => wire__crate__api__owner__list_nodes_impl(port, ptr, rust_vec_len, data_len),
+87 => wire__crate__api__owner__list_pending_impl(port, ptr, rust_vec_len, data_len),
+88 => wire__crate__api__member__list_pends_impl(port, ptr, rust_vec_len, data_len),
+101 => wire__crate__api__claim__node_path_impl(port, ptr, rust_vec_len, data_len),
+102 => wire__crate__api__claim__owner_enc_sign_input_impl(port, ptr, rust_vec_len, data_len),
+103 => wire__crate__api__claim__parse_claim_qr_impl(port, ptr, rust_vec_len, data_len),
+105 => wire__crate__api__claim__pending_matches_qr_impl(port, ptr, rust_vec_len, data_len),
+106 => wire__crate__api__claim__pending_path_impl(port, ptr, rust_vec_len, data_len),
+116 => wire__crate__api__simple__store_has_records_impl(port, ptr, rust_vec_len, data_len),
+117 => wire__crate__api__claim__store_keep_copy_impl(port, ptr, rust_vec_len, data_len),
+118 => wire__crate__api__simple__store_read_marker_impl(port, ptr, rust_vec_len, data_len),
+119 => wire__crate__api__owner__store_read_sealed_impl(port, ptr, rust_vec_len, data_len),
+120 => wire__crate__api__claim__store_remove_impl(port, ptr, rust_vec_len, data_len),
+121 => wire__crate__api__claim__store_seal_params_impl(port, ptr, rust_vec_len, data_len),
+122 => wire__crate__api__simple__store_sweep_impl(port, ptr, rust_vec_len, data_len),
+123 => wire__crate__api__owner__store_write_cas_impl(port, ptr, rust_vec_len, data_len),
+124 => wire__crate__api__simple__store_write_marker_impl(port, ptr, rust_vec_len, data_len),
+125 => wire__crate__api__claim__store_write_sealed_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
                 }
@@ -2721,73 +2789,76 @@ return crate::api::rekey::UpdatePrep{state: var_state, eph_pub: var_ephPub, mnet
 31 => wire__crate__api__owner__OwnerSession_request_set_ap_impl(ptr, rust_vec_len, data_len),
 32 => wire__crate__api__owner__OwnerSession_request_set_country_impl(ptr, rust_vec_len, data_len),
 33 => wire__crate__api__owner__OwnerSession_request_settings_impl(ptr, rust_vec_len, data_len),
-34 => wire__crate__api__owner__OwnerSession_request_ssh_keys_impl(ptr, rust_vec_len, data_len),
-35 => wire__crate__api__owner__OwnerSession_request_status_impl(ptr, rust_vec_len, data_len),
-36 => wire__crate__api__owner__OwnerSession_request_status_page_impl(ptr, rust_vec_len, data_len),
-37 => wire__crate__api__owner__OwnerSession_request_sw_impl(ptr, rust_vec_len, data_len),
-38 => wire__crate__api__owner__OwnerSession_request_time_set_impl(ptr, rust_vec_len, data_len),
-39 => wire__crate__api__owner__OwnerSession_resume_update_impl(ptr, rust_vec_len, data_len),
-40 => wire__crate__api__owner__OwnerSession_signed_impl(ptr, rust_vec_len, data_len),
-41 => wire__crate__api__owner__OwnerSession_start_impl(ptr, rust_vec_len, data_len),
-42 => wire__crate__api__owner__OwnerSession_status_view_impl(ptr, rust_vec_len, data_len),
-43 => wire__crate__api__owner__OwnerSession_sw_answer_impl(ptr, rust_vec_len, data_len),
-44 => wire__crate__api__owner__OwnerSession_team_view_impl(ptr, rust_vec_len, data_len),
-45 => wire__crate__api__owner__OwnerSession_update_hint_impl(ptr, rust_vec_len, data_len),
-46 => wire__crate__api__rekey__RemoveOp_net_persisted_impl(ptr, rust_vec_len, data_len),
-47 => wire__crate__api__rekey__RemoveOp_persist_failed_impl(ptr, rust_vec_len, data_len),
-48 => wire__crate__api__rekey__RemoveOp_signed_impl(ptr, rust_vec_len, data_len),
-49 => wire__crate__api__rekey__RemoveOp_start_bundle_impl(ptr, rust_vec_len, data_len),
-50 => wire__crate__api__rekey__RemoveOp_start_remove_impl(ptr, rust_vec_len, data_len),
-51 => wire__crate__api__replay__ReplaySession_begin_impl(ptr, rust_vec_len, data_len),
-52 => wire__crate__api__replay__ReplaySession_decrypted_impl(ptr, rust_vec_len, data_len),
-53 => wire__crate__api__replay__ReplaySession_lost_impl(ptr, rust_vec_len, data_len),
-54 => wire__crate__api__replay__ReplaySession_on_frame_impl(ptr, rust_vec_len, data_len),
-55 => wire__crate__api__replay__ReplaySession_prepare_impl(ptr, rust_vec_len, data_len),
-56 => wire__crate__api__replay__ReplaySession_set_z_impl(ptr, rust_vec_len, data_len),
-57 => wire__crate__api__replay__ReplaySession_signed_impl(ptr, rust_vec_len, data_len),
-58 => wire__crate__api__replay__ReplaySession_written_impl(ptr, rust_vec_len, data_len),
-59 => wire__crate__api__reset__ResetProbe_on_frame_impl(ptr, rust_vec_len, data_len),
-60 => wire__crate__api__reset__ResetProbe_start_impl(ptr, rust_vec_len, data_len),
-61 => wire__crate__api__swupdate__SwUpdate_ap_credentials_impl(ptr, rust_vec_len, data_len),
-63 => wire__crate__api__swupdate__SwUpdate_keepalive_impl(ptr, rust_vec_len, data_len),
-64 => wire__crate__api__swupdate__SwUpdate_lost_impl(ptr, rust_vec_len, data_len),
-65 => wire__crate__api__swupdate__SwUpdate_new_impl(ptr, rust_vec_len, data_len),
-66 => wire__crate__api__swupdate__SwUpdate_no_link_impl(ptr, rust_vec_len, data_len),
-67 => wire__crate__api__swupdate__SwUpdate_picked_impl(ptr, rust_vec_len, data_len),
-68 => wire__crate__api__swupdate__SwUpdate_press_impl(ptr, rust_vec_len, data_len),
-69 => wire__crate__api__swupdate__SwUpdate_resume_impl(ptr, rust_vec_len, data_len),
-70 => wire__crate__api__swupdate__SwUpdate_start_impl(ptr, rust_vec_len, data_len),
-71 => wire__crate__api__swupdate__SwUpdate_uploaded_impl(ptr, rust_vec_len, data_len),
-72 => wire__crate__api__swupdate__SwUpdate_uploading_impl(ptr, rust_vec_len, data_len),
-73 => wire__crate__api__member__approval_net_id_impl(ptr, rust_vec_len, data_len),
-74 => wire__crate__api__simple__build_info_impl(ptr, rust_vec_len, data_len),
-76 => wire__crate__api__simple__decode_status_impl(ptr, rust_vec_len, data_len),
-79 => wire__crate__api__rekey__info_net_id_impl(ptr, rust_vec_len, data_len),
-81 => wire__crate__api__owner__leave_confirm_text_impl(ptr, rust_vec_len, data_len),
-87 => wire__crate__api__member__member_import_approval_impl(ptr, rust_vec_len, data_len),
-88 => wire__crate__api__member__member_import_prepare_impl(ptr, rust_vec_len, data_len),
-89 => wire__crate__api__member__member_pend_view_impl(ptr, rust_vec_len, data_len),
-90 => wire__crate__api__rekey__member_update_import_impl(ptr, rust_vec_len, data_len),
-91 => wire__crate__api__rekey__member_update_prepare_impl(ptr, rust_vec_len, data_len),
-92 => wire__crate__api__member__mnet_summary_impl(ptr, rust_vec_len, data_len),
-93 => wire__crate__api__member__net_check_joinreq_impl(ptr, rust_vec_len, data_len),
-94 => wire__crate__api__owner__net_forget_joining_impl(ptr, rust_vec_len, data_len),
-95 => wire__crate__api__rekey__net_people_impl(ptr, rust_vec_len, data_len),
-96 => wire__crate__api__rekey__net_recipients_impl(ptr, rust_vec_len, data_len),
-97 => wire__crate__api__owner__net_summary_impl(ptr, rust_vec_len, data_len),
-98 => wire__crate__api__owner__node_chips_impl(ptr, rust_vec_len, data_len),
-102 => wire__crate__api__member__parse_invite_impl(ptr, rust_vec_len, data_len),
-105 => wire__crate__api__replay__recovery_end_text_impl(ptr, rust_vec_len, data_len),
-106 => wire__crate__api__rekey__remove_check_impl(ptr, rust_vec_len, data_len),
-107 => wire__crate__api__rekey__remove_own_nodes_impl(ptr, rust_vec_len, data_len),
-108 => wire__crate__api__rekey__remove_tick_text_impl(ptr, rust_vec_len, data_len),
-109 => wire__crate__api__simple__selftest_impl(ptr, rust_vec_len, data_len),
-110 => wire__crate__api__ssh__ssh_fingerprint_impl(ptr, rust_vec_len, data_len),
-111 => wire__crate__api__ssh__ssh_line_problem_impl(ptr, rust_vec_len, data_len),
-112 => wire__crate__api__owner__status_membership_line_impl(ptr, rust_vec_len, data_len),
-123 => wire__crate__api__swupdate__sw_specifier_text_impl(ptr, rust_vec_len, data_len),
-124 => wire__crate__api__team_flag__team_enabled_impl(ptr, rust_vec_len, data_len),
-125 => wire__crate__api__rekey__update_net_id_impl(ptr, rust_vec_len, data_len),
+34 => wire__crate__api__owner__OwnerSession_request_silence_impl(ptr, rust_vec_len, data_len),
+35 => wire__crate__api__owner__OwnerSession_request_ssh_keys_impl(ptr, rust_vec_len, data_len),
+36 => wire__crate__api__owner__OwnerSession_request_status_impl(ptr, rust_vec_len, data_len),
+37 => wire__crate__api__owner__OwnerSession_request_status_page_impl(ptr, rust_vec_len, data_len),
+38 => wire__crate__api__owner__OwnerSession_request_sw_impl(ptr, rust_vec_len, data_len),
+39 => wire__crate__api__owner__OwnerSession_request_time_set_impl(ptr, rust_vec_len, data_len),
+40 => wire__crate__api__owner__OwnerSession_resume_update_impl(ptr, rust_vec_len, data_len),
+41 => wire__crate__api__owner__OwnerSession_signed_impl(ptr, rust_vec_len, data_len),
+42 => wire__crate__api__owner__OwnerSession_silence_result_impl(ptr, rust_vec_len, data_len),
+43 => wire__crate__api__owner__OwnerSession_start_impl(ptr, rust_vec_len, data_len),
+44 => wire__crate__api__owner__OwnerSession_status_view_impl(ptr, rust_vec_len, data_len),
+45 => wire__crate__api__owner__OwnerSession_sw_answer_impl(ptr, rust_vec_len, data_len),
+46 => wire__crate__api__owner__OwnerSession_team_view_impl(ptr, rust_vec_len, data_len),
+47 => wire__crate__api__owner__OwnerSession_update_hint_impl(ptr, rust_vec_len, data_len),
+48 => wire__crate__api__rekey__RemoveOp_net_persisted_impl(ptr, rust_vec_len, data_len),
+49 => wire__crate__api__rekey__RemoveOp_persist_failed_impl(ptr, rust_vec_len, data_len),
+50 => wire__crate__api__rekey__RemoveOp_signed_impl(ptr, rust_vec_len, data_len),
+51 => wire__crate__api__rekey__RemoveOp_start_bundle_impl(ptr, rust_vec_len, data_len),
+52 => wire__crate__api__rekey__RemoveOp_start_remove_impl(ptr, rust_vec_len, data_len),
+53 => wire__crate__api__replay__ReplaySession_begin_impl(ptr, rust_vec_len, data_len),
+54 => wire__crate__api__replay__ReplaySession_decrypted_impl(ptr, rust_vec_len, data_len),
+55 => wire__crate__api__replay__ReplaySession_lost_impl(ptr, rust_vec_len, data_len),
+56 => wire__crate__api__replay__ReplaySession_on_frame_impl(ptr, rust_vec_len, data_len),
+57 => wire__crate__api__replay__ReplaySession_prepare_impl(ptr, rust_vec_len, data_len),
+58 => wire__crate__api__replay__ReplaySession_set_z_impl(ptr, rust_vec_len, data_len),
+59 => wire__crate__api__replay__ReplaySession_signed_impl(ptr, rust_vec_len, data_len),
+60 => wire__crate__api__replay__ReplaySession_written_impl(ptr, rust_vec_len, data_len),
+61 => wire__crate__api__reset__ResetProbe_on_frame_impl(ptr, rust_vec_len, data_len),
+62 => wire__crate__api__reset__ResetProbe_start_impl(ptr, rust_vec_len, data_len),
+63 => wire__crate__api__swupdate__SwUpdate_ap_credentials_impl(ptr, rust_vec_len, data_len),
+65 => wire__crate__api__swupdate__SwUpdate_keepalive_impl(ptr, rust_vec_len, data_len),
+66 => wire__crate__api__swupdate__SwUpdate_lost_impl(ptr, rust_vec_len, data_len),
+67 => wire__crate__api__swupdate__SwUpdate_new_impl(ptr, rust_vec_len, data_len),
+68 => wire__crate__api__swupdate__SwUpdate_no_link_impl(ptr, rust_vec_len, data_len),
+69 => wire__crate__api__swupdate__SwUpdate_picked_impl(ptr, rust_vec_len, data_len),
+70 => wire__crate__api__swupdate__SwUpdate_press_impl(ptr, rust_vec_len, data_len),
+71 => wire__crate__api__swupdate__SwUpdate_resume_impl(ptr, rust_vec_len, data_len),
+72 => wire__crate__api__swupdate__SwUpdate_start_impl(ptr, rust_vec_len, data_len),
+73 => wire__crate__api__swupdate__SwUpdate_uploaded_impl(ptr, rust_vec_len, data_len),
+74 => wire__crate__api__swupdate__SwUpdate_uploading_impl(ptr, rust_vec_len, data_len),
+75 => wire__crate__api__member__approval_net_id_impl(ptr, rust_vec_len, data_len),
+76 => wire__crate__api__simple__build_info_impl(ptr, rust_vec_len, data_len),
+78 => wire__crate__api__simple__decode_status_impl(ptr, rust_vec_len, data_len),
+81 => wire__crate__api__rekey__info_net_id_impl(ptr, rust_vec_len, data_len),
+83 => wire__crate__api__owner__leave_confirm_text_impl(ptr, rust_vec_len, data_len),
+89 => wire__crate__api__member__member_import_approval_impl(ptr, rust_vec_len, data_len),
+90 => wire__crate__api__member__member_import_prepare_impl(ptr, rust_vec_len, data_len),
+91 => wire__crate__api__member__member_pend_view_impl(ptr, rust_vec_len, data_len),
+92 => wire__crate__api__rekey__member_update_import_impl(ptr, rust_vec_len, data_len),
+93 => wire__crate__api__rekey__member_update_prepare_impl(ptr, rust_vec_len, data_len),
+94 => wire__crate__api__member__mnet_summary_impl(ptr, rust_vec_len, data_len),
+95 => wire__crate__api__member__net_check_joinreq_impl(ptr, rust_vec_len, data_len),
+96 => wire__crate__api__owner__net_forget_joining_impl(ptr, rust_vec_len, data_len),
+97 => wire__crate__api__rekey__net_people_impl(ptr, rust_vec_len, data_len),
+98 => wire__crate__api__rekey__net_recipients_impl(ptr, rust_vec_len, data_len),
+99 => wire__crate__api__owner__net_summary_impl(ptr, rust_vec_len, data_len),
+100 => wire__crate__api__owner__node_chips_impl(ptr, rust_vec_len, data_len),
+104 => wire__crate__api__member__parse_invite_impl(ptr, rust_vec_len, data_len),
+107 => wire__crate__api__replay__recovery_end_text_impl(ptr, rust_vec_len, data_len),
+108 => wire__crate__api__rekey__remove_check_impl(ptr, rust_vec_len, data_len),
+109 => wire__crate__api__rekey__remove_own_nodes_impl(ptr, rust_vec_len, data_len),
+110 => wire__crate__api__rekey__remove_tick_text_impl(ptr, rust_vec_len, data_len),
+111 => wire__crate__api__simple__selftest_impl(ptr, rust_vec_len, data_len),
+112 => wire__crate__api__owner__silence_words_impl(ptr, rust_vec_len, data_len),
+113 => wire__crate__api__ssh__ssh_fingerprint_impl(ptr, rust_vec_len, data_len),
+114 => wire__crate__api__ssh__ssh_line_problem_impl(ptr, rust_vec_len, data_len),
+115 => wire__crate__api__owner__status_membership_line_impl(ptr, rust_vec_len, data_len),
+126 => wire__crate__api__swupdate__sw_specifier_text_impl(ptr, rust_vec_len, data_len),
+127 => wire__crate__api__team_flag__team_enabled_impl(ptr, rust_vec_len, data_len),
+128 => wire__crate__api__rekey__update_net_id_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
                 }
@@ -3440,6 +3511,44 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::owner::SettingsView> for crat
             }
         }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::owner::SilenceResult {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    [
+                    self.line.into_into_dart().into_dart(),
+self.apply_s.into_into_dart().into_dart(),
+self.reboot_s.into_into_dart().into_dart(),
+self.closing.into_into_dart().into_dart()
+                ].into_dart()
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::owner::SilenceResult {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::owner::SilenceResult> for crate::api::owner::SilenceResult {
+            fn into_into_dart(self) -> crate::api::owner::SilenceResult {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::owner::SilenceWords {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    [
+                    self.confirm_title.into_into_dart().into_dart(),
+self.confirm_body.into_into_dart().into_dart(),
+self.confirm_maint.into_into_dart().into_dart(),
+self.locked.into_into_dart().into_dart(),
+self.closing.into_into_dart().into_dart(),
+self.wifi_note.into_into_dart().into_dart(),
+self.unsure.into_into_dart().into_dart(),
+self.limit_s.into_into_dart().into_dart()
+                ].into_dart()
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::owner::SilenceWords {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::owner::SilenceWords> for crate::api::owner::SilenceWords {
+            fn into_into_dart(self) -> crate::api::owner::SilenceWords {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
             impl flutter_rust_bridge::IntoDart for crate::api::simple::StatusInfo {
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     [
@@ -3479,7 +3588,10 @@ self.unfinished_under_verdict.into_into_dart().into_dart(),
 self.can_leave.into_into_dart().into_dart(),
 self.maint_note.into_into_dart().into_dart(),
 self.time_auto.into_into_dart().into_dart(),
-self.time_lines.into_into_dart().into_dart()
+self.time_lines.into_into_dart().into_dart(),
+self.silent.into_into_dart().into_dart(),
+self.silent_unsaved.into_into_dart().into_dart(),
+self.silent_on_air.into_into_dart().into_dart()
                 ].into_dart()
                 }
             }
@@ -4264,6 +4376,26 @@ crate::api::replay::ReplayNext::Recovered => { 5 }
 <String>::sse_encode(self.ap_ssid, serializer);}
                 }
                 
+                impl SseEncode for crate::api::owner::SilenceResult {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.line, serializer);
+<i64>::sse_encode(self.apply_s, serializer);
+<i64>::sse_encode(self.reboot_s, serializer);
+<bool>::sse_encode(self.closing, serializer);}
+                }
+                
+                impl SseEncode for crate::api::owner::SilenceWords {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.confirm_title, serializer);
+<String>::sse_encode(self.confirm_body, serializer);
+<String>::sse_encode(self.confirm_maint, serializer);
+<String>::sse_encode(self.locked, serializer);
+<String>::sse_encode(self.closing, serializer);
+<String>::sse_encode(self.wifi_note, serializer);
+<String>::sse_encode(self.unsure, serializer);
+<u32>::sse_encode(self.limit_s, serializer);}
+                }
+                
                 impl SseEncode for crate::api::simple::StatusInfo {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.state, serializer);
@@ -4293,7 +4425,10 @@ crate::api::replay::ReplayNext::Recovered => { 5 }
 <bool>::sse_encode(self.can_leave, serializer);
 <String>::sse_encode(self.maint_note, serializer);
 <bool>::sse_encode(self.time_auto, serializer);
-<Vec<String>>::sse_encode(self.time_lines, serializer);}
+<Vec<String>>::sse_encode(self.time_lines, serializer);
+<Option<bool>>::sse_encode(self.silent, serializer);
+<bool>::sse_encode(self.silent_unsaved, serializer);
+<bool>::sse_encode(self.silent_on_air, serializer);}
                 }
                 
                 impl SseEncode for crate::api::claim::StepKind {
@@ -4441,13 +4576,13 @@ crate::api::rekey::UpdateState::AlreadyImported => { 2 }
 
 // Section: imports
 
+use crate::api::rekey::*;
 use crate::api::owner::*;
 use crate::api::claim::*;
 use crate::api::member::*;
-use crate::api::rekey::*;
 use crate::api::replay::*;
-use crate::api::swupdate::*;
-use crate::api::reset::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::reset::*;
+use crate::api::swupdate::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -4566,13 +4701,13 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
+use crate::api::rekey::*;
 use crate::api::owner::*;
 use crate::api::claim::*;
 use crate::api::member::*;
-use crate::api::rekey::*;
 use crate::api::replay::*;
-use crate::api::swupdate::*;
-use crate::api::reset::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::reset::*;
+use crate::api::swupdate::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

@@ -242,7 +242,8 @@ class _NetFormPageState extends State<NetFormPage> {
     };
     for (final id in _ids) {
       final v = nodeInfo(a, id, widget.ui).view;
-      if (v != null && v.nodeState.toInt() == 1 && !members.contains(id)) _ticked.add(id);
+      // #255 silence: a silenced node is not offered for a join
+      if (v != null && v.nodeState.toInt() == 1 && v.silent != true && !members.contains(id)) _ticked.add(id);
     }
     _ticked.addAll(widget.ticked.where(a.link.core.states.containsKey));
     final t = widget.todo;

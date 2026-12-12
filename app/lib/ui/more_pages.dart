@@ -14,7 +14,7 @@ import '../src/flows/op_session.dart';
 import '../src/flows/owner_console.dart';
 import '../src/nodelink/app_link.dart';
 import '../src/rust/api/member.dart' show mnetSummary;
-import '../src/rust/api/owner.dart' show StatusView, leaveConfirmText;
+import '../src/rust/api/owner.dart' show StatusView, leaveConfirmText, silenceWords;
 import 'add_pages.dart' show NickPage;
 import 'home_logic.dart';
 import 'home_page.dart' show nodeInfo;
@@ -40,6 +40,9 @@ class MorePage extends StatefulWidget {
 }
 
 class _MorePageState extends State<MorePage> {
+  /// #255 silence: the node's last read says it keeps radio silence
+  bool _silent(AppLink a) => nodeInfo(a, widget.id, widget.ui).view?.silent == true;
+
   bool _tech = false;
   StreamSubscription<void>? _sub;
 
@@ -150,8 +153,10 @@ class _MorePageState extends State<MorePage> {
           key: const Key('more-reset'),
           icon: Icons.restart_alt,
           title: '恢復出廠設定',
-          sub: '節點會忘記這支手機；不是清除資料',
+          // #255 silence design v3 §3.4: the node refuses a reset while it is silent — closed here, with the reason
+          sub: _silent(a) ? silenceWords().locked : '節點會忘記這支手機；不是清除資料',
           danger: true,
+          enabled: !_silent(a),
           onTap: () => _push(ResetPage(app: a, ui: widget.ui, id: widget.id, deps: widget.resetDeps)),
         ),
         BatRow(

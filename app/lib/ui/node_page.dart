@@ -8,7 +8,8 @@ import '../src/nodelink/app_link.dart';
 import '../say.dart' show screenText, stripMarkers;
 import '../src/nodelink/core.dart' as nl show Page;
 import '../src/nodelink/core.dart' show Why;
-import '../src/rust/api/owner.dart' show statusMembershipLine, StatusView;
+import '../src/rust/api/owner.dart' show silenceWords, statusMembershipLine, StatusView;
+import '../src/flows/silence_flow.dart';
 import 'home_logic.dart';
 import 'home_page.dart' show askBlePermission, nodeInfo, openSystemSettings;
 import '../src/flows/net_index.dart' show NetEntry;
@@ -21,7 +22,7 @@ import 'team_pages.dart' show MembersPage;
 
 import '../src/flows/rekey_send.dart' show rustLast4, sameLast4;
 import 'net_pages.dart' show CheckNetPage, NetFormPage, goMake;
-import 'settings_pages.dart' show WifiPage, opDeps, opLine;
+import 'settings_pages.dart' show WifiPage, opDeps, opLine, rebootLine, stuckLine;
 import '../src/flows/op_session.dart' show OpDeps, OpEnd;
 import '../src/flows/owner_console.dart' show ReplyKind;
 import '../src/flows/time_set.dart' show TimeAuto, timeBusyRetry;
@@ -54,6 +55,74 @@ class _NodePageState extends State<NodePage> {
   String _timeLine = '';
   bool _timeSending = false;
   Timer? _busyTimer;
+  // #255 radio silence (design 255-silence-design-v3 §3.4): a tap on the switch runs one flow; the switch itself
+  // shows the node's last read. The moment a request is written, the read the app holds is marked stale in the link
+  // core (design §3.3; code review MAJOR-2): it was taken before the request and is not the node's state any more —
+  // on this page, on a page opened later, and on the home page — until the link reads the node again.
+  bool _silBusy = false;
+  String _silPhase = '', _silLine = '';
+
+  Future<void> _silenceTap(bool on, StatusView v) async {
+    if (_silBusy) return;
+    final w = silenceWords();
+    if (on) {
+      final t = BatTheme.of(context);
+      final go = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+                backgroundColor: t.surf,
+                title: Text(w.confirmTitle,
+                    key: const Key('silence-title'),
+                    style: TextStyle(fontSize: Fs.title, fontWeight: FontWeight.w700, color: t.ink)),
+                content: Text([w.confirmBody, if (v.maintNote.isNotEmpty) w.confirmMaint].join('\n\n'),
+                    key: const Key('silence-body'), style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.ink)),
+                actions: [
+                  Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    BatButton(Btn.enterSilence, key: const Key('silence-go'), onPressed: () => Navigator.pop(c, true)),
+                    const SizedBox(height: 6),
+                    BatButton(Btn.cancel, kind: BtnKind.text, onPressed: () => Navigator.pop(c, false)),
+                  ]),
+                ],
+              ));
+      if (go != true || !mounted || _silBusy) return;
+    }
+    final link = widget.app.link;
+    link.core.states[widget.id]?.stale = true;
+    setState(() {
+      _silBusy = true;
+      _silPhase = '';
+      _silLine = '';
+    });
+    final e = await silenceFlow(_d, widget.id, on,
+        limitS: w.limitS,
+        gone: () => !mounted,
+        progress: (p) => mounted ? setState(() => _silPhase = p) : null);
+    link.refresh(); // the read the switch follows from here on — asked for even when this page is gone
+    if (!mounted) return;
+    setState(() {
+      _silBusy = false;
+      _silPhase = '';
+      _silLine = e.stuck ? stuckLine : (e.rebootS >= 0 ? '$rebootLine。' : e.line);
+    });
+  }
+
+  /// The switch row; null when the node did not say whether it is silent (an older node, no read yet).
+  Widget? _silence(NodeInfo n) {
+    final v = n.view;
+    if (v == null || v.silent == null) return null;
+    final known = n.fresh; // a stale read (old, or older than a request) is not shown as the node's state
+    final w = silenceWords();
+    return BatCard(children: [
+      BatSwitchRow(
+          key: const Key('node-silence'),
+          icon: Icons.sensors_off_outlined,
+          title: '無線電靜默',
+          sub: _silPhase == 'closing' ? w.closing : '停止 HaLow 與手機 Wi-Fi 的發射；藍牙仍開著',
+          value: known ? v.silent : null,
+          busy: _silBusy,
+          onChanged: _silBusy || !known ? null : (on) => _silenceTap(on, v)),
+    ]);
+  }
 
   Future<void> _sendTime({required bool auto, StatusView? v}) async {
     if (_timeSending) return;
@@ -126,6 +195,7 @@ class _NodePageState extends State<NodePage> {
   /// a network is made). Null = nothing to show.
   List<Widget>? _network(AppLink a, NodeInfo n) {
     final nets = a.nets.now;
+    final silent = n.view?.silent == true; // #255 silence: joining now can only fail — the row is closed and says why
     final join = n.view != null && n.view!.nodeState.toInt() == 1 && nets.netFiles > 0;
     // R16: the member's join where this node is the entry of a team network on the phone, whatever its nodeState
     final entries = [
@@ -147,6 +217,8 @@ class _NodePageState extends State<NodePage> {
               key: const Key('node-join'),
               icon: Icons.hub_outlined,
               title: Btn.joinNetwork,
+              sub: silent ? silenceWords().locked : null,
+              enabled: !silent,
               // both -> asked in 4.1 (joinChoice); one -> that mode
               onTap: () => Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => NetFormPage(
@@ -271,6 +343,7 @@ class _NodePageState extends State<NodePage> {
       // #174: what the node's clock is doing (status key 14), and the last time/set's answer
       if (n.fresh && v != null) ...v.timeLines,
       if (_timeLine.isNotEmpty) _timeLine,
+      if (_silLine.isNotEmpty) _silLine,
       if (n.shownWhy != null) whyNext(n.shownWhy!),
       if (n.shownWhy == Why.notFound && n.state.strangers) strangersNext,
     ];
@@ -295,6 +368,8 @@ class _NodePageState extends State<NodePage> {
         ?_hint(a),
         ...?_network(a, n),
         ...?_team(a, n),
+        // #255 radio silence: the switch, above the phone Wi-Fi it also turns off
+        ?_silence(n),
         // #329 PR 4 §2.3 (design §5.5): 手機 Wi-Fi, 軟體更新, 更多 (隊員: PR 5)
         const BatLabel('手機 Wi-Fi'),
         BatCard(children: [
@@ -320,7 +395,11 @@ class _NodePageState extends State<NodePage> {
               key: const Key('node-update'),
               icon: Icons.system_update_alt,
               title: '軟體更新',
-              sub: a.sw.unfinished(widget.id) ? '還沒做完：已準備好，還沒套用' : '選更新檔、傳送、套用',
+              // #255 silence: the node refuses maintenance mode while silent (reason 28) — closed here, with the reason
+              sub: v?.silent == true
+                  ? silenceWords().locked
+                  : (a.sw.unfinished(widget.id) ? '還沒做完：已準備好，還沒套用' : '選更新檔、傳送、套用'),
+              enabled: v?.silent != true,
               onTap: _update),
         ]),
         BatCard(children: [

@@ -47,7 +47,7 @@ StatusView sv(String color, {int nodeState = 2, String warning = ''}) => StatusV
     rateNote: '',
     unfinished: '',
     unfinishedUnderVerdict: false,
-    maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
+    maintNote: '', canLeave: false, timeAuto: false, timeLines: const [], silentUnsaved: false, silentOnAir: false);
 
 KeyAbilities keys() => KeyAbilities.from({
       'RECORD_AES': 1,

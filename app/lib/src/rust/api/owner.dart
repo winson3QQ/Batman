@@ -10,9 +10,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'rekey.dart';
 import 'swupdate.dart';
 
-// These functions are ignored because they are not marked as `pub`: `addr_answer`, `apply_state_of`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `phone_time_body`, `reason_text`, `request_tagged`, `request`, `reset_step`, `settings_text`, `settings_view`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AddrThen`, `Rec`, `St`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `drop`, `eq`, `eq`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `addr_answer`, `apply_state_of`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `phone_time_body`, `reason_text`, `request_tagged`, `request`, `reset_step`, `settings_text`, `settings_view`, `silence_last`, `silence_result_of`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AddrThen`, `Rec`, `SilenceLast`, `St`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 Future<SealedRecord?> storeReadSealed({
   required String dir,
@@ -74,6 +74,8 @@ OwnerStep netForgetJoining({
   recordGen: recordGen,
   dacHash: dacHash,
 );
+
+SilenceWords silenceWords() => RustLib.instance.api.crateApiOwnerSilenceWords();
 
 /// The leave dialog (254-app-leave v4.1 §2): [title, body]. `net_id`: the page's last info key 10 ("" = unknown);
 /// `admin_applied` / `member_entry`: this phone has `net/<net_id>` APPLIED / `mnet/<net_id>` with its own-node entry.
@@ -224,6 +226,11 @@ abstract class OwnerSession implements RustOpaqueInterface {
   /// `settings/get` {} — 254-p3-impl §3.3
   OwnerStep requestSettings();
 
+  /// The silence switch (#255 silence design v3 §5.4, §5.5): the owner-op `silence/enter` (on) or `silence/exit`
+  /// (off), no arguments. The Answer's text is only the line known at once; the page reads the status again and then
+  /// asks `silence_result`. The switch itself is never set from here: it shows `StatusView.silent`.
+  OwnerStep requestSilence({required bool silent});
+
   /// `ssh_keys/set` {1: [lines]} (an owner-op; P2): the node keeps every line it did not add for an app, so this adds
   /// (or replaces the app-added) keys. op/nonce goes out first; its answer becomes a Sign step.
   OwnerStep requestSshKeys({required List<String> lines});
@@ -246,6 +253,9 @@ abstract class OwnerSession implements RustOpaqueInterface {
   OwnerStep? resumeUpdate();
 
   OwnerStep? signed({required List<int> der});
+
+  /// What became of the last `request_silence`, read against the last status-page read (ask for the page first).
+  SilenceResult silenceResult();
 
   /// Login to the node of this (opened) node record; the first step is the msg1 frames.
   static (OwnerSession, OwnerStep) start({
@@ -691,6 +701,90 @@ class SettingsView {
           apSsid == other.apSsid;
 }
 
+/// What became of the last `silence/enter` / `silence/exit` of this session (`OwnerSession::silence_result`).
+class SilenceResult {
+  /// the line under the switch ("" = none), decided with the status read that followed the answer
+  final String line;
+
+  /// `silence/exit` accepted and applied in place: the longest to wait for its result, seconds; else -1
+  final PlatformInt64 applyS;
+
+  /// `silence/exit` accepted and applied by a reboot: the node's down window, seconds; else -1
+  final PlatformInt64 rebootS;
+
+  /// `silence/enter` accepted and the last read still says "on air": normal for `limit_s` seconds after the answer
+  final bool closing;
+
+  const SilenceResult({
+    required this.line,
+    required this.applyS,
+    required this.rebootS,
+    required this.closing,
+  });
+
+  @override
+  int get hashCode =>
+      line.hashCode ^ applyS.hashCode ^ rebootS.hashCode ^ closing.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SilenceResult &&
+          runtimeType == other.runtimeType &&
+          line == other.line &&
+          applyS == other.applyS &&
+          rebootS == other.rebootS &&
+          closing == other.closing;
+}
+
+/// The fixed words of the silence switch (batman-proto `silence`), for the page.
+class SilenceWords {
+  final String confirmTitle;
+  final String confirmBody;
+  final String confirmMaint;
+  final String locked;
+  final String closing;
+  final String wifiNote;
+  final String unsure;
+  final int limitS;
+
+  const SilenceWords({
+    required this.confirmTitle,
+    required this.confirmBody,
+    required this.confirmMaint,
+    required this.locked,
+    required this.closing,
+    required this.wifiNote,
+    required this.unsure,
+    required this.limitS,
+  });
+
+  @override
+  int get hashCode =>
+      confirmTitle.hashCode ^
+      confirmBody.hashCode ^
+      confirmMaint.hashCode ^
+      locked.hashCode ^
+      closing.hashCode ^
+      wifiNote.hashCode ^
+      unsure.hashCode ^
+      limitS.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SilenceWords &&
+          runtimeType == other.runtimeType &&
+          confirmTitle == other.confirmTitle &&
+          confirmBody == other.confirmBody &&
+          confirmMaint == other.confirmMaint &&
+          locked == other.locked &&
+          closing == other.closing &&
+          wifiNote == other.wifiNote &&
+          unsure == other.unsure &&
+          limitS == other.limitS;
+}
+
 /// The status page (docs/design/254-app-status-page.md v8.1 §2): the verdict of the last status read and the lines
 /// under it; every node string already passed through display_name + 64 characters. "" = no line.
 class StatusView {
@@ -753,6 +847,16 @@ class StatusView {
   /// #174: the node page's time lines (status key 14 against the phone's clock); empty = nothing to say
   final List<String> timeLines;
 
+  /// #255 radio silence (status key 16): None = the node did not say (older node, not the owner's session) — no
+  /// switch is shown; Some(want) = where the switch stands
+  final bool? silent;
+
+  /// key 16.2: the silence is not saved on the node (a reboot ends it)
+  final bool silentUnsaved;
+
+  /// key 16.3: it should be silent and the node cannot show that no radio is up
+  final bool silentOnAir;
+
   const StatusView({
     this.chip,
     required this.color,
@@ -773,6 +877,9 @@ class StatusView {
     required this.maintNote,
     required this.timeAuto,
     required this.timeLines,
+    this.silent,
+    required this.silentUnsaved,
+    required this.silentOnAir,
   });
 
   @override
@@ -795,7 +902,10 @@ class StatusView {
       canLeave.hashCode ^
       maintNote.hashCode ^
       timeAuto.hashCode ^
-      timeLines.hashCode;
+      timeLines.hashCode ^
+      silent.hashCode ^
+      silentUnsaved.hashCode ^
+      silentOnAir.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -820,7 +930,10 @@ class StatusView {
           canLeave == other.canLeave &&
           maintNote == other.maintNote &&
           timeAuto == other.timeAuto &&
-          timeLines == other.timeLines;
+          timeLines == other.timeLines &&
+          silent == other.silent &&
+          silentUnsaved == other.silentUnsaved &&
+          silentOnAir == other.silentOnAir;
 }
 
 /// The status page's team section (254-app-team-status v2.4 §6); `visible` false = not shown (version N, or no read).
