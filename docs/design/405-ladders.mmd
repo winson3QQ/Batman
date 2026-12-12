@@ -1,0 +1,49 @@
+%% #405 ladders: the helper's worker <-> batman-slot. One vertical line per component.
+%% Limits are written on the line they belong to, with their source.
+sequenceDiagram
+    autonumber
+    participant W as helper worker (root)<br/>timeout tWrite: node/update.go<br/>re-read: 60 s on rc 14, 600 s on a broken read (update.go:38-39)
+    participant S as batman-slot (root, private mount ns)<br/>one at a time: slot lock, rc 14<br/>distroconfig <= 64 KiB (batman-slot:835)
+    participant F as slot outer FAT + root partition
+    participant B as Pi bootloader (EEPROM)
+
+    Note over W,F: L1 write — the payload already passed the update signature (254-p3-impl §3.7.5). Same trust zone (root to root): no boundary crossed.
+    W->>S: write <payload dir> (SHA256SUMS, metadata format=2, boot.img, boot.sig, root.squashfs)
+    S->>F: 1 disarm tryboot  2 BATMAN-BAD  3 delete boot.img, boot.sig, VERIFIED, *.new
+    Note over F,B: from here the slot is S0: the bootloader skips it (assumption A1)
+    S->>F: 4 root  5 boot.sig.new, boot.img.new
+    S->>F: 6 read all three back, uncached
+    alt all three match SHA256SUMS
+        S->>F: 8 rename boot.sig  9 rename boot.img (slot bootable from here)  10 delete BAD  11 VERIFIED
+        S-->>W: rc 0
+        Note over W,F: end: W believes "verified, this payload"; the slot is S1. Agree.
+    else a mismatch (refusal)
+        S->>F: delete *.new, BAD stays
+        S-->>W: rc 13
+        Note over W,F: end: W believes "not written"; the slot is S0. Agree.
+    else lock held (refusal)
+        S-->>W: rc 14
+        Note over W,F: end: W answers E_BUSY and re-reads later; nothing was changed.
+    else no answer (batman-slot killed or stuck)
+        Note over W: tWrite expires
+        Note over W,F: end: W has no record ("unknown"); the slot is S0 or "bootable + BAD". W reads bootinfo before anything else.
+    else the helper restarts in the middle
+        Note over W: the new helper has an empty cache
+        Note over W,F: end: same as "no answer": bootinfo decides, never memory.
+    end
+
+    Note over W,F: L2 bootinfo
+    W->>S: bootinfo A|B
+    S->>F: mount outer FAT ro; loop-mount boot.img ro (nosuid,nodev,noexec)
+    alt slot S1 / S2
+        S-->>W: verified=..., bad=0, bootcfg=sha256(boot.img), --, distroconfig.txt
+    else slot S0
+        S-->>W: verified=-, bad=1, bootcfg=-, -- (no distroconfig)
+    else unknown layout or the loop mount fails (refusal)
+        S-->>W: rc 18
+        Note over W: BootConfigSectionsOK = false (fail-closed)
+    else no answer
+        Note over W: timeout: the slot counts as unread, retried after 600 s
+    end
+
+    Note over W,B: hostile case on the payload boundary (B14, F14): a well-formed payload that lists a fourth name, or boot/…: refused before step 1 (SHA256SUMS must be exactly three names) — nothing written.

@@ -25,6 +25,23 @@
 
 沒有遇到專利文件（沒有做專利檢索）。
 
+## 0a. 現成平台對照
+
+| 平台 / 標準 | 它怎麼做 | 我們 | 結論 |
+|---|---|---|---|
+| Raspberry Pi 開機程式 + rpi-image-gen `signed_ota` | 槽的外層放 `boot.img`、`boot.sig`、一行 `config.txt`；兩槽同一份映像；`autoboot.txt` 不簽 | §2.1 | **採用平台功能**（`boot_ramdisk`、`[boot_partition=N]`、`rpi-eeprom-digest`） |
+| Android AVB 2.0 | 簽 vbmeta；公開的 test key 與量產 key 分開；只有成功的槽推進版本 | 開發鑰匙公開（決定 1c）；版本下限已在 #255 SL-7 | 沿用做法，不新增機制 |
+| Android `sign_target_files_apks` | 建置與發行簽章是兩步，簽章只吃建置產物 | CI 建置、擁有者的電腦簽更新章（決定二） | 沿用做法 |
+| U-Boot FIT verified boot | 簽 configuration，把各件的雜湊綁在一起 | 不適用：Pi 4 的開機路徑是 start4.elf，不是 U-Boot；整包簽一個 `boot.img` 已經把各件綁在一起 | 不採用（平台不同） |
+| RAUC / Mender | 寫入另一槽、驗證後才標成可開 | 既有的 `batman-slot`；本單只換「可開」的開關 | 沿用既有的 |
+| NIST SP 800-193 | 更新映像由授權者簽章；偵測與復原 | 更新章（R → K）已有；開機章在 v2.3 才強制（`sp800-193-crosswalk.md`） | 本單補流水線，不宣稱達成 |
+
+來源（全部列在 `405-prior-art.md`）：https://github.com/raspberrypi/rpi-image-gen/blob/master/examples/signed_ota/README.md 、 https://github.com/raspberrypi/usbboot/blob/master/docs/secure-boot.md 、 https://android.googlesource.com/platform/external/avb/+/master/README.md 、 https://source.android.com/docs/core/ota/sign_builds 、 https://github.com/u-boot/u-boot/blob/master/doc/usage/fit/signature.rst 、 https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-193.pdf 。
+
+使用者決定 2026-12-12：看過調查的結論後選「第二級」——採用樹莓派開機程式的 `boot.img` 載入與官方範例的佈局，開機驗證用平台的，不另做一套；第三級（打開驗章）等有機器再做。同日決定不做就地轉換（重燒）。
+
+結論：採用（adopt）樹莓派開機程式已有的 `boot.img` 載入與官方範例的佈局，沿用（follow）Android 的鑰匙分工與兩步簽章；**不新增機制**。平台沒有提供、由我們自己帶的只有既有的三樣，各有具名的需求：寫入保護的標記（`255-threat-model.md` 的 R76：斷電不留下修不好的狀態；樹莓派的開機程式不管寫到一半的槽）、版本下限（R77；官方明說 `boot.img` 沒有防降版，prior art A.7）、更新章（R115、B14）。本單不改它們的規則，只把第一樣的開關從 cmdline 換成檔名。
+
 ## 1. 今天是怎樣、為什麼不能照搬
 
 今天槽的外層放的是散檔，而且執行中會改（查證 `batman-slot`）：
@@ -164,7 +181,9 @@ CI 建置 ──► boot.img ──► 開機簽章（開發鑰匙，公開）�
 | 當機、當機迴圈 | `panic=10` 重開；已認定的槽當機迴圈是既有殘餘（#401、#402） | 不變 | 不在本單 |
 | 開錯槽（開機程式沒照 autoboot） | `95-batman-storage` 修正重開，上限 2 次 | 不變。落到被停用的槽時：今天等核心 panic，之後開機程式層就略過（A1） | T12（需要 A1 的結果） |
 | EEPROM 更新 | 不在 A/B 分割區上做（#133） | 不變；`batman-slot` 的 EEPROM 下限警告改成 §5 A1 驗出來的版本 | T13 |
-| 相依元件重啟或不回應 | — | 本單沒有新增長駐元件；`batman-slot` 是被呼叫的工具。呼叫者的行為見 §8 | — |
+| 每個相依元件重啟（restart of each dependency）：helper 在寫入中途重啟 | 孤兒的 `batman-slot` 持鎖寫完或被殺；新的 helper 讀 `bootinfo` 遇 rc 14 就 60 秒後重讀（`node/update.go:38`） | 不變。寫到一半被殺留下的是 S0 或「可開 + BAD」（§9），新的 helper 讀到 `bad=1` | T6、L1 |
+| provd 重啟 | 不持有槽的任何狀態 | 不變 | 既有 |
+| 相依元件在跑但不回應：`batman-slot` 卡住（例如卡的 I/O 卡住） | helper 逾時後回 `E_BUSY` / 失敗；槽鎖還被佔著 | 不變；持續期間 App 看到既有的「節點忙碌」，直到那個行程結束或重開 | 既有的逾時測試 |
 | 支援的平台 | Pi 4；Pi 3 已不支援 | 只有 Pi 4（bcm2711）。CM4 同一顆 SoC，v2.3 沿用 | — |
 
 **遷移（擁有者 2026-12-12 決定）：不做就地轉換，節點換新格式一律重燒卡；新舊更新包互相拒絕。** 這個決定只適用到 v3.0 之前：節點發出去之後再改開機分割區的格式，就必須做就地轉換，所以這一版的格式要一次定對（§5 的假設要先在真機驗過）。重燒 47ee、6c89 排在成果二 ⑧ 跑完、`batman-v2.0-2` 打 tag 之後，和換根金鑰合成同一次（與 #255 的 session 講定，2026-12-12）。當初的理由：理由：現場沒有節點（v3.0 前不佈署），實驗台只有兩台；就地轉換等於讓舊映像去寫一種它不認識的佈局，是整個設計裡最危險的一段，而它只會被用兩次。成果二換協定時用的是同一個原則（一次換完，不做新舊並存）。代價：47ee 與 6c89 要在成果二 ⑧ 之後重燒才會是新格式。
@@ -199,6 +218,88 @@ A1–A5、A7、A8 都要一台可以重燒的 Pi 4。**在它們驗過之前，�
 
 **不再寫外層的人**：`92-batman-ramoops-fix`（今天改 `distroconfig.txt`）。它在新格式下不做任何事（外層沒有 `distroconfig.txt`），設定改由建置保證。兩個寫入者變成一個。
 
+## 6a. 契約
+
+| 介面 | 寫 / 讀 | 格式與有效期 | 缺、舊、壞 | 誰寫得到 |
+|---|---|---|---|---|
+| 外層的 `boot.img`（檔名在不在 = 槽可不可開） | `batman-slot` / 開機程式；`batman-slot` 自己（`arm`、`rollback`、`tryboot-other`、`bootinfo`） | 存在即有效；內容一律是讀回驗過的（§3.1） | 不在 → 開機程式略過這個槽（A1）；`batman-slot` 的各指令拒絕（fail-closed） | root（外層只有 root 掛得起來、寫得到） |
+| 外層的 `boot.sig` | 簽章步驟產生、`batman-slot` 放 / 第二級沒有人讀內容（只比對雜湊）；第三級：開機程式 | `rpi-eeprom-digest` 的文字格式（prior art A.1） | 第二級：不在或壞了不影響開機（A2）；更新寫入時雜湊不符 → rc 13 | root |
+| 外層的 `config.txt`（一行 `boot_ramdisk=1`） | 燒卡工具 / 開機程式、`batman-slot`（判斷這個槽是不是新格式） | 固定內容 | 沒有這一行 → `batman-slot` 視為不認識的格式：`bootinfo` rc 18，不設旗標、不退回到它 | root |
+| `boot.img` 裡的 `config.txt`、`cmdline-a.txt`、`cmdline-b.txt` | 建置 / start4.elf、核心；`bootinfo`（唯讀掛載） | 建置時固定；CI gate 檢查兩段條件與兩個 cmdline 檔 | 開機程式給了 1、2 以外的號碼 → 沒有 cmdline → 核心沒有 root → panic → 回預設槽（fail-closed） | 建置；節點上要 root 才換得掉整個 `boot.img` |
+| `boot.img` 裡的 `distroconfig.txt` | 建置 / start4.elf；helper 的 `BootConfigSectionsOK`（經 `bootinfo`） | 同上；上限 64 KiB | `bootinfo` 讀不到 → rc 18 → helper 回 false（fail-closed：藍牙相關檢查不放行） | 同上 |
+| `batman-slot bootinfo` 的 stdout | `batman-slot` / helper（`node/update.go:100-120`） | `verified=`、`bad=`、`bootcfg=`、`--`、distroconfig 全文。**欄位名不變**；`bootcfg=` 的值改成 `sha256(boot.img)`，槽 S0 時是 `-` | 缺任何一欄 → helper 當成讀不到（既有） | — |
+| 更新包的 `metadata` 的 `format=` | `build-ab-payload.sh` / `batman-slot`（precheck）、sysupgrade 的檢查 | 一行 `format=2` | 沒有、或不是 2 → rc 13（新節點拒絕舊包） | 建置；更新包整體受更新章保護 |
+| 更新包的 `SHA256SUMS` | `build-ab-payload.sh` / helper 的 worker、`batman-slot` | 恰好三行：`boot.img`、`boot.sig`、`root.squashfs` | 多一個、少一個、別的名字 → 拒絕（rc 13；worker 的原因碼 11） | 同上 |
+| 更新清單 key 7、key 8、key 9 | `signrel.py` / `release-sign.sh`；節點的 `release.Decide` | §2.3 | key 7 不符 → reason 4；key 8 省略 = 不檢查（規格既有）；key 9 與實際大小不符 → 既有的拒絕 | 持有 K 的人 |
+| CI 產物（`boot.img`、`boot.sig`、`root.squashfs`、`sha256sums`） | firmware 的 CI / 擁有者的電腦上的 `release-sign.sh` | Actions artifact，保留 5 天（`build-firmware.yml`） | 過期或抓不到 → 不能簽，重跑建置；雜湊與 CI 紀錄不符 → 拒簽 | 能合併 firmware PR 的人（B14 的上游） |
+
+**每個讀者的測試**：開機程式 → T2、T12（真機）；`batman-slot` 各指令 → T4、T6、T8、T11；helper 讀 `bootinfo` → T15（用真的 `batman-slot` 輸出餵 Go 的解析，不是手寫的字串）；節點讀更新清單 → 既有的 `release` 單元加 key 8 省略、key 9 新意思的案例；`release-sign.sh` 讀 CI 產物 → 它自己的測試（發版工具那一批）。沒有測試的讀者：無。
+
+## 6b. 指令 × 欄位
+
+| 指令 | 外層 `boot.img` | `boot.sig` | BAD | VERIFIED | root 分割區 | `autoboot.txt` | tryboot 旗標 |
+|---|---|---|---|---|---|---|---|
+| `stage-root` / `apply` / `write`（改） | 刪 → 寫 `.new` → 改名 | 同左 | 寫 → 清 | 清 → 寫 | 清 → 寫 | 不寫 | 清（`apply` 最後設） |
+| `invalidate_slot`（改；驗證失敗、SL-7 規則 3） | 刪 | 不碰 | 寫 | 不碰（沒有 `boot.img` 時它沒有意義；下次寫入會清） | 不碰 | 不寫 | 不碰 |
+| `arm`（改檢查） | 讀（要在） | 不碰 | 讀（要不在） | 讀（要是這次開機） | 不碰 | 讀 | 設 |
+| `commit`、`rollback`、`tryboot-other`（改檢查） | 讀 | 不碰 | 讀 | 不碰 | 不碰 | 寫（`tryboot-other` 不寫） | `tryboot-other` 設 |
+| `bootinfo`（改） | 讀（唯讀 loop 掛載） | 不碰 | 讀 | 讀 | 不碰 | 不碰 | 不碰 |
+| `boot-tidy`（不改邏輯） | 經 `invalidate_slot` | — | — | — | 不碰 | 不寫 | 不碰 |
+
+沒有秘密欄位；沒有任何欄位來自網路上未驗證的輸入（更新包先過更新章）。每個寫入都可以用再一次成功的更新復原；`invalidate_slot` 不可自行復原（要一次更新），這是既有行為。
+
+## 6c. 功能 × 功能
+
+| 和誰 | 會不會衝突 | 處理 |
+|---|---|---|
+| OTA 試用與 autocommit | 不衝突：autocommit 只看執行中的槽與 `is-trial`，都不讀外層的 `boot.img` | 不改 |
+| SL-7 規則 3（停用低於下限的舊槽） | 改用新的 `invalidate_slot`；規則的條件不變 | §3.2 |
+| SL-7 `tryboot-other`（判定失敗時試另一槽一次） | 八項檢查裡「另一槽可開」的判斷改成看 `boot.img` 與 BAD | §3.3 |
+| 擁有者恢復出廠（#255 ⑦） | 它不碰槽的外層（查 `255-owner-reset` 的設計：只動 R 與 p6） | 不衝突；#133 留的「恢復出廠時把另一槽標成不可開機」若之後要做，用同一個 `invalidate_slot` |
+| 「設定後不重開」（#255 進行中，設計 v3） | 它的檔都在 RUNDIR 與 `/etc/config`，不碰開機分割區 | 不衝突；`batman-slot` 是共用的檔，改之前把介面給 #255 的 session 看 |
+| 維護模式與 OTA 閘門（SL-3 / SL-7 §4.3） | 閘門在寫入之前，和外層格式無關 | 不改 |
+| `92-batman-ramoops-fix` | 新格式下外層沒有 `distroconfig.txt` → 它 `exit 0` | 從映像拿掉這支，設定改由建置保證；CI gate 檢查 |
+| 開錯槽的自我修正（`95-batman-storage`、`batman-reboot`） | 讀裝置樹與 `autoboot.txt`，不讀槽的內容 | 不改 |
+| `ab-selftest.sh --destructive`、DV 的槽單元 | 它們靠改名外層的 start4.elf、清 root 開頭來製造壞槽 | 改寫：壞槽 = 刪外層的 `boot.img`（對應 A1）與清 root 開頭（退路的那一種）兩種都留 |
+| #109（dm-verity）、#115（v2.3 強制） | 之後的工作，會沿用這個格式 | 根雜湊的位置已留（§2.6）；v2.3 只加 EEPROM / OTP 與量產鑰匙 |
+| #401、#402、#404（v2.5） | 它們要讀槽的狀態 | 讀 `bootinfo`，介面不變 |
+
+## 6d. 節點狀態圖對照
+
+對照 `lifecycle-states.md`（節點的基準狀態圖）。本單不新增節點狀態、不新增轉換。
+
+| 節點狀態 | #405 做什麼 | 擁有者看到什麼 |
+|---|---|---|
+| 未上電 → 開機中（初始狀態） | 開機程式改成從 `boot.img` 載入；落到哪一槽的規則不變 | 開機時間可能變長（A8，要量） |
+| F1 未認領 | 不變 | 不變 |
+| F3 已認領、F4 成員 | 更新寫入的步驟換成 §3.1 | 更新的畫面與原因碼不變 |
+| F5 凍結 | `tryboot-other` 判斷「另一槽可開」的方式換了 | 不變 |
+| F6 恢復原廠中 | 不碰 | 不變 |
+| 試用槽（S-slot） | 不變 | 不變 |
+| S-ota（維護模式中的更新） | §3.1 | 不變 |
+| 開錯槽 | 落到 S0 的槽時，開機程式層就略過（A1） | 比今天少等一段（A1 成立時） |
+| T15 OTA、T23 擋舊槽 | 規則不變，動作換成新的 `invalidate_slot` | 不變 |
+
+## 6e. DFD 與信任邊界
+
+沿用 `255-threat-model.md` 的編號。
+
+- **B14（發行流程 ↔ 節點）、F14（更新機隊節點的軟體）**：更新包的內容物改了（三個檔），簽章與授權的鏈不變。B14 的上游多一步「開機簽章」，它在 CI 裡、用公開鑰匙，不是信任的來源。
+- **B8（卡 / 實體）**：外層多了 `boot.img`、`boot.sig`。拿到卡的人能做的事不變（L9）。
+- 新的資料流都在節點內、root 之間：F-405a helper 的 worker → `batman-slot write`（更新包目錄，已過更新章）；F-405b `batman-slot` → 外層（三個檔與標記）；F-405c `batman-slot bootinfo` → `boot.img`（唯讀 loop 掛載，讀 `distroconfig.txt`）；F-405d `bootinfo` 的 stdout → helper。
+- 節點外的新資料流：F-405e CI → 擁有者的電腦（建置產物，經 GitHub；簽之前比對雜湊）。
+- 沒有新的網路入口、沒有新的 socket、沒有新的動詞。provd（非特權）碰不到上面任何一條。
+
+## 6f. STRIDE
+
+| 元件 / 資料流 | S | T | R | I | D | E |
+|---|---|---|---|---|---|---|
+| 外層的 `boot.img` / `boot.sig`（B8） | 第二級不驗章：放一個別人做的 `boot.img` 照開。**不宣稱擋得住**（L9；v2.3 #115） | root 或拿到卡的人可以換（S-A） | 寫入記 otalog（既有） | 無秘密（內容是公開的映像） | 刪掉 `boot.img` 讓槽不可開：要 root；兩槽都刪 = 節點開不起來，和今天改壞兩個 cmdline 相同 | 不提供比 root 更多的東西 |
+| 更新包（B14、F14、F-405a） | 更新章不變（R → K） | `SHA256SUMS` 的名字固定三個，其他拒絕（比今天嚴）；`boot.sig` 被更新章涵蓋，換不掉 | 既有 | 無秘密 | 大小由 key 3、key 9 限制（既有） | 更新權不等於 root（R115）：更新包能寫進外層的只有兩個固定檔名，寫不到 `autoboot.txt`、`config.txt`、標記 |
+| `bootinfo` 的 loop 掛載（F-405c） | — | 映像來自已驗的更新包或燒卡；有 root 的人可以放惡意的 FAT 映像給核心解析，但他已是 root | — | 只讀出 `distroconfig.txt`，上限 64 KiB | 掛載失敗 → rc 18，helper fail-closed；逾時由 helper 既有的限制管 | 在 helper 的私有命名空間、唯讀、`nosuid,nodev,noexec` |
+| CI 的開機簽章與產物（F-405e） | 開發鑰匙公開，任何人都能簽：設計上它不是身分 | CI 被動手腳 → 產物被換：擁有者簽更新章前比對雜湊與 CI 紀錄（決定二）；可重現的 `boot.img` 讓第二個人能重算 | CI 的 run 紀錄 | 無秘密（CI 沒有任何私鑰以外的秘密；開發私鑰是公開的） | CI 停擺 → 不能出版：#534 的偵測 | 能合併 firmware PR 的人決定映像內容：既有的信任（R39） |
+| 新舊格式互拒（F14） | — | — | — | — | 舊節點收到新包只會被拒絕，不會被寫壞（rc 13）；反之亦然 | 不能用舊格式的包繞過版本下限：下限檢查在格式檢查之外獨立存在（SL-7 規則 4） |
+
 ## 7. 機制狀態機與閉環檢查
 
 **儲存的值**（槽層級，每個槽各一份，都在該槽的外層或分割區上，持久）：
@@ -211,6 +312,8 @@ A1–A5、A7、A8 都要一台可以重燒的 Pi 4。**在它們驗過之前，�
 | root 分割區的內容 | `batman-slot` / stage 2 |
 
 節點層級的值不變（SL-7 §8a）：`autoboot.txt` 的 `[all]`、`BATMAN-TRYOTHER`、開機程式的 tryboot 旗標（一次性）、RUNDIR 的判定、p6 的 `ota-armed.mesh`。
+
+**初始狀態：未上電。** 上電 → 開機中 → 依 `autoboot.txt` 與 tryboot 旗標落到某一槽 → 那一槽是 S1/S2 就開，是 S0 就被開機程式略過（A1）。槽層級的圖也從「新卡（還沒燒）」這個初始狀態畫起。
 
 **節點層級的狀態圖不變**：仍是 SL-7 的六個狀態（`255-sl7-state-diagram.svg`），本單不新增狀態、不新增箭頭。改的是其中一個條件的定義：「這個槽可開」從「cmdline 指向真的 root」變成「外層有 `boot.img`」。
 
@@ -295,15 +398,19 @@ A11：節點的核心有沒有 loop 裝置、busybox 的 mount 能不能 `-o loo
 
 本單改的對話只有一段：**helper 的 worker ↔ `batman-slot`**（`write`、`bootinfo`）。App ↔ provd ↔ helper 的對話（`update/*`）內容與順序不變，更新包對它們是不透明的位元組。圖在 `405-ladders.mmd`。
 
-| 階梯 | 線上的限制 | 畫了哪些情況 | 結束時雙方相信的 |
+每一張階梯的最後一欄是對話結束時的核對（end-of-conversation check）：每一方停在自己狀態圖的哪個狀態，以及它對另一方的認知和事實是否一致。
+
+| 階梯 | 線上的限制 | 畫了哪些情況 | 對話結束時：各方的狀態，以及它相信的對照事實 |
 |---|---|---|---|
-| L1 worker → `batman-slot write` | helper 等 `batman-slot` 的逾時（`update.go` 的 `tWrite`）；槽鎖一次一個（rc 14）；外層分割區大小 | 成功；驗證不符（rc 13）；鎖被佔（rc 14）；`batman-slot` 被殺（無回應 → 逾時）；helper 在中途重啟 | 成功：worker 記 verified = 這份更新包；槽是 S1，一致。被殺或 helper 重啟：worker 沒有紀錄，槽是 S0 或「可開 + BAD」；worker 之後讀 `bootinfo` 得到 `bad=1` 或沒有這次開機的 VERIFIED → 都當成「沒寫好」，一致 |
-| L2 worker → `batman-slot bootinfo` | `bootinfo` 的逾時；輸出只解析 stdout（`update.go:123`）；`distroconfig.txt` 上限 64 KiB（`batman-slot:835`） | 槽 S0（`bad=1`、沒有 `boot.img` → `bootcfg=-`、沒有 distroconfig 可印）；槽 S1/S2；loop 掛載失敗（rc 18）；舊格式的槽（rc 18） | worker 的快取 = 槽的現況；rc 18 時 worker 當成「這個槽讀不到」，`BootConfigSectionsOK` 回 false（fail-closed，藍牙相關的檢查不放行） |
-| L3 App → 節點（`update.check`）帶舊版本 | — | 舊節點收到 `format=2` 的清單：key 7 不符 → reason 4 | App 顯示既有的「版本不符」文字；節點沒有寫任何東西 |
+| L1 worker → `batman-slot write` | helper 等 `batman-slot` 的逾時（`node/update.go` 的 `tWrite`）；槽鎖一次一個（rc 14，`254-p3-impl.md` §3.7.3）；外層分割區的大小 | 成功；驗證不符而拒絕（rc 13）；鎖被佔（rc 14）；`batman-slot` 不回（被殺或卡住 → 逾時）；helper 在對話中途重啟 | 成功：worker 認為槽已驗證（記下這份更新包的雜湊），實際是 S1 → 一致。rc 13：worker 認為沒寫好，實際是 S0 → 一致。逾時或 helper 中途重啟：worker 沒有任何紀錄，等於認為「不知道」；實際是 S0、「可開 + BAD」或（極少）S1。它下一步一定先讀 `bootinfo`，以實際的值為準，不沿用記憶 → 不會把沒驗過的槽當成驗過 |
+| L2 worker → `batman-slot bootinfo` | `bootinfo` 的逾時；只解析 stdout（`cmd/batman-provhelper/update.go:123`）；`distroconfig.txt` 上限 64 KiB（`batman-slot:835`）；讀不到時 600 秒後才重讀、鎖被佔時 60 秒（`node/update.go:38-39`） | 槽 S1/S2（四欄齊全）；槽 S0（`bad=1`、`bootcfg=-`、沒有 distroconfig）；loop 掛載失敗而拒絕（rc 18）；不認識的格式（rc 18）；`batman-slot` 不回（逾時）；helper 中途重啟（快取消失，重讀） | worker 的快取認為的槽況 = 讀的那一刻實際的槽況。之後槽被另一個指令改了：寫入、設旗標、清旗標都經同一個 helper，做完會重讀（`254-p3-impl.md` §3.7.4），所以它認為的不會落後實際超過一個指令。唯一的例外是 sysupgrade 路徑（root 手動）改了槽：helper 的快取要到下一次 `update.check` 才更新；這是既有行為，期間 `arm` 自己會重驗實際的 VERIFIED，不靠快取 |
+| L3 App → 節點 `update.check`，節點是舊格式 | 節點每條連線的頻率限制（既有，1 次/秒，#255 的 session 2026-12-12 提供；本單不改） | 舊節點收到 `format=2` 的清單：key 7 不符而拒絕（reason 4）；節點不回（既有的逾時畫面）；節點中途重啟（既有：App 重新交握） | App 認為「這個節點不能裝這一版」，實際上節點什麼都沒寫 → 一致。App 不會認為更新已開始 |
 
 **信任邊界**：L1、L2 都在節點內、同一個信任區（root 的 helper 呼叫 root 的工具），不跨邊界。更新包本身跨邊界（App → 節點，`255-threat-model.md` 的更新通道）：惡意但格式正確的更新包這一種情況，由既有的更新章擋在 `write` 之前（worker 先驗 S 與 `SHA256SUMS`，`254-p3-impl.md` §3.7.5），本單沒有改這一段。新增的一點：`SHA256SUMS` 的名字白名單從「`boot/` 下的檔」變成恰好三個名字，其他名字一律拒絕（比今天嚴）。
 
 ## 11. 安全
+
+**資產（assets）**：節點跑的是哪一個系統（對裝置的控制）；可用性（更新中斷不變磚）；鑰匙（開發開機鑰匙是公開的，不是資產；更新用的 K 與演練根不在本單）。資料：本單不碰使用者資料。
 
 **保護什麼、給誰碰**：開機鏈的完整性。第二級**沒有新增任何強制**：拔卡改外層或 root 的人，今天能做的之後一樣能做。這要寫明，不要讓「有簽章」被讀成「已保護」。
 
@@ -313,6 +420,8 @@ A11：節點的核心有沒有 loop 裝置、busybox 的 mount 能不能 `-o loo
 | 節點上的非特權行程 | 不變：外層與 root 都要 root 才寫得到 |
 | 節點上的 root | 不變：可以換掉 `boot.img`（v2.0 的威脅模型不防有 root 的人，S-A 界線） |
 | 拿到卡的人 | 不變：可以換掉任何東西。**v2.3 燒 OTP 後才擋** |
+| 被攻陷的元件或租戶（compromised component or tenant）：provd 被攻陷 | 不變：provd 非特權，碰不到外層、root、`batman-slot`；它只能轉送已簽的更新包。容器裡的 payload 同樣碰不到（#98 的限制不變） |
+| 實體取得（physical capture） | 同「拿到卡的人」：可以換掉任何東西；另外可以讀出 `boot.img`，但那是公開的映像，沒有秘密 |
 | 供應鏈（CI 被動手腳） | 開機章用的是公開鑰匙，不提供保護；保護來自擁有者的電腦簽更新章之前比對 CI 產物的雜湊（決定二） |
 | 我們自己的錯 | 見下面的負向測試 |
 
@@ -325,6 +434,8 @@ A11：節點的核心有沒有 loop 裝置、busybox 的 mount 能不能 `-o loo
 
 **失敗方向**：寫入的每個中斷點都落在「槽不可開」或「可開但不會被選」（§9）。A1 不成立時的失敗方向是「卡在開機程式」，不是 fail-secure 的問題而是可用性，所以 A1 是凍結的前提。
 
+**對應威脅模型的要求**（`255-threat-model.md` §9）：R77（經更新路徑的降版不能低於下限）——規則不變，新格式不提供繞過的路；R115（更新權不等於 root）——更新包能寫的檔名更少；R79（開發用的信任不得出現在客戶的映像）——**公開的開機開發鑰匙屬於這一類**：v2.3 換量產鑰匙時，建置要有一個檢查擋住「`rel` 映像的 `boot.sig` 是開發鑰匙簽的」，本單先把這個檢查寫成 CI gate 的一項（現在只會對 `rel` 通道生效）；R39（信任發行者，客戶如何驗證自己跑的東西）——可重現的 `boot.img` 是這一條的材料；R76（斷電或自動退回不留下修不好的狀態）——§9。L9（實體降版）與 T-SE7 不在本單。
+
 **負向測試**（沒有這個改動就會失敗的）：T6（每個中斷點之後槽不可被設旗標）、T9（舊節點拒絕新更新包）、T10（新節點拒絕舊更新包）、CI gate 的「改一個位元組 `boot.sig` 就驗不過」、「`SHA256SUMS` 多一個名字就拒絕」。
 
 ## 12. 基準文件更新
@@ -336,7 +447,7 @@ A11：節點的核心有沒有 loop 裝置、busybox 的 mount 能不能 `-o loo
 | `254-p3-impl.md` §3.7.1–§3.7.3 | 更新包格式、key 8 / key 9 的意思、`batman-slot` 的 boot 類白名單 |
 | `storage-architecture.md` | 開機分割區的內容 |
 | `255-threat-model.md` | 邊界與流程不改；更新通道那一段加一句「更新包內可寫進外層的名字固定為兩個」 |
-| `security-architecture.md` | §3 M3 補「v2.0 的開發鑰匙是公開的」；§11 V4 填答案（不能換）；§12 Q-F 因此成立，要問擁有者（不在本單） |
+| 安全架構（security architecture，`security-architecture.md`） | 要改三處：§3 金鑰表 M3 補「v2.0 的開機開發鑰匙是公開的，不是信任的依據」；§11 V4 填答案（OTP 的鑰匙不能換、不能撤銷，來源 prior art A.4）；§12 Q-F 因此成立，要問擁有者（不在本單）。不變量不改 |
 | 階梯圖 | 新增 `405-ladders.mmd`（helper ↔ `batman-slot`）；既有的 App ↔ 節點階梯不改 |
 
 基準檔要在設計凍結時更新；現在只列出。
