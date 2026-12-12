@@ -365,3 +365,11 @@
 
 原始輸出（main 與突變版）：`tests/405/status-405.main-13f5b61-and-mutant.txt`。
 
+### 19d. 第五批：`boot.img` 的 gate（firmware，2026-12-12）
+
+`scripts/test-check-boot-img-405.sh`（firmware 草稿 PR winson3QQ/firmware#48），31 例，涵蓋 G1–G8：簽章、48 MiB、允許清單、四個必須的檔、cmdline 逐位元組、兩段 `[boot_partition=N]`、`CONFIG_PANIC_TIMEOUT=1`、rc 2，以及 `make-boot-img.sh` 可重現。
+
+它定下兩支腳本的指令列、`boot.sig` 的版面，還有 `ab-layout` 多一個鍵 `cmdline_common`：gate 和產生者從同一個地方讀共用的核心參數，`tests/405/lib-card.sh` 的 `ab-layout` 也同步加上。
+
+**firmware main `30c5aec` 上：`0 passed, 31 failed`。** ⚠️ 這個負對照比較弱：每一例失敗的原因都是兩支腳本還不存在。每一例會不會「因為它自己那一項」失敗，要等 gate 寫好、合格的映像先通過之後才看得出來。rc 2 那一例只在合格映像通過時才算數，所以腳本不存在時它也過不了。
+

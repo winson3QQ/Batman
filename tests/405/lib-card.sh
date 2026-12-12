@@ -115,6 +115,7 @@ fw_a=1
 fw_b=2
 boot_mib=128
 img_bytes=$IMGB
+cmdline_common=$CMDLINE_COMMON
 EOF
 echo "$EE_TS $EE_CFG" > "$T/rom/usr/share/batman/eeprom-verified"
 
