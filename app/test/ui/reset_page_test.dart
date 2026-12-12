@@ -219,13 +219,20 @@ void main() {
     await close(t, a);
   });
 
-  testWidgets('A5 / A8: 「再確認一次」 and not found -> no question, nothing removed, the manual note', (t) async {
+  // #255 (reproduced on the chip node 2026-12-12: its helper stopped, the node still valid and still this phone's):
+  // 「再確認一次」 that proves nothing must not point the owner at 「從這支手機移除這台節點」 — the owner did not reset
+  // anything here, and a node that is only not serving is still theirs. Negative control: the note shown whenever
+  // the search ran (as before) -> FAIL.
+  testWidgets('A5 / A8: 「再確認一次」 and not found -> no question, nothing removed, no removal hint', (t) async {
     final (k, a) = await open(t, recheck: true, found: false);
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
     await t.pumpAndSettle();
     expect(k.log, ['search 30']);
     expect(find.byKey(const Key('remove-title')), findsNothing);
-    expect(find.byKey(const Key('reset-manual')), findsOneWidget);
+    expect(find.byKey(const Key('reset-manual')), findsNothing);
+    expect(find.textContaining('移除'), findsNothing);
+    expect(find.text('沒有找到已恢復出廠的這台節點。手機裡的紀錄沒有改動。'), findsOneWidget);
+    expect(find.textContaining('不確定有沒有完成'), findsNothing, reason: 'nothing was being done here');
     await close(t, a);
   });
 

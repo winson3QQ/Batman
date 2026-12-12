@@ -221,6 +221,7 @@ class _ResetPageState extends State<ResetPage> {
     try {
       r = widget.recheck
           ? await recheckFlow(_flow,
+              unsure: recheckNotFoundLine,
               ask: () async => mounted && await askRemoveNode(context, _name, extra: '節點回報它已經恢復出廠。'))
           : await resetFlow(_flow);
     } catch (e) {
@@ -269,7 +270,8 @@ class _ResetPageState extends State<ResetPage> {
         if (_phase.isNotEmpty) Text(_phase, key: const Key('reset-phase'), style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.sub)),
         if (_line.isNotEmpty) SayLine(_line, key: const Key('reset-line'), style: body),
         // design §5 R3: the node may belong to another phone now — neither way of talking to it works any more
-        if (_searched) Text(resetManualNote, key: const Key('reset-manual'), style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.sub)),
+        // not after 「再確認一次」: the owner reset nothing there, and a node that is only not serving is still theirs
+        if (_searched && !widget.recheck) Text(resetManualNote, key: const Key('reset-manual'), style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.sub)),
       ], foot: [
         if (_done)
           BatButton(Btn.done, key: const Key('reset-done'), onPressed: _close)
