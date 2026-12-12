@@ -59,7 +59,7 @@ expect "S1 arm the slot written in this boot (key-8 list = the constant): rc 0, 
 # ================= write: refusals before anything is touched (§3.1) =================
 for v in fourth small bigsig oldfmt; do
 	reset; payload "$T/pl" "$v"; runin "$T/new.sq" write "$T/pl"
-	expect "P1/P2 write B, payload '$v': rc 13, slot untouched" 'known && [ "$RC" = 13 ] && eval "$untouched"'
+	expect "P1/P2 write B, payload '$v': rc 13, slot untouched (counts only if the valid write X5 succeeded)" '[ "$WRC" = 0 ] && known && [ "$RC" = 13 ] && eval "$untouched"'
 done
 reset; payload "$T/pl"; $FE "${LOOP}p3" dup BOOT.IMG BOOTOFF.IMG >/dev/null; runin "$T/new.sq" write "$T/pl"
 expect "S9/P5 write B with two image names: rc 21, nothing written (no BATMAN-BAD, root unchanged)" 'known && [ "$RC" = 21 ] && ! bhas BATMAN-BAD && rootB_is "$T/b.sq"'
@@ -74,7 +74,7 @@ runin "$T/new.sq" write "$T/pl"
 expect "S10/P5 write B with neither name and no room for 48 MiB: rc 21" 'known && [ "$RC" = 21 ] && rootB_is "$T/b.sq"'
 reset; payload "$T/pl"; mount -t vfat "${LOOP}p3" "$T/p3m" && { printf 'boot_ramdisk=1\n# edited\n' > "$T/p3m/CONFIG.TXT"; umount "$T/p3m"; }
 runin "$T/new.sq" write "$T/pl"
-expect "P4 write B whose CONFIG.TXT is not the one line: refused (rc 13), slot not written" 'known && [ "$RC" = 13 ] && rootB_is "$T/b.sq"'
+expect "P4 write B whose CONFIG.TXT is not the one line: refused (rc 13), slot not written (counts only if X5 succeeded)" '[ "$WRC" = 0 ] && known && [ "$RC" = 13 ] && rootB_is "$T/b.sq"'
 
 # ================= EEPROM (§2.6) =================
 reset; payload "$T/pl"; printf 'BOOT_ORDER=0xf41\n' > "$T/ee.extra"; runin "$T/new.sq" write "$T/pl"
