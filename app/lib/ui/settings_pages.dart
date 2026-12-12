@@ -90,6 +90,12 @@ Duration applyPollEvery = const Duration(seconds: 2);
 
 /// The node did not finish and cannot recover by itself (S5′, or nothing within the limit it gave).
 const stuckLine = '請將節點斷電重開。';
+
+/// Rust `error_text`: settings/set refused with E_BUSY
+const setBusyMark = '[SET_BUSY]';
+
+/// How long a page waits for another change's apply to end (Rust flow::APPLY_MAX_S: the longest a node applies)
+const busyWaitS = 900;
 const _stuckMark = '[APPLY_STUCK]';
 
 /// After a set the node answered with `applyS` >= 0: asks where the apply stands until the node says it ended, then
@@ -122,10 +128,20 @@ Future<({OpReply r, bool inPlace})> setAndReadBack(OpDeps d, String id, String n
   var applyS = -1;
   final since = Stopwatch();
   var r = await OpSession.once(d, id, name, (c, g) {
-    return set(c).then((a) {
+    return set(c).then((a) async {
       final v = a.kind == ReplyKind.answer ? a.settings : null;
-      if (v == null || v.applyS < 0) return a;
-      applyS = v.applyS.toInt();
+      if (v != null && v.applyS >= 0) {
+        applyS = v.applyS.toInt();
+      } else if (a.kind == ReplyKind.answer && a.text.startsWith(setBusyMark)) {
+        // E_BUSY: is the node applying another change? Then wait for it like for our own, with no sentence, and show
+        // what the node has afterwards (this set was not taken and is not sent again). Busy for another reason
+        // (an update): the node's line, as before.
+        final st = await c.applyState();
+        if (st.kind != ReplyKind.answer || st.value != 'pending') return a;
+        applyS = busyWaitS;
+      } else {
+        return a;
+      }
       since.start();
       if (!gone()) applying();
       return readBackApplied(c, gone, since, applyS);
