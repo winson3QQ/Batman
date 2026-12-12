@@ -8,7 +8,10 @@ package dev.batman.batman_app.keystore
 object SignAllowList {
     private val OWNER_PREFIXES = listOf("batman-owner-enc-v1", "batman-owner-auth-v1", "batman-owner-op-v1")
         .map { it.toByteArray(Charsets.US_ASCII) }
-    private val ADMIN_LABELS = listOf("batman-netcfg-v1", "batman-members-v1", "batman-secrets-v1", "batman-invite-v1", "batman-msecrets-v1")
+    // #255 (255-app-switch-design-v3.md §3.5): batman-network-switch-v1 = the second phase of a key change
+    private val ADMIN_LABELS = listOf(
+        "batman-netcfg-v1", "batman-members-v1", "batman-secrets-v1", "batman-invite-v1", "batman-msecrets-v1", "batman-network-switch-v1",
+    )
         .map { it.toByteArray(Charsets.US_ASCII) }
     private val OWNER_SIG_LABEL = "batman-joinreq-v1".toByteArray(Charsets.US_ASCII)
     private val OWNER_ENC_LABEL = "batman-owner-enc-v1".toByteArray(Charsets.US_ASCII)
