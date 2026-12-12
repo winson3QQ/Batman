@@ -554,7 +554,13 @@ impl SendUpdate {
             let rejoin = self.rejoin();
             return self.end(End::NotOurs { rejoin });
         }
-        self.end(if result.starts_with("failed(") { End::SwitchFailed } else { End::AlreadyCurrent })
+        // "pending": the node took the switch and has not applied it yet (its radio changes about 20 s after the
+        // commit) — the same words as right after the switch, not 「已是新密碼」
+        self.end(match result {
+            r if r.starts_with("failed(") => End::SwitchFailed,
+            "pending" => End::Switched,
+            _ => End::AlreadyCurrent,
+        })
     }
 }
 

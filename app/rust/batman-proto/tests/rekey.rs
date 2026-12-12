@@ -1663,9 +1663,13 @@ fn s7_already_current_reads_the_nodes_last_op() {
         (s.end, s.waits, n.got.iter().filter(|v| *v == "status").count())
     };
     let me = admin_hash();
-    for r in ["pending", "ok", "isolated", "ok(silent)"] {
+    for r in ["ok", "isolated", "ok(silent)"] {
         assert_eq!(run(&|n| n.last_op = Some(last_op(r, "switch", &me))), (E::AlreadyCurrent, 0, 1), "{r}");
     }
+    // security review 2026-12-12 (member path): the node took the switch and has not applied it yet (the 20 s before
+    // its radio changes) — pressing again says 「已收下」 again, not 「已是新密碼」
+    assert_eq!(run(&|n| n.last_op = Some(last_op("pending", "switch", &me))), (E::Switched, 0, 1));
+    assert_eq!(run(&|n| n.last_op = Some(last_op("pending", "join", &me))).0, E::AlreadyCurrent, "another kind: as before");
     // T-N7: the node took the switch and reports that it did not come through
     for r in ["failed(reboot)", "failed(radio)", "failed(converge)"] {
         assert_eq!(run(&|n| n.last_op = Some(last_op(r, "switch", &me))).0, E::SwitchFailed, "{r}");
@@ -1759,6 +1763,8 @@ fn m1_the_update_carries_the_switch_signed_last() {
     let hex = loop {
         a = match a {
             BundleAction::SignAdmin { tbs } => {
+                // the record copy (SAE / net_root) is not kept through the switch's signature
+                assert_eq!(b.holds_record(), tbs_all.len() < 2, "signature {}", tbs_all.len() + 1);
                 tbs_all.push(tbs.clone());
                 b.signed(&der(ADMIN, &tbs)).unwrap()
             }
@@ -1876,6 +1882,7 @@ fn m9_n6_m12_already_current_on_the_members_phone() {
     let me = admin_hash();
     for n in [B, B2] {
         assert_eq!(run(n, &|x| x.last_op = Some(last_op("ok", "switch", &me))), (E::AlreadyCurrent, 1));
+        assert_eq!(run(n, &|x| x.last_op = Some(last_op("pending", "switch", &me))), (E::Switched, 1), "taken, not applied yet");
         assert_eq!(run(n, &|x| x.last_op = Some(last_op("failed(radio)", "switch", &me))), (E::SwitchFailed, 1));
         assert_eq!(run(n, &|_| {}), (E::AlreadyCurrent, 1), "no key 10");
         // T-N6: the switch it took is not signed by an admin of mnet's net_config (P's own key is not one)
@@ -1941,6 +1948,25 @@ fn n3_each_field_of_the_switch_on_its_own() {
         // another content type: a real secrets object, and one with the switch's payload
         assert_eq!(r(&node_secrets(2, SAE1, &ROOT1, B)), Err(R::Invalid("switch signature")), "{path}");
         assert_eq!(r(&sign1(ADMIN, cose::CT_SECRETS, &sw_payload(&NET_ID, 2, &hash))), Err(R::Invalid("switch signature")), "{path}");
+        // the parts of the object no signature covers (key 5's bytes are stored as they are): an unprotected header
+        // that is not empty, a signature that is not the admin's
+        let parts = |f: &dyn Fn(&mut Vec<V>)| {
+            let V::Tag(18, a) = cbor::decode(&sw_obj(ADMIN, &NET_ID, 2, &hash)).unwrap() else { panic!() };
+            let V::Array(mut a) = *a else { panic!() };
+            f(&mut a);
+            cbor::encode(&V::Tag(18, Box::new(V::Array(a))))
+        };
+        assert!(r(&parts(&|_| {})).is_ok(), "{path}: negative control");
+        assert_eq!(r(&parts(&|a| a[1] = m(vec![(99, V::Uint(1))]))), Err(R::Invalid("switch signature")), "{path}: unprotected");
+        assert_eq!(r(&parts(&|a| a.push(V::Uint(1)))), Err(R::Invalid("switch signature")), "{path}: a fifth element");
+        assert_eq!(
+            r(&parts(&|a| {
+                let V::Bytes(sig) = &mut a[3] else { panic!() };
+                sig[40] ^= 1;
+            })),
+            Err(R::Invalid("switch signature")),
+            "{path}: the signature"
+        );
     }
 }
 
