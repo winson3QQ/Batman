@@ -165,8 +165,25 @@ impl std::fmt::Debug for Action {
     }
 }
 
+/// The admin's copy of the record (SAE / net_root inside): cleared when it goes, however the flow ends — also when the
+/// caller drops the flow in the middle (a lost link, the session going back to idle). As rekey.rs does for
+/// `UpdateBundle`.
+struct Held(NetRec);
+
+impl Held {
+    fn wipe(&mut self) {
+        crate::rekey::clear_secrets(&mut self.0);
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
 enum Who {
-    Admin { rec: NetRec, entry: Member },
+    Admin { rec: Held, entry: Member },
     Member { secrets: Option<Vec<u8>>, k7: bool },
 }
 
@@ -251,7 +268,7 @@ impl SendUpdate {
             self.net_id = rec.base.net_id;
             self.version = cfg.version;
             self.history = rec.history().map_err(|_| End::Record)?;
-            self.who = Some(Who::Admin { rec, entry });
+            self.who = Some(Who::Admin { rec: Held(rec), entry });
         }
         self.request("info", Value::Map(vec![]), Step::Info { reads: 1 }).ok_or(End::Broken("info".into()))
     }
@@ -264,7 +281,7 @@ impl SendUpdate {
         self.st = Step::Over;
         // the admin record copy (SAE / net_root) is not needed any more (code review r2 A-m1)
         if let Some(Who::Admin { rec, .. }) = self.who.as_mut() {
-            crate::rekey::clear_secrets(rec);
+            rec.wipe();
         }
         Some(Action::Done(e))
     }
@@ -362,7 +379,7 @@ impl SendUpdate {
             return self.end(End::TooFar { rejoin });
         }
         match self.who.as_ref() {
-            Some(Who::Admin { rec, entry }) => match rekey::secrets_payload(rec, self.version, &entry.ecdh_pub, &entry.dac_pub_hash, false) {
+            Some(Who::Admin { rec, entry }) => match rekey::secrets_payload(&rec.0, self.version, &entry.ecdh_pub, &entry.dac_pub_hash, false) {
                 Ok(payload) => {
                     let tbs = cose::sign1_tbs(cose::CT_SECRETS, cose::LABEL_SECRETS, &payload);
                     self.st = Step::Sign { chain, payload, before: k9 };
@@ -416,7 +433,7 @@ impl SendUpdate {
         // the record's secrets (SAE / net_root) are in the body now and not needed for the switch: do not keep them
         // through the second signature and the reads after it
         if let Some(Who::Admin { rec, .. }) = self.who.as_mut() {
-            crate::rekey::clear_secrets(rec);
+            rec.wipe();
         }
         self.request("network/update", body, Step::Reply { before })
     }
@@ -524,4 +541,30 @@ pub fn body(chain: &[Version], secrets: &[u8]) -> Result<Value, String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(Value::Map(vec![(Value::Uint(1), Value::Array(steps))]))
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::*;
+
+    // security review 2026-12-12 (pre-existing): a flow the caller drops in the middle (owner.rs back_to_conn, a lost
+    // link) never reached `end`, so the record copy kept SAE / net_root until the allocator reused it. `Held` clears
+    // on drop. Negative control: `wipe` doing nothing -> FAIL.
+    #[test]
+    fn the_record_copy_is_wiped() {
+        let base = crate::joinflow::NetRecord {
+            net_id: [1; 16],
+            mesh_id: "m".into(),
+            channel: 1,
+            bw: 1,
+            sae: "Sae0123456789abcdefghijk".into(),
+            net_root: [7; 32],
+            netcfg: vec![],
+            members: vec![],
+            secrets: vec![],
+        };
+        let mut h = Held(NetRec::made(base));
+        h.wipe();
+        assert_eq!((h.0.base.net_root, h.0.base.sae.as_str()), ([0; 32], ""));
+    }
 }
