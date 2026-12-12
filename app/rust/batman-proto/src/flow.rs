@@ -403,7 +403,8 @@ impl OpState {
 pub fn op_state(status: &Value) -> OpState {
     match status.get(10).and_then(|l| l.get(1)).and_then(Value::as_text) {
         Some("pending") => OpState::Pending,
-        Some("ok") => OpState::Ok,
+        // ok(silent): applied while the node keeps radio silence (cmd/batman-provhelper/sl3.go:81-84)
+        Some("ok" | "ok(silent)") => OpState::Ok,
         Some("isolated") => OpState::Isolated,
         Some("failed(reboot)") => OpState::Stuck,
         Some(r) if r.starts_with("failed(") => OpState::Failed,

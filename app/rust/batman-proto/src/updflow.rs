@@ -31,6 +31,8 @@ pub const MIN_WSL: u64 = 25;
 /// E_REJECTED's reason when the chain did not apply because the country changed (254-p3-impl D9)
 pub const REASON_COUNTRY: u64 = 14;
 const INFO_READS: u32 = 3;
+/// the node's version or its pending does not continue into the chain (node/sl3net.go:75-76, 167-174, 197-198)
+const E_STALE_VERSION: u64 = 5;
 
 /// A number of 1 to 9 digits and nothing else (more digits, none, a sign, a letter: not read).
 fn num(s: &str) -> Option<u64> {
@@ -97,6 +99,50 @@ pub enum End {
     /// the admin key did not sign: nothing sent
     SignFailed,
     Broken(String),
+    // ---- #255, a two-phase (v2.0) node: 255-app-switch-design-v3.md §3.2 – §3.4 ----
+    /// the switch went out and the node's current version is the phone's (it does not go back; its radio changes
+    /// key about 20 s later)
+    Switched,
+    /// network/update refused with E_STALE_VERSION (5): the node's version or its pending does not continue into
+    /// this phone's chain; no switch sent
+    OtherPending,
+    /// E_BUSY (7) and the node's version unchanged: it is applying another change
+    Busy,
+    /// the switch refused with E_STORAGE (10)
+    Storage,
+    /// the switch refused with E_BAD_OBJECT (4): the signature or the shape
+    SwitchRefused,
+    /// the switch answered Ok and the node's version could not be read back
+    SentUnread,
+    /// the admin key did not sign the switch: the update is out, the switch is not
+    SwitchSignFailed,
+    /// already at the phone's version, by a switch the node says is not signed by an admin of that version
+    NotOurs,
+    /// already at the phone's version, and the node reports that its switch did not come through
+    SwitchFailed,
+    /// a member's connection: this version cannot switch the node (nothing sent)
+    MemberCannot,
+}
+
+/// Every `End` once (the texts' test walks it). The match below does not compile when a variant is added: add it
+/// to the list too.
+pub fn all_ends() -> Vec<End> {
+    use End::*;
+    let all = vec![
+        Record, NotVerified, NotListed, NotAdmin, NoSecrets, Unknown, InProgress, OtherNetwork, NotApplied { rejoin: true },
+        NotApplied { rejoin: false }, Unfinished, NeedsSoftware, AlreadyCurrent, NodeNewer, TooFar { rejoin: true },
+        TooFar { rejoin: false }, Updated, Applying, AppBug, NotChanged, SignFailed, Broken("x".into()), Switched, OtherPending,
+        Busy, Storage, SwitchRefused, SentUnread, SwitchSignFailed, NotOurs, SwitchFailed, MemberCannot,
+    ];
+    for e in &all {
+        match e {
+            Record | NotVerified | NotListed | NotAdmin | NoSecrets | Unknown | InProgress | OtherNetwork | NotApplied { .. }
+            | Unfinished | NeedsSoftware | AlreadyCurrent | NodeNewer | TooFar { .. } | Updated | Applying | AppBug | NotChanged
+            | SignFailed | Broken(_) | Switched | OtherPending | Busy | Storage | SwitchRefused | SentUnread | SwitchSignFailed
+            | NotOurs | SwitchFailed | MemberCannot => {}
+        }
+    }
+    all
 }
 
 #[derive(PartialEq)]
@@ -126,11 +172,19 @@ enum Who {
 
 enum Step {
     Info { reads: u32 },
+    /// §3.3: already at the phone's version (an admin's connection): the node's last_op
+    Status { tries: u32 },
     Sign { chain: Vec<Version>, payload: Vec<u8>, before: u64 },
     Reply { before: u64 },
     After { before: u64, reply: Outcome },
+    /// the switch's Sig_structure is with the platform
+    SignSwitch { payload: Vec<u8>, before: u64 },
+    SwReply { before: u64 },
+    SwAfter { before: u64, reply: Outcome, reads: u32 },
     Over,
 }
+
+const STATUS_TRIES: u32 = 2;
 
 pub struct SendUpdate {
     conn: Conn,
@@ -139,11 +193,17 @@ pub struct SendUpdate {
     version: u32,
     history: Vec<Version>,
     st: Step,
+    /// SHA-256 of each admin key of the phone's version (what status key 10 names as a switch's signer)
+    admin_hashes: Vec<[u8; 32]>,
+    /// the net_config of the last step sent in network/update: the node's pending, whose hash the switch names
+    last_cfg: Vec<u8>,
+    /// the last Write carried a state-changing request (network/update, network/switch)
+    wrote: bool,
 }
 
 impl SendUpdate {
     pub fn start(conn: Conn, inp: Input) -> (SendUpdate, Action) {
-        let mut u = SendUpdate { conn, who: None, net_id: [0; 16], version: 0, history: vec![], st: Step::Over };
+        let mut u = SendUpdate { conn, who: None, net_id: [0; 16], version: 0, history: vec![], st: Step::Over, admin_hashes: vec![], last_cfg: vec![], wrote: false };
         let a = match u.begin(inp) {
             Ok(a) => a,
             Err(e) => Action::Done(e),
@@ -153,6 +213,12 @@ impl SendUpdate {
 
     pub fn into_conn(self) -> Conn {
         self.conn
+    }
+
+    /// Whether the frames of the last `Action::Write` carried a state-changing request. The caller tells "not sent"
+    /// from "sent, no answer" by it (255-app-switch-design-v3.md §3.2, the `sent` contract).
+    pub fn wrote_request(&self) -> bool {
+        self.wrote
     }
 
     fn begin(&mut self, inp: Input) -> Result<Action, End> {
@@ -181,6 +247,7 @@ impl SendUpdate {
             if !cfg.admins.contains(&inp.admin_pub) {
                 return Err(End::NotAdmin);
             }
+            self.admin_hashes = cfg.admins.iter().map(|a| { use sha2::{Digest, Sha256}; Sha256::digest(a).into() }).collect();
             self.net_id = rec.base.net_id;
             self.version = cfg.version;
             self.history = rec.history().map_err(|_| End::Record)?;
@@ -205,6 +272,7 @@ impl SendUpdate {
     fn request(&mut self, verb: &str, body: Value, next: Step) -> Option<Action> {
         match self.conn.request(verb, body) {
             Ok((_, f)) => {
+                self.wrote = matches!(verb, "network/update" | "network/switch");
                 self.st = next;
                 Some(Action::Write(f))
             }
@@ -214,12 +282,23 @@ impl SendUpdate {
 
     /// After a Wait: read info again.
     pub fn resume(&mut self) -> Option<Action> {
-        let Step::Info { reads } = self.st else { return None };
-        self.request("info", Value::Map(vec![]), Step::Info { reads: reads + 1 })
+        match std::mem::replace(&mut self.st, Step::Over) {
+            Step::Info { reads } => self.request("info", Value::Map(vec![]), Step::Info { reads: reads + 1 }),
+            Step::Status { tries } => self.status(tries + 1),
+            Step::SwAfter { before, reply, reads } => self.request("info", Value::Map(vec![]), Step::SwAfter { before, reply, reads: reads + 1 }),
+            st => {
+                self.st = st;
+                None
+            }
+        }
+    }
+
+    fn status(&mut self, tries: u32) -> Option<Action> {
+        self.request("status", Value::Map(vec![(Value::Uint(1), Value::Uint(0))]), Step::Status { tries })
     }
 
     pub fn on_frame(&mut self, f: &[u8]) -> Option<Action> {
-        if !matches!(self.st, Step::Info { .. } | Step::Reply { .. } | Step::After { .. }) {
+        if !matches!(self.st, Step::Info { .. } | Step::Status { .. } | Step::Reply { .. } | Step::After { .. } | Step::SwReply { .. } | Step::SwAfter { .. }) {
             return match self.st {
                 Step::Over => None,
                 _ => self.end(End::Broken("unexpected frame".into())),
@@ -234,6 +313,9 @@ impl SendUpdate {
             Step::Info { reads } => self.on_info(reads, o),
             Step::Reply { before } => self.request("info", Value::Map(vec![]), Step::After { before, reply: o }),
             Step::After { before, reply } => self.on_after(before, reply, o),
+            Step::Status { tries } => self.on_status(tries, o),
+            Step::SwReply { before } => self.request("info", Value::Map(vec![]), Step::SwAfter { before, reply: o, reads: 1 }),
+            Step::SwAfter { before, reply, reads } => self.on_sw_after(before, reply, reads, o),
             _ => None,
         }
     }
@@ -265,7 +347,11 @@ impl SendUpdate {
         let Some(k9) = b.get(9).and_then(Value::as_uint) else { return self.end(End::Unknown) };
         let cur = self.version as u64;
         if k9 == cur {
-            return self.end(End::AlreadyCurrent);
+            // §3.3: an admin's connection sees the node's last_op (kind and signer); a member's does not
+            return match self.who {
+                Some(Who::Admin { .. }) => self.status(1),
+                _ => self.end(End::AlreadyCurrent),
+            };
         }
         if k9 > cur {
             return self.end(End::NodeNewer);
@@ -284,10 +370,9 @@ impl SendUpdate {
                 }
                 Err(e) => self.end(End::Broken(e)),
             },
-            Some(Who::Member { secrets: Some(s), .. }) => {
-                let s = s.clone();
-                self.send(chain, &s, k9)
-            }
+            // §3.4: a member's phone has no switch to send; the first phase alone would leave the new key on a
+            // node that cannot change to it
+            Some(Who::Member { secrets: Some(_), .. }) => self.end(End::MemberCannot),
             Some(Who::Member { secrets: None, .. }) => self.end(End::NoSecrets),
             None => self.end(End::Broken("no record".into())),
         }
@@ -295,11 +380,23 @@ impl SendUpdate {
 
     /// The platform's DER signature for the admin's fresh net_secrets (empty / bad = it failed: nothing sent).
     pub fn signed(&mut self, der: &[u8]) -> Option<Action> {
-        let Step::Sign { .. } = self.st else { return None };
-        let Step::Sign { chain, payload, before } = std::mem::replace(&mut self.st, Step::Over) else { return None };
-        let Ok(s) = sig::der_to_raw_low_s(der) else { return self.end(End::SignFailed) };
-        let secrets = cose::sign1(cose::CT_SECRETS, &payload, &s);
-        self.send(chain, &secrets, before)
+        match std::mem::replace(&mut self.st, Step::Over) {
+            Step::Sign { chain, payload, before } => {
+                let Ok(s) = sig::der_to_raw_low_s(der) else { return self.end(End::SignFailed) };
+                let secrets = cose::sign1(cose::CT_SECRETS, &payload, &s);
+                self.send(chain, &secrets, before)
+            }
+            Step::SignSwitch { payload, before } => {
+                let Ok(s) = sig::der_to_raw_low_s(der) else { return self.end(End::SwitchSignFailed) };
+                let obj = cose::sign1(cose::CT_SWITCH, &payload, &s);
+                let Ok(obj) = crate::cbor::decode(&obj) else { return self.end(End::Broken("switch object".into())) };
+                self.request("network/switch", Value::Map(vec![(Value::Uint(1), obj)]), Step::SwReply { before })
+            }
+            st => {
+                self.st = st;
+                None
+            }
+        }
     }
 
     fn send(&mut self, chain: Vec<Version>, secrets: &[u8], before: u64) -> Option<Action> {
@@ -315,6 +412,7 @@ impl SendUpdate {
                 return self.end(End::TooFar { rejoin });
             }
         }
+        self.last_cfg = chain.last().map(|x| x.netcfg.clone()).unwrap_or_default();
         self.request("network/update", body, Step::Reply { before })
     }
 
@@ -324,15 +422,84 @@ impl SendUpdate {
         let k9 = b.get(9).and_then(Value::as_uint);
         let e = match state {
             JoinState::Applied { save_pending: true } => End::Applying,
+            // a one-phase node changed at the update, whatever it answered
             JoinState::Applied { .. } if k9 == Some(self.version as u64) => End::Updated,
             JoinState::Applied { .. } if k9 == Some(before) => match reply {
+                // a two-phase node keeps the new version as its pending: the second phase
+                Outcome::Ok(_) => return self.sign_switch(before),
                 Outcome::Err { code: flow::E_REJECTED, detail } if detail.get(2).and_then(Value::as_uint) == Some(REASON_COUNTRY) => End::AppBug,
+                Outcome::Err { code: E_STALE_VERSION, .. } => End::OtherPending,
+                Outcome::Err { code: flow::E_BUSY, .. } => End::Busy,
                 _ => End::NotChanged,
             },
             JoinState::Unknown => End::Unknown,
             _ => End::NotChanged,
         };
         self.end(e)
+    }
+
+    /// The switch names the pending by the hash of the net_config this phone just sent (the node offers no hash).
+    /// Only an admin's phone gets here.
+    fn sign_switch(&mut self, before: u64) -> Option<Action> {
+        let Ok(h) = cose::object_hash(&self.last_cfg) else { return self.end(End::Broken("pending hash".into())) };
+        let payload = crate::cbor::encode(&Value::Map(vec![
+            (Value::Uint(1), Value::Bytes(self.net_id.to_vec())),
+            (Value::Uint(2), Value::Uint(self.version as u64)),
+            (Value::Uint(3), Value::Bytes(h.to_vec())),
+        ]));
+        let tbs = cose::sign1_tbs(cose::CT_SWITCH, cose::LABEL_SWITCH, &payload);
+        self.st = Step::SignSwitch { payload, before };
+        Some(Action::SignAdmin { tbs })
+    }
+
+    /// The result is the node's own current version, never the switch's answer (none of its keys is read).
+    fn on_sw_after(&mut self, before: u64, reply: Outcome, reads: u32, o: Outcome) -> Option<Action> {
+        let (state, k9) = match &o {
+            Outcome::Ok(b) => (flow::join_state(b, &self.net_id), b.get(9).and_then(Value::as_uint)),
+            Outcome::Err { .. } => (JoinState::Unknown, None),
+        };
+        let e = match state {
+            JoinState::Applied { .. } if k9 == Some(self.version as u64) => End::Switched,
+            JoinState::Applied { .. } if k9 == Some(before) => match reply {
+                Outcome::Err { code: flow::E_BUSY, .. } => End::Busy,
+                Outcome::Err { code: flow::E_BAD_OBJECT, .. } => End::SwitchRefused,
+                Outcome::Err { code: flow::E_STORAGE, .. } => End::Storage,
+                _ => End::NotChanged,
+            },
+            JoinState::Unknown if reads < INFO_READS => {
+                self.st = Step::SwAfter { before, reply, reads };
+                return Some(Action::Wait { ms: 2000 });
+            }
+            // the switch went out; what the node did with it could not be read
+            JoinState::Unknown => End::SentUnread,
+            _ => End::NotChanged,
+        };
+        self.end(e)
+    }
+
+    /// §3.3. Status key 10 `last_op` = {1 result, 2 kind, 3 gen, 4 signer_hash} (node/sl3net.go:266-296).
+    fn on_status(&mut self, tries: u32, o: Outcome) -> Option<Action> {
+        let b = match o {
+            Outcome::Ok(b) => b,
+            Outcome::Err { code: flow::E_RATE, .. } if tries < STATUS_TRIES => {
+                self.st = Step::Status { tries };
+                return Some(Action::Wait { ms: 1000 });
+            }
+            Outcome::Err { .. } => return self.end(End::Unknown),
+        };
+        // no key 10: a node that keeps no last_op (one-phase)
+        let Some(op) = b.get(10) else { return self.end(End::AlreadyCurrent) };
+        let (Value::Map(_), Some(result), Some(kind)) = (op, op.get(1).and_then(Value::as_text), op.get(2).and_then(Value::as_text)) else {
+            return self.end(End::Unknown);
+        };
+        if kind != "switch" {
+            return self.end(End::AlreadyCurrent);
+        }
+        let Some(signer) = op.get(4).and_then(Value::as_bytes) else { return self.end(End::Unknown) };
+        if !self.admin_hashes.iter().any(|h| h[..] == *signer) {
+            return self.end(End::NotOurs);
+        }
+        self.end(if result.starts_with("failed(") { End::SwitchFailed } else { End::AlreadyCurrent })
     }
 }
 

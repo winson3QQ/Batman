@@ -271,6 +271,27 @@ struct Node {
     chunks: Vec<u8>,
     /// the updates it refused, why
     refused: Vec<String>,
+    /// #255 (255-app-switch-design-v3.md A11): a v2.0 node. network/update only stores `pending`
+    /// (node/sl3net.go:189-204); network/switch makes it current (:207-258). false = the one-phase node (v1.6).
+    two_phase: bool,
+    /// (version, OBJECT_HASH of its net_config, the keys it would run with)
+    pending: Option<(u64, [u8; 32], (String, Vec<u8>))>,
+    /// the next network/switch answer instead of the node's own verdict
+    switch_q: VecDeque<Ans>,
+    /// queued answers to status (None = the node's own: {10: last_op} when it has one)
+    status_q: VecDeque<Option<Ans>>,
+    /// status key 10 (node/sl3net.go:266-296): {1 result, 2 kind, 3 gen, 4 signer_hash}
+    last_op: Option<V>,
+    /// the payload of every switch object it accepted or refused (what the phone signed)
+    switches: Vec<V>,
+}
+
+fn sha(b: &[u8]) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b).to_vec()
+}
+fn last_op(result: &str, kind: &str, signer: &[u8]) -> V {
+    m(vec![(1, V::Text(result.into())), (2, V::Text(kind.into())), (3, V::Uint(7)), (4, V::Bytes(signer.to_vec()))])
 }
 
 fn vectors() -> J {
@@ -304,6 +325,12 @@ fn pair(who: N) -> (Conn, Node) {
         update_q: VecDeque::new(),
         chunks: vec![],
         refused: vec![],
+        two_phase: false,
+        pending: None,
+        switch_q: VecDeque::new(),
+        status_q: VecDeque::new(),
+        last_op: None,
+        switches: vec![],
     };
     (Conn::new(s, FL), node)
 }
@@ -323,6 +350,7 @@ impl Node {
         let Some(V::Array(chain)) = body.get(1) else { return Err("shape".into()) };
         let (mut ver, mut prev) = (self.version, self.cfg_hash);
         let mut last_sec = None;
+        let mut through = self.pending.is_none();
         for (i, s) in chain.iter().enumerate() {
             let last = i + 1 == chain.len();
             if s.get(3).is_some() != last {
@@ -343,6 +371,7 @@ impl Node {
             }
             ver += 1;
             prev = c.hash;
+            through = through || self.pending.as_ref().is_some_and(|p| p.1 == c.hash);
             if last {
                 last_sec = Some(cbor::encode(s.get(3).unwrap()));
             }
@@ -352,10 +381,41 @@ impl Node {
         if sp.payload.get(2).and_then(V::as_uint) != Some(ver) || sp.payload.get(3).and_then(V::as_bytes) != Some(&dac(self.who.dac)[..]) {
             return Err("secrets of another version / node".into());
         }
+        if self.two_phase {
+            // sl3net.go:167-178: a pending waits — only a chain through it; the same object again changes nothing
+            if !through {
+                return Err("a pending waits".into());
+            }
+            self.pending = Some((ver, prev, open_secrets(&sec, self.who)));
+            return Ok(ver);
+        }
         self.keys = open_secrets(&sec, self.who);
         self.version = ver;
         self.cfg_hash = prev;
         Ok(ver)
+    }
+
+    /// node/sl3net.go netSwitchR: the signature first (the pending's admins), then net_id / version / hash; the
+    /// refusals as provd passes them on (provd/session.go:603-618: EBadObject 4, EState 11, both with an empty body)
+    fn switch(&mut self, body: &V) -> Ans {
+        let Some(obj) = body.get(1) else { return Ans::Err(4, m(vec![])) };
+        let obj = cbor::encode(obj);
+        let Some((ver, hash, keys)) = self.pending.clone() else { return Ans::Err(11, m(vec![])) };
+        let Ok(sw) = cose::verify_sign1(&obj, cose::CT_SWITCH, cose::LABEL_SWITCH, &[pk(ADMIN)]) else {
+            return Ans::Err(4, m(vec![]));
+        };
+        self.switches.push(sw.payload.clone());
+        let p = &sw.payload;
+        if p.get(1).and_then(V::as_bytes) != Some(&NET_ID[..]) || p.get(2).and_then(V::as_uint) != Some(ver) || p.get(3).and_then(V::as_bytes) != Some(&hash[..]) {
+            return Ans::Err(11, m(vec![]));
+        }
+        self.version = ver;
+        self.cfg_hash = hash;
+        self.keys = keys;
+        self.pending = None;
+        self.last_op = Some(last_op("pending", "switch", &sha(&sw.signer)));
+        // sl3verbs.go:208-215, in place: {1 version, 4 op, 6: 150, 8: 350}, no key 5
+        Ans::Info(m(vec![(1, V::Uint(ver)), (4, V::Bytes(sw.hash.to_vec())), (6, V::Uint(150)), (8, V::Uint(350))]))
     }
 
     fn on(&mut self, frames: &[Vec<u8>]) -> Vec<Vec<u8>> {
@@ -387,11 +447,20 @@ impl Node {
                     None => match self.update(&body) {
                         Ok(v) => Ans::Info(m(vec![(1, V::Uint(v))])),
                         Err(why) => {
+                            // sl3net.go:75-76, 167-174: not contiguous / a pending waits -> EStaleVersion 5
+                            let code = if why.contains("contiguous") || why.contains("pending") { 5 } else { 4 };
                             self.refused.push(why);
-                            Ans::Err(4, m(vec![]))
+                            Ans::Err(if self.two_phase { code } else { 4 }, m(vec![]))
                         }
                     },
                 },
+                "network/switch" if self.two_phase => match self.switch_q.pop_front() {
+                    Some(x) => x,
+                    None => self.switch(&body),
+                },
+                "status" => {
+                    self.status_q.pop_front().flatten().unwrap_or_else(|| Ans::Info(m(self.last_op.clone().map(|l| vec![(10, l)]).unwrap_or_default())))
+                }
                 _ => Ans::Err(2, m(vec![])),
             };
             let reply = match a {
@@ -409,14 +478,22 @@ struct Sent {
     end: updflow::End,
     signs: usize,
     waits: usize,
+    /// per write: whether it carried a state-changing request (255-app-switch-design-v3.md §3.2, the `sent` contract)
+    sent: Vec<bool>,
 }
 fn send(node: &mut Node, conn: Conn, record_plain: Vec<u8>, member: bool, who: Option<Verified>) -> Sent {
+    send_opts(node, conn, record_plain, member, who, None)
+}
+/// `fail_sign`: the admin key refuses the n-th signature (1-based)
+fn send_opts(node: &mut Node, conn: Conn, record_plain: Vec<u8>, member: bool, who: Option<Verified>, fail_sign: Option<usize>) -> Sent {
     let inp = updflow::Input { record_plain, member, node: who, owner_pub: pk(if member { P } else { OWNER }), admin_pub: pk(ADMIN) };
     let (mut f, mut a) = SendUpdate::start(conn, inp);
     let (mut signs, mut waits) = (0, 0);
+    let mut sent = vec![];
     loop {
         a = match a {
             updflow::Action::Write(fr) => {
+                sent.push(f.wrote_request());
                 let mut next = None;
                 for r in node.on(&fr) {
                     if let Some(x) = f.on_frame(&r) {
@@ -427,14 +504,14 @@ fn send(node: &mut Node, conn: Conn, record_plain: Vec<u8>, member: bool, who: O
             }
             updflow::Action::SignAdmin { tbs } => {
                 signs += 1;
-                f.signed(&der(ADMIN, &tbs)).unwrap()
+                if fail_sign == Some(signs) { f.signed(&[]).unwrap() } else { f.signed(&der(ADMIN, &tbs)).unwrap() }
             }
             updflow::Action::Wait { ms } => {
-                assert_eq!(ms, 2000);
+                assert!(ms == 2000 || ms == 1000, "{ms}");
                 waits += 1;
                 f.resume().unwrap()
             }
-            updflow::Action::Done(end) => return Sent { end, signs, waits },
+            updflow::Action::Done(end) => return Sent { end, signs, waits, sent },
         }
     }
 }
@@ -921,7 +998,7 @@ fn t5_the_admin_sends_the_chain_and_the_node_takes_it() {
     let (conn, mut n2) = pair(A);
     n2.version = 2;
     let s = send(&mut n2, conn, netrec::encode(&v2), false, Some(verified(A)));
-    assert_eq!((s.end, n2.got.len()), (updflow::End::AlreadyCurrent, 1));
+    assert_eq!((s.end, n2.got.clone()), (updflow::End::AlreadyCurrent, vec!["info".to_string(), "status".to_string()]), "#255: the admin's connection reads status; a node without last_op is as before");
 }
 
 #[test]
@@ -955,7 +1032,7 @@ fn t5_every_branch() {
     assert_eq!(run(&|n| n.version = 3), (E::NodeNewer, 0, 0));
     // the node answers the update with E_REJECTED{2: 14} and stays at v1: an app bug
     assert_eq!(run(&|n| n.update_q.push_back(Ans::Err(11, m(vec![(2, V::Uint(14))])))), (E::AppBug, 1, 0));
-    assert_eq!(run(&|n| n.update_q.push_back(Ans::Err(7, m(vec![])))), (E::NotChanged, 1, 0));
+    assert_eq!(run(&|n| n.update_q.push_back(Ans::Err(7, m(vec![])))), (E::Busy, 1, 0)); // #255: busy has its own line
     // the answer is lost but the node applied (info after: v2) -> changed; key 11 true after -> applying
     assert_eq!(run(&|n| {
         n.update_q.push_back(Ans::Err(11, m(vec![])));
@@ -1048,7 +1125,9 @@ fn t27_the_target_rule() {
 }
 
 #[test]
-fn t30_the_member_sends_after_import_and_both_nodes_take_it() {
+// #255 T-M1 / T-N6 (255-app-switch-design-v3.md §3.4): a member's phone has no switch to send, so it does not send
+// the first phase either (until the member path has its own design). Before #255 this test expected `Updated`.
+fn t30_the_member_does_not_send_after_import() {
     let mut rec = team();
     rec.list.as_mut().unwrap().push(entry(B2, MemberState::Approved, None));
     let v2 = removed(&rec, Target::Person(pk(Q)));
@@ -1056,8 +1135,15 @@ fn t30_the_member_sends_after_import_and_both_nodes_take_it() {
     for n in [B, B2] {
         let (conn, mut node) = pair(n);
         let s = send(&mut node, conn, x.encode(), true, Some(verified(n)));
-        assert_eq!((s.end, s.signs), (updflow::End::Updated, 0), "member: the stored secrets, nothing signed");
-        assert_eq!(node.keys, (v2.base.sae.clone(), v2.base.net_root.to_vec()));
+        assert_eq!((s.end, s.signs), (updflow::End::MemberCannot, 0), "member: nothing signed");
+        assert_eq!(node.got, vec!["info"], "nothing state-changing is sent");
+        assert_eq!(node.keys, (SAE1.to_string(), ROOT1.to_vec()), "the node keeps its key");
+        let _ = &v2;
+        // already at the phone's version: as before, and a member's connection does not ask for status
+        let (conn, mut cur) = pair(n);
+        cur.version = 2;
+        assert_eq!(send(&mut cur, conn, x.encode(), true, Some(verified(n))).end, updflow::End::AlreadyCurrent);
+        assert_eq!(cur.got, vec!["info"]);
     }
     // the member's non-key-7 node out of the network: the admin re-invites it
     let (conn, mut node) = pair(B2);
@@ -1396,4 +1482,214 @@ fn t_a2_rekey_drops_a_duplicated_address_from_both() {
     let p = netrec::sign1_payload(&r.rec.unwrap().base.members).unwrap();
     let V::Array(list) = p.get(4).unwrap() else { panic!() };
     assert_eq!(list.iter().filter(|m| m.get(7).is_some()).count(), 2, "distinct addresses are written (N+1)");
+}
+
+
+// ---- #255: the second phase, network/switch (docs/design/255-app-switch-design-v3.md §16) --------------------------
+
+fn v2rec() -> NetRec {
+    removed(&team(), Target::Person(pk(P)))
+}
+/// a v2.0 node at version 1
+fn node2() -> (Conn, Node) {
+    let (c, mut n) = pair(A);
+    n.two_phase = true;
+    n.k4 = "2.0.2-wsl.25+73ca7ed.fw5ef1a61.bench".into(); // passes the version rule before and after #538
+    (c, n)
+}
+fn go(n: &mut Node, c: Conn) -> Sent {
+    send(n, c, netrec::encode(&v2rec()), false, Some(verified(A)))
+}
+fn admin_hash() -> Vec<u8> {
+    sha(&pk(ADMIN))
+}
+
+// T-S1 / T-X4 (Rust half) / A5: the whole exchange against a node that verifies the switch as the real one does.
+// On the code before this change: NotChanged, no switch.
+#[test]
+fn s1_the_leader_sends_both_phases_and_the_node_switches() {
+    let v2 = v2rec();
+    let (c, mut n) = node2();
+    let s = send(&mut n, c, netrec::encode(&v2), false, Some(verified(A)));
+    assert_eq!(n.got, vec!["info", "network/update", "info", "network/switch", "info"]);
+    assert_eq!((s.end, s.signs, s.waits), (updflow::End::Switched, 2, 0));
+    assert_eq!(s.sent, vec![false, true, false, true, false], "only the two state-changing requests are marked sent");
+    assert_eq!((n.version, n.pending.is_none()), (2, true));
+    assert_eq!(n.keys, (v2.base.sae.clone(), v2.base.net_root.to_vec()));
+    // what the phone signed: its own net_id, version and the hash of the net_config it sent (A5)
+    let want = m(vec![(1, V::Bytes(NET_ID.to_vec())), (2, V::Uint(2)), (3, V::Bytes(cose::object_hash(&v2.base.netcfg).unwrap().to_vec()))]);
+    assert_eq!(n.switches, vec![want]);
+}
+
+// T-S9: a one-phase node (v1.6) changes at the update; no switch is ever sent to it.
+// Negative control: without the info between update and switch -> "network/switch" in `got`.
+#[test]
+fn s9_a_one_phase_node_gets_no_switch() {
+    let (c, mut n) = pair(A);
+    let s = go(&mut n, c);
+    assert_eq!((s.end, s.signs), (updflow::End::Updated, 1));
+    assert_eq!(n.got, vec!["info", "network/update", "info"]);
+}
+
+// T-S6: the node already holds the pending (the App was closed after the update, or an older App sent it).
+#[test]
+fn s6_a_node_left_with_the_pending_is_finished_by_the_next_send() {
+    let (c, mut n) = node2();
+    n.switch_q.push_back(Ans::Err(11, m(vec![]))); // the first try ends before the switch counts
+    let s = go(&mut n, c);
+    assert_eq!((s.end, n.version, n.pending.is_some()), (updflow::End::NotChanged, 1, true));
+    let (c2, mut n2) = node2();
+    n2.pending = n.pending.clone();
+    let s = go(&mut n2, c2);
+    assert_eq!((s.end, n2.version), (updflow::End::Switched, 2), "the same object again, then the switch");
+    assert_eq!(n2.refused, Vec::<String>::new());
+}
+
+// T-S2 / T-N5 / T-N9: an update that is refused never leads to a switch.
+#[test]
+fn s2_n9_no_switch_after_a_refused_update() {
+    use updflow::End as E;
+    // a pending this phone's chain does not pass through (node/sl3net.go:167-174) -> 5
+    let (c, mut n) = node2();
+    n.pending = Some((2, [0x99; 32], n.keys.clone()));
+    let s = go(&mut n, c);
+    assert_eq!(s.end, E::OtherPending);
+    assert!(!n.got.iter().any(|v| v == "network/switch"), "{:?}", n.got);
+    for (code, detail, want) in [(4, m(vec![]), E::NotChanged), (7, m(vec![]), E::Busy), (11, m(vec![]), E::NotChanged), (11, m(vec![(2, V::Uint(14))]), E::AppBug), (5, m(vec![]), E::OtherPending)] {
+        let (c, mut n) = node2();
+        n.update_q.push_back(Ans::Err(code, detail));
+        let s = go(&mut n, c);
+        assert_eq!(s.end, want, "update refused with {code}");
+        assert_eq!(n.got, vec!["info", "network/update", "info"], "code {code}: no switch");
+        assert_eq!(s.signs, 1, "code {code}: the switch is not even signed");
+    }
+}
+
+// T-S3 / T-S4 / T-S10 / T-N2 / T-S8: every answer to the switch; the result is the node's key 9, never the answer.
+#[test]
+fn s3_s4_s10_the_switch_answers() {
+    use updflow::End as E;
+    // refused, key 9 unchanged
+    for (code, want) in [(7, E::Busy), (11, E::NotChanged), (4, E::SwitchRefused), (10, E::Storage), (99, E::NotChanged)] {
+        let (c, mut n) = node2();
+        n.switch_q.push_back(Ans::Err(code, m(vec![])));
+        assert_eq!(go(&mut n, c).end, want, "switch refused with {code}");
+    }
+    // refused, but key 9 already says the phone's version (an earlier switch is being applied / was taken)
+    for code in [7, 11] {
+        let (c, mut n) = node2();
+        n.switch_q.push_back(Ans::Err(code, m(vec![])));
+        n.info_q.extend([None, None, Some(Ans::Info(applied_info2(2)))]);
+        assert_eq!(go(&mut n, c).end, E::Switched, "code {code}, key 9 == V");
+    }
+    // T-N2: the node says Ok and did not change -> no tick
+    let (c, mut n) = node2();
+    n.switch_q.push_back(Ans::Info(m(vec![(1, V::Uint(2)), (8, V::Uint(350))])));
+    assert_eq!(go(&mut n, c).end, E::NotChanged);
+    // T-S8: the three Ok shapes and a hostile one — none of their keys is read, no wait
+    for body in [
+        m(vec![(1, V::Uint(2)), (4, V::Bytes(vec![1; 32])), (6, V::Uint(150)), (8, V::Uint(350))]),
+        m(vec![(1, V::Uint(2)), (4, V::Bytes(vec![1; 32])), (5, V::Uint(20)), (6, V::Uint(150))]),
+        m(vec![(1, V::Uint(2)), (4, V::Bytes(vec![1; 32])), (5, V::Uint(0)), (6, V::Uint(150))]),
+        m(vec![(1, V::Uint(77)), (8, V::Uint(4_000_000_000))]),
+        m(vec![]),
+    ] {
+        let (c, mut n) = node2();
+        n.switch_q.push_back(Ans::Info(body));
+        n.info_q.extend([None, None, Some(Ans::Info(applied_info2(2)))]);
+        let s = go(&mut n, c);
+        assert_eq!((s.end, s.waits), (E::Switched, 0));
+    }
+    // T-N10: after the switch key 9 is above the phone's version, or key 10 names another network -> no tick
+    for after in [applied_info2(3), m(vec![(4, V::Text("2.0.2-wsl.15".into())), (9, V::Uint(2)), (10, V::Bytes(vec![0x99; 16])), (11, V::Bool(false))])] {
+        let (c, mut n) = node2();
+        n.switch_q.push_back(Ans::Info(m(vec![(1, V::Uint(2))])));
+        n.info_q.extend([None, None, Some(Ans::Info(after))]);
+        assert_eq!(go(&mut n, c).end, E::NotChanged);
+    }
+}
+fn applied_info2(version: u64) -> V {
+    m(vec![(4, V::Text("2.0.2-wsl.15+x".into())), (9, V::Uint(version)), (10, V::Bytes(NET_ID.to_vec())), (11, V::Bool(false))])
+}
+
+// T-X5: the switch went out and the node's version cannot be read back (provd/server.go:637-641 drops keys 9-11 when
+// info.net fails) -> said as it is, never 「沒有送出」; a one-phase node whose update timed out as 7 but did change.
+#[test]
+fn x5_read_back_and_the_second_signature() {
+    use updflow::End as E;
+    let (c, mut n) = node2();
+    n.info_q.extend([None, None, Some(Ans::Info(m(vec![]))), Some(Ans::Info(m(vec![]))), Some(Ans::Info(m(vec![])))]);
+    let s = go(&mut n, c);
+    assert_eq!((s.end, s.waits, n.version), (E::SentUnread, 2, 2));
+    // readable at the second try
+    let (c, mut n) = node2();
+    n.info_q.extend([None, None, Some(Ans::Err(12, m(vec![])))]);
+    let s = go(&mut n, c);
+    assert_eq!((s.end, s.waits), (E::Switched, 1));
+    // the admin key refuses the second signature: the update is out, no switch
+    let (c, mut n) = node2();
+    let s = send_opts(&mut n, c, netrec::encode(&v2rec()), false, Some(verified(A)), Some(2));
+    assert_eq!(s.end, E::SwitchSignFailed);
+    assert_eq!((n.got.iter().filter(|v| *v == "network/switch").count(), n.pending.is_some()), (0, true));
+    // one-phase node: the update answers 7 (provd's helper wait ran out) and key 9 is the phone's version
+    let (c, mut n) = pair(A);
+    n.update_q.push_back(Ans::Err(7, m(vec![])));
+    n.info_q.extend([None, Some(Ans::Info(applied_info(2)))]);
+    assert_eq!(go(&mut n, c).end, E::Updated);
+}
+
+// T-S7 / T-N3 / T-N4 / T-N7 / T-N8: the node is already at the phone's version: nothing state-changing is sent, and
+// the owner's connection looks at status key 10 before it says 「已是新密碼」.
+#[test]
+fn s7_already_current_reads_the_nodes_last_op() {
+    use updflow::End as E;
+    let run = |f: &dyn Fn(&mut Node)| {
+        let (c, mut n) = node2();
+        n.version = 2;
+        f(&mut n);
+        let s = go(&mut n, c);
+        assert!(n.got.iter().all(|v| v == "info" || v == "status"), "{:?}", n.got);
+        assert_eq!(s.signs, 0);
+        (s.end, s.waits, n.got.iter().filter(|v| *v == "status").count())
+    };
+    let me = admin_hash();
+    for r in ["pending", "ok", "isolated", "ok(silent)"] {
+        assert_eq!(run(&|n| n.last_op = Some(last_op(r, "switch", &me))), (E::AlreadyCurrent, 0, 1), "{r}");
+    }
+    // T-N7: the node took the switch and reports that it did not come through
+    for r in ["failed(reboot)", "failed(radio)", "failed(converge)"] {
+        assert_eq!(run(&|n| n.last_op = Some(last_op(r, "switch", &me))).0, E::SwitchFailed, "{r}");
+    }
+    // T-N3: a switch signed by a key that is not an admin of the phone's version
+    assert_eq!(run(&|n| n.last_op = Some(last_op("ok", "switch", &sha(&pk(Q))))).0, E::NotOurs);
+    assert_eq!(run(&|n| n.last_op = Some(last_op("ok", "switch", &[]))).0, E::NotOurs);
+    // another kind, or a node without key 10 (one-phase): as before
+    assert_eq!(run(&|n| n.last_op = Some(last_op("ok", "settings", &[]))).0, E::AlreadyCurrent);
+    assert_eq!(run(&|n| n.last_op = Some(last_op("failed(radio)", "join", &me))).0, E::AlreadyCurrent);
+    assert_eq!(run(&|_| {}).0, E::AlreadyCurrent);
+    // T-N8: key 10 of the wrong shape -> not known, no tick
+    for bad in [V::Uint(1), m(vec![(1, V::Text("ok".into()))]), m(vec![(1, V::Text("ok".into())), (2, V::Uint(3))]), m(vec![(1, V::Text("ok".into())), (2, V::Text("switch".into())), (4, V::Text("x".into()))]), m(vec![(2, V::Text("switch".into())), (4, V::Bytes(admin_hash()))])] {
+        assert_eq!(run(&|n| n.last_op = Some(bad.clone())).0, E::Unknown, "{bad:?}");
+    }
+    // provd answers one status a second (provd/session.go:941-949): once -> ask again after 1 s; twice -> not known
+    assert_eq!(run(&|n| {
+        n.last_op = Some(last_op("ok", "switch", &me));
+        n.status_q.push_back(Some(Ans::Err(12, m(vec![]))));
+    }), (E::AlreadyCurrent, 1, 2));
+    assert_eq!(run(&|n| n.status_q.extend([Some(Ans::Err(12, m(vec![]))), Some(Ans::Err(12, m(vec![])))])), (E::Unknown, 1, 2));
+    // T-N4: status not readable
+    assert_eq!(run(&|n| n.status_q.push_back(Some(Ans::Err(3, m(vec![]))))).0, E::Unknown);
+}
+
+// T-N11: a taken-over node answers the update with another version — what gets signed is still the phone's.
+#[test]
+fn n11_the_switch_is_built_from_the_phones_own_chain() {
+    let v2 = v2rec();
+    let (c, mut n) = node2();
+    n.update_q.push_back(Ans::Info(m(vec![(1, V::Uint(9))])));
+    n.pending = Some((2, cose::object_hash(&v2.base.netcfg).unwrap(), n.keys.clone()));
+    let _ = go(&mut n, c);
+    assert_eq!(n.switches.len(), 1);
+    assert_eq!(n.switches[0].get(2).and_then(V::as_uint), Some(2));
+    assert_eq!(n.switches[0].get(3).and_then(V::as_bytes), Some(&cose::object_hash(&v2.base.netcfg).unwrap()[..]));
 }

@@ -144,6 +144,9 @@ fn op_state_rows() {
     let st = |r: &str| m(vec![(1, V::Uint(2)), (10, m(vec![(1, V::Text(r.into())), (2, V::Text("settings".into())), (3, V::Uint(63))]))]);
     assert_eq!(op_state(&st("pending")), OpState::Pending);
     assert_eq!(op_state(&st("ok")), OpState::Ok);
+    // #255 T-X2: a silenced node reports ok(silent); read as Unknown the page spun to 「請將節點斷電重開」
+    assert_eq!(op_state(&st("ok(silent)")), OpState::Ok);
+    assert_eq!(op_state(&st("ok(other)")), OpState::Unknown);
     // joined, nobody near: not a failure (§10b)
     assert_eq!(op_state(&st("isolated")), OpState::Isolated);
     for r in ["failed(radio)", "failed(converge)", "failed(services)", "failed(unchecked)"] {
