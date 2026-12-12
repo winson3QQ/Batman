@@ -58,6 +58,9 @@ const resetSearchBusy = '另一個操作還在進行，沒有辦法確認。';
 /// to it works): how to get rid of the record by hand.
 const resetManualNote = '確定這台已經不是你的，可以用「從這支手機移除這台節點」。';
 
+/// 「再確認一次」 that found no unclaimed node proving itself (#255: nothing was being done, so not 「不確定有沒有完成」)
+const recheckNotFoundLine = '沒有找到已恢復出廠的這台節點。手機裡的紀錄沒有改動。';
+
 Future<ResetResult> resetFlow(ResetFlowDeps d) async {
   final op = await d.send();
   int secs;
