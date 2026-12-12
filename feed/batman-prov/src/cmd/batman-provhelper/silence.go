@@ -48,7 +48,10 @@ func silenceLinksDown(linkDown func(radio, dev string) error, sysRoot string, st
 	sys := radioSys{linkDown: linkDown, kernPhys: func() ([]kernPhy, error) { return nodeKernPhys(sysRoot, st) }}
 	phys, err := sys.kernPhys()
 	if err != nil {
-		return err
+		// the radios could not be matched (uci names two for one phy): without them the links still go down
+		if phys, err = nodeKernPhys(sysRoot, nil); err != nil {
+			return err
+		}
 	}
 	var errs []error
 	for _, p := range phys {

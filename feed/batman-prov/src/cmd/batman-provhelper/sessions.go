@@ -109,8 +109,8 @@ func radioDown(all bool) error {
 		args = append(args, r)
 	}
 	// bounded (code review MAJOR-1): a netifd that does not answer must not hold the node's mutex for ever
-	// silence (all): a short limit — when netifd does not answer, the link-down that follows does not need it, and
-	// until then the node is still on air (47ee 2026-12-13: 30 s here made a silence take 65 s)
+	// silence (all): a shorter limit. The links are already down when this runs (Node.RadiosOff); a netifd that
+	// does not answer still holds this call for about half a minute (the limit, then the group's TERM and KILL waits)
 	limit := applyRadioFor
 	if all {
 		limit = silenceDownFor
