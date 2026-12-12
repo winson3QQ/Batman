@@ -112,6 +112,34 @@ Future<ConsoleReply> readBackApplied(OwnerConsole c, bool Function() gone, Stopw
   }
 }
 
+/// One set on a page: [set] is sent in a session named [name]; a node that applies it in place ([SettingsView.applyS]
+/// >= 0) makes [applying] run once and the same session waits for the node's report ([readBackApplied]), on new
+/// sessions if the link goes, until the result is known or the node's limit runs out. The reply's `inPlace` says
+/// which way it went: in place, a reply that is not a read settings answer means [stuckLine].
+Future<({OpReply r, bool inPlace})> setAndReadBack(OpDeps d, String id, String name,
+    Future<ConsoleReply> Function(OwnerConsole c) set,
+    {required bool Function() gone, required void Function() applying}) async {
+  var applyS = -1;
+  final since = Stopwatch();
+  var r = await OpSession.once(d, id, name, (c, g) {
+    return set(c).then((a) {
+      final v = a.kind == ReplyKind.answer ? a.settings : null;
+      if (v == null || v.applyS < 0) return a;
+      applyS = v.applyS.toInt();
+      since.start();
+      if (!gone()) applying();
+      return readBackApplied(c, gone, since, applyS);
+    });
+  }, gone: gone);
+  if (applyS < 0) return (r: r, inPlace: false);
+  while (!gone() && okSettings(r)?.read != true && !isStuck(r) && since.elapsed.inSeconds < applyS) {
+    await Future<void>.delayed(applyPollEvery);
+    if (gone()) break;
+    r = await OpSession.once(d, id, name, (c, g) => readBackApplied(c, gone, since, applyS), gone: gone);
+  }
+  return (r: r, inPlace: true);
+}
+
 bool isStuck(OpReply r) => r.end == OpEnd.done && r.reply!.kind == ReplyKind.answer && r.reply!.text == _stuckMark;
 
 SettingsView? okSettings(OpReply r) => r.end == OpEnd.done && r.reply!.kind == ReplyKind.answer ? r.reply!.settings : null;
@@ -210,9 +238,7 @@ class _WifiPageState extends State<WifiPage> {
       _line = '';
       _again = false;
     });
-    var applyS = -1;
-    final since = Stopwatch();
-    var r = await OpSession.once(_d, widget.id, '手機 Wi-Fi', (c, gone) {
+    final (:r, :inPlace) = await setAndReadBack(_d, widget.id, '手機 Wi-Fi', (c) {
       // §2.4 (review D m6): out of the field only now, after the login, right before the request; checked once more
       // (code review B m7: what is sent is what was checked)
       final pass = _pass.text;
@@ -221,30 +247,16 @@ class _WifiPageState extends State<WifiPage> {
         return Future.value(const ConsoleReply(ReplyKind.notSent, '[REQ_FAIL] 名稱或密碼不符合節點的規定，沒有送出'));
       }
       _d.memo.drop(widget.id); // 329-takeover.md §1.2: a set whose answer is lost leaves no entry
-      return c.setAp(ssid, pass).then((a) {
-        final v = a.kind == ReplyKind.answer ? a.settings : null;
-        if (v == null || v.applyS < 0) return a;
-        // §10b: in place. The same session waits for the node's own report, then reads the name back.
-        applyS = v.applyS.toInt();
-        since.start();
-        if (mounted) {
-          setState(() {
-            _sending = false;
-            _applying = true;
-          });
-        }
-        return readBackApplied(c, () => !mounted, since, applyS);
-      });
-    }, gone: () => !mounted);
+      return c.setAp(ssid, pass);
+    },
+        gone: () => !mounted,
+        // §10b: in place. The row spins and keeps the old name until the node's own report.
+        applying: () => setState(() {
+              _sending = false;
+              _applying = true;
+            }));
     if (!mounted) return;
-    if (_applying) {
-      // the link went before the node's result: new sessions until it is known or the node's limit runs out
-      while (mounted && okSettings(r)?.read != true && !isStuck(r) && since.elapsed.inSeconds < applyS) {
-        await Future<void>.delayed(applyPollEvery);
-        if (!mounted) return;
-        r = await OpSession.once(_d, widget.id, '手機 Wi-Fi', (c, gone) => readBackApplied(c, gone, since, applyS), gone: () => !mounted);
-      }
-      if (!mounted) return;
+    if (inPlace) {
       final v = okSettings(r);
       setState(() {
         _applying = false;
@@ -374,6 +386,7 @@ class _CountryPageState extends State<CountryPage> {
   late final OpDeps _d = widget.deps ?? opDeps(widget.app);
   String? _cc; // read in this page's settings read
   bool _reading = false, _sending = false, _again = false;
+  bool _applying = false; // #255 §10b: the node is applying the change in place
   String _line = '';
   StreamSubscription<void>? _sub;
 
@@ -443,11 +456,30 @@ class _CountryPageState extends State<CountryPage> {
       _sending = true;
       _line = '';
     });
-    final r = await OpSession.once(_d, widget.id, '國家', (c, gone) {
+    final (:r, :inPlace) = await setAndReadBack(_d, widget.id, '國家', (c) {
       _d.memo.drop(widget.id); // 329-takeover.md §1.2: a set whose answer is lost leaves no entry
       return c.setCountry(cc);
-    }, gone: () => !mounted);
+    },
+        gone: () => !mounted,
+        applying: () => setState(() {
+              _sending = false;
+              _applying = true;
+            }));
     if (!mounted) return;
+    if (inPlace) {
+      // #255 §10b: what the row shows is what the node answers after the apply
+      final v = okSettings(r);
+      setState(() {
+        _applying = false;
+        if (v != null && v.read && v.country.isNotEmpty) {
+          _cc = v.country;
+          _d.memo.put(widget.id, v);
+        } else {
+          _line = stuckLine;
+        }
+      });
+      return;
+    }
     final v = okSettings(r);
     setState(() {
       _sending = false;
@@ -468,7 +500,7 @@ class _CountryPageState extends State<CountryPage> {
   @override
   Widget build(BuildContext context) {
     final t = BatTheme.of(context);
-    final no = _reading || _sending ? '' : _blocked();
+    final no = _reading || _sending || _applying ? '' : _blocked();
     final cur = _cc;
     // the memo's country is a label only, never a menu value (`_cc` is set only by this page's read)
     final last = _d.memo[widget.id]?.country;
@@ -481,6 +513,7 @@ class _CountryPageState extends State<CountryPage> {
               key: const Key('country-now'),
               icon: Icons.public,
               title: '目前',
+              busy: _applying,
               right: memoLabel(
                   reading: _reading,
                   own: cur == null ? null : _countryName(cur),

@@ -315,6 +315,58 @@ void main() {
       expect(find.text('已送出。節點會自己重新開機來套用，新的國家在重新開機後生效。'), findsOneWidget);
     });
 
+    // #255 radio owner design v3 §10b (trace T9, the country row): the node applies the country in place. The row
+    // spins with the old value, the menu is off, and the value shown afterwards is the one READ BACK from the node.
+    // Negative control: the in-place branch disabled in CountryPage -> both FAIL.
+    group('#255 in place', () {
+      const live = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 483, apSsid: '');
+      const after = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'node-ap');
+      setUp(() => applyPollEvery = const Duration(milliseconds: 50));
+      tearDown(() => applyPollEvery = const Duration(seconds: 2));
+
+      Future<(Fx, P4Session)> change(WidgetTester t, List<String> states) async {
+        final (f, _) = await openCountry(t);
+        final s = f.rigs[1].session as P4Session;
+        s.setView = live;
+        s.now = after;
+        s.applyStates = states;
+        await t.tap(find.byKey(const Key('country-US')));
+        await t.pumpAndSettle();
+        await t.tap(find.widgetWithText(FilledButton, '改'));
+        return (f, s);
+      }
+
+      BatRow now(WidgetTester t) => t.widget<BatRow>(find.byKey(const Key('country-now')));
+
+      testWidgets('the row keeps the old country and spins while the node applies, then shows the one read back', (t) async {
+        final (f, s) = await change(t, ['pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending']);
+        await settle(t, f);
+        expect(now(t).busy, isTrue);
+        expect(now(t).right, 'TW（不在可選清單）', reason: 'the old value stays');
+        expect(rowEnabled(t, 'US'), isFalse, reason: 'no second change while the node applies');
+        expect(find.byKey(const Key('country-line')), findsNothing);
+        expect(find.byKey(const Key('country-why')), findsNothing, reason: 'no sentence explains the disabled menu');
+        s.applyStates = ['ok'];
+        await settle(t, f);
+        expect(now(t).busy, isFalse);
+        expect(now(t).right, '美國 US（台灣使用這個頻段）');
+        expect(find.textContaining('已更新'), findsNothing);
+        expect(find.textContaining('重新讀取'), findsNothing);
+        expect(s.asked.first, 'settings/set country US');
+        expect(s.asked.last, 'settings/get');
+        expect(f.d.memo[id]!.country, 'US');
+        expect(f.reg.current, isNull);
+      });
+
+      testWidgets('S5′ (failed(reboot)): one line, the old country stays', (t) async {
+        final (f, _) = await change(t, ['pending', 'stuck']);
+        await settle(t, f);
+        expect(find.text(stuckLine), findsOneWidget);
+        expect(now(t).busy, isFalse);
+        expect(now(t).right, 'TW（不在可選清單）');
+      });
+    });
+
     testWidgets('T-W7: 取消 sends nothing', (t) async {
       final (f, _) = await openCountry(t);
       await t.tap(find.byKey(const Key('country-US')));
