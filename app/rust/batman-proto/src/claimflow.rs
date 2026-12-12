@@ -178,7 +178,11 @@ impl Claim {
                 }
                 Ok(Some(o)) => {
                     if let Outcome::Ok(b) = &o {
-                        self.down_s = flow::down_window_s(b);
+                        // #255 radio owner §10b: a node that applies the claim in place is not away at all
+                        self.down_s = match flow::applied(b) {
+                            flow::Applied::Reboot { down_s } => down_s,
+                            flow::Applied::InPlace { .. } => 0,
+                        };
                     }
                     self.end(End::Finished(flow::claim_finish(&o)))
                 }
