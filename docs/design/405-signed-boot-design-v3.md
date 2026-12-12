@@ -119,7 +119,7 @@ cmdline-a.txt       <CMDLINE_COMMON> root=PARTUUID=<GUID_A> batman_slot=A
 cmdline-b.txt       <CMDLINE_COMMON> root=PARTUUID=<GUID_B> batman_slot=B
 kernel8.img  *.dtb  overlays/  start4*.elf  fixup4*.dat
 ```
-沒有 `cmdline.txt`，也沒有 OpenWrt 自己放的 `cmdline.txt`、`partuuid.txt`（firmware `target/linux/bcm27xx/image/Makefile:23-37`）。開機程式給了 1、2 以外的號碼時沒有任何一段成立、沒有 cmdline → 核心沒有 root → 重開（A4；這一條路沒在真機上做，T-E2b）。
+沒有 `cmdline.txt`，也沒有 OpenWrt 自己放的 `cmdline.txt`、`partuuid.txt`（firmware `target/linux/bcm27xx/image/Makefile:23-37`）。開機程式給了 1、2 以外的號碼時沒有任何一段成立 → 開機程式改用它內建的預設 cmdline（`root=/dev/mmcblk0p2 rootfstype=ext4`）→ p2 是 squashfs 掛不起來 → panic → 重開（A4，真機 E8）。
 
 ### 2.2 槽「能不能開」，以及為什麼不配置叢集
 
@@ -430,7 +430,7 @@ EEPROM 在板子上、不在卡上：重燒卡不更新它，A/B 也不更新它
 | A1 | 48 MiB 的 FAT16 映像、128 MiB 的 FAT16 外層和實驗用的 24 / 32 與 64 MiB 行為相同 | 同一種檔案系統，只是大小不同 | T2，在第一張新卡上 |
 | A2 | 就地覆寫一個既有的檔不會配置、釋放叢集 | `dd conv=notrunc` 的語意；實驗裡換映像用的是另一種做法（寫暫名、改名蓋過去），沒有做過就地覆寫 | T6：覆寫前後比對外層的 FAT 區與目錄區，只有檔案內容的叢集不同 |
 | A3 | vfat 同目錄改名在斷電下會出現哪幾種結果；兩種壞結果是否真的會出現（**已定案**：會，只在 A 槽外層跨磁區時；另有第五種「大小 0」；擁有者照現有結構接受，§2.2） | 對 `fs/fat` 的認識，沒有對原始碼 | **寫程式之前**：T-A3 用 dm-log-writes 重播每一個寫入前綴，含 `dirsync` 的版本（§2.2）。T6 用手工映像驗每一種結果的處理。T7 的 50 次斷電量不到這個毫秒級的窗口，不拿來回答它 |
-| A4 | 1、2 以外的號碼 → 沒有 cmdline → 核心重開 | `CONFIG_PANIC_TIMEOUT=1`，firmware `target/linux/generic/config-6.6:4422` | T-E2b：第三台上做一個只有 `[boot_partition=7]` 的映像，設 tryboot |
+| A4 | 1、2 以外的號碼 → 沒有選到 cmdline → 重開 | **E8（真機，2026-12-12）**：結果成立，原因不同。開機程式改給它內建的預設 `root=/dev/mmcblk0p2 rootfstype=ext4 rootwait`（固定指向 A 槽的 root），p2 是 squashfs → panic → 回到預設槽 | 已做。前提是「p2 不能被當成 ext4 掛起來」：`invalidate_slot` 清 root 開頭 64 KiB（§2.2）也蓋到 ext4 的超級區塊；CI gate 保證兩段條件都在，這條路平常走不到 |
 | A5 | 重開時誤跑到非預設分割區的比例在新格式下沒有變差，而且每次都被既有的修正帶回 | SL-7 在舊格式上量過；**E7：新格式 100 次暖開機，0 次開錯槽**（所以修正本身在新格式下沒被觸發過） | 比例的部分已由 E7 回答（暖開機、這一塊板子）；「被修正帶回」那一半在 T3 用指定開錯槽的方式驗；冷開機在 T7 順帶記 |
 | A6 | 實驗台另外兩台的行為和第三台相同 | 同一版 EEPROM（#133 的舊紀錄） | 交接時重讀版本與 OTP；兩台重燒成新格式時重做 E1a、E3、E4a、E4b |
 | A7 | 新格式的開機時間和舊格式差不多 | 實驗裡每次 38–48 秒回到 ssh | T2 做成對的量測 |
@@ -814,7 +814,7 @@ A 槽的外層是 p1，平常掛在 `/boot`；`batman-slot` 寫 A 槽時重用�
 
 已做（真機，2026-12-12）：E1a、E1b、E1c、E2、E3、E4a、E4-A1b、E4b 暖、E4b 冷、E5a、E5b、E6、E6 復原、E7（100 次暖開機全部落在預設槽，沒有開錯槽、沒有修正）。
 
-T-A3 改名的區塊寫入重播（**已做**，`405-a3-rename-replay.md`）。T-A3b 第三塊 Pi 4 上一個大小 0 的 `BOOT.IMG`：設 tryboot 過去，記節點在哪裡回來或是否卡住。T-A11 第三台上缺 `start4.elf` 的映像。T1 卡片不變式（離線）：分割區的個數、編號、PARTUUID 與今天相同，起點照 `ab-layout`（§2.1）、外層內容、`boot.img` 恰好 48 MiB 與允許清單、GPT 與 cmdline 一致、`rel` 沒簽的包拒絕、EEPROM 不在更新包的清單上或沒給 → 拒絕；「只修 p1」在真機上的案例（§2.8）。T2 新卡第一次開機與 DT 四個值、開機時間的成對量測。T3 重開。T4 寫入後的內容（離線；負對照：舊的逐檔流程對新包 FAIL）。T5 OTA 來回，App 與 sysupgrade 各一次（負對照：`begin_write` 不冪等的版本在 sysupgrade 那一條 FAIL）。T6 每個中斷點（故障注入）、四種改名結果的手工映像、覆寫前後 FAT 區不變、`fw_part` 照位置。T7 真機隨機斷電 50 次（#114 的治具），結束時逐槽檢查恰好一個映像檔名、映像檔的叢集鏈與它們在 FAT 裡的項目不變（標記檔的叢集可以不同，見 §2.2）。T8 `rollback`。T9、T10 互拒。T11 不認識的格式。T12 落到不可開的槽：證據是下一次開機的 DT `partition` 與 cmdline（和實驗的做法相同），讀不到就 FAIL。T13 EEPROM 清單。T14 `halow-status` 的文字（每一種事件行；不得出現「signed / verified boot」；`BATMAN-VERIFIED` 只表示讀回比對過；標記內容只印可列印 ASCII）。T15 `bootinfo` 對 Go 的解析。T-E2b 沒有成立的條件。T-B1 到 T-B6 旁路。發版工具的測試在它的 PR。
+T-A3 改名的區塊寫入重播（**已做**，`405-a3-rename-replay.md`）。T-A3b 第三塊 Pi 4 上一個大小 0 的 `BOOT.IMG`：設 tryboot 過去，記節點在哪裡回來或是否卡住。T-A11 第三台上缺 `start4.elf` 的映像。T1 卡片不變式（離線）：分割區的個數、編號、PARTUUID 與今天相同，起點照 `ab-layout`（§2.1）、外層內容、`boot.img` 恰好 48 MiB 與允許清單、GPT 與 cmdline 一致、`rel` 沒簽的包拒絕、EEPROM 不在更新包的清單上或沒給 → 拒絕；「只修 p1」在真機上的案例（§2.8）。T2 新卡第一次開機與 DT 四個值、開機時間的成對量測。T3 重開。T4 寫入後的內容（離線；負對照：舊的逐檔流程對新包 FAIL）。T5 OTA 來回，App 與 sysupgrade 各一次（負對照：`begin_write` 不冪等的版本在 sysupgrade 那一條 FAIL）。T6 每個中斷點（故障注入）、四種改名結果的手工映像、覆寫前後 FAT 區不變、`fw_part` 照位置。T7 真機隨機斷電 50 次（#114 的治具），結束時逐槽檢查恰好一個映像檔名、映像檔的叢集鏈與它們在 FAT 裡的項目不變（標記檔的叢集可以不同，見 §2.2）。T8 `rollback`。T9、T10 互拒。T11 不認識的格式。T12 落到不可開的槽：證據是下一次開機的 DT `partition` 與 cmdline（和實驗的做法相同），讀不到就 FAIL。T13 EEPROM 清單。T14 `halow-status` 的文字（每一種事件行；不得出現「signed / verified boot」；`BATMAN-VERIFIED` 只表示讀回比對過；標記內容只印可列印 ASCII）。T15 `bootinfo` 對 Go 的解析。T-E2b 沒有成立的條件（已做，E8）。T-B1 到 T-B6 旁路。發版工具的測試在它的 PR。
 
 追溯表（每個狀態、轉換、中斷列、契約、安全主張各一列）在設計審過之後、寫程式之前做。
 

@@ -38,7 +38,6 @@
 
 ## 沒有做的
 
-- 1、2 以外的分割區號碼（沒有任何一段條件成立、沒有 cmdline）會不會照預期由核心重開。
 - 48 MiB 的映像、128 MiB 的外層（設計定的大小；這裡用的是 24 / 32 MiB 與 64 MiB）。
 - 比 2026-09-23 新或舊的 EEPROM。
 - 實驗台的另外兩台（同一版 EEPROM，板子版次沒有比對）。
@@ -61,3 +60,17 @@
 | `boot_id` | 每輪都不同（真的重開了） |
 
 **範圍**：只有暖開機（`reboot`）、只有新格式、只有這一塊板子和這一版 EEPROM。沒有冷開機的統計，沒有和舊格式做成對比較（SL-7 在舊格式上量過開錯槽的比例）。這 100 次沒有出現開錯槽，所以 `95-batman-storage` 的修正在新格式下沒有被觸發過，它本身沒有被這一組驗到。
+
+## E8（E2b）：映像裡沒有任何一段條件對到這個分割區（2026-12-12 10:04 UTC）
+
+A 槽的 `boot.img` 換成一個 `config.txt` 只有 `[boot_partition=7] cmdline=cmdline-x.txt` 的映像（沒有 `cmdline.txt`，sha256 `d4fb5d9b…`，`fsck.fat` rc 0），原本的映像改名留著。設 tryboot → A，重開。
+
+| 看到的 | 證據 |
+|---|---|
+| 46 秒後回到 B | cmdline `batman_slot=B batman_e3=b`；DT `partition=00000002 tryboot=00000000`；`is-trial` rc 1 |
+| A 槽的核心 panic 過 | `boot-reasons`：`prev=PANIC (1 pstore record(s) saved)`；pstore：`Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(179,2)` |
+| **沒有選到 cmdline 時，開機程式給的是它自己的預設 cmdline**，不是空的 | pstore 的 `Kernel command line` 結尾：`console=ttyAMA0,115200 kgdboc=ttyAMA0,115200 console=tty1 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait` |
+
+**結論**：結果和設計預期的一樣（重開，回到預設槽），但原因不同。核心不是「沒有 root」，而是拿到開機程式預設的 `root=/dev/mmcblk0p2 rootfstype=ext4`，也就是**固定指向 A 槽的 root 分割區**，不管開的是哪一槽。這次 panic，是因為 p2 是 squashfs，不能當 ext4 掛。所以 A4 成立的前提，是「p2 不能被當成 ext4 掛起來」。之後若有東西讓 p2 的開頭是 ext4（例如有人在 p2 做了 ext4），這條路就會用 A 槽的 root 開機。
+
+之後 A 槽的映像已還原（sha256 回到 `164875ca…`）。
