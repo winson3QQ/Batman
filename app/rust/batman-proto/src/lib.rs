@@ -29,6 +29,7 @@ pub mod rekey;
 pub mod resetprobe;
 pub mod replayflow;
 pub mod status;
+pub mod silence;
 pub mod statuspage;
 pub mod swupd;
 pub mod teamview;
