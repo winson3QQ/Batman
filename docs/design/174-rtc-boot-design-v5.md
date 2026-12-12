@@ -566,3 +566,13 @@ T1 有效 RTC 開機（負對照：今天映像）；T2 OSF=1（負對照：無 
    - 真機：47ee build 13，boot 5a3f5f53 → `20261211-000010`，RTC 到 21.65 s 才設時鐘（#174 留言）。
    - 修正：第 5 步先跑 `batclock boot`（這時 rtc-ds1307 已載入）；`batclock boot` 每次開機只做一次（`RUNDIR/rtc` 已有結果就不再量測），否則 S11 第二次會看到自己的 `rtc0` 而寫成 `other-rtc`。介面、擁有權不變。
    - 測試：`batclock-174` B12、B13；真機 T34（追溯表 L12）。
+
+6. **batclock 的開機 log 進不了 logread（實作細節，#532，已修）。** batclock 只用 `logger`。它在開機時跑的兩個時間點都在 logd（S12）之前：S11 每次開機都跑，第一次開機還會在 S10（第 5 步）先跑一次。所以它開機時的 log 每次都丟掉；`RUNDIR/rtc` 不受影響。
+   - 真機：47ee build 15，boot 9667e352：`logread | grep -c batclock` = 0。同一次開機的 dmesg 裡有 DS3231 在 14.9 s 綁定的紀錄，`RUNDIR/rtc=present`。
+   - 修正：`log()` 照 repo 既有的寫法（joinwatch、batpower、batman-autocommit、p6.sh、batdata-mount），另寫一份到 `/dev/kmsg`，兩邊的錯誤都忽略。logd 起來時會把 kernel log 讀進來，所以這份會出現在 logread。執行期的 `rebind` 會留兩份（`logger` 與 kernel 各一），和 joinwatch 一樣。
+   - 介面、狀態、擁有權都沒變：沒有讀者解析 batclock 的 log 行，`RUNDIR/rtc` 仍是唯一的結果來源。因此照 §22-5 的前例當實作細節處理，不另做設計審查（擁有者 2026-12-12）。
+   - 測試：
+     - `batclock-174` B14：logger 失敗時，kmsg 仍有結果行，rc 與 `RUNDIR/rtc` 不變。
+     - B15：logger 正常時兩份都有；第二次跑時，「already ran」也進 kmsg。
+     - DV `faketime-174`：重開後 logread 有 `batclock: rtc:`。
+     - 負對照：沒有修正的 batclock 上，B14、B15 FAIL；沒有修正的映像上，`faketime-174` 這項 FAIL。

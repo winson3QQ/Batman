@@ -24,7 +24,9 @@ RTCSYS=/sys/class/rtc
 BOUNDS=/usr/share/batman/time-bounds
 . /usr/lib/batman/rundir.sh
 
-log(){ logger -t batclock "$*"; }
+# log: logd starts at S12, after this script (S11, and S10 on a first boot via 95-batman-storage), so a logger line
+# alone is lost at boot (#532); the kernel log keeps it until logd reads it in. Same shape as joinwatch / p6.sh.
+log(){ logger -t batclock "$*" 2>/dev/null; echo "batclock: $*" > /dev/kmsg 2>/dev/null; }
 result(){ batman_rundir && { echo "$1" > "$RUNDIR/rtc.tmp" && mv -f "$RUNDIR/rtc.tmp" "$RUNDIR/rtc"; } 2>/dev/null; log "rtc: $1"; }
 BUILD=$(sed -n 's/^BUILD=\([0-9][0-9]*\)$/\1/p' "$BOUNDS" 2>/dev/null | head -1)
 
