@@ -169,7 +169,7 @@
 | T30 kernel 不寫 RTC | ✅ | SYSTOHC=y 的 wbox kernel 約 2 s 內把 RTC 拉回 | …7820 | — |
 | T31 RTC 無效＋NTP 關 | ✅ 節點＋App 半 | 只拿掉標記 → NTP 修正時鐘 | …5294、…7310 | — |
 | T33 RTC 早於 BUILD | ✅ 主情境＋變體（`other-rtc`／`other-stale`） | — | …3472、…7310 | — |
-| T34 新映像第一次開機的紀錄時間 | ✅ 修正（#530）在 build 14：時間戳 `20261211-215458`＝RTC 時間、`RUNDIR/rtc=present` 寫於約 23 s 且 S11 後未改寫；發現（修正前，build 13）：boot 5a3f5f53 的 boot-reasons／ota-trace 是 `20261211-000010`（build 日期＋10 s），batdata-mount 20.66 s、RTC 21.65 s 才設時鐘；下一次開機正常 | 負對照：build 15（修正前）sysupgrade 與 App OTA 各一次，`20261211-000010`、`20261211-000014` | …7340、…2044 | batclock 的開機 log 在 logd 前，看不到「already ran」那行（另案） |
+| T34 新映像第一次開機的紀錄時間 | ✅ 修正（#530）在 build 14：時間戳 `20261211-215458`＝RTC 時間、`RUNDIR/rtc=present` 寫於約 23 s 且 S11 後未改寫；發現（修正前，build 13）：boot 5a3f5f53 的 boot-reasons／ota-trace 是 `20261211-000010`（build 日期＋10 s），batdata-mount 20.66 s、RTC 21.65 s 才設時鐘；下一次開機正常；#532 後（wsl.18 首次開機）logread 直接看到 S10 `batclock: rtc: present`（25.02 s，早於 batdata-mount 25.10 s）與 S11 `batclock: boot: already ran this boot`（26.26 s） | 負對照：build 15（修正前）sysupgrade 與 App OTA 各一次，`20261211-000010`、`20261211-000014` | …7340、…2044 | — |
 | T6 拒絕 | ✅ 未認領（22）、別的金鑰（3）、沒有 owner-op（20）、早於 BUILD（20，時鐘不變）（`timeset-owner-174`）；試用槽 → helper EBusy 7／協定 E_BUSY（`t22-ota-174`）；F5、恢復中 → 22；鎖忙 → 7 | 正向對照：擁有者送 → applied；commit 後同一節點 → 接受 | …6957、…6593、…8209 | — |
 | T10 nonce 與時鐘 | ✅ nonce 後、送出前把時鐘撥快 1 h：`delta_ms=-3599048`，節點對 PC 的偏移前後都是 14 s（單調時鐘） | 判斷本身有區辨力：牆上時鐘的實作會得 delta≈0、節點留在 +1 h | …6957 | — |
 | T16 重放 | ✅ 同一份 envelope 第二次被拒（3） | 第一次被接受 | …6957 | — |
