@@ -45,29 +45,67 @@ func TestSilenceOnAir(t *testing.T) {
 	if !silenceOnAir(silenceTree(t, "")) {
 		t.Fatal("a kernel that cannot be read counts as NOT on air — the owner would be told the node is silent")
 	}
+	// code review MINOR-2: flags that do not parse, and a sysfs that is not there, are "cannot be read" too
+	if !silenceOnAir(silenceTree(t, "zz")) {
+		t.Fatal("unparsable flags count as down")
+	}
+	if !silenceOnAir(filepath.Join(t.TempDir(), "no-such-root")) {
+		t.Fatal("a missing /sys/class/net counts as no radio up")
+	}
+}
+
+// the radio of each phy comes from uci (its path), never from netifd: with netifd not answering, the HaLow device
+// still gets its radio (the link-down deletes it by radio type) — 47ee 2026-12-13: with netifd stopped the radios
+// stayed on air for 65 s after silence.enter
+func TestSilenceRadiosFromUCI(t *testing.T) {
+	root := silenceTree(t, "0x1003")
+	get := func(k string) (string, bool, error) {
+		switch k {
+		case "wireless.radio1.path":
+			return "platform/soc/x", true, nil
+		case "wireless.radio0.path":
+			return "platform/soc/other", true, nil
+		}
+		return "", false, nil
+	}
+	st := silenceRadios(get)
+	if len(st) != 2 || st["radio1"].Config.Path != "platform/soc/x" {
+		t.Fatalf("radios from uci: %v", st)
+	}
+	phys, err := nodeKernPhys(root, st)
+	if err != nil || len(phys) != 1 || phys[0].Radio != "radio1" {
+		t.Fatalf("phys %+v (%v), want phy0 = radio1", phys, err)
+	}
+	// uci not readable: no radio names, the devices are still found (and only set down)
+	bad := silenceRadios(func(string) (string, bool, error) { return "", false, errors.New("uci") })
+	if len(bad) != 0 {
+		t.Fatalf("unreadable uci gave radios %v", bad)
+	}
 }
 
 func TestSilenceLinksDown(t *testing.T) {
 	var got []string
-	sys := radioSys{
-		kernPhys: func() ([]kernPhy, error) { return nil, errors.New("netifd does not answer") },
-		linkDown: func(r, dev string) error { got = append(got, r+":"+dev); return nil },
-	}
-	if err := silenceLinksDown(sys, silenceTree(t, "0x1003")); err != nil {
+	down := func(r, dev string) error { got = append(got, r+":"+dev); return nil }
+	root := silenceTree(t, "0x1003")
+	// no radio known (uci unreadable): the device is still set down
+	if err := silenceLinksDown(down, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0] != ":wlh0" {
-		t.Fatalf("link-down calls %v, want [:wlh0] (read from sysfs when netifd does not answer)", got)
+		t.Fatalf("link-down calls %v, want [:wlh0]", got)
 	}
 	got = nil
-	sys.kernPhys = func() ([]kernPhy, error) {
-		return []kernPhy{{Name: "phy0", Radio: "radio1", UpDevs: []string{"wlh0", "bad name"}}, {Name: "phy1", Radio: "radio0"}}, nil
-	}
-	if err := silenceLinksDown(sys, "/nonexistent"); err != nil {
+	st := map[string]*radioStatus{"radio1": {}}
+	st["radio1"].Config.Path = "platform/soc/x"
+	if err := silenceLinksDown(down, root, st); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0] != "radio1:wlh0" {
-		t.Fatalf("link-down calls %v, want [radio1:wlh0] (a name that may not go on a command line is skipped)", got)
+		t.Fatalf("link-down calls %v, want [radio1:wlh0] (the radio from uci, without asking netifd)", got)
+	}
+	// a kernel that cannot be read is an error, not "nothing to do"
+	if err := silenceLinksDown(down, filepath.Join(t.TempDir(), "no-such-root"), nil); err == nil {
+		t.Fatal("no error for a sysfs that is not there")
 	}
 }
 

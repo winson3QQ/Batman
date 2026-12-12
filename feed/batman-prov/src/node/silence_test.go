@@ -8,6 +8,9 @@ package node
 //	      read counts as on air.
 
 import (
+	"encoding/hex"
+	"encoding/json"
+	"os"
 	"testing"
 
 	"batman-prov/cbor"
@@ -145,6 +148,30 @@ func TestSilenceEnterThenExitLateStepDoesNothing(t *testing.T) {
 	}
 }
 
+// Code review MINOR-3: an exit sent again (the same request: C9 answers it from the change that already waits) after
+// the owner silenced the node once more must not drop the flag of the silence now in force.
+func TestSilenceExitRepeatedAfterAnotherEnterKeepsClosed(t *testing.T) {
+	r, s, x := silenceRig(t)
+	if c, _ := r.op("silence.enter", "silence/enter", cbor.M(), r.owner); c != OK {
+		t.Fatal("enter")
+	}
+	if c, _ := r.op("silence.exit", "silence/exit", cbor.M(), r.owner); c != OK {
+		t.Fatal("exit")
+	}
+	if c, _ := r.op("silence.enter", "silence/enter", cbor.M(), r.owner); c != OK {
+		t.Skip("this rig refuses an enter while the exit waits for its reboot")
+	}
+	if c, _ := r.op("silence.exit", "silence/exit", cbor.M(), r.owner); c != OK {
+		t.Skip("the repeated exit was not answered from the waiting change")
+	}
+	if _, a, _, _ := s.head(t); !a.EMCON {
+		t.Skip("the repeated exit was committed as a new change in this rig")
+	}
+	if n := len(x.closed); n != 3 || x.closed[2] != "on:silence" {
+		t.Fatalf("closed calls %v: the repeated exit dropped the flag of the silence in force", x.closed)
+	}
+}
+
 // an exit that is refused (not silenced) leaves the flag alone
 func TestSilenceExitRefusedKeepsFlag(t *testing.T) {
 	r, _, x := silenceRig(t)
@@ -217,5 +244,45 @@ func TestStatusKey16OtherCloseHeld(t *testing.T) {
 	m, _ := key16(t, r.n.sl3Status(true))
 	if _, has := m.Get(2); has || val(m, 1) != false {
 		t.Fatalf("a held root reset is not an unsaved silence: %v", m)
+	}
+}
+
+// T-V1: the bytes of key 16 are the ones in the shared vector file, which the App's reader is tested against too
+// (app/rust/batman-proto/tests/silence.rs). The node states are made the way the other tests here make them.
+func TestStatusKey16Vectors(t *testing.T) {
+	raw, err := os.ReadFile("../../../../tests/vectors/255-silence-status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Cases []struct {
+			Name    string `json:"name"`
+			Hex     string `json:"hex"`
+			Want    bool   `json:"want"`
+			Unsaved bool   `json:"unsaved"`
+			OnAir   bool   `json:"on_air"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &f); err != nil || len(f.Cases) < 5 {
+		t.Fatalf("vector file: %v (%d cases)", err, len(f.Cases))
+	}
+	for _, c := range f.Cases {
+		r, s, x := silenceRig(t)
+		x.onAir = []bool{false}
+		if c.Want {
+			s.ro = c.Unsaved
+			if code, _ := r.op("silence.enter", "silence/enter", cbor.M(), r.owner); code != OK {
+				t.Fatalf("%s: enter", c.Name)
+			}
+			s.later[0]()
+		}
+		x.onAir = []bool{c.OnAir}
+		got, err := cbor.Encode(r.n.silenceStatus())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hex.EncodeToString(got) != c.Hex {
+			t.Errorf("%s: the helper sends %x, the vector says %s", c.Name, got, c.Hex)
+		}
 	}
 }

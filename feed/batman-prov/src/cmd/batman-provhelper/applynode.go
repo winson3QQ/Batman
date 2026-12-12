@@ -51,6 +51,14 @@ func runT(limit time.Duration, name string, args ...string) (string, error) {
 // the phy's device (netifd's own rule; "" = none) and the phy's network devices that are UP. Anything that cannot be
 // read is an error: this is what "the radio is off" is decided from.
 func nodeKernPhys(sysRoot string, st map[string]*radioStatus) ([]kernPhy, error) {
+	// Glob gives no error for a directory it cannot read: a sysfs that is not there must not read as "no radio up"
+	// (code review MINOR-2). No ieee80211 class at all = no wireless driver loaded = no phy.
+	if _, err := os.ReadDir(filepath.Join(sysRoot, "sys/class/net")); err != nil {
+		return nil, err
+	}
+	if _, err := os.ReadDir(filepath.Join(sysRoot, "sys/class/ieee80211")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	phys, err := filepath.Glob(filepath.Join(sysRoot, "sys/class/ieee80211/*"))
 	if err != nil {
 		return nil, err
@@ -88,6 +96,9 @@ func nodeKernPhys(sysRoot string, st map[string]*radioStatus) ([]kernPhy, error)
 			b, err := os.ReadFile(filepath.Join(n, "flags"))
 			if err != nil {
 				return nil, err
+			}
+			if _, perr := strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(string(b)), "0x"), 16, 32); perr != nil {
+				return nil, fmt.Errorf("%s: flags %q: %v", filepath.Base(n), strings.TrimSpace(string(b)), perr)
 			}
 			if linkFlagsUp(string(b)) {
 				k.UpDevs = append(k.UpDevs, filepath.Base(n))

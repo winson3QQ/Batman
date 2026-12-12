@@ -964,8 +964,8 @@ func (ss *Session) status(id uint64, role Role, body cbor.Map) cbor.Map {
 	out := cbor.M(1, n)
 	for _, e := range r.Body {
 		k, isKey := e.K.(uint64)
-		if !isKey || k == 1 || (k == 15 && role != RoleOwner) {
-			continue // a member never gets key 15, whatever the helper sent
+		if !isKey || k == 1 || ((k == 15 || k == 16) && role != RoleOwner) {
+			continue // a member never gets key 15 or 16 (#255 silence status), whatever the helper sent
 		}
 		out = append(out, e)
 	}
