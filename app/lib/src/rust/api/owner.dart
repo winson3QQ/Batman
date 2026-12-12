@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'rekey.dart';
 import 'swupdate.dart';
 
-// These functions are ignored because they are not marked as `pub`: `addr_answer`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `phone_time_body`, `reason_text`, `request_tagged`, `request`, `reset_step`, `settings_text`, `settings_view`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
+// These functions are ignored because they are not marked as `pub`: `addr_answer`, `apply_state_of`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `phone_time_body`, `reason_text`, `request_tagged`, `request`, `reset_step`, `settings_text`, `settings_view`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AddrThen`, `Rec`, `St`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `drop`, `eq`, `eq`, `fmt`, `fmt`
 
@@ -116,6 +116,10 @@ abstract class AdvResolver implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OwnerSession>>
 abstract class OwnerSession implements RustOpaqueInterface {
+  /// #255 radio owner §10b: where the change the node is applying stands, from the last status-page read:
+  /// "pending" | "ok" | "isolated" | "failed" | "stuck", or "" when that read is not a fresh answer (`flow::op_state`).
+  String applyState();
+
   /// After an unclear make-network reply: "confirm network" (join2 §3.2) on the record this session made.
   OwnerStep checkNetwork();
 
@@ -639,6 +643,11 @@ class SealedRecord {
 class SettingsView {
   final bool read;
   final PlatformInt64 rebootS;
+
+  /// #255 radio owner §10b: the node applies the change in place, no reboot (its answer is {4, 6, 8} without key 5,
+  /// `flow::applied`). The seconds a result may take before the node counts as stuck; -1 = not such an answer.
+  /// Like the reboot answer it is `read` = false: the page reads the values back once status says it is done.
+  final PlatformInt64 applyS;
   final String name;
   final String country;
   final PlatformInt64 channel;
@@ -648,6 +657,7 @@ class SettingsView {
   const SettingsView({
     required this.read,
     required this.rebootS,
+    required this.applyS,
     required this.name,
     required this.country,
     required this.channel,
@@ -659,6 +669,7 @@ class SettingsView {
   int get hashCode =>
       read.hashCode ^
       rebootS.hashCode ^
+      applyS.hashCode ^
       name.hashCode ^
       country.hashCode ^
       channel.hashCode ^
@@ -672,6 +683,7 @@ class SettingsView {
           runtimeType == other.runtimeType &&
           read == other.read &&
           rebootS == other.rebootS &&
+          applyS == other.applyS &&
           name == other.name &&
           country == other.country &&
           channel == other.channel &&

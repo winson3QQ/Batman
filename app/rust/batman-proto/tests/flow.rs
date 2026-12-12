@@ -136,3 +136,25 @@ fn applied_rows() {
     assert_eq!(applied(&m(vec![(8, V::Uint(u64::MAX))])), Applied::InPlace { max_s: APPLY_MAX_S });
     assert_eq!(applied(&m(vec![(6, V::Uint(1)), (8, V::Uint(0))])), Applied::InPlace { max_s: RESET_PROBE_SHORT_S });
 }
+
+/// #255 radio owner §3: status key 10 `last_op` {1 result, ...} is how the app learns that a change applied in place
+/// has ended (`node/sl3net.go` sl3Status; the results are `cmd/batman-provhelper/sl3.go` and `rwrite.go:486`).
+#[test]
+fn op_state_rows() {
+    let st = |r: &str| m(vec![(1, V::Uint(2)), (10, m(vec![(1, V::Text(r.into())), (2, V::Text("settings".into())), (3, V::Uint(63))]))]);
+    assert_eq!(op_state(&st("pending")), OpState::Pending);
+    assert_eq!(op_state(&st("ok")), OpState::Ok);
+    // joined, nobody near: not a failure (§10b)
+    assert_eq!(op_state(&st("isolated")), OpState::Isolated);
+    for r in ["failed(radio)", "failed(converge)", "failed(services)", "failed(unchecked)"] {
+        assert_eq!(op_state(&st(r)), OpState::Failed, "{r}");
+    }
+    // S5′: the apply failed and so did the reboot — only a power cycle ends it
+    assert_eq!(op_state(&st("failed(reboot)")), OpState::Stuck);
+    // no last_op, a member's view without it, a wrong type, a word this app does not know: not a result
+    assert_eq!(op_state(&m(vec![(1, V::Uint(2))])), OpState::Unknown);
+    assert_eq!(op_state(&m(vec![(10, V::Text("ok".into()))])), OpState::Unknown);
+    assert_eq!(op_state(&m(vec![(10, m(vec![(1, V::Uint(0))]))])), OpState::Unknown);
+    assert_eq!(op_state(&st("done")), OpState::Unknown);
+    assert_eq!([OpState::Unknown, OpState::Pending, OpState::Ok, OpState::Isolated, OpState::Failed, OpState::Stuck].map(OpState::name), ["", "pending", "ok", "isolated", "failed", "stuck"]);
+}

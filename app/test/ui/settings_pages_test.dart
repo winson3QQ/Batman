@@ -131,7 +131,7 @@ void main() {
 
     // #255 (bench, 2026-12-05): a node that applies the change at a reboot answers settings/set with the reboot and
     // no setting. The page said 「手機請用新的名稱「」和密碼連線」 and took the empty answer for the current values.
-    const rebooting = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: 5, apSsid: '');
+    const rebooting = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: 5, applyS: -1, apSsid: '');
     testWidgets('a node that reboots to apply: the line says so, with the name that was sent; no memo, no 重新讀取',
         (t) async {
       final f = await openWifi(t);
@@ -148,9 +148,9 @@ void main() {
     });
 
     test('apSetLine: never an empty name', () {
-      const read = SettingsView(read: true, name: 'n', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, apSsid: 'node-ap');
-      const noName = SettingsView(read: true, name: 'n', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, apSsid: '');
-      const unread = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, apSsid: '');
+      const read = SettingsView(read: true, name: 'n', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'node-ap');
+      const noName = SettingsView(read: true, name: 'n', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: '');
+      const unread = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: -1, apSsid: '');
       expect(apSetLine(read, 'sent'), '已更新。手機請用新的名稱「node-ap」和密碼連線。');
       expect(apSetLine(noName, 'sent'), '已更新。手機請用新的名稱「sent」和密碼連線。');
       expect(apSetLine(unread, 'sent'), '已更新；目前的名稱要重新讀取才看得到。');
@@ -250,7 +250,7 @@ void main() {
         {int nodeState = 1, bool fresh = true, bool push = false, String cc = 'TW'}) async {
       final f = Fx(rust);
       (f.rigs[0].session as P4Session).now =
-          SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, apSsid: 'node-ap');
+          SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'node-ap');
       final a = app();
       final s = a.link.core.states[id]!;
       {
@@ -307,7 +307,7 @@ void main() {
     testWidgets('#255: a node that reboots to apply the country says so', (t) async {
       final (f, _) = await openCountry(t);
       (f.rigs[1].session as P4Session).setView =
-          const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: 5, apSsid: '');
+          const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: 5, applyS: -1, apSsid: '');
       await t.tap(find.byKey(const Key('country-US')));
       await t.pumpAndSettle();
       await t.tap(find.widgetWithText(FilledButton, '改'));
@@ -428,7 +428,7 @@ void main() {
   // 329-takeover.md §1.2 / §7 W1–W6: the last value read in this app run (SettingsMemo) as a label only.
   group('329-takeover: the last value read', () {
     SettingsView view({String ap = 'old-ap', String cc = 'US'}) =>
-        SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, apSsid: ap);
+        SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: ap);
 
     /// The Wi-Fi page with [memo] put first; the page's read waits for [slow] when given.
     Future<Fx> wifi(WidgetTester t, {SettingsView? memo, Completer<void>? slow, LoginForEnd end = LoginForEnd.ok}) async {
