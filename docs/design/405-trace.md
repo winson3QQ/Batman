@@ -345,3 +345,13 @@
 
 還沒寫的：SI（每個中斷點的故障注入）、EE 的其餘、CD、GT、BY、ST、Go 與 App 的單元、RS、真機的各項。
 
+### 19a. 第二批：`tests/405/slot-interrupt-405.sh`（2026-12-12）
+
+§9 中斷表的每一列（W1–W16、X6、X12、K9）。共用的建卡與沙盒抽成 `tests/405/lib-card.sh`（`slot-write-405.sh` 改成引用它，重跑仍是 `cases=45 fails=38`）。中斷用兩種方式做：
+- **故障注入點**：`BATMAN_FAULT_INJECT=die-after-<步驟>`，步驟名 `disarm`、`rename-off`、`clear-head`、`write-bad`、`write-root`、`overwrite`、`rename-sig`、`rename-on`、`del-bad`（這個測試定下的介面，實作照這些名字加注入點；既有的 `corrupt-after-write`、`write-hang` 照用）。每一列都先確認注入點真的觸發（stderr 有 `FAULT INJECTED`），沒觸發就算 FAIL。
+- **手工外層**（`fatedit.py`）：A3 的改名結果。
+
+每一列斷言：中斷後的 I/H/B、這個槽不會被選（`bootinfo` 的 `bad=1` 加 `rollback` 拒絕）、下一次開機 boot-tidy 做什麼、下一次寫入從頭做完。另有 W7（讀回不符）、W9（第 8 步之後 B 還在的 I H B）、W10（沒有 VERIFIED → `arm` 拒絕）、W12（EEPROM 不在清單時停用只做 ②③，② 之後中斷 → 規則 4）、W13（`stage-root` → 串流 → `apply` 不清掉 root）、W14（KILL 之後槽鎖釋放、下一次寫入做完）、W16（清 64 KiB 之後 ext4 也掛不起來）。
+
+**main `13f5b61` 上：`cases=46 fails=46`**（原始輸出 `tests/405/slot-interrupt-405.main-13f5b61.txt`）。第一次跑有 9 例假通過：寫入在 main 上一開始就失敗，所以「下次開機沒動它」「`arm` 拒絕」「鎖沒被佔」都成立。改成先要求前提成立（注入點觸發、狀態對、寫入 rc 0、真的卡在注入點），第三次跑 46 例全 FAIL。
+
