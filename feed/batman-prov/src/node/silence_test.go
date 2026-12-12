@@ -127,6 +127,24 @@ func TestSilenceExitReopens(t *testing.T) {
 	}
 }
 
+// Code review MAJOR-1 (design §18 I-b): the radios go down 3 s after the reply to silence.enter. An exit accepted in
+// between must not have its radios taken down by that late step — the node would answer "not silent" with every
+// radio off until a reboot.
+func TestSilenceEnterThenExitLateStepDoesNothing(t *testing.T) {
+	r, s, x := silenceRig(t)
+	x.onAir = []bool{true}
+	if c, _ := r.op("silence.enter", "silence/enter", cbor.M(), r.owner); c != OK {
+		t.Fatal("enter")
+	}
+	if c, _ := r.op("silence.exit", "silence/exit", cbor.M(), r.owner); c != OK {
+		t.Fatal("exit")
+	}
+	s.later[0]() // the enter's delayed step fires now, after the exit was committed
+	if len(s.radios) != 0 || x.linksDown != 0 {
+		t.Fatalf("the late step of the enter touched the radios after the exit: radios %v, link-down %d", s.radios, x.linksDown)
+	}
+}
+
 // an exit that is refused (not silenced) leaves the flag alone
 func TestSilenceExitRefusedKeepsFlag(t *testing.T) {
 	r, _, x := silenceRig(t)

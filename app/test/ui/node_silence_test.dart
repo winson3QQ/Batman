@@ -109,7 +109,56 @@ void main() {
     expect(row(t).onChanged, isNull);
     await settle(t, f);
     expect(asked(f).where((a) => a.startsWith('silence/')).toList(), ['silence/enter']);
-    expect(row(t).value, false, reason: 'the page was not read again in this test: it still shows the last read, off');
+    // code review MAJOR-2 (design §3.3): the read the page holds was taken BEFORE the request — it is not shown as
+    // the node's state any more, even after an accepted request, until the link reads the node again
+    expect(row(t).value, isNull, reason: 'the old read (off) must not be shown as known after the request');
+    expect(row(t).onChanged, isNull);
+  });
+
+  testWidgets('a read taken after the request is believed again', (t) async {
+    final (f, a) = await open(t, view(silent: false));
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pumpAndSettle();
+    await t.tap(find.text(Btn.enterSilence));
+    await settle(t, f);
+    expect(row(t).value, isNull);
+    // the link's next read of the node
+    final v = view(silent: true, color: 'yellow');
+    a.link.core.states[id]!
+      ..stale = false
+      ..view = v.color
+      ..readAt = a.link.now()
+      ..extra = v;
+    await t.pumpWidget(host(NodePage(key: const ValueKey('again'), app: a, id: id, ui: UiState(MemStore()), deps: f.d)));
+    await t.pump();
+    expect(row(t).value, true);
+    expect(row(t).onChanged, isNotNull);
+  });
+
+  testWidgets('unknown outcome, the page is left and opened again: still uncertain', (t) async {
+    SSession.answer = 'none';
+    final (f, a) = await open(t, view(silent: true, color: 'yellow'));
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    for (var i = 0; i < 70; i++) {
+      await settle(t, f);
+    }
+    await t.pumpWidget(host(NodePage(key: const ValueKey('reopened'), app: a, id: id, ui: UiState(MemStore()), deps: f.d)));
+    await t.pump();
+    expect(row(t).value, isNull, reason: 'the mark is the node\'s, not this page\'s');
+  });
+
+  testWidgets('the page is left while the request is on its way: the old read is not believed either', (t) async {
+    final (f, a) = await open(t, view(silent: true, color: 'yellow'));
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pump();
+    await t.pumpWidget(const SizedBox()); // the page goes
+    await settle(t, f);
+    await t.pumpWidget(host(NodePage(key: const ValueKey('back'), app: a, id: id, ui: UiState(MemStore()), deps: f.d)));
+    await t.pump();
+    expect(row(t).value, isNull);
   });
 
   testWidgets('in maintenance mode the question says the update stops, and the switch still works', (t) async {

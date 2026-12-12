@@ -56,12 +56,11 @@ class _NodePageState extends State<NodePage> {
   bool _timeSending = false;
   Timer? _busyTimer;
   // #255 radio silence (design 255-silence-design-v3 §3.4): a tap on the switch runs one flow; the switch itself
-  // shows the node's last read. After a tap whose outcome is not known the switch is 「不確定」 until a read newer
-  // than [_silUnsureSince] arrives.
+  // shows the node's last read. The moment a request is written, the read the app holds is marked stale in the link
+  // core (design §3.3; code review MAJOR-2): it was taken before the request and is not the node's state any more —
+  // on this page, on a page opened later, and on the home page — until the link reads the node again.
   bool _silBusy = false;
   String _silPhase = '', _silLine = '';
-  DateTime? _silUnsureSince;
-  bool _silUnsure = false;
 
   Future<void> _silenceTap(bool on, StatusView v) async {
     if (_silBusy) return;
@@ -85,8 +84,10 @@ class _NodePageState extends State<NodePage> {
                   ]),
                 ],
               ));
-      if (go != true || !mounted) return;
+      if (go != true || !mounted || _silBusy) return;
     }
+    final link = widget.app.link;
+    link.core.states[widget.id]?.stale = true;
     setState(() {
       _silBusy = true;
       _silPhase = '';
@@ -96,24 +97,20 @@ class _NodePageState extends State<NodePage> {
         limitS: w.limitS,
         gone: () => !mounted,
         progress: (p) => mounted ? setState(() => _silPhase = p) : null);
+    link.refresh(); // the read the switch follows from here on — asked for even when this page is gone
     if (!mounted) return;
     setState(() {
       _silBusy = false;
       _silPhase = '';
-      _silUnsure = !e.known;
-      _silUnsureSince = nodeInfo(widget.app, widget.id, widget.ui).readWall;
       _silLine = e.stuck ? stuckLine : (e.rebootS >= 0 ? '$rebootLine。' : e.line);
     });
-    widget.app.link.refresh(); // the read the switch follows from here on
   }
 
   /// The switch row; null when the node did not say whether it is silent (an older node, no read yet).
   Widget? _silence(NodeInfo n) {
     final v = n.view;
     if (v == null || v.silent == null) return null;
-    // a read newer than the one seen when the outcome became unknown settles it
-    if (_silUnsure && n.fresh && n.readWall != _silUnsureSince) _silUnsure = false;
-    final known = n.fresh && !_silUnsure;
+    final known = n.fresh; // a stale read (old, or older than a request) is not shown as the node's state
     final w = silenceWords();
     return BatCard(children: [
       BatSwitchRow(

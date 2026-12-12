@@ -45,6 +45,9 @@ func silenceLinksDown(sys radioSys, sysRoot string) error {
 // silenceRedoAtStart is §5.3's one rule: at helper start the close is done again when the node should be silent, this
 // boot's verdict is valid, and a radio is — or may be — up. A node that booted silenced has its radios disabled and is
 // left alone; f5 is left alone (joinwatch's rescue reboot must not be switched off by a closed flag).
-func silenceRedoAtStart(want bool, verdict string, onAir bool) bool {
-	return want && verdict == "valid" && onAir
+//
+// degraded (I9: unpersisted.cbor was broken, this boot only silences): the close is done whether or not a radio is up
+// yet — this boot's uci does not have the radios disabled, so without the gate closed they would still come up.
+func silenceRedoAtStart(want bool, verdict string, onAir, degraded bool) bool {
+	return want && verdict == "valid" && (onAir || degraded)
 }

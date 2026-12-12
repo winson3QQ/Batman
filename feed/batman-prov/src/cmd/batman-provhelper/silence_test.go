@@ -73,18 +73,22 @@ func TestSilenceLinksDown(t *testing.T) {
 
 func TestSilenceRedoAtStart(t *testing.T) {
 	for _, c := range []struct {
-		name          string
-		want, onAir   bool
-		verdict       string
-		redo          bool
+		name                  string
+		want, onAir, degraded bool
+		verdict               string
+		redo                  bool
 	}{
-		{"silent, valid, a radio up", true, true, "valid", true},
-		{"silent, valid, radios down (boot-silenced)", true, false, "valid", false},
-		{"not silent", false, true, "valid", false},
-		{"silent but f5: the rescue reboot stays", true, true, "f5", false},
-		{"silent, no verdict this boot", true, true, "", false},
+		{"silent, valid, a radio up", true, true, false, "valid", true},
+		{"silent, valid, radios down (boot-silenced)", true, false, false, "valid", false},
+		{"not silent", false, true, false, "valid", false},
+		{"silent but f5: the rescue reboot stays", true, true, false, "f5", false},
+		{"silent, no verdict this boot", true, true, false, "", false},
+		// code review MINOR-1: a boot that only silences (unpersisted.cbor was broken) closes the gate even when no
+		// radio is up yet — its uci is not "disabled", so the radios would still come up later in this boot
+		{"degraded boot, radios not up yet", true, false, true, "valid", true},
+		{"degraded boot, f5", true, false, true, "f5", false},
 	} {
-		if got := silenceRedoAtStart(c.want, c.verdict, c.onAir); got != c.redo {
+		if got := silenceRedoAtStart(c.want, c.verdict, c.onAir, c.degraded); got != c.redo {
 			t.Errorf("%s: redo %v, want %v", c.name, got, c.redo)
 		}
 	}

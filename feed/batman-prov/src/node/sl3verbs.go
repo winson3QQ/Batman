@@ -654,9 +654,22 @@ func (n *Node) ownerRemoveR(rec *provstore.Record, body cbor.Map, signer []byte)
 // RadiosOff takes every radio down and reads the kernel back (255-silence-design-v3 §3.2): an interface still up — or
 // a kernel that cannot be read — gets one link-down and a second look; what is left is logged (status key 16.3 reports
 // it). The helper calls it at start too (§5.3).
+//
+// It runs under the node's mutex and only while the node should still be silent: silence.enter calls it 3 s after its
+// reply, and an exit accepted in between must not get its radios taken down by that late step (code review MAJOR-1;
+// the verbs run under the same mutex, so an exit either commits before this looks or waits until it is done). When
+// R cannot be read the radios go down all the same — never the other way round.
 func (n *Node) RadiosOff(who string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
 	if n.r == nil {
 		return
+	}
+	if n.r.Store != nil {
+		if want, _, err := n.r.Store.SilenceFacts(); err == nil && !want {
+			n.Log("%s: the node is no longer silenced — the radios are left alone", who)
+			return
+		}
 	}
 	if n.r.RadioDown != nil {
 		if err := n.r.RadioDown(true); err != nil {

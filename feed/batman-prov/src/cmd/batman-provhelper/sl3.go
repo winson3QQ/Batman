@@ -426,7 +426,11 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 	}
 	// 255-silence-design-v3 §5.3: the node should be silent (R, a held close, or I9 — unpersisted.cbor was broken:
 	// this boot only silences) and a radio is or may be up: do the close again (gate, radios down, read-back)
-	if want, _, err := st.SilenceFacts(); err == nil && silenceRedoAtStart(want, code, silenceOnAir("/")) {
+	want, _, serr := st.SilenceFacts()
+	if serr != nil {
+		logf("sl3: silence at start: R not readable for the check: %v", serr)
+	}
+	if serr == nil && silenceRedoAtStart(want, code, silenceOnAir("/"), st.Degraded()) {
 		if err := converge.CloseRadioGate(rundir, bootID(), "silence"); err != nil {
 			logf("sl3: silence at start: closing the radio gate: %v", err)
 		}
