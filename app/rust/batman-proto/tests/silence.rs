@@ -107,9 +107,30 @@ fn q1_not_silent_absent_or_malformed_leave_the_page_alone() {
         assert_eq!(verdict(&v), base, "{name}");
     }
     assert_eq!(sp::silence_of(Answer::Error(3)), None);
-    // keys 2 / 3 of another type count as absent, never as set
+    // code review MINOR-8: a key 2 / 3 that is there but is not a bool is read the careful way — "not saved",
+    // "may be on air" — never as "all is well"; only an explicit false (or no key) clears it
     let v = radio_down(2, 4, Some(m(vec![(u(1), V::Bool(true)), (u(2), t("x")), (u(3), u(1))])));
+    assert_eq!(sp::silence_of(Answer::Body(&v)), Some(Silence { want: true, unsaved: true, on_air: true }));
+    let v = radio_down(2, 4, Some(m(vec![(u(1), V::Bool(true)), (u(2), V::Bool(false)), (u(3), V::Bool(false))])));
     assert_eq!(sp::silence_of(Answer::Body(&v)), Some(Silence { want: true, unsaved: false, on_air: false }));
+}
+
+/// T-V1: the App reads the bytes the node's helper sends (the same file is checked against the helper's encoder in
+/// feed/batman-prov/src/node/silence_test.go).
+#[test]
+fn v1_the_shared_vectors_of_key_16() {
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/vectors/255-silence-status.json");
+    let j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).expect("vector file")).expect("json");
+    let cases = j["cases"].as_array().expect("cases");
+    assert!(cases.len() >= 5, "the vector file lost cases");
+    for c in cases {
+        let name = c["name"].as_str().unwrap();
+        let hex = c["hex"].as_str().unwrap();
+        let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let v = batman_proto::cbor::decode(&bytes).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let want = Silence { want: c["want"].as_bool().unwrap(), unsaved: c["unsaved"].as_bool().unwrap(), on_air: c["on_air"].as_bool().unwrap() };
+        assert_eq!(sp::silence_of(Answer::Body(&v)), Some(want), "{name}");
+    }
 }
 
 fn ok(e: Vec<(V, V)>) -> Outcome {

@@ -1,0 +1,10 @@
+{
+  "about": "Status key 16 (silence-status, docs/design/219-protocol.cddl): what a #255 node's helper sends to the owner and what the App reads. Each case is the CBOR of {16: silence-status} alone. Read by feed/batman-prov/src/node (the helper's encoder) and app/rust/batman-proto (the App's reader); design 255-silence-design-v3 row T-V1.",
+  "cases": [
+    {"name": "not silenced", "hex": "a110a101f4", "want": false, "unsaved": false, "on_air": false},
+    {"name": "silenced, saved, radios shown down", "hex": "a110a101f5", "want": true, "unsaved": false, "on_air": false},
+    {"name": "silenced, not saved", "hex": "a110a201f502f5", "want": true, "unsaved": true, "on_air": false},
+    {"name": "silenced, a radio may be up", "hex": "a110a201f503f5", "want": true, "unsaved": false, "on_air": true},
+    {"name": "silenced, not saved, a radio may be up", "hex": "a110a301f502f503f5", "want": true, "unsaved": true, "on_air": true}
+  ]
+}

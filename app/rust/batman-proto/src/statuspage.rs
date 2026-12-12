@@ -367,14 +367,16 @@ pub const SILENT_UNSAVED: &str = "靜默還沒存下來，重新開機後會恢�
 
 /// Key 16 of a status answer, read from its top level — before and apart from [`parse`], which gives up on a stale
 /// answer (a silenced node's cache is the one most likely to be stale). None = the node did not say: an older node,
-/// not the owner's session, an error, or a key 16 that is not `{1: bool, ...}`. Keys 2 / 3 count only as `true`.
+/// not the owner's session, an error, or a key 16 that is not `{1: bool, ...}`.
 pub fn silence_of(a: Answer) -> Option<Silence> {
     let Answer::Body(v) = a else { return None };
     let Value::Map(_) = v else { return None };
     let s = v.get(16)?;
     let Value::Map(_) = s else { return None };
     let Value::Bool(want) = *s.get(1)? else { return None };
-    let on = |k| s.get(k) == Some(&Value::Bool(true));
+    // keys 2 / 3: absent or an explicit false = clear; anything else that is there counts as set — a malformed
+    // "may be on air" must never read as "shown to be down"
+    let on = |k| s.get(k).is_some_and(|v| v != &Value::Bool(false));
     Some(Silence { want, unsaved: on(2), on_air: on(3) })
 }
 
