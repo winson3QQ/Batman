@@ -18,11 +18,12 @@
 #   B11 init script: START=11, boot() runs `batclock boot`
 #   B12 boot twice in one boot (first-boot path: 95-batman-storage runs it in S10, then S11 again): the second run
 #       keeps the first result (present, not other-rtc) and touches no I2C; same for absent and present-stale
+#   B13 95-batman-storage (both copies): step 5 runs `batclock boot` before batdata-mount's boot, so the first boot's
+#       records are stamped after the RTC set the clock (found on 47ee 2026-12-11: boot-reasons 20261211-000010)
 #   B14 #532: with logger failing (no logd yet: S10 / S11), the line still reaches the kernel log (/dev/kmsg); rc and
 #       RUNDIR/rtc as without it
 #   B15 #532: with logger working, both copies; the second run of a boot writes "already ran" to the kernel log too
-#   B13 95-batman-storage (both copies): step 5 runs `batclock boot` before batdata-mount's boot, so the first boot's
-#       records are stamped after the RTC set the clock (found on 47ee 2026-12-11: boot-reasons 20261211-000010)
+#   B16 #532: /dev/kmsg cannot be opened: boot as without it, the logger copy is there, stderr stays empty
 # Written before the code: on main 85981b4d there is no batclock -> every row FAILs.
 set -u
 F=$(readlink -f "${1:-$(dirname "$0")/../../feed/batman-provision/files}")
@@ -58,6 +59,8 @@ prep_script "$SRC" "$T/batclock" "$T/fake" -e "s#/dev/i2c-1#$T/dev-i2c-1#g" \
     -e "s#/sys/bus/i2c/devices/i2c-1#$T/i2c#g" -e "s#/sys/class/rtc#$T/rtc#g" \
     -e "s#/usr/share/batman/time-bounds#$T/bounds#g" -e "s#/usr/lib/batman/rundir.sh#$T/rundir.sh#g" \
     -e "s#> /dev/kmsg#>> $T/kmsg#g"  # /dev/kmsg is a device (one write = one record); a file here, so append
+# #532: the copy must not write the host's real kernel log (the sed above has to have matched)
+if grep -q '/dev/kmsg' "$T/batclock"; then ck "test copy has no /dev/kmsg left" no yes; summary batclock-174; exit 1; fi
 # wrap the i2c sysfs writes: new_device / delete_device are plain files here, so log them as well
 run(){ env -i PATH=/usr/bin:/bin "$BB" sh "$T/batclock" "$@"; }
 reset(){ rm -rf "$T/rd"/* "$T/rtc"/* "$T/i2c"/* "$T"/*.log "$T/binds" "$T/replies" "$T/kmsg" "$T/log" "$T/logger-fail"; : > "$T/dev-i2c-1"
@@ -132,4 +135,11 @@ reset; printf "%s\n" "$GOOD" > "$T/replies"; touch "$T/binds"; run boot >/dev/nu
 l=$(grep -c '^-t batclock rtc: present$' "$T/log" 2>/dev/null || echo 0); k=$(grep -c '^batclock: rtc: present$' "$T/kmsg" 2>/dev/null || echo 0)
 a=$(grep -c '^batclock: boot: already ran this boot (rtc: present), not again$' "$T/kmsg" 2>/dev/null || echo 0)
 ck "B15 logger working: logger and kmsg both have the result; the second run's 'already ran' is in kmsg" "logger=$l kmsg=$k already=$a" "logger=1 kmsg=1 already=1"
+# B16 (#532): the kernel log cannot be opened -> boot and rebind behave as before, the logger copy is there, nothing on
+# stderr (the 2>/dev/null comes before the > in log(), so a failed open is silent too)
+sed "s#>> $T/kmsg#> $T/nodir/kmsg#g" "$T/batclock" > "$T/batclock-nokmsg"
+reset; printf "%s\n" "$GOOD" > "$T/replies"; touch "$T/binds"
+e=$(env -i PATH=/usr/bin:/bin "$BB" sh "$T/batclock-nokmsg" boot 2>&1 >/dev/null); rc=$?
+l=$(grep -c '^-t batclock rtc: present$' "$T/log" 2>/dev/null || echo 0)
+ck "B16 kmsg unwritable: boot rc 0, RUNDIR/rtc=present, logger copy, stderr empty" "rc=$rc $(res) logger=$l stderr=[$e]" "rc=0 present logger=1 stderr=[]"
 summary batclock-174

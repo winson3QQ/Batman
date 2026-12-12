@@ -2424,7 +2424,8 @@ bchk_174() {   # #174 faketime: the offline clock only moves forward across a re
   local f; f=$(fssh "$n" 10 "$RDR"'echo "rtc=$(cat "$R/rtc" 2>/dev/null) hct=$(cat /sys/class/rtc/rtc0/hctosys 2>/dev/null) restore=$(cat "$R/faketime-restore" 2>/dev/null) v8=[$(cat "$R/time" 2>/dev/null)] se=$(cat /sys/class/rtc/rtc0/since_epoch 2>/dev/null) build=$(sed -n "s/^BUILD=//p" /usr/share/batman/time-bounds 2>/dev/null)"' | tr -d '\r')
   echo "boot facts: $f"
   # #532: batclock runs before logd (S10 / S11 < S12); its boot result reaches logread only through the kernel log
-  local bl; bl=$(fssh "$n" 10 'logread 2>/dev/null | grep -c "batclock: rtc: "' | tr -d ' \r')
+  # the kernel copy only: a runtime `batclock rebind` (time.set) also logs "batclock: rtc:" through logger
+  local bl; bl=$(fssh "$n" 10 'logread 2>/dev/null | grep -c "kernel:.*batclock: rtc: "' | tr -d ' \r')
   if isint "$bl" && [ "$bl" -ge 1 ]; then echo "batclock boot lines in logread: $bl"
   else echo "FAIL batclock's boot result is not in logread [$bl] (#532)"; rc=1; fi
   case "$f" in
