@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 580" font-family="sans-serif" font-size="12">
+<rect width="780" height="580" fill="#fff"/>
+<defs><marker id="k" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8z" fill="#222"/></marker><marker id="b" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8z" fill="#1565c0"/></marker></defs>
+<text x="20" y="22" font-size="14">#255 靜默：節點那一側的狀態（黑＝既有；藍＝這次：App 入口觸發的轉移，★＝節點端新增的動作）</text>
+<line x1="134" y1="94" x2="134" y2="134" stroke="#222" marker-end="url(#k)"/>
+<text x="151" y="115" fill="#222" text-anchor="middle" font-size="10.5">上電</text>
+<line x1="106" y1="204" x2="106" y2="264" stroke="#222" marker-end="url(#k)"/>
+<text x="89" y="235" fill="#222" text-anchor="middle" font-size="10.5">[R 的 emcon 假]</text>
+<line x1="182" y1="181" x2="423" y2="436" stroke="#222" marker-end="url(#k)"/>
+<text x="315" y="297" fill="#222" text-anchor="middle" font-size="10.5">[R 的 emcon 真]／</text>
+<text x="315" y="310" fill="#222" text-anchor="middle" font-size="10.5">每支電台 disabled</text>
+<line x1="190" y1="314" x2="396" y2="314" stroke="#1565c0" marker-end="url(#b)"/>
+<text x="295" y="331" fill="#1565c0" text-anchor="middle" font-size="10.5">[silence.enter，p5 可寫]／</text>
+<text x="295" y="344" fill="#1565c0" text-anchor="middle" font-size="10.5">★closed、★刪封印、寫 R、wifi down、★讀回</text>
+<line x1="177" y1="273" x2="397" y2="133" stroke="#1565c0" marker-end="url(#b)"/>
+<text x="282" y="187" fill="#1565c0" text-anchor="middle" font-size="10.5">[silence.enter，p5 寫不了]／</text>
+<text x="282" y="200" fill="#1565c0" text-anchor="middle" font-size="10.5">同上，記在 unpersisted</text>
+<line x1="456" y1="164" x2="456" y2="264" stroke="#222" marker-end="url(#k)"/>
+<text x="439" y="215" fill="#222" text-anchor="middle" font-size="10.5">[之後任何一次提交成功]</text>
+<line x1="413" y1="327" x2="193" y2="467" stroke="#1565c0" marker-end="url(#b)"/>
+<text x="308" y="413" fill="#1565c0" text-anchor="middle" font-size="10.5">[silence.exit]／</text>
+<text x="308" y="426" fill="#1565c0" text-anchor="middle" font-size="10.5">emcon=假、★刪 closed、交易開電台並寫回封印</text>
+<line x1="400" y1="456" x2="194" y2="456" stroke="#1565c0" marker-end="url(#b)"/>
+<text x="295" y="439" fill="#1565c0" text-anchor="middle" font-size="10.5">[silence.exit]</text>
+<line x1="430" y1="164" x2="183" y2="455" stroke="#1565c0" marker-end="url(#b)"/>
+<text x="316" y="322" fill="#1565c0" text-anchor="middle" font-size="10.5">[silence.exit]</text>
+<line x1="134" y1="436" x2="134" y2="336" stroke="#222" marker-end="url(#k)"/>
+<text x="151" y="385" fill="#222" text-anchor="middle" font-size="10.5">[ok／isolated]</text>
+<line x1="106" y1="436" x2="106" y2="206" stroke="#222" marker-end="url(#k)"/>
+<text x="89" y="320" fill="#222" text-anchor="middle" font-size="10.5">[套用失敗]／退回重開</text>
+<line x1="409" y1="275" x2="194" y2="169" stroke="#222" marker-end="url(#k)"/>
+<text x="306" y="206" fill="#222" text-anchor="middle" font-size="10.5">重開／斷電（每個狀態都有）</text>
+<line x1="527" y1="273" x2="577" y2="218" stroke="#1565c0" marker-end="url(#b)"/>
+<text x="547" y="230" fill="#1565c0" text-anchor="middle" font-size="10.5">[讀回：壓不下去]★</text>
+<line x1="581" y1="198" x2="195" y2="159" stroke="#222" marker-end="url(#k)"/>
+<text x="388" y="162" fill="#222" text-anchor="middle" font-size="10.5">擁有者關電源</text>
+<ellipse cx="120" cy="60" rx="88" ry="34" fill="#fff" stroke="#222"/>
+<text x="120" y="64" text-anchor="middle" font-size="12">未上電</text>
+<ellipse cx="120" cy="170" rx="88" ry="34" fill="#fff" stroke="#222"/>
+<text x="120" y="174" text-anchor="middle" font-size="12">開機中</text>
+<ellipse cx="120" cy="300" rx="88" ry="34" fill="#fff" stroke="#222"/>
+<text x="120" y="298" text-anchor="middle" font-size="12">發射中</text>
+<text x="120" y="310" text-anchor="middle" font-size="10">emcon=假</text>
+<ellipse cx="470" cy="300" rx="88" ry="34" fill="#fff" stroke="#222"/>
+<text x="470" y="291" text-anchor="middle" font-size="12">執行中靜默（已存）</text>
+<text x="470" y="304" text-anchor="middle" font-size="10">emcon=真・電台被 wifi down</text>
+<text x="470" y="317" text-anchor="middle" font-size="10">uci 未改</text>
+<ellipse cx="470" cy="130" rx="88" ry="34" fill="#fff" stroke="#222"/>
+<text x="470" y="128" text-anchor="middle" font-size="12">執行中靜默（沒存下來）</text>
+<text x="470" y="140" text-anchor="middle" font-size="10">unpersisted・電台關</text>
+<ellipse cx="470" cy="470" rx="88" ry="34" fill="#fff" stroke="#222"/>
+<text x="470" y="468" text-anchor="middle" font-size="12">開機即靜默</text>
+<text x="470" y="480" text-anchor="middle" font-size="10">emcon=真・uci disabled</text>
+<ellipse cx="120" cy="470" rx="88" ry="34" fill="#fff" stroke="#222"/>
+<text x="120" y="468" text-anchor="middle" font-size="12">結束中</text>
+<text x="120" y="480" text-anchor="middle" font-size="10">last_op=pending</text>
+<ellipse cx="650" cy="215" rx="88" ry="34" fill="#fff" stroke="#222"/>
+<text x="650" y="212" text-anchor="middle" font-size="12">靜默未達成</text>
+<text x="650" y="226" text-anchor="middle" font-size="10">want 真・仍有介面 UP</text>
+<text x="20" y="565" font-size="11">每個狀態：斷電／重開 → 開機中（照 R 的 emcon 分流）。沒存下來的靜默在重開後不存在（回到「發射中」）。</text></svg>

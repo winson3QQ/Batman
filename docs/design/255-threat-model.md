@@ -758,6 +758,7 @@ new wireless parameters; a view-level credential that can read the signed state 
 | **F14 Update the software of the organisation's nodes** [review v2-A M8; review v2-B M9] | T-OR12; (E) the right to start an update used to downgrade or to keep nodes rebooting; (E) a member updates or downgrades the node they carry; (D) no one in the field holds the right | R115, R77, R82 | The release signer is trusted (§10-7). [#405 — `405-signed-boot-design-v3.md`, frozen 2026-12-12, not implemented] the payload holds exactly `boot.img`, `boot.sig`, `root.squashfs`; the cmdline and boot configuration moved inside `boot.img`, so their checks moved from the node to the release tools (allow-list, exact cmdline) |
 | **F15 A member picks up a node at turn-out** [review v1-B M9; review v2-B M3] | (D) the member's phone lacks what it needs for *this* node (recognition secret, a credential scoped to it, the access-point password) because assignment is delivered by a station that is unreachable; (E) the workaround is a shared password by voice | R111, R48, R45 | — |
 | **F16 The owner gives the node the phone's time** [#174 v5] | (S) a non-owner sets time — owner-op + nonce (R44); (T) the phone's own time is wrong or spoofed (NITZ, manual setting) and is written into the RTC without anyone looking — accepted by the owner (§10-18); (T) a compromised provd holds the nonce request to age the time — the App discards a round trip > 2 s; (D) a marker planted or removed on the card turns NTP off or on | R44, R116, R119, R41, R113 | §10-3, §10-18 |
+| **F17 Radio silence (enter / end)** | (S) someone without the owner key silences or un-silences a node; (T) replay of an old signed request; (D) a node that will not leave silence, or silence that does not hold (a radio comes back in the same boot); (I) who can tell that a node is silent; (R) who silenced it | R44 (only an owner-signed request, bound to a one-time nonce, changes it), R68 (not a member verb), R13 (the node's report is shown, not trusted), R110 | Bluetooth stays on (#256 for a hardware switch); no durable record of who entered silence; a silenced node whose owner phone is lost needs a re-flash (as #95) |
 
 ### 5.7 Lifecycle
 
@@ -1295,6 +1296,14 @@ None has been tested.
     person reboots it; (c) between a failed apply and the reboot the radios are not taken down.
 
 20. [#405 — `405-signed-boot-design-v3.md`, frozen 2026-12-12, not implemented] **The release signer is trusted, and "the release signer" now includes one GitHub Actions run and what is on main.** Residuals the owner decided (2026-12-12): R-a a tampered build run (actions, runner packages, unpinned downloads) — accepted until v3.0, #73 (reproducible rootfs) is a precondition of the v3.0 release; R-b main holds something the owner did not look at — accepted; the commit list starts from an append-only log on the owner's signing computer, so a GitHub account alone cannot hide a commit; what is left is both the account and the signing computer, or confirming without reading; R-c the attestation infrastructure — listed; R-d the signing computer itself — known to the owner, dedicated machine in #514; R-e branch protection on all three repos, binding administrators — owner to set; R-f YubiKey and PIN together — key table. New root CLI entry for the R116 table: `batman-slot test-invalidate` (bench rom only, refuses the running and the committed slot).
+
+21. [#255 radio silence — `255-silence-design-v3.md`, frozen 2026-12-12] **Radio silence is not full emission control.**
+    `silence/enter` (owner-signed, F17) takes the HaLow and Wi-Fi radios down, closes the wireless gate for the rest of
+    the boot and reads the kernel back; Bluetooth keeps advertising, because it is the only channel that can end the
+    silence (R53 is not improved by silence; a hardware switch for full silence is #256). Bluetooth being the only way
+    out makes R47's bound matter more while a node is silent. Entering silence leaves one log line (the signer's key
+    hash), not a durable record (R80). What a node reports about its silence is a claim (R13): status key 16 is shown,
+    never trusted for a decision. Further residuals of this flow are recorded privately.
 
 How items 1–10 read per platform state: item 1 is the state-OFF statement; in state ON see §3.2 (possession alone
 gives less, the three exceptions remain). Items 2–10 are the same in both states. Items 16–18 hold in both; in state
