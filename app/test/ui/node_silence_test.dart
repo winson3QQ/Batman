@@ -2,12 +2,17 @@
 // switch. It shows what the node's status says (StatusView.silent), never what was tapped; entering asks first,
 // leaving does not; while the node is silent the entries that cannot work are closed and say why.
 // Written before the code: on main 13f5b618 there is no `node-silence` row.
+import 'package:batman_app/secure_screen.dart';
 import 'package:batman_app/src/flows/silence_flow.dart';
 import 'package:batman_app/src/nodelink/core.dart';
 import 'package:batman_app/src/rust/api/owner.dart';
 import 'package:batman_app/src/rust/frb_generated.dart';
 import 'package:batman_app/ui/home_logic.dart';
+import 'package:batman_app/src/flows/net_index.dart' show NetEntry, NetSnapshot;
+import 'package:batman_app/ui/more_pages.dart' show MorePage;
+import 'package:batman_app/ui/net_pages.dart' show NetFormPage;
 import 'package:batman_app/ui/node_page.dart';
+import 'package:batman_app/ui/settings_pages.dart' show WifiPage;
 import 'package:batman_app/ui/ui_state.dart';
 import 'package:batman_app/ui/widgets.dart';
 import 'package:flutter/material.dart';
@@ -153,6 +158,91 @@ void main() {
     await open(t, view(silent: true, unsaved: true, color: 'yellow'));
     expect(row(t).value, true);
     expect(find.textContaining('無線電靜默中'), findsWidgets);
+  });
+
+  // the entries the node would refuse (or that can only fail) while it is silent — closed, with the reason
+  testWidgets('silent: 加入網路 is closed and says why; not silent: it is open', (t) async {
+    for (final silent in [true, false]) {
+      final f = Fx(rust, logins: 2, make: SSession.new);
+      final a = app();
+      a.nets.setForTest(NetSnapshot(netFiles: 1, nets: [
+        NetEntry('aa11', const NetView(netId: 'aa11', meshId: 'bm-aa', netName: 'Own', applied: true, country: 'US', members: []))
+      ]));
+      final v = view(silent: silent, nodeState: 1, color: 'yellow');
+      a.link.core.states[id]!
+        ..kind = Kind.read
+        ..view = v.color
+        ..readAt = a.link.now()
+        ..extra = v
+        ..last = Concl.read;
+      await t.pumpWidget(host(NodePage(key: ValueKey(silent), app: a, id: id, ui: UiState(MemStore()), deps: f.d)));
+      await t.pump();
+      final join = t.widget<BatRow>(find.byKey(const Key('node-join')));
+      expect((join.enabled, join.sub), silent ? (false, '先關掉無線電靜默') : (true, null), reason: 'silent $silent');
+    }
+  });
+
+  testWidgets('silent: 恢復出廠設定 in 更多 is closed and says why; not silent: it is open', (t) async {
+    for (final silent in [true, false]) {
+      final a = app();
+      final v = view(silent: silent, color: 'yellow');
+      a.link.core.states[id]!
+        ..kind = Kind.read
+        ..view = v.color
+        ..readAt = a.link.now()
+        ..extra = v
+        ..last = Concl.read;
+      await t.pumpWidget(host(MorePage(key: ValueKey(silent), app: a, ui: UiState(MemStore()), id: id)));
+      await t.pump();
+      final r = t.widget<BatRow>(find.byKey(const Key('more-reset')));
+      expect(r.enabled, !silent, reason: 'silent $silent');
+      expect(r.sub == '先關掉無線電靜默', silent, reason: 'silent $silent');
+    }
+  });
+
+  testWidgets('the join form does not tick a silent node by itself', (t) async {
+    for (final silent in [true, false]) {
+      final a = app();
+      final v = view(silent: silent, nodeState: 1, color: 'yellow');
+      a.link.core.states[id]!
+        ..kind = Kind.read
+        ..view = v.color
+        ..readAt = a.link.now()
+        ..extra = v
+        ..last = Concl.read;
+      a.nets.setForTest(NetSnapshot(netFiles: 1, nets: [
+        NetEntry('n1', const NetView(netId: 'n1', meshId: 'bm', netName: 'n', applied: true, country: 'US', members: []))
+      ]));
+      await t.pumpWidget(host(NetFormPage(key: ValueKey(silent), app: a, ui: UiState(MemStore()..ids = [id]))));
+      await t.pump();
+      final boxes = t.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).toList();
+      expect(boxes, isNotEmpty, reason: 'the form lists the node');
+      expect(boxes.first.value, !silent, reason: 'silent $silent');
+    }
+  });
+
+  testWidgets('the phone Wi-Fi page says the name appears only after the silence ends', (t) async {
+    t.view.physicalSize = const Size(1080, 5000); // the whole page is built (the note sits under the fields)
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    // the page is a SecureScreen: it shows nothing until the platform says screenshots are blocked
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(secureChannel, (c) async => true);
+    for (final silent in [true, false]) {
+      final f = Fx(rust, logins: 2, make: SSession.new);
+      final a = app();
+      final v = view(silent: silent, color: 'yellow');
+      a.link.core.states[id]!
+        ..kind = Kind.read
+        ..view = v.color
+        ..readAt = a.link.now()
+        ..extra = v
+        ..last = Concl.read;
+      await t.pumpWidget(host(WifiPage(key: ValueKey(silent), app: a, ui: UiState(MemStore()), id: id, deps: f.d)));
+      await settle(t, f);
+      expect(find.byKey(const Key('wifi-silent')), silent ? findsOneWidget : findsNothing, reason: 'silent $silent');
+      if (silent) expect(find.text('無線電靜默中，結束後才會出現'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    }
   });
 
   test('home: a claimed node that is silent is not "not in the network"', () {

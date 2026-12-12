@@ -5093,6 +5093,21 @@ mod silence_tests {
         assert_eq!(silence_result_of(Some(SilenceLast::Exit(Exit::NoReply)), false, None).line, sl::UNSURE);
     }
 
+    // which verb was asked decides which outcome is kept: an exit must never be read as an enter (its line and its
+    // apply window differ), sent or not
+    #[test]
+    fn the_verb_picks_the_outcome() {
+        let ok = Outcome::Ok(Value::Map(vec![(Value::Uint(7), Value::Bool(true))]));
+        assert_eq!(silence_last(SILENCE_ENTER, true, None, Some(&ok)), SilenceLast::Enter(Enter::Entered { saved: true }));
+        let ok = Outcome::Ok(Value::Map(vec![(Value::Uint(4), Value::Bytes(vec![0; 32])), (Value::Uint(6), Value::Uint(150)), (Value::Uint(8), Value::Uint(123))]));
+        assert_eq!(silence_last(SILENCE_EXIT, true, None, Some(&ok)), SilenceLast::Exit(Exit::Accepted(Applied::InPlace { max_s: 273 })));
+        assert_eq!(silence_last(SILENCE_EXIT, false, Some(7), None), SilenceLast::Exit(Exit::NotSent { code: Some(7) }));
+        assert_eq!(silence_last(SILENCE_ENTER, false, None, None), SilenceLast::Enter(Enter::NotSent { code: None }));
+        assert_eq!(silence_last(SILENCE_ENTER, true, None, None), SilenceLast::Enter(Enter::NoReply));
+        let refused = Outcome::Err { code: 11, detail: Value::Null };
+        assert_eq!(silence_last(SILENCE_EXIT, true, None, Some(&refused)), SilenceLast::Exit(Exit::Rejected));
+    }
+
     #[test]
     fn the_words_come_from_the_one_table() {
         let w = silence_words();
