@@ -100,9 +100,9 @@ whole-request = (
  // 2 => "ssh_keys/set",    3 => ssh-keys-set-req, ? 7 => bytes16
  // 2 => "root_password/reset", 3 => op-only-req
  // 2 => "silence/enter",   3 => op-only-req      ; #255 nodes only (255-sl3-write-side §4, 255-silence-design-v3): the
- //                                                ; HaLow and Wi-Fi radios off (Bluetooth stays), kept in R
+                                                   ; HaLow and Wi-Fi radios off (Bluetooth stays), kept in R
  // 2 => "silence/exit",    3 => op-only-req      ; #255 nodes only: radios back — applied in the same boot when the
- //                                                ; node can (sl3-apply), else at the next boot (sl3-reboot)
+                                                   ; node can (sl3-apply), else at the next boot (sl3-reboot)
  // 2 => "maint/enter",     3 => op-only-req      ; #255 nodes only (255-sl3-write-side §10): maintenance mode on — OTA only
                                                    ;   while it is on; owner only; reply {1 => uint} idle_s (24 h)
  // 2 => "maint/exit",      3 => op-only-req      ; #255 nodes only: maintenance mode off; reply empty
