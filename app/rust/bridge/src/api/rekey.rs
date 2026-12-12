@@ -463,7 +463,8 @@ pub(crate) fn update_text(e: &updflow::End, member: bool, last4: &str) -> String
         // ---- #255, a two-phase (v2.0) node: docs/design/255-app-switch-design-v3.md §3.2 – §3.4 ----
         E::Switched => format!("[UPDATED] 節點 …{last4} 已收下新密碼，約半分鐘後換過去"),
         E::OtherPending => format!("{fail}這台的版本和這支手機接不上（可能有別人送的待切換版本）；請讓它離開網路再重新加入"),
-        E::Busy => format!("{fail}節點正在處理別的變更，等一下再按"),
+        // not 「沒有送出」: at the switch the update is already with the node (code review 2026-12-12)
+        E::Busy => "[REQ_FAIL] 節點正在處理別的變更，等一下再按".into(),
         E::Storage => "[REQ_FAIL] 沒有換成功：節點的儲存有問題".into(),
         E::SwitchRefused => "[REQ_FAIL] ⚠️ 節點沒有接受（App 的問題，請回報）\u{1E}代碼 4\u{1F}".into(),
         E::SentUnread => "[REQ_FAIL] 已送出，但讀不到這台現在的版本；再按一次確認".into(),

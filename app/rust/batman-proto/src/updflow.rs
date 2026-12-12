@@ -413,6 +413,11 @@ impl SendUpdate {
             }
         }
         self.last_cfg = chain.last().map(|x| x.netcfg.clone()).unwrap_or_default();
+        // the record's secrets (SAE / net_root) are in the body now and not needed for the switch: do not keep them
+        // through the second signature and the reads after it
+        if let Some(Who::Admin { rec, .. }) = self.who.as_mut() {
+            crate::rekey::clear_secrets(rec);
+        }
         self.request("network/update", body, Step::Reply { before })
     }
 
