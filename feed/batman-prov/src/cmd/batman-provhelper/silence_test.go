@@ -45,6 +45,15 @@ func TestSilenceOnAir(t *testing.T) {
 	if !silenceOnAir(silenceTree(t, "")) {
 		t.Fatal("a kernel that cannot be read counts as NOT on air — the owner would be told the node is silent")
 	}
+	// a plain file in /sys/class/net (the bonding driver's `bonding_masters`) is not a device: it must not make the
+	// kernel "unreadable" — a silenced node would be shown as transmitting, and the runtime applier would fail
+	plain := silenceTree(t, "0x1002")
+	if err := os.WriteFile(filepath.Join(plain, "sys/class/net/bonding_masters"), []byte("bond0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if silenceOnAir(plain) {
+		t.Fatal("a plain file in /sys/class/net made a node with its radios down count as on air")
+	}
 	// code review MINOR-2: flags that do not parse, and a sysfs that is not there, are "cannot be read" too
 	if !silenceOnAir(silenceTree(t, "zz")) {
 		t.Fatal("unparsable flags count as down")

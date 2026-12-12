@@ -665,15 +665,26 @@ func (n *Node) ownerRemoveR(rec *provstore.Record, body cbor.Map, signer []byte)
 func (n *Node) RadiosOff(who string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.r == nil {
+	if n.r == nil || !n.stillSilent(who) {
 		return
 	}
-	if n.r.Store != nil {
-		if want, _, err := n.r.Store.SilenceFacts(); err == nil && !want {
-			n.Log("%s: the node is no longer silenced — the radios are left alone", who)
-			return
-		}
+	n.radiosOffLocked(who)
+}
+
+// stillSilent: R says the node should be silent — or R cannot be read (the radios then go down all the same).
+func (n *Node) stillSilent(who string) bool {
+	if n.r.Store == nil {
+		return true
 	}
+	if want, _, err := n.r.Store.SilenceFacts(); err == nil && !want {
+		n.Log("%s: the node is not silenced — the radios are left alone", who)
+		return false
+	}
+	return true
+}
+
+// radiosOffLocked: the caller holds n.mu.
+func (n *Node) radiosOffLocked(who string) {
 	// The kernel's links first: that needs nothing but sysfs and uci, so the node is off the air within a second
 	// also when netifd does not answer (47ee 2026-12-13: `wifi down` then waits out its limit while the radios
 	// transmit). Then netifd is told (its own state must say "down" too, or it would bring them back), then the kernel
@@ -698,6 +709,22 @@ func (n *Node) RadiosOff(who string) {
 	if n.r.OnAir() {
 		n.Log("%s: a wireless interface is still up (or the kernel could not be read) — the node is NOT silent", who)
 	}
+}
+
+// SilenceRedo is §5.3's close at helper start, as one step under the node's mutex: the radio gate, then the radios —
+// no verb runs between the two. A node that is not (or no longer) to be silent is left alone.
+func (n *Node) SilenceRedo(who string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.r == nil || !n.stillSilent(who) {
+		return
+	}
+	if n.r.RadioClosed != nil {
+		if err := n.r.RadioClosed(true, "silence"); err != nil {
+			n.Log("%s: closing the radio gate: %v", who, err)
+		}
+	}
+	n.radiosOffLocked(who)
 }
 
 // silenceEnterR: the radio gate closed and emcon into R (or unpersisted), the reply, then every radio down and the

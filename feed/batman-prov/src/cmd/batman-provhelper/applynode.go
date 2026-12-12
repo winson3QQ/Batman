@@ -85,8 +85,9 @@ func nodeKernPhys(sysRoot string, st map[string]*radioStatus) ([]kernPhy, error)
 		for _, n := range nets {
 			l, err := filepath.EvalSymlinks(filepath.Join(n, "phy80211"))
 			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					continue // not a wireless device
+				// not a wireless device; ENOTDIR: a plain file of a driver (bonding_masters), not a device at all
+				if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+					continue
 				}
 				return nil, err
 			}
