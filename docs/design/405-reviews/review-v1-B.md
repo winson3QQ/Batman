@@ -3,7 +3,7 @@
 2026-12-12。審查對象：`C:\src\v203\Batman\docs\design\405-signed-boot-design-v1.md`（branch `design/405-signed-boot`，HEAD `1075b27`），連同 `405-slot-states.svg`、`405-ladders.mmd`、`405-prior-art.md`、`405-prestart-decisions.md`。
 對照的程式：Batman `C:\src\v203\Batman`（同一個 branch，基底 main `36727b1`）、firmware `C:\src\v203\firmware`（branch `ci/108-pr-split`，HEAD `2f7c2ba`）。全程唯讀，沒有連任何節點。
 
-固定輸入的路徑：brief 寫的 `C:/src/Batman-app/docs/design/` 下三個檔（`REVIEW.md`、`255-threat-model.md`、`security-architecture.md`）存在，而且和 `C:\src\v203\Batman\docs\design\` 下的同名檔逐位元組相同（`cmp` 三個都相同），所以兩邊讀哪一份都一樣。節點狀態圖讀的是 `C:\Users\yello\Desktop\Batman\v20\state-layout\lifecycle-states.md`。
+固定輸入的路徑：brief 寫的 `C:/src/Batman-app/docs/design/` 下三個檔（`REVIEW.md`、`255-threat-model.md`、`security-architecture.md`）存在，而且和 `C:\src\v203\Batman\docs\design\` 下的同名檔逐位元組相同（`cmp` 三個都相同），所以兩邊讀哪一份都一樣。節點狀態圖讀的是 `<owner-home>/Desktop\Batman\v20\state-layout\lifecycle-states.md`。
 
 ## 判定
 

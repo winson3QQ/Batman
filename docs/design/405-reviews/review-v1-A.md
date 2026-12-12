@@ -16,7 +16,7 @@
 ## 0. 這次查了什麼、沒查什麼
 
 - ✅ 讀完：設計、prior art、prestart 決定、`batman-slot`（全 1181 行）、`platform-ab.sh`（全檔）、`build-ab-payload.sh`、`build-gpt-ab-card.sh`、`build-ab-image.sh`、`92-batman-ramoops-fix`、`node/update.go`、`node/updwork.go`（worker、scan、parseSums、apply、status、tick、BootConfigSectionsOK）、`cmd/batman-provhelper/update.go`、`provstore/exec.go`、`release.Decide`、firmware 的 `build-firmware.yml` A/B payload 步驟、`stage2`、kernel config、`batman-config.lock`、`distroconfig.txt`；`405-sources/` 的 `relnotes2711.md`、`config_txt_boot/autoboot/conditional.adoc`、`eeprom-bootloader.adoc`、`bootflow-eeprom.adoc`、rpi-image-gen 的 `genimage.cfg.in.ext4`、`bootimg`、`image.yaml`。
-- ✅ 固定輸入：`C:/src/Batman-app/docs/design/` 下的 `REVIEW.md`、`255-threat-model.md`、`security-architecture.md` 都存在，而且和 `C:\src\v203\Batman\docs\design\` 的同名檔逐位元組相同（`diff -q` 無輸出），兩邊都可用。`lifecycle-states.md` 讀的是 `C:\Users\yello\Desktop\Batman\v20\state-layout\`。
+- ✅ 固定輸入：`C:/src/Batman-app/docs/design/` 下的 `REVIEW.md`、`255-threat-model.md`、`security-architecture.md` 都存在，而且和 `C:\src\v203\Batman\docs\design\` 的同名檔逐位元組相同（`diff -q` 無輸出），兩邊都可用。`lifecycle-states.md` 讀的是 `<owner-home>/Desktop\Batman\v20\state-layout\`。
 - ⚠️ 推論、沒有在這裡驗證：Linux vfat 的 rename / unlink 在斷電下的結果（M3），依據是我對 `fs/fat/namei_vfat.c`、`fs/fat/fatent.c` 的認識，firmware 樹裡沒有核心原始碼可對；已指名能定案的離線測試。
 - ❌ 沒做：任何真機行為（A1–A8、DT 的值、loop 掛載）；威脅模型逐條重讀（只讀了 B8、B14、F14、L9、R39、R75–R79、R115、T-SE7、§10 的標題）；`ab-selftest.sh`、`tests/ab-card-invariants.sh`、`scripts/dv/*` 的內文沒有逐行讀，只用搜尋確認它們碰哪些檔。
 

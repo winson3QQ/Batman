@@ -4,7 +4,7 @@
 我讀的是 commit `4043b19` 的內容；審查途中 branch 多了一個 commit `11922d9`（擁有者接受 CI 殘餘風險，只改 §2.7 一句與 §14），我讀了它的 diff，見 M2 末段。
 
 對照的程式：Batman `C:\src\v203\Batman`（branch `design/405-signed-boot`）；firmware `C:\src\v203\firmware`。**firmware 的工作目錄停在 branch `feat/109-kernel-security`，不是 main**，所以 firmware 的檔我一律用 `git show main:<path>` 讀（main = `30c5aec`）。
-固定輸入：brief 寫的 `C:/src/Batman-app/docs/design/` 下三個檔存在，而且和 `C:\src\v203\Batman\docs\design\` 的同名檔逐位元組相同（`cmp` 三個都相同）。節點狀態圖讀 `C:\Users\yello\Desktop\Batman\v20\state-layout\lifecycle-states.md`。
+固定輸入：brief 寫的 `C:/src/Batman-app/docs/design/` 下三個檔存在，而且和 `C:\src\v203\Batman\docs\design\` 的同名檔逐位元組相同（`cmp` 三個都相同）。節點狀態圖讀 `<owner-home>/Desktop\Batman\v20\state-layout\lifecycle-states.md`。
 全程唯讀；沒有連任何節點、沒有跑測試、沒有改 repo。只寫了這一個檔。
 
 ## 判定
