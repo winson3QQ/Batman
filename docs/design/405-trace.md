@@ -6,7 +6,7 @@
 
 **每一列**：設計的一條規則、狀態、轉換、中斷點、失敗原因、介面契約、擁有權規則或安全主張 → 證明它的測試 → 負對照（拿掉這個改動、或在今天的 main 上，這個測試要 FAIL）。
 **順序**（全域規則）：先有這張表；沒有測試的列是缺口，先寫測試、在今天的 main 上記下負對照，再寫產品程式。
-**狀態欄**：`待寫` = 測試還沒寫；`已做` = 已有結果（附出處）；`不在本版` = 附原因。這一版的表裡**還沒有任何一個新測試寫好**，所以「負對照」欄寫的是預期，寫好測試時改成實際結果。
+**狀態欄**：`待寫` = 測試還沒寫（第一批已寫，見第 19 節）；`已做` = 已有結果（附出處）；`不在本版` = 附原因。這一版的表裡**還沒有任何一個新測試寫好**，所以「負對照」欄寫的是預期，寫好測試時改成實際結果。
 
 **測試放哪裡**（照 `tests/sl7/` 的做法：真的 `batman-slot` 跑在 loop 裝置上用 `build-gpt-ab-card.sh` 做的真卡，固定路徑指進沙盒，外部工具照真實輸出格式做替身）：
 - `tests/405/slot-write-405.sh`：寫入、停用、boot-tidy、選槽（下稱 **SW**）。
@@ -328,3 +328,48 @@
 2. 改 #255 session 的檔（`node/update.go`、`node/updwork.go`、`cmd/batman-provhelper/*`、App）的測試先給它看介面。
 3. 測試都紅了之後才寫產品程式（firmware 的 `make-boot-img.sh` 與 gate；Batman 的 `batman-slot`、`platform-ab.sh`、燒卡工具、`halow-status`；發行工具在第二個實作 PR）。
 4. 成果三的改動在 #255 ⑧ 與 `batman-v2.0-2` tag 之前只有純 CI、純文件進 main：測試與程式的 PR 先開著、不合併，或等 tag。
+
+## 19. 負對照實測：`tests/405/slot-write-405.sh` 在今天的 main 上（2026-12-12）
+
+測試：`tests/405/slot-write-405.sh`（45 例）與手工 FAT 狀態的工具 `tests/405/fatedit.py`。產品程式是 main `13f5b61` 的 `batman-slot`（本分支沒有改 `feed/`）。在 WSL（Ubuntu，root、loop 裝置）跑，helper 用 Go 1.26.4 從同一棵樹建。原始輸出：`tests/405/slot-write-405.main-13f5b61.txt`。
+
+**結果：`cases=45 fails=38`。**
+
+| 類 | 列 | main 上 | 說明 |
+|---|---|---|---|
+| 新格式的行為 | C19、S1（bootinfo、arm）、S2、S9、S11、S12、S13（bootinfo）、X5、W6、S9/S11/S10/P5（寫入）、P7、P8、P6（兩例）、S5、S6、S7、S8、X3、X4（兩例）、S9/X10、選槽四例、O5 四例、P1 的 `oldfmt` | **FAIL**（38 例） | 負對照成立：今天的程式不認得新格式、沒有 rc 21、沒有 EEPROM 清單、停用改的是 cmdline、沒有 `test-invalidate`、`fw-part` 照數 FAT（E5b 那個錯的 1） |
+| 拒絕類 | P1 `fourth`、P2 `small`、`bigsig`、P4 | PASS（4 例） | **在 main 上不能當負對照**：今天的程式也拒絕，但原因是沒有 `boot/` 目錄（rc 13）。實作後改用突變：拿掉那一條檢查 → 要 FAIL，結果記在實作 PR |
+| 既有行為的保護 | S13/X11（boot-tidy 遇到掛不起來的外層不動作）、S1 `rollback` 到可開的 B、S15（試用中拒絕寫入，rc 10） | PASS（3 例） | 本來就該通過；新程式也要照樣通過 |
+
+第一次在 main 上跑時另有兩例通過（W6、「寫入不設旗標」），檢查後是**假通過**：寫入失敗了，所以「叢集沒變」「旗標是 0」本來就成立。已改成先要求寫入 rc 0，第二次跑兩例都 FAIL（上表已是第二次的數字）。
+
+還沒寫的：SI（每個中斷點的故障注入）、EE 的其餘、CD、GT、BY、ST、Go 與 App 的單元、RS、真機的各項。
+
+### 19a. 第二批：`tests/405/slot-interrupt-405.sh`（2026-12-12）
+
+§9 中斷表的每一列（W1–W16、X6、X12、K9）。共用的建卡與沙盒抽成 `tests/405/lib-card.sh`（`slot-write-405.sh` 改成引用它，重跑仍是 `cases=45 fails=38`）。中斷用兩種方式做：
+- **故障注入點**：`BATMAN_FAULT_INJECT=die-after-<步驟>`，步驟名 `disarm`、`rename-off`、`clear-head`、`write-bad`、`write-root`、`overwrite`、`rename-sig`、`rename-on`、`del-bad`（這個測試定下的介面，實作照這些名字加注入點；既有的 `corrupt-after-write`、`write-hang` 照用）。每一列都先確認注入點真的觸發（stderr 有 `FAULT INJECTED`），沒觸發就算 FAIL。
+- **手工外層**（`fatedit.py`）：A3 的改名結果。
+
+每一列斷言：中斷後的 I/H/B、這個槽不會被選（`bootinfo` 的 `bad=1` 加 `rollback` 拒絕）、下一次開機 boot-tidy 做什麼、下一次寫入從頭做完。另有 W7（讀回不符）、W9（第 8 步之後 B 還在的 I H B）、W10（沒有 VERIFIED → `arm` 拒絕）、W12（EEPROM 不在清單時停用只做 ②③，② 之後中斷 → 規則 4）、W13（`stage-root` → 串流 → `apply` 不清掉 root）、W14（KILL 之後槽鎖釋放、下一次寫入做完）、W16（清 64 KiB 之後 ext4 也掛不起來）。
+
+**main `13f5b61` 上：`cases=46 fails=46`**（原始輸出 `tests/405/slot-interrupt-405.main-13f5b61.txt`）。第一次跑有 9 例假通過：寫入在 main 上一開始就失敗，所以「下次開機沒動它」「`arm` 拒絕」「鎖沒被佔」都成立。改成先要求前提成立（注入點觸發、狀態對、寫入 rc 0、真的卡在注入點），第三次跑 46 例全 FAIL。
+
+### 19b. 第三批：`tests/405/status-405.sh`（2026-12-12）
+
+`halow-status` 看得到什麼（C8、D5、D11、B5、K1、T14）。和 `tests/sl2/halow-status-posture-255.sh` 一樣在 busybox ash 下跑、不用 root。這個測試定下 `batman-slot` 寫進飛行紀錄的五種槽事件行（`SLOT DISABLED`、`DISABLE-FINISHED`、`WRITE-CUT`、`OUTER-UNWRITABLE`、`EEPROM-UNVERIFIED`）與 SLOTS 那一行要說的話（檔頭有格式）。
+
+**main `13f5b61` 上：`cases=18 fails=12`。** 6 個通過都是「不該做的事沒做」：不掛載、不拿鎖、不呼叫 `batman-slot`（C8，2 例），以及文字和 JSON 都不宣稱 signed / verified / secure boot（K1，4 例）。這類在 main 上本來就會過，所以另做**突變對照**：在 SLOTS 那一段插入一次 `mount`、一次 `flock`，並讓文字帶「verified boot」→ **`cases=18 fails=18`**，6 例都抓到。
+- 第一版 C8 只在 busybox ash 下跑，突變版的 `mount` 沒被記到：busybox ash 會先用自己內建的 `mount`，不經 PATH 上的替身。已改成 C8 另用 dash 跑一次，突變版的 `mount` 就記到了。
+- K1 第一版用了錯的參數（`--json`；正確是 `json`），JSON 是空的也算過。已改成 JSON 沒有內容就 FAIL。
+
+原始輸出（main 與突變版）：`tests/405/status-405.main-13f5b61-and-mutant.txt`。
+
+### 19d. 第五批：`boot.img` 的 gate（firmware，2026-12-12）
+
+`scripts/test-check-boot-img-405.sh`（firmware 草稿 PR winson3QQ/firmware#48），31 例，涵蓋 G1–G8：簽章、48 MiB、允許清單、四個必須的檔、cmdline 逐位元組、兩段 `[boot_partition=N]`、`CONFIG_PANIC_TIMEOUT=1`、rc 2，以及 `make-boot-img.sh` 可重現。
+
+它定下兩支腳本的指令列、`boot.sig` 的版面，還有 `ab-layout` 多一個鍵 `cmdline_common`：gate 和產生者從同一個地方讀共用的核心參數，`tests/405/lib-card.sh` 的 `ab-layout` 也同步加上。
+
+**firmware main `30c5aec` 上：`0 passed, 31 failed`。** ⚠️ 這個負對照比較弱：每一例失敗的原因都是兩支腳本還不存在。每一例會不會「因為它自己那一項」失敗，要等 gate 寫好、合格的映像先通過之後才看得出來。rc 2 那一例只在合格映像通過時才算數，所以腳本不存在時它也過不了。
+

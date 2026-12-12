@@ -1,0 +1,26 @@
+FAIL X1 bench payload, S under T, EEPROM listed: image built — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL T1 layout: no image to check
+FAIL T1 names: no image to check
+FAIL T1 fat16: no image to check
+FAIL T1 p1: no image to check
+FAIL T1 p3: no image to check
+FAIL T1 bootimg: no image to check
+FAIL T1 autoboot: no image to check
+FAIL T1 roots: no image to check
+FAIL C11 bench payload, S signed by a key T did not endorse: refused, no image — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL C11 bench payload, S with a broken signature: refused — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL C11 bench payload, a valid S of ANOTHER payload (SHA256SUMS differs): refused — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL C11 bench payload without S: refused — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL C11 rel payload whose root is not the pinned release root (T here): refused, no skip — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL C11 rel payload: no environment switch skips the check — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL C11 wsl payload without a root: built, and the tool says UNVERIFIED — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL E6 no EEPROM given: refused — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL E6 EEPROM version not on the payload's list: refused — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL E6 EEPROM config not the listed one: refused — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+FAIL L15 fat16: no good image to repair
+FAIL L15 kept: no good image to repair
+FAIL L15 files: no good image to repair
+FAIL L15 autoboot: no good image to repair
+FAIL L15 p2: no good image to repair
+FAIL L15 refused: no good image to repair
+405-CARD cases=25 fails=25
