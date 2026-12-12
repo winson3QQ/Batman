@@ -27,6 +27,9 @@ pub const CT_JOINREQ: &str = "batman/joinreq";
 pub const LABEL_MSECRETS: &[u8] = b"batman-msecrets-v1";
 pub const LABEL_INVITE: &[u8] = b"batman-invite-v1";
 pub const LABEL_JOINREQ: &[u8] = b"batman-joinreq-v1";
+// #255 (255-sl3-write-side.md §6): the second phase of a key change; node side cose/cose.go:24, proto/proto.go:36
+pub const CT_SWITCH: &str = "batman/network-switch";
+pub const LABEL_SWITCH: &[u8] = b"batman-network-switch-v1";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -280,6 +283,7 @@ pub fn label_of(ctype: &str) -> Option<&'static [u8]> {
         CT_MSECRETS => LABEL_MSECRETS,
         CT_INVITE => LABEL_INVITE,
         CT_JOINREQ => LABEL_JOINREQ,
+        CT_SWITCH => LABEL_SWITCH,
         _ => return None,
     })
 }

@@ -460,6 +460,18 @@ pub(crate) fn update_text(e: &updflow::End, member: bool, last4: &str) -> String
         E::NotChanged => "[REQ_FAIL] 沒有換成功，可再試".into(),
         E::SignFailed => format!("{fail}手機的管理者金鑰無法簽章"),
         E::Broken(w) => format!("[REQ_FAIL] 中斷\u{1E}{w}\u{1F}"),
+        // ---- #255, a two-phase (v2.0) node: docs/design/255-app-switch-design-v3.md §3.2 – §3.4 ----
+        E::Switched => format!("[UPDATED] 節點 …{last4} 已收下新密碼，約半分鐘後換過去"),
+        E::OtherPending => format!("{fail}這台的版本和這支手機接不上（可能有別人送的待切換版本）；請讓它離開網路再重新加入"),
+        // not 「沒有送出」: at the switch the update is already with the node (code review 2026-12-12)
+        E::Busy => "[REQ_FAIL] 節點正在處理別的變更，等一下再按".into(),
+        E::Storage => "[REQ_FAIL] 沒有換成功：節點的儲存有問題".into(),
+        E::SwitchRefused => "[REQ_FAIL] ⚠️ 節點沒有接受（App 的問題，請回報）\u{1E}代碼 4\u{1F}".into(),
+        E::SentUnread => "[REQ_FAIL] 已送出，但讀不到這台現在的版本；再按一次確認".into(),
+        E::SwitchSignFailed => "[REQ_FAIL] 還沒換成：手機的管理者金鑰無法簽章，再按一次".into(),
+        E::NotOurs => "[REQ_FAIL] ⚠️ 這台的版本號相同，但不是這支手機送的版本；請讓它離開網路再重新加入".into(),
+        E::SwitchFailed => "[REQ_FAIL] 請將節點斷電重開。".into(),
+        E::MemberCannot => format!("{fail}這一版還不能從隊員的手機換這台的密碼，請找隊長"),
     }
 }
 
@@ -547,12 +559,9 @@ mod tests {
     #[test]
     fn every_update_end_has_words_and_no_hex() {
         use updflow::End as E;
-        for e in [
-            E::Record, E::NotVerified, E::NotListed, E::NoSecrets, E::Unknown, E::InProgress, E::OtherNetwork,
-            E::NotApplied { rejoin: true }, E::NotApplied { rejoin: false }, E::Unfinished, E::NeedsSoftware, E::AlreadyCurrent,
-            E::NodeNewer, E::TooFar { rejoin: true }, E::TooFar { rejoin: false }, E::Updated, E::Applying, E::AppBug, E::NotChanged,
-            E::SignFailed, E::NotAdmin,
-        ] {
+        // #255 T-X1: the list is updflow's own (a new End that is not in it does not compile there)
+        let _ = E::Record;
+        for e in updflow::all_ends() {
             for member in [false, true] {
                 assert!(!update_text(&e, member, "2233").is_empty());
             }
@@ -590,6 +599,13 @@ mod pr5_rekey_texts {
         assert_eq!(update_text(&End::AlreadyCurrent, false, "ab12"), "[UPDATED] 節點 …AB12 已是新密碼");
         assert_eq!(update_text(&End::Updated, true, "ab12"), "[UPDATED] 節點 …AB12 已換成新密碼");
         assert_eq!(update_text(&End::Applying, false, "ab12"), "[UPDATED] 節點 …AB12 正在套用新密碼，稍後再看狀態頁");
+        // #255: a two-phase node took the switch. Dart's rekeyEnd reads this one as `current` too.
+        assert_eq!(update_text(&End::Switched, false, "ab12"), "[UPDATED] 節點 …AB12 已收下新密碼，約半分鐘後換過去");
+        // every other new end is a failure line: never a tick (rekeyEnd's default)
+        for e in [End::OtherPending, End::Busy, End::Storage, End::SwitchRefused, End::SentUnread, End::SwitchSignFailed, End::NotOurs, End::SwitchFailed, End::MemberCannot] {
+            assert!(update_text(&e, false, "ab12").starts_with("[REQ_FAIL] "), "{e:?}");
+        }
+        assert_eq!(update_text(&End::SwitchFailed, false, "ab12"), "[REQ_FAIL] 請將節點斷電重開。");
         assert_eq!(
             update_text(&End::Unfinished, false, "ab12"),
             "[REQ_FAIL] 沒有送出：節點還有沒完成的變更，等一下再按；超過 10 分鐘仍如此，重新開機一次"

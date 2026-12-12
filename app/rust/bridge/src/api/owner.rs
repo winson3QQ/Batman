@@ -1357,7 +1357,9 @@ impl OwnerSession {
     fn update_step(&mut self, a: Option<updflow::Action>) -> Option<OwnerStep> {
         use updflow::Action as U;
         Some(match a? {
-            U::Write(frames) => OwnerStep { frames, ..OwnerStep::new(OwnerKind::Write) },
+            // 255-app-switch-design-v3.md §3.2: a lost answer after network/update / network/switch is 「結果不明」, not
+            // 「還沒有寫入或送出」 — Dart tells them apart by `sent`
+            U::Write(frames) => OwnerStep { frames, sent: matches!(&self.st, St::Update { flow, .. } if flow.wrote_request()), ..OwnerStep::new(OwnerKind::Write) },
             U::SignAdmin { tbs } => OwnerStep { sign_input: tbs, ..OwnerStep::new(OwnerKind::SignAdmin) },
             U::Wait { ms } => OwnerStep { wait_ms: ms, ..OwnerStep::new(OwnerKind::Wait) },
             U::Done(e) => {
@@ -3873,6 +3875,7 @@ mod rm_tests {
         let (mut s, mut n) = tests::logged_in();
         let mut st = s.request_send_update(netrec::encode(&v2), false, pub65(0x66).to_vec()).unwrap();
         let (mut verbs, mut waits, mut infos) = (vec![], 0, 0);
+        let mut sent = vec![];
         let t = loop {
             st = match st.kind {
                 OwnerKind::SignAdmin => s.signed(der(0x66, &st.sign_input)).unwrap(),
@@ -3882,6 +3885,7 @@ mod rm_tests {
                     s.resume_update().unwrap()
                 }
                 OwnerKind::Write => {
+                    sent.push(st.sent);
                     let (id, verb) = n.request(&st.frames);
                     let a = match verb.as_str() {
                         // the first info is rate-limited (empty body = Unknown), then v1, after the update v2
@@ -3908,6 +3912,9 @@ mod rm_tests {
             };
         };
         assert_eq!(verbs, ["info", "info", "network/update", "info"]);
+        // #255 T-X4 (255-app-switch-design-v3.md §3.2): only the write that carries a state-changing request is `sent`
+        // — Dart shows 「結果不明」 for a lost answer after it and 「還沒有寫入或送出」 before. Before #255: all false.
+        assert_eq!(sent, [false, false, true, false]);
         assert_eq!(waits, 1);
         assert_eq!(t, "[UPDATED] 節點 …2233 已換成新密碼");
         assert!(!t.contains(&"S".repeat(24)));

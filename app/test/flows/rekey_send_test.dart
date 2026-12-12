@@ -93,6 +93,30 @@ void main() {
       expect(rekeyEnd('[UPDATED] 節點 …ab01 已換成新密碼', ReplyKind.answer, 'x-AB01'), RekeyEnd.current);
       expect(rekeyEnd('[UPDATED] 節點 …0002 已換成新密碼', ReplyKind.answer, id), RekeyEnd.failed, reason: 'another node');
     });
+    // #255 T-X1 (255-app-switch-design-v3.md §3.2, §5.2): a two-phase node that took the switch is `current`; every
+    // other new sentence is a failure line — never a tick. Negative control: the sentence out of rekeyEnd's
+    // pattern -> the first expect is `failed`.
+    test('#255: 已收下新密碼 is current; the new failure lines are failed', () {
+      expect(rekeyEnd('[UPDATED] 節點 …0001 已收下新密碼，約半分鐘後換過去', ReplyKind.answer, id), RekeyEnd.current);
+      expect(rekeyEnd('[UPDATED] 節點 …0002 已收下新密碼，約半分鐘後換過去', ReplyKind.answer, id), RekeyEnd.failed, reason: 'another node');
+      expect(rekeyEnd('[UPDATED] 節點 …0001 已收下新密碼', ReplyKind.answer, id), RekeyEnd.failed, reason: 'not the whole sentence');
+      final rs = File('rust/bridge/src/api/rekey.rs').readAsStringSync();
+      expect(rs.contains('已收下新密碼，約半分鐘後換過去"'), isTrue);
+      for (final s in [
+        '這台的版本和這支手機接不上（可能有別人送的待切換版本）；請讓它離開網路再重新加入',
+        '節點正在處理別的變更，等一下再按',
+        '[REQ_FAIL] 沒有換成功：節點的儲存有問題',
+        '[REQ_FAIL] 已送出，但讀不到這台現在的版本；再按一次確認',
+        '[REQ_FAIL] 還沒換成：手機的管理者金鑰無法簽章，再按一次',
+        '[REQ_FAIL] ⚠️ 這台的版本號相同，但不是這支手機送的版本；請讓它離開網路再重新加入',
+        '[REQ_FAIL] 請將節點斷電重開。',
+        '這一版還不能從隊員的手機換這台的密碼，請找隊長',
+      ]) {
+        expect(rs.contains(s), isTrue, reason: 'Rust has: $s');
+        final line = s.startsWith('[REQ_FAIL]') ? s : '[REQ_FAIL] 沒有送出：$s';
+        expect(rekeyEnd(line, ReplyKind.answer, id), RekeyEnd.failed, reason: s);
+      }
+    });
     test('正在套用 is applying, 還有沒完成的變更 is unfinished, the unclear line wins over its [REQ_FAIL] prefix', () {
       expect(rekeyEnd('[UPDATED] 節點 …0001 正在套用新密碼，稍後再看狀態頁', ReplyKind.answer, id), RekeyEnd.applying);
       expect(rekeyEnd(unfinishedLine, ReplyKind.answer, id), RekeyEnd.unfinished);

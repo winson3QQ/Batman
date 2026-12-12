@@ -9,7 +9,8 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// R14: the leader's rule (8.4, 更多, the hint card).
-const kRekeyDoneRule = '每台都要看到「已是新密碼」或「已換成新密碼」才算換好。沒看到的，再按一次「送出」確認。看到「正在套用」或'
+const kRekeyDoneRule = '每台都要看到「已是新密碼」或「已換成新密碼」才算換好。看到「已收下新密碼」的，一分鐘後再按一次「送出」確認。'
+    '沒看到的，再按一次「送出」確認。看到「正在套用」或'
     '「還有沒完成的變更」時，等幾分鐘再按；超過 10 分鐘仍如此，重新開機一次。沒看到這兩句、或讀不到的節點，被移除的人仍可能連得上。';
 
 /// R14 / X-m5 / Z-M1: what the leader cannot see (a limit of the baseline, only said).

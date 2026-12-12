@@ -43,6 +43,12 @@ class SignAllowListTest {
         }
         assertTrue("owner joinreq", SignAllowList.ownerMaySign(tbs("batman-joinreq-v1")))
         assertFalse("admin joinreq", SignAllowList.adminMaySign(tbs("batman-joinreq-v1")))
+        // #255 T-K1 / T-N1: the admin key signs a network-switch Sig_structure; the label must match exactly, and the
+        // owner key never signs it. Negative control: the label taken out of ADMIN_LABELS -> the first line fails.
+        assertTrue("admin switch", SignAllowList.adminMaySign(tbs("batman-network-switch-v1")))
+        assertFalse("switch label + 1 byte", SignAllowList.adminMaySign(tbs("batman-network-switch-v1x")))
+        assertFalse("switch label v2", SignAllowList.adminMaySign(tbs("batman-network-switch-v2")))
+        assertFalse("owner switch", SignAllowList.ownerMaySign(tbs("batman-network-switch-v1")))
         for (l in listOf("batman-netcfg-v1", "batman-members-v1", "batman-secrets-v1", "batman-joinreq-v2", "batman-joinreq-v1x", ""))
             assertFalse("owner $l", SignAllowList.ownerMaySign(tbs(l)))
         val t = tbs("batman-joinreq-v1")
