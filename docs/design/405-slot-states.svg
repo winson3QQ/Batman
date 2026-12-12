@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" font-family="Segoe UI, Arial, sans-serif" font-size="13">
+  <rect width="980" height="560" fill="#ffffff"/>
+  <defs>
+    <marker id="k" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#111"/></marker>
+    <marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#1257c4"/></marker>
+  </defs>
+  <text x="20" y="26" font-size="16" font-weight="bold">#405 — states of ONE slot (its outer FAT + root partition). A state = the stored values.</text>
+  <text x="20" y="46" fill="#444">Black: exists today (same states, the switch was the cmdline). Blue: what #405 changes (the switch is the file name boot.img).</text>
+
+  <!-- initial -->
+  <circle cx="70" cy="150" r="12" fill="#111"/>
+  <text x="34" y="182">new card,</text><text x="34" y="198">not written</text>
+
+  <!-- S2 -->
+  <ellipse cx="330" cy="150" rx="120" ry="48" fill="#f6f6f6" stroke="#111" stroke-width="1.5"/>
+  <text x="330" y="138" text-anchor="middle" font-weight="bold">S2 bootable</text>
+  <text x="330" y="156" text-anchor="middle">boot.img present · no BAD</text>
+  <text x="330" y="173" text-anchor="middle">VERIFIED: none / an earlier boot</text>
+
+  <!-- S1 -->
+  <ellipse cx="760" cy="150" rx="130" ry="48" fill="#f6f6f6" stroke="#111" stroke-width="1.5"/>
+  <text x="760" y="138" text-anchor="middle" font-weight="bold">S1 bootable, verified this boot</text>
+  <text x="760" y="156" text-anchor="middle">boot.img present · no BAD</text>
+  <text x="760" y="173" text-anchor="middle">VERIFIED = this boot_id</text>
+
+  <!-- S0 -->
+  <ellipse cx="545" cy="400" rx="150" ry="52" fill="#eef4ff" stroke="#1257c4" stroke-width="2"/>
+  <text x="545" y="386" text-anchor="middle" font-weight="bold" fill="#1257c4">S0 not bootable</text>
+  <text x="545" y="404" text-anchor="middle" fill="#1257c4">no boot.img · BAD (reason inside)</text>
+  <text x="545" y="421" text-anchor="middle" fill="#1257c4">the bootloader skips the slot (A1)</text>
+
+  <!-- arrows -->
+  <line x1="82" y1="150" x2="208" y2="150" stroke="#111" stroke-width="1.5" marker-end="url(#k)"/>
+  <text x="88" y="128">[card built] /</text><text x="88" y="143">card written</text>
+
+  <path d="M640,132 C560,100 520,100 452,132" fill="none" stroke="#111" stroke-width="1.5" marker-end="url(#k)"/>
+  <text x="486" y="98">[reboot] / –</text>
+
+  <path d="M300,197 C300,300 380,360 412,374" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
+  <text x="96" y="268" fill="#1257c4">[a write to this slot starts] /</text>
+  <text x="96" y="285" fill="#1257c4">disarm · BAD · delete boot.img</text>
+  <text x="96" y="310" fill="#1257c4">[SL-7 rule 3: below the floor] /</text>
+  <text x="96" y="327" fill="#1257c4">BAD · delete boot.img</text>
+
+  <path d="M740,198 C740,300 700,350 672,372" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
+  <text x="752" y="268" fill="#1257c4">[a write starts] or</text>
+  <text x="752" y="285" fill="#1257c4">[rule 3] / same</text>
+
+  <path d="M600,350 C640,290 660,240 690,196" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
+  <text x="452" y="262" fill="#1257c4">[written AND all three</text>
+  <text x="452" y="279" fill="#1257c4">read back equal] /</text>
+  <text x="452" y="296" fill="#1257c4">rename sig, rename img,</text>
+  <text x="452" y="313" fill="#1257c4">clear BAD, write VERIFIED</text>
+
+  <path d="M470,446 C440,510 650,510 620,446" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
+  <text x="545" y="528" text-anchor="middle" fill="#1257c4">[write failed · mismatch · interrupted] / –   (bounded: each round needs a person or the App to start an update)</text>
+
+  <text x="20" y="548" fill="#444" font-size="12">Power cut in any state: the same state (all values are persistent). Mid-procedure combinations: design §9. Dead end: both slots S0 → reflash.</text>
+</svg>
