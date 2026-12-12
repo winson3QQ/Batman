@@ -25,22 +25,32 @@ use crate::sig;
 
 /// the node takes at most this many chunks of one request (provd MaxChunks, R13)
 pub const MAX_CHUNKS: usize = 8;
-/// the first DEV image with the F10 fix (R30)
+/// the first image with the F10 fix (R30): base version 1.5.14, build counter 25
+pub const MIN_BASE: (u64, u64, u64) = (1, 5, 14);
 pub const MIN_WSL: u64 = 25;
 /// E_REJECTED's reason when the chain did not apply because the country changed (254-p3-impl D9)
 pub const REASON_COUNTRY: u64 = 14;
 const INFO_READS: u32 = 3;
 
-/// §3.6 version rule over info key 4: the first `-wsl.` followed by digits; more than 9 digits, none, or < 25 ->
-/// not passed (fail-closed).
+/// A number of 1 to 9 digits and nothing else (more digits, none, a sign, a letter: not read).
+fn num(s: &str) -> Option<u64> {
+    (!s.is_empty() && s.len() <= 9 && s.bytes().all(|c| c.is_ascii_digit())).then(|| s.parse().ok()).flatten()
+}
+
+/// §3.6 version rule over info key 4, `<major>.<minor>.<patch>-wsl.<n>…`: a base version after `MIN_BASE` passes; at
+/// `MIN_BASE` the build counter must be at least `MIN_WSL`; before it, or anything that does not read this way, does
+/// not pass (fail-closed). The base version comes first because the build counter starts again when it moves on
+/// (2.0.2-wsl.15 is later than 1.5.14-wsl.25; found on the bench 2026-12-12).
 pub fn version_ok(k4: Option<&str>) -> bool {
     let Some(s) = k4 else { return false };
-    let Some(i) = s.find("-wsl.") else { return false };
-    let d: String = s[i + 5..].chars().take_while(|c| c.is_ascii_digit()).collect();
-    if d.is_empty() || d.len() > 9 {
+    let Some((base, rest)) = s.split_once("-wsl.") else { return false };
+    let mut p = base.split('.');
+    let (Some(a), Some(b), Some(c), None) = (p.next().and_then(num), p.next().and_then(num), p.next().and_then(num), p.next()) else {
         return false;
-    }
-    d.parse::<u64>().is_ok_and(|n| n >= MIN_WSL)
+    };
+    let d: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let Some(n) = num(&d) else { return false };
+    (a, b, c) > MIN_BASE || ((a, b, c) == MIN_BASE && n >= MIN_WSL)
 }
 
 pub struct Input {

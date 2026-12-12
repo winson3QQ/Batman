@@ -972,6 +972,23 @@ fn t5_every_branch() {
     assert!(!updflow::version_ok(None));
 }
 
+// #255 (found on the bench 2026-12-12: both nodes on 2.0.2-wsl.15 / wsl.19 were refused with 「這台要先更新軟體」): the
+// build counter starts again when the base version moves on (254-app-remove-member.md §3.6 assumed it does not), so
+// the rule is over the base version first. The F10 fix is in 1.5.14-wsl.25 and in every later base version.
+#[test]
+fn the_version_rule_reads_the_base_version_before_the_build_counter() {
+    for ok in ["2.0.2-wsl.15+73ca7ed.fw5ef1a61.bench", "2.0.2-wsl.1", "1.6.0-wsl.3", "1.5.15-wsl.1", "1.5.14-wsl.25", "10.0.0-wsl.1"] {
+        assert!(updflow::version_ok(Some(ok)), "{ok} has the fix");
+    }
+    for no in [
+        "1.5.14-wsl.24", "1.5.13-wsl.99", "1.4.0-wsl.100", "0.9.9-wsl.30", // before the fix
+        "2.0.2", "2.0.2-rel.1", "wsl.30", "-wsl.30", "2.0-wsl.30", "2.0.2.1-wsl.30", "v2.0.2-wsl.30", "2.x.2-wsl.30", "",
+        "2.0.2-wsl.", "2.0.2-wsl.x", "2.0.2-wsl.1234567890", "1234567890.0.0-wsl.30", // not readable: fail-closed
+    ] {
+        assert!(!updflow::version_ok(Some(no)), "{no:?} must not pass");
+    }
+}
+
 #[test]
 fn t9_too_far_behind_is_never_sent() {
     // 16 members with 32-byte names over 17 versions: more than 8 chunks (NU §3: 14 steps of 16 members = 8 chunks)
