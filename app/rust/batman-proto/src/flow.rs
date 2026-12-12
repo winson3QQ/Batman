@@ -344,6 +344,33 @@ pub fn down_window_s(body: &Value) -> u64 {
         .clamp(RESET_PROBE_SHORT_S, RESET_DOWN_MAX_S)
 }
 
+/// The longest an in-place apply is waited for: key 8 comes from the node (333 / 350 s today, plus key 6).
+pub const APPLY_MAX_S: u64 = 900;
+
+/// What the node does after it accepted a change (#255 radio owner design v3 §3, §10b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    /// it reboots to apply it; `down_s` as `down_window_s`
+    Reboot { down_s: u64 },
+    /// it applies it now, no reboot; after `max_s` seconds with no result the node is stuck (S5′: power-cycle it)
+    InPlace { max_s: u64 },
+}
+
+/// Key 5 `reboot_in_s` is the only field that announces a reboot. A node that applies the change in place answers
+/// {4 op, 6 expected_down_s, 8 apply_max_s} without key 5 (`rwrite.Reply.ApplyMax`, `node/sl3verbs.go`): its key 6 is
+/// the window of the fallback reboot, and key 8 + key 6 is how long a result can take. Everything else — key 5
+/// present, key 8 missing or unreadable, an older node — reads as a reboot, which is what the app did before.
+pub fn applied(body: &Value) -> Applied {
+    match (body.get(5), body.get(8).and_then(Value::as_uint)) {
+        (None, Some(a)) => Applied::InPlace { max_s: a.saturating_add(down_window_s_raw(body)).clamp(RESET_PROBE_SHORT_S, APPLY_MAX_S) },
+        _ => Applied::Reboot { down_s: down_window_s(body) },
+    }
+}
+
+fn down_window_s_raw(body: &Value) -> u64 {
+    body.get(6).and_then(Value::as_uint).unwrap_or(RESET_DOWN_DEFAULT_S).min(RESET_DOWN_MAX_S)
+}
+
 /// The outcome of 「恢復出廠設定」 — the owner-op `reset` (docs/design/255-owner-reset.md §3.6, §11). An OK is NOT
 /// proof that the node forgot its owner: the phone's record goes only when the node itself is found unclaimed and
 /// proves it is the same node (`needs_probe`). The refusals that leave the record alone can only come before the

@@ -113,3 +113,26 @@ fn down_window_rows() {
     // the reset path answers the same way, through the same helper
     assert_eq!(reset_outcome(true, None, Some(&Outcome::Ok(m(vec![(6, V::Uint(150))])))), Reset::Accepted { down_s: 150 });
 }
+
+/// #255 radio owner §3 / §10b: what a committed change's answer says the node does next. Key 5 (`reboot_in_s`) is the
+/// only thing that means a reboot; key 8 (`apply_max_s`) without key 5 means the node applies it in place and the
+/// answer's key 6 is only the window of the fallback reboot. Anything else reads as a reboot (the old behaviour).
+#[test]
+fn applied_rows() {
+    let op = || V::Bytes(vec![7; 16]);
+    // a node that reboots (SL-3 openReply), and an older answer without the fields
+    assert_eq!(applied(&m(vec![(4, op()), (5, V::Uint(5)), (6, V::Uint(150))])), Applied::Reboot { down_s: 150 });
+    assert_eq!(applied(&m(vec![])), Applied::Reboot { down_s: RESET_DOWN_DEFAULT_S });
+    assert_eq!(applied(&m(vec![(6, V::Uint(150))])), Applied::Reboot { down_s: 150 });
+    // in place: what 6c89 answered on 2026-12-11 ({4, 6: 150, 8: 333}); the wait is key 8 + key 6
+    assert_eq!(applied(&m(vec![(4, op()), (6, V::Uint(150)), (8, V::Uint(333))])), Applied::InPlace { max_s: 483 });
+    assert_eq!(applied(&m(vec![(8, V::Uint(350))])), Applied::InPlace { max_s: 350 + RESET_DOWN_DEFAULT_S });
+    // key 5 wins over key 8, whatever its type: a reboot was announced
+    assert_eq!(applied(&m(vec![(5, V::Uint(5)), (6, V::Uint(150)), (8, V::Uint(333))])), Applied::Reboot { down_s: 150 });
+    assert_eq!(applied(&m(vec![(5, V::Text("x".into())), (8, V::Uint(333))])), Applied::Reboot { down_s: RESET_DOWN_DEFAULT_S });
+    // an unreadable key 8 is not an in-place answer
+    assert_eq!(applied(&m(vec![(6, V::Uint(150)), (8, V::Text("333".into()))])), Applied::Reboot { down_s: 150 });
+    // the node's number is bounded: a wrong big one must not keep a row spinning for hours
+    assert_eq!(applied(&m(vec![(8, V::Uint(u64::MAX))])), Applied::InPlace { max_s: APPLY_MAX_S });
+    assert_eq!(applied(&m(vec![(6, V::Uint(1)), (8, V::Uint(0))])), Applied::InPlace { max_s: RESET_PROBE_SHORT_S });
+}

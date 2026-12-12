@@ -6,7 +6,7 @@
 use batman_proto::cbor::{self, Value as V};
 use batman_proto::claimflow::{Action, Claim, End, Input};
 use batman_proto::envelope::Outcome;
-use batman_proto::flow::ClaimFinish;
+use batman_proto::flow::{self, ClaimFinish};
 use batman_proto::{claim, frame, nodecert, noise};
 use serde_json::Value as J;
 use std::path::PathBuf;
@@ -47,6 +47,9 @@ struct Node {
     nonce: [u8; 32],
     begin_code: Option<u64>,
     finish: Finish,
+    /// what the helper adds to an accepted finish: {4 op, 5 reboot_in_s, 6 expected_down_s} or, applied in place,
+    /// {4, 6, 8 apply_max_s} (#255 radio owner §3)
+    finish_more: Vec<(u64, V)>,
     k: [u8; 32],
     owner_pub: Vec<u8>,
     got: Vec<String>,
@@ -72,7 +75,7 @@ impl Node {
             .build_responder()
             .unwrap();
         let k: [u8; 32] = h(&v["keys"]["claim_secret"]).try_into().unwrap();
-        Node { v, hs: Some(hs), t: None, hh: [0; 32], rx: frame::Reassembler::new(FL, 8192), nonce: [0x4e; 32], begin_code: None, finish: Finish::Check, k, owner_pub: vec![], got: vec![], chip: false, prove: Prove::File }
+        Node { v, hs: Some(hs), t: None, hh: [0; 32], rx: frame::Reassembler::new(FL, 8192), nonce: [0x4e; 32], begin_code: None, finish: Finish::Check, finish_more: vec![], k, owner_pub: vec![], got: vec![], chip: false, prove: Prove::File }
     }
 
     /// frames in -> frames out (empty when the message is not complete)
@@ -127,7 +130,9 @@ impl Node {
                     let want = claim::response(&self.k, &self.nonce, &self.hh, &der, &self.owner_pub.clone().try_into().unwrap(), &sn);
                     let got = body.get(1).and_then(|x| x.as_bytes()).unwrap();
                     if got == want {
-                        m(vec![(1, V::Uint(id)), (3, m(vec![(1, V::Bytes(vec![1; 32])), (2, V::Bytes(vec![2; 32])), (3, V::Text("pw".into()))])), (4, V::Uint(0))])
+                        let mut b = vec![(1, V::Bytes(vec![1; 32])), (2, V::Bytes(vec![2; 32])), (3, V::Text("pw".into()))];
+                        b.extend(self.finish_more.clone());
+                        m(vec![(1, V::Uint(id)), (3, m(b)), (4, V::Uint(0))])
                     } else {
                         err(9)
                     }
@@ -154,6 +159,11 @@ fn input(v: &J, device_id: &str, k: [u8; 32]) -> Input {
 
 /// drives the attempt to its end; returns the end, whether PersistPending came, and what the node received
 fn run(node: &mut Node, inp: Input, persist: bool) -> (End, bool, Vec<String>) {
+    let (e, p, got, _) = run_down(node, inp, persist);
+    (e, p, got)
+}
+/// `run`, and how long the claim says the node is away (`Claim::down_s`).
+fn run_down(node: &mut Node, inp: Input, persist: bool) -> (End, bool, Vec<String>, u64) {
     let want_k = inp.k;
     let (mut c, mut a) = Claim::start(inp);
     let mut persisted = false;
@@ -176,11 +186,11 @@ fn run(node: &mut Node, inp: Input, persist: bool) -> (End, bool, Vec<String>) {
                 assert_eq!(p.ecdh_pub.to_vec(), want_ecdh, "the verified ECDH key (file: sig_ecdh; chip: from the certificate)");
                 persisted = true;
                 if !persist {
-                    return (End::Broken("not persisted".into()), true, node.got.clone());
+                    return (End::Broken("not persisted".into()), true, node.got.clone(), 0);
                 }
                 c.pending_persisted().expect("claim/begin after persist")
             }
-            Action::Done(e) => return (e, persisted, node.got.clone()),
+            Action::Done(e) => return (e, persisted, node.got.clone(), c.down_s()),
         };
     }
 }
@@ -381,4 +391,29 @@ fn a_refused_proof_is_not_a_rejected_certificate() {
         assert!(matches!(e, End::ProveRefused(Outcome::Err { code: c, .. }) if c == code), "{code}: {e:?}");
         assert!(!persisted && got == ["msg1", "id/prove"], "{code}");
     }
+}
+
+/// #255 radio owner §10b (trace T9, the claim row): a node that reboots to apply the claim answers {5, 6} and the
+/// claim reports that window; a node that applies it in place answers {6, 8} WITHOUT key 5, and the claim reports no
+/// window at all — the naming page then has no 「節點正在重開」 line to show (6c89, 2026-12-11: it said 150 s after a
+/// claim that never rebooted).
+#[test]
+fn a_claim_applied_in_place_reports_no_reboot_window() {
+    let v = vectors();
+    let mut n = Node::new(v.clone(), &did(&v));
+    n.finish_more = vec![(4, V::Bytes(vec![7; 16])), (5, V::Uint(5)), (6, V::Uint(150))];
+    let (e, _, _, down) = run_down(&mut n, input(&v, &did(&v), k(&v)), true);
+    assert!(matches!(e, End::Finished(ClaimFinish::Claimed(_))), "{e:?}");
+    assert_eq!(down, 150, "a rebooting claim: the node's own window");
+
+    let mut n = Node::new(v.clone(), &did(&v));
+    n.finish_more = vec![(4, V::Bytes(vec![7; 16])), (6, V::Uint(150)), (8, V::Uint(333))];
+    let (e, _, _, down) = run_down(&mut n, input(&v, &did(&v), k(&v)), true);
+    assert!(matches!(e, End::Finished(ClaimFinish::Claimed(_))), "{e:?}");
+    assert_eq!(down, 0, "applied in place: nothing is away");
+
+    // an older node (no key 4/5/6/8 at all): unchanged, the default window
+    let mut n = Node::new(v.clone(), &did(&v));
+    let (_, _, _, down) = run_down(&mut n, input(&v, &did(&v), k(&v)), true);
+    assert_eq!(down, flow::RESET_DOWN_DEFAULT_S);
 }
