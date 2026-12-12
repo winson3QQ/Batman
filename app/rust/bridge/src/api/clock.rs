@@ -102,6 +102,11 @@ pub fn time_lines(t: &NodeTime, phone_unix_ms: i64) -> Vec<String> {
     out
 }
 
+/// The mark on the line for E_BUSY (#255: the node is applying a change). The App reads it to send the time again
+/// later and shows no sentence meanwhile (`lib/src/flows/time_set.dart` `timeBusyMark`).
+#[flutter_rust_bridge::frb(ignore)]
+pub const TIME_BUSY: &str = "[TIME_BUSY]";
+
 /// The line the App shows for a time/set answer (D5 reply {1 applied, 2 source, 3 delta_ms, 4 rtc, 5 floor_saved,
 /// 6 logged, 7 ntp}). A field the node did not send reads as not done.
 #[flutter_rust_bridge::frb(ignore)]
@@ -121,7 +126,8 @@ pub fn reply_text(o: &batman_proto::envelope::Outcome) -> String {
                 E_RATE => "太頻繁了，請稍等再試",
                 _ => "節點拒絕了",
             };
-            return format!("[REQ_FAIL] 校正時間沒有成功：{why}\u{1E}code {code}\u{1F}");
+            let mark = if *code == E_BUSY { TIME_BUSY } else { "[REQ_FAIL]" };
+            return format!("{mark} 校正時間沒有成功：{why}\u{1E}code {code}\u{1F}");
         }
     };
     let Value::Map(m) = b else { return "[REQ_FAIL] 校正時間沒有成功：節點的回應不完整".into() };

@@ -22,9 +22,9 @@ import 'team_pages.dart' show MembersPage;
 import '../src/flows/rekey_send.dart' show rustLast4, sameLast4;
 import 'net_pages.dart' show CheckNetPage, NetFormPage, goMake;
 import 'settings_pages.dart' show WifiPage, opDeps, opLine;
-import '../src/flows/op_session.dart' show OpDeps, OpSession, OpEnd;
+import '../src/flows/op_session.dart' show OpDeps, OpEnd;
 import '../src/flows/owner_console.dart' show ReplyKind;
-import '../src/flows/time_set.dart' show TimeAuto;
+import '../src/flows/time_set.dart' show TimeAuto, timeBusyRetry;
 import 'theme.dart';
 import 'update_route.dart' show openSwUpdate;
 import 'ui_state.dart';
@@ -59,8 +59,14 @@ class _NodePageState extends State<NodePage> {
     setState(() => _timeSending = true);
     final r = auto
         ? await _timeAuto.maybe(_d, widget.id, v, gone: () => !mounted)
-        : await OpSession.once(_d, widget.id, '校正時間', (c, gone) => c.timeSet(), gone: () => !mounted);
+        : await _timeAuto.byHand(_d, widget.id, gone: () => !mounted);
     if (!mounted) return;
+    if (_timeAuto.owed(widget.id)) {
+      // #255: the node is applying a change. No sentence; a read after the wait sends the time again.
+      setState(() => _timeSending = false);
+      Timer(timeBusyRetry + const Duration(milliseconds: 200), () => mounted ? widget.app.link.refresh() : null);
+      return;
+    }
     setState(() {
       _timeSending = false;
       if (r == null) return;
@@ -248,7 +254,7 @@ class _NodePageState extends State<NodePage> {
     final n = nodeInfo(a, widget.id, widget.ui);
     final (look, line, meta) = nodeRowWords(n, firstRounds: a.link.core.firstRounds(widget.id));
     final v = n.view;
-    if (n.fresh && v != null && v.timeAuto && !_timeSending) {
+    if (n.fresh && !_timeSending && _timeAuto.due(widget.id, v)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _sendTime(auto: true, v: v) : null);
     }
     final next = [
@@ -301,9 +307,9 @@ class _NodePageState extends State<NodePage> {
           BatRow(
               key: const Key('node-time'),
               icon: Icons.schedule,
-              title: _timeSending ? '正在校正時間…' : '校正時間',
+              title: _timeSending || _timeAuto.owed(widget.id) ? '正在校正時間…' : '校正時間',
               sub: '用這支手機的時間校正節點的時鐘',
-              onTap: _timeSending ? null : () => _sendTime(auto: false)),
+              onTap: _timeSending || _timeAuto.owed(widget.id) ? null : () => _sendTime(auto: false)),
         ]),
         const BatLabel('軟體更新'),
         BatCard(children: [

@@ -127,6 +127,17 @@ fn a_refused_time_set_names_the_protocol_reason() {
     assert!(!refused(E_FORBIDDEN).contains("忙碌"), "E_FORBIDDEN is not busy");
 }
 
+// #255 (moved from #174): E_BUSY is what the node answers while it applies a change in place. Its line carries its
+// own mark, which the App reads to send the time again later without showing a sentence; no other refusal has it.
+#[test]
+fn a_busy_time_set_is_marked_for_the_silent_resend() {
+    use batman_proto::flow::{E_BUSY, E_FORBIDDEN, E_RATE, E_REJECTED};
+    assert!(refused(E_BUSY).starts_with(super::clock::TIME_BUSY), "{:?}", refused(E_BUSY));
+    for code in [E_FORBIDDEN, E_RATE, E_REJECTED, 99] {
+        assert!(refused(code).starts_with("[REQ_FAIL] "), "code {code}: {:?}", refused(code));
+    }
+}
+
 // Found on 6c89 (wsl.10, no time/set) 2026-12-11 (T9 / T14 "time/set gone -> the App says unsupported"): the manual
 // 「校正時間」 is always on the page, and an older provd answers an unknown type with E_UNKNOWN_TYPE 2 (session.go:646);
 // a node that knows the type but not the op answers E_UNSUPPORTED 6. Both must read "not supported", not "refused".
