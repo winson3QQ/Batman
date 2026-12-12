@@ -379,6 +379,19 @@ class _RekeyPageState extends State<RekeyPage> {
           ]),
         const BatLabel('2　再換你自己的節點'),
         for (final n in _own) _ownRow(n, note),
+        // #255: whether the team is back together is read on the team status page (no count is kept here:
+        // 255-app-switch-design-v3.md §0 「不做」)
+        if (a.teamPage case final page?) ...[
+          const BatLabel('3　都換好之後，看大家有沒有連回來'),
+          BatCard(children: [
+            BatRow(
+                key: const Key('rekey-team'),
+                icon: Icons.groups_outlined,
+                title: '全隊狀態',
+                sub: '每台節點現在收不收得到',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page()))),
+          ]),
+        ],
       ]),
     );
   }

@@ -470,6 +470,8 @@ pub struct OwnerSession {
     page_status: Option<Result<Value, u64>>,
     /// #255 silence: what became of this session's last silence/enter or silence/exit (`silence_result`)
     silence: Option<SilenceLast>,
+    /// the last send of new secrets ended with a switch the node answered with a reboot: seconds until it is back
+    update_away: Option<u64>,
     page_info: Option<Value>,
     /// the last status-page read produced the shown verdict (false: E_RATE kept the earlier one)
     page_fresh: bool,
@@ -1007,10 +1009,7 @@ fn settings_view(b: &Value) -> SettingsView {
             (None, _) => -1,
             // key 5 comes from the node: not a uint -> no countdown (as `reboot_s`); bounded like the window itself,
             // so a wrong or hostile value cannot keep the node's reset closed for hours (at most 2 x 600 s)
-            (_, flow::Applied::Reboot { down_s }) => match b.get(5).and_then(Value::as_uint) {
-                Some(in_s) => i64::try_from(down_s.saturating_add(in_s.min(flow::RESET_DOWN_MAX_S))).unwrap_or(-1),
-                None => -1,
-            },
+            (_, flow::Applied::Reboot { .. }) => flow::reboot_away_s(b).and_then(|s| i64::try_from(s).ok()).unwrap_or(-1),
             (_, flow::Applied::InPlace { max_s }) => i64::try_from(flow::down_window_s(b).min(max_s)).unwrap_or(-1),
         },
         name: text(b.get(1)),
@@ -1043,6 +1042,7 @@ impl OwnerSession {
             joinreq: None,
             page_status: None,
             silence: None,
+            update_away: None,
             page_info: None,
             page_fresh: false,
             page_rate: false,
@@ -1167,6 +1167,14 @@ impl OwnerSession {
     pub fn request_silence(&mut self, silent: bool) -> Result<OwnerStep, String> {
         self.silence = None;
         self.owner_op(if silent { SILENCE_ENTER } else { SILENCE_EXIT }, Value::Map(vec![]))
+    }
+
+    /// #255 radio owner design v3 §10b: the last `request_send_update` ended 「已收下新密碼」 and the node said it
+    /// reboots to change over — seconds until it is expected back (bounded, `flow::reboot_away_s`), for the countdown.
+    /// -1: no reboot was announced (the node changes over in place), or the send did not end that way.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn update_away_s(&self) -> i64 {
+        self.update_away.and_then(|s| i64::try_from(s).ok()).unwrap_or(-1)
     }
 
     /// What became of the last `request_silence`, read against the last status-page read (ask for the page first).
@@ -1463,6 +1471,7 @@ impl OwnerSession {
     /// called on its own: only from the button (or right after a join whose node is behind, §3.5).
     #[flutter_rust_bridge::frb(sync)]
     pub fn request_send_update(&mut self, record_plain: Vec<u8>, member: bool, admin_pub: Vec<u8>) -> Result<OwnerStep, String> {
+        self.update_away = None;
         if let Some(e) = self.flow_busy() {
             return Err(e.into());
         }
@@ -1511,6 +1520,8 @@ impl OwnerSession {
             U::Done(e) => {
                 let member = matches!(self.st, St::Update { member: true, .. });
                 if let St::Update { flow, .. } = std::mem::replace(&mut self.st, St::Over) {
+                    // only for a switch the node took: a refused or unread one starts no countdown
+                    self.update_away = if e == updflow::End::Switched { flow.switch_away_s() } else { None };
                     self.st = St::Conn { conn: flow.into_conn(), asked: "", op: None };
                 }
                 OwnerStep::text(OwnerKind::Answer, update_text(&e, member, &self.last4))
@@ -2798,6 +2809,7 @@ mod tests {
             joinreq: None,
             page_status: None,
             silence: None,
+            update_away: None,
             page_info: None,
             page_fresh: false,
             page_rate: false,

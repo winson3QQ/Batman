@@ -49,6 +49,7 @@ NodeInfo nodeInfo(AppLink a, String id, [UiState? ui]) {
     downLeft: ui?.downLeft(id) ?? 0,
     busyLeft: ui?.busyLeft(id) ?? 0,
     overdue: ui?.overdue(id) ?? false,
+    settling: ui?.settling(id) ?? false,
   );
 }
 

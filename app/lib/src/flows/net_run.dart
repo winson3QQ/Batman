@@ -19,7 +19,7 @@ import '../nodelink/handoff.dart';
 import '../nodelink/node_link.dart' show LoginForEnd, LoginForResult;
 import 'net_index.dart';
 import 'owner_console.dart';
-import 'rekey_send.dart' show RekeyEnd, rekeyEnd;
+import 'rekey_send.dart' show RekeyEnd, isTaken, rekeyEnd;
 
 /// What the flows need from the app (the page binds them to its lease).
 class FlowDeps {
@@ -29,7 +29,11 @@ class FlowDeps {
     required this.applied,
     required this.blocked,
     required this.leaseValid,
+    this.switched,
   });
+
+  /// #255 §10b: the node took the key switch sent after its join (as `SendDeps.switched`); null: nobody is told.
+  final void Function(String deviceId, int awayS)? switched;
 
   /// NodeLink.loginFor under the page's lease.
   final Future<LoginForResult> Function(String id, {bool clearNotY}) login;
@@ -323,6 +327,10 @@ class NetRun extends ChangeNotifier {
       final u = await c.sendUpdateFor(rel, member: member);
       // #329 PR 5 R14 / D12: only Rust's two success sentences count; 「正在套用」 is joined, the key not yet in place
       final e = rekeyEnd(u.text, u.kind, r.id);
+      // #255 §10b: the node took the switch — the pages follow (the settle line, the countdown of a reboot)
+      if (e == RekeyEnd.current && u.kind == ReplyKind.answer && isTaken(u.text)) {
+        deps.switched?.call(r.id, u.value is int ? u.value as int : -1);
+      }
       r.sendLine = u.text;
       r.sendEnd = e;
       if (e == RekeyEnd.applying) {

@@ -21,6 +21,7 @@ class NodeInfo {
     this.downLeft = 0,
     this.busyLeft = 0,
     this.overdue = false,
+    this.settling = false,
   });
   final String id;
   final String name; // the nickname (UiState) or 「節點 XXXX」
@@ -41,6 +42,20 @@ class NodeInfo {
 
   /// #255 §8: that time passed and the node was not read again (`UiState.overdue`).
   final bool overdue;
+
+  /// #255 §10b: this phone sent the node a key switch a short while ago (`UiState.settling`).
+  final bool settling;
+
+  /// The node's verdict rows that only say "no other node is linked" (statuspage.rs Row::label: heard none / heard
+  /// but not linked / linking / lost / not linked). Right after a key switch that is what is expected — the others
+  /// have not changed yet — so for that while the row says [settleLine] in yellow, not 「請找維修人員」 in red.
+  /// Every other verdict (the radio is off, no key, a fault, silence…) is said as it is.
+  static const _aloneRows = {'6', '7', '8a', '8', '9a', '9c'};
+  bool get settled => fresh && settling && view != null && _aloneRows.contains(view!.row) && view!.op != 'stuck';
+
+  /// The verdict's colour and sentence as the pages show them.
+  String get color => settled ? 'yellow' : state.view;
+  String get sentence => settled ? settleLine : (view?.sentence ?? '');
 
   /// The countdown and [overdue] stand in for "not read" and "cannot find it" only — never for a reason that is not
   /// about reach (Bluetooth, the keys, an identity mismatch, a refused login).
@@ -160,10 +175,10 @@ HomeHero decideHome(HomeInputs i) {
     return HomeHero(6, Look.warn, _many(notIn, 'X還沒加入隊伍網路', '有 N 台節點還沒加入隊伍網路'),
         action: act, second: second, node: notIn.first.id);
   }
-  final red = fresh.where((n) => n.state.view == 'red').toList();
+  final red = fresh.where((n) => n.color == 'red').toList();
   if (red.isNotEmpty) {
     return HomeHero(7, Look.bad,
-        red.length == 1 ? '${red.first.name}：${red.first.view!.sentence}' : '有 ${red.length} 台節點有問題',
+        red.length == 1 ? '${red.first.name}：${red.first.sentence}' : '有 ${red.length} 台節點有問題',
         action: red.length == 1 ? HomeAction.seeNode : HomeAction.showList, node: red.first.id);
   }
   // #255 §8 (S5′): the node says its change failed and so did the reboot — the one thing to do is a power cycle
@@ -205,15 +220,15 @@ HomeHero decideHome(HomeInputs i) {
     return HomeHero(10, Look.unk, text, action: HomeAction.refresh);
   }
   if (i.todos > 0) return HomeHero(11, Look.warn, '有 ${i.todos} 件事要你處理');
-  final yellow = fresh.where((n) => n.state.view == 'yellow' || (n.view?.warning.isNotEmpty ?? false)).toList();
+  final yellow = fresh.where((n) => n.color == 'yellow' || (n.view?.warning.isNotEmpty ?? false)).toList();
   if (yellow.isNotEmpty) {
     final s = yellow.first.view!;
-    return HomeHero(12, Look.warn, '${yellow.first.name}：${s.warning.isNotEmpty ? s.warning : s.sentence}',
+    return HomeHero(12, Look.warn, '${yellow.first.name}：${s.warning.isNotEmpty ? s.warning : yellow.first.sentence}',
         action: HomeAction.seeNode, node: yellow.first.id);
   }
-  final gray = fresh.where((n) => n.state.view != 'green').toList();
+  final gray = fresh.where((n) => n.color != 'green').toList();
   if (gray.isNotEmpty) {
-    return HomeHero(13, Look.unk, '${gray.first.name}：${gray.first.view!.sentence}',
+    return HomeHero(13, Look.unk, '${gray.first.name}：${gray.first.sentence}',
         action: HomeAction.seeNode, node: gray.first.id);
   }
   // a fresh read without screen data never reads as 「一切正常」 (PR 2 review A-M2)
@@ -270,8 +285,8 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   if (n.fresh && v != null) {
     if (v.op == 'stuck') return (Look.bad, needsPowerCycle, meta); // S5′
     if (n.notInNetwork) return (Look.warn, '還沒加入隊伍網路', meta);
-    final look = switch (n.state.view) { 'green' => Look.ok, 'yellow' => Look.warn, 'red' => Look.bad, _ => Look.unk };
-    return (look, v.sentence, meta);
+    final look = switch (n.color) { 'green' => Look.ok, 'yellow' => Look.warn, 'red' => Look.bad, _ => Look.unk };
+    return (look, n.sentence, meta);
   }
   if (n.state.kind == Kind.read && when != null) return (Look.unk, '上次讀取 ${hhmm(when)}${wasTail(n)}', tail);
   if (n.state.responded) return (Look.unk, '有回應，還沒拿到狀態', meta);
@@ -279,6 +294,10 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   if (before != null && !firstRounds) return (Look.unk, before, tail);
   return (Look.busy, '正在找節點…', meta);
 }
+
+/// #255 (255-app-switch-design-v3.md §19, known shortcoming 1): the row of a node that took a key switch from this
+/// phone a short while ago and has no link yet — expected until the other nodes have changed too.
+const settleLine = '剛換新密碼 — 其他節點也換好之後才會連上';
 
 /// #255 radio owner design v3 §8 (S5′) / §10b: the node cannot recover by itself.
 const needsPowerCycle = '請將節點斷電重開';

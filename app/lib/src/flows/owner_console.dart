@@ -546,8 +546,10 @@ class OwnerConsole {
     final (_, plain) = await platform.readRecord(rel);
     if (plain == null) return _reply(ReplyKind.notSent, recordUnopenedLine);
     final keys = await platform.publicKeys();
+    // #255 §10b: the answer's value = seconds until the node is back from the reboot it announced for the switch
+    // (-1: none; Rust bounds it)
     return _ask((s) => s.requestSendUpdate(recordPlain: plain, member: member, adminPub: keys['admin']!),
-        wait: joinWait, unclear: sendUnclearLine);
+        wait: joinWait, unclear: sendUnclearLine, derive: (s, st) => s.updateAwayS().toInt());
   }
 
   // ---- #329 PR 5 §2.3: the member's join request, the member's join, info ---------------------------------------

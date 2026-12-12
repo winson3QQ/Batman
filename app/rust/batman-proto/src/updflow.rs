@@ -224,16 +224,24 @@ pub struct SendUpdate {
     last_cfg: Vec<u8>,
     /// the last Write carried a state-changing request (network/update, network/switch)
     wrote: bool,
+    /// the switch's answer announced a reboot: seconds until the node is expected back (`flow::reboot_away_s`)
+    away: Option<u64>,
 }
 
 impl SendUpdate {
     pub fn start(conn: Conn, inp: Input) -> (SendUpdate, Action) {
-        let mut u = SendUpdate { conn, who: None, net_id: [0; 16], version: 0, history: vec![], st: Step::Over, admin_hashes: vec![], last_cfg: vec![], wrote: false };
+        let mut u = SendUpdate { conn, who: None, net_id: [0; 16], version: 0, history: vec![], st: Step::Over, admin_hashes: vec![], last_cfg: vec![], wrote: false, away: None };
         let a = match u.begin(inp) {
             Ok(a) => a,
             Err(e) => Action::Done(e),
         };
         (u, a)
+    }
+
+    /// #255 radio owner design v3 §10b: the node answered the switch with a reboot — how long it will be away, for
+    /// the pages' countdown. Display only: the result of the send never depends on it (`on_sw_after`).
+    pub fn switch_away_s(&self) -> Option<u64> {
+        self.away
     }
 
     pub fn into_conn(self) -> Conn {
@@ -341,7 +349,13 @@ impl SendUpdate {
             Step::Reply { before } => self.request("info", Value::Map(vec![]), Step::After { before, reply: o }),
             Step::After { before, reply } => self.on_after(before, reply, o),
             Step::Status { tries } => self.on_status(tries, o),
-            Step::SwReply { before } => self.request("info", Value::Map(vec![]), Step::SwAfter { before, reply: o, reads: 1 }),
+            Step::SwReply { before } => {
+                // for the countdown only (`switch_away_s`); what the send achieved is read from the node below
+                if let Outcome::Ok(b) = &o {
+                    self.away = flow::reboot_away_s(b);
+                }
+                self.request("info", Value::Map(vec![]), Step::SwAfter { before, reply: o, reads: 1 })
+            }
             Step::SwAfter { before, reply, reads } => self.on_sw_after(before, reply, reads, o),
             _ => None,
         }
@@ -506,7 +520,8 @@ impl SendUpdate {
         self.request("network/switch", Value::Map(vec![(Value::Uint(1), obj)]), Step::SwReply { before })
     }
 
-    /// The result is the node's own current version, never the switch's answer (none of its keys is read).
+    /// The result is the node's own current version, never the switch's answer (none of its keys decides it; keys
+    /// 5 / 6 only feed the countdown, `switch_away_s`).
     fn on_sw_after(&mut self, before: u64, reply: Outcome, reads: u32, o: Outcome) -> Option<Action> {
         let (state, k9) = match &o {
             Outcome::Ok(b) => (flow::join_state(b, &self.net_id), b.get(9).and_then(Value::as_uint)),

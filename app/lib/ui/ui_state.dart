@@ -150,6 +150,33 @@ class UiState {
     if (ms >= w.since + w.graceMs) _wait.remove(id);
   }
 
+  // ---- a key switch this phone sent (#255 radio owner design v3 §10b; 255-app-switch-design-v3.md §19) -----------
+
+  /// After a node took a key switch it is on the new key some 20 s later and links again only when the other nodes
+  /// have changed too. For this long its 「no other node heard / linked」 verdict is expected and is said as that
+  /// ([settling]); after it the node's own sentence returns.
+  /// ⚠️ A conservative value: how long a team really needs is not measured yet (two nodes, #255's device round).
+  static const switchSettleS = 300;
+  final Map<String, int> _switched = {}; // id -> UTC ms the settling ends
+
+  /// `SendDeps.switched`: the node took the switch. [awayS] > 0: it said it reboots to change over (the countdown,
+  /// its reset closed — [markDown]; `network/switch` reboots 20 s after its answer, sl3verbs.go).
+  void keySwitched(String id, int awayS) {
+    _switched[id] = _ms + switchSettleS * 1000;
+    if (awayS > 0) markDown(id, awayS, inS: 20);
+  }
+
+  /// This phone sent the node a key switch a short while ago.
+  bool settling(String id) {
+    final until = _switched[id];
+    if (until == null) return false;
+    if (_ms >= until) {
+      _switched.remove(id);
+      return false;
+    }
+    return true;
+  }
+
   /// Some node is rebooting or applying (a page that shows several nodes ticks while this holds).
   bool get anyBusy => _wait.keys.any((id) => busyLeft(id) > 0);
 
@@ -327,6 +354,7 @@ class UiState {
   /// 「從這支手機移除這台節點」: its nickname and status go too.
   Future<void> forget(String id) async {
     _wait.remove(id); // #255 §10b: what the app waited for belonged to that record
+    _switched.remove(id);
     if (nodes.remove(id) != null) await _save();
   }
 }

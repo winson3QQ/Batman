@@ -6,6 +6,7 @@
 
 use batman_proto::cbor::{self, Value as V};
 use batman_proto::conn::Conn;
+use batman_proto::flow;
 use batman_proto::joinflow::NetRecord;
 use batman_proto::mrec::MNet;
 use batman_proto::mupdate::{self, OwnNode, Prepared};
@@ -485,6 +486,8 @@ struct Sent {
     waits: usize,
     /// per write: whether it carried a state-changing request (255-app-switch-design-v3.md §3.2, the `sent` contract)
     sent: Vec<bool>,
+    /// `SendUpdate::switch_away_s` at the end
+    away: Option<u64>,
 }
 fn send(node: &mut Node, conn: Conn, record_plain: Vec<u8>, member: bool, who: Option<Verified>) -> Sent {
     send_opts(node, conn, record_plain, member, who, None)
@@ -516,7 +519,7 @@ fn send_opts(node: &mut Node, conn: Conn, record_plain: Vec<u8>, member: bool, w
                 waits += 1;
                 f.resume().unwrap()
             }
-            updflow::Action::Done(end) => return Sent { end, signs, waits, sent },
+            updflow::Action::Done(end) => return Sent { end, signs, waits, sent, away: f.switch_away_s() },
         }
     }
 }
@@ -1514,6 +1517,41 @@ fn admin_hash() -> Vec<u8> {
     sha(&pk(ADMIN))
 }
 
+// #255 radio owner design v3 §10b (the countdown only at a reboot): a node that takes the switch and reboots to apply
+// it says so in its answer ({4, 5 reboot_in_s, 6 expected_down_s}); the flow keeps how long it will be away, for the
+// pages' countdown. The RESULT still comes only from the node's own version (T-S8). In place ({4, 6, 8}): nothing.
+// The seconds are the node's: bounded.
+#[test]
+fn a_switch_answered_with_a_reboot_says_how_long_the_node_is_away() {
+    let op = |rest: Vec<(u64, u64)>| {
+        let mut e = vec![(1, V::Uint(2)), (4, V::Bytes(vec![1; 32]))];
+        e.extend(rest.into_iter().map(|(k, v)| (k, V::Uint(v))));
+        m(e)
+    };
+    for (body, want) in [
+        (op(vec![(5, 20), (6, 150)]), Some(170)),
+        (op(vec![(5, 0), (6, 150)]), Some(150)),
+        (op(vec![(5, 20)]), Some(20 + flow::RESET_DOWN_DEFAULT_S)),
+        (op(vec![(5, u64::MAX), (6, u64::MAX)]), Some(2 * flow::RESET_DOWN_MAX_S)),
+        (op(vec![(6, 150), (8, 350)]), None),
+        (m(vec![(1, V::Uint(77)), (8, V::Uint(4_000_000_000))]), None),
+        (m(vec![]), None),
+    ] {
+        let (c, mut n) = node2();
+        n.switch_q.push_back(Ans::Info(body.clone()));
+        n.info_q.extend([None, None, Some(Ans::Info(applied_info2(2)))]);
+        let s = go(&mut n, c);
+        assert_eq!((s.end, s.away), (updflow::End::Switched, want), "{body:?}");
+    }
+    // a refused switch, and a send that never reached the switch: nothing
+    let (c, mut n) = node2();
+    n.switch_q.push_back(Ans::Err(7, m(vec![])));
+    assert_eq!(go(&mut n, c).away, None);
+    // the node's own answer in this fake (no key 5): nothing
+    let (c, mut n) = node2();
+    assert_eq!(go(&mut n, c).away, None);
+}
+
 // T-S1 / T-X4 (Rust half) / A5: the whole exchange against a node that verifies the switch as the real one does.
 // On the code before this change: NotChanged, no switch.
 #[test]
@@ -1596,7 +1634,7 @@ fn s3_s4_s10_the_switch_answers() {
     let (c, mut n) = node2();
     n.switch_q.push_back(Ans::Info(m(vec![(1, V::Uint(2)), (8, V::Uint(350))])));
     assert_eq!(go(&mut n, c).end, E::NotChanged);
-    // T-S8: the three Ok shapes and a hostile one — none of their keys is read, no wait
+    // T-S8: the three Ok shapes and a hostile one — none of their keys decides the result, no wait
     for body in [
         m(vec![(1, V::Uint(2)), (4, V::Bytes(vec![1; 32])), (6, V::Uint(150)), (8, V::Uint(350))]),
         m(vec![(1, V::Uint(2)), (4, V::Bytes(vec![1; 32])), (5, V::Uint(20)), (6, V::Uint(150))]),

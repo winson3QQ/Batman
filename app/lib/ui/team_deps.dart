@@ -49,6 +49,7 @@ SendDeps sendDeps(BuildContext context, AppLink a) => SendDeps(
     return askYesNo(context, '把新密碼送給這台節點？', '包都交給隊員了嗎？你的節點一換，就和還沒換的人斷線，之後很難再把包傳出去。', '送出', '取消');
   },
   version: (rel) => readMnetVersion(a.console.readRecord, rel),
+  switched: (id, awayS) => a.keySwitched?.call(id, awayS),
 );
 
 /// R19: the version in a net record read now (no lease needed to read; AC-m6). Unreadable -> no number.

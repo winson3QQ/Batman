@@ -284,6 +284,11 @@ abstract class OwnerSession implements RustOpaqueInterface {
     required List<NodeChip> chips,
   });
 
+  /// #255 radio owner design v3 §10b: the last `request_send_update` ended 「已收下新密碼」 and the node said it
+  /// reboots to change over — seconds until it is expected back (bounded, `flow::reboot_away_s`), for the countdown.
+  /// -1: no reboot was announced (the node changes over in place), or the send did not end that way.
+  PlatformInt64 updateAwayS();
+
   /// remove-member §3.5: the status page's line about this node's secrets, from the record of the network info key
   /// 10 names (`record_plain`: net/ when `member` false, mnet/ when true) and the last status-page read. "" = none;
   /// `button` = show 「把新密碼送給節點」.

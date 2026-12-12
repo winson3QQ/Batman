@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserver, AppLifecycleState;
+import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserver, AppLifecycleState, Widget;
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 
 import '../../key_abilities.dart' show KeyAbilities, KeyUse;
@@ -96,6 +96,14 @@ class AppLink {
 
   /// 329-takeover.md §1.2: the settings pages' last values read in this app run (memory only).
   final SettingsMemo memo = SettingsMemo();
+
+  /// #255 radio owner design v3 §10b: a node took a key switch this phone sent (`SendDeps.switched`). Set once by
+  /// the app's start to `UiState.keySwitched`; null: no page follows it (tests).
+  void Function(String deviceId, int awayS)? keySwitched;
+
+  /// The team status page, for a page that has no UiState of its own to build it (8.4's 「看全隊狀態」). Set by the
+  /// app's start; null: that entry is not shown.
+  Widget Function()? teamPage;
 
   /// #329 PR 4 §2.8: the software updates left half-way (memory only).
   final sw = SwHolds();
