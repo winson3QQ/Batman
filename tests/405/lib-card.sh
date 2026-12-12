@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # tests/405/lib-card.sh — shared by the #405 slot tests (sourced; not run on its own). Builds the design's new-format
 # A/B card on a loop device (§2.1), the sandbox around the real batman-slot, the stubs and the helpers. The caller
 # passes its own two arguments (<feed/batman-provision/files> <batman-provhelper binary>) and sets set -u first.
