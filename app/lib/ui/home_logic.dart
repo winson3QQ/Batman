@@ -33,7 +33,9 @@ class NodeInfo {
   /// not hand the user back to 「正在找節點…」 while that is still running.
   final int downLeft;
 
-  bool get notInNetwork => view != null && view!.nodeState.toInt() == 1; // §5.1 row 6 (F46)
+  // §5.1 row 6 (F46). #255 silence design v3 §3.4: a node that keeps radio silence is shown as silent, not as a node
+  // waiting to be joined (joining it now can only fail: its radios stay off)
+  bool get notInNetwork => view != null && view!.nodeState.toInt() == 1 && view!.silent != true;
 }
 
 /// 329-takeover.md §1.3: the node's one line on its own pages: the ⚠️ line, else its note ("" = none).

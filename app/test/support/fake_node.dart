@@ -226,6 +226,17 @@ class FakeRust implements RustLibApi {
       const ['t', 'b'];
   @override
   String crateApiOwnerStatusMembershipLine({required int nodeState, required String netId, String? name}) => 'm';
+  // #255 radio silence: the words of the switch (Rust batman-proto `silence`; pinned there in tests/silence.rs)
+  @override
+  SilenceWords crateApiOwnerSilenceWords() => const SilenceWords(
+      confirmTitle: '進入無線電靜默？',
+      confirmBody: '這台會停止 HaLow 與手機 Wi-Fi 的發射並離開隊伍網路。藍牙仍開著。要結束靜默，手機必須在這台旁邊。',
+      confirmMaint: '進行中的軟體更新會中止。',
+      locked: '先關掉無線電靜默',
+      closing: '正在關閉無線電…',
+      wifiNote: '無線電靜默中，結束後才會出現',
+      unsure: '[REQ_FAIL] 結果不明 — 重新連上後會顯示這台現在的狀態',
+      limitS: 15);
 
   // T19: the admin's removal
   @override

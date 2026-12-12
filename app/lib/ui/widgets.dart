@@ -296,6 +296,54 @@ class BatRow extends StatelessWidget {
   }
 }
 
+/// A row in a card with a switch at its end (#255 radio silence, design 255-silence-design-v3 §3.4). The switch shows
+/// a value READ from the node: [value] null = not known right now (the outcome of a request is unknown, or the last
+/// read is old) — the switch is then off-looking and cannot be tapped; [busy] = a request is on its way (a spinner
+/// beside it). The title never changes with the value (the switch is the state).
+class BatSwitchRow extends StatelessWidget {
+  const BatSwitchRow(
+      {super.key, required this.icon, required this.title, this.sub, required this.value, this.busy = false, this.onChanged});
+  final IconData icon;
+  final String title;
+  final String? sub;
+  final bool? value;
+  final bool busy;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = BatTheme.of(context);
+    final on = busy || value == null ? null : onChanged;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(children: [
+          Icon(icon, size: 24, color: t.sub),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: TextStyle(fontSize: Fs.body, fontWeight: FontWeight.w500, height: 1.4, color: t.ink)),
+              if (sub != null) Text(sub!, style: TextStyle(fontSize: Fs.meta, height: 1.5, color: t.sub)),
+            ]),
+          ),
+          if (busy || value == null)
+            Padding(
+                padding: const EdgeInsets.only(left: 8, right: 4),
+                child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: t.sub, semanticsLabel: busy ? '處理中' : '狀態不明'))),
+          Semantics(
+              label: title,
+              child: Switch.adaptive(value: value ?? false, onChanged: on)),
+        ]),
+      ),
+    );
+  }
+}
+
 /// A coloured note with an optional action (todo items, warnings).
 class BatBanner extends StatelessWidget {
   const BatBanner({super.key, required this.look, required this.title, this.text, this.action, this.onAction});
@@ -407,6 +455,8 @@ abstract final class Btn {
   static const tryAgain = '再試一次';
   static const gotIt = '知道了';
   static const remove = '移除';
+  /// #255 radio silence: the one solid button of the question before a node goes silent
+  static const enterSilence = '進入靜默';
   /// offered instead of removing while the node is still claimed (#255: removing then throws away the only key
   /// that can reset it)
   static const resetFirst = '先恢復出廠設定';
@@ -457,7 +507,7 @@ abstract final class Btn {
 
   static const all = {
     refresh, addNode, makeNetwork, joinNetwork, checkNetwork, seeNode, allowBluetooth, openBluetooth, tryAgain, gotIt,
-    remove, cancel, save, more, devOptions, about, leaveNetwork, requestJoin, showRequestAgain, sendNewKey,
+    remove, enterSilence, cancel, save, more, devOptions, about, leaveNetwork, requestJoin, showRequestAgain, sendNewKey,
     excludeThis, goOn, claim, seeRequest, joinTeam, openAppSettings, next, skipIntro, start, finishIt,
     nextNode, stopHere, retryNode, checkAgain, otherNode, forgetJoin, done, oldConsole,
     scanQr, pasteQr, stopRecovery, fromPending, addAnother, memberJoin,

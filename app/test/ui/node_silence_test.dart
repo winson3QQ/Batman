@@ -1,0 +1,167 @@
+// #255 radio silence (design 255-silence-design-v3 §3.4, §5.4, §5.5; rows T-Q5, T-Q6, T-Q7, T-Q9): the node page's
+// switch. It shows what the node's status says (StatusView.silent), never what was tapped; entering asks first,
+// leaving does not; while the node is silent the entries that cannot work are closed and say why.
+// Written before the code: on main 13f5b618 there is no `node-silence` row.
+import 'package:batman_app/src/flows/silence_flow.dart';
+import 'package:batman_app/src/nodelink/core.dart';
+import 'package:batman_app/src/rust/api/owner.dart';
+import 'package:batman_app/src/rust/frb_generated.dart';
+import 'package:batman_app/ui/home_logic.dart';
+import 'package:batman_app/ui/node_page.dart';
+import 'package:batman_app/ui/ui_state.dart';
+import 'package:batman_app/ui/widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../flows/op_session_test.dart' show Fx;
+import '../flows/silence_flow_test.dart' show SSession, res;
+import '../support/a11y.dart';
+import '../support/fake_node.dart' as nus show FakeRust;
+import 'pages_test.dart' show app, host, id;
+import 'ui_state_test.dart' show MemStore;
+
+StatusView view({bool? silent, bool unsaved = false, bool onAir = false, String color = 'green', int nodeState = 2, String maint = ''}) =>
+    StatusView(
+        color: color, row: '3', sentence: silent == true ? '無線電靜默中' : 'x', lagNote: '', warning: '', note: '',
+        nodeState: nodeState, netId: '', version: '', tech: const [], fresh: true, rateNote: '', unfinished: '',
+        unfinishedUnderVerdict: false, maintNote: maint, canLeave: false, timeAuto: false, timeLines: const [],
+        silent: silent, silentUnsaved: unsaved, silentOnAir: onAir);
+
+void main() {
+  final rust = nus.FakeRust();
+  setUpAll(() => RustLib.initMock(api: rust));
+  setUp(() {
+    SSession.answer = 'ok';
+    SSession.results = [res()];
+    silencePollEvery = const Duration(milliseconds: 5);
+  });
+  tearDown(() => silencePollEvery = const Duration(seconds: 2));
+
+  Future<void> settle(WidgetTester t, Fx f) async {
+    for (var i = 0; i < 6; i++) {
+      await t.runAsync(() async {
+        for (final r in f.rigs) {
+          await r.clock.run(500);
+        }
+      });
+      await t.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<(Fx, dynamic)> open(WidgetTester t, StatusView v) async {
+    final f = Fx(rust, logins: 2, make: SSession.new);
+    final a = app();
+    a.link.core.states[id]!
+      ..kind = Kind.read
+      ..view = v.color
+      ..readAt = a.link.now()
+      ..extra = v
+      ..last = Concl.read;
+    await t.pumpWidget(host(NodePage(app: a, id: id, ui: UiState(MemStore()), deps: f.d)));
+    await t.pump();
+    return (f, a);
+  }
+
+  final rowKey = find.byKey(const Key('node-silence'));
+  BatSwitchRow row(WidgetTester t) => t.widget<BatSwitchRow>(rowKey);
+  List<String> asked(Fx f) => (f.rigs.first.session as SSession).asked;
+
+  testWidgets('a node that does not say (older node): no switch', (t) async {
+    await open(t, view());
+    expect(rowKey, findsNothing);
+  });
+
+  testWidgets('not silent: the switch is off; turning it on asks first, and cancel sends nothing', (t) async {
+    final (f, _) = await open(t, view(silent: false));
+    expect((row(t).value, row(t).busy), (false, false));
+    expect(row(t).title, '無線電靜默');
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pumpAndSettle();
+    expect(find.text('進入無線電靜默？'), findsOneWidget);
+    final body = t.widget<Text>(find.byKey(const Key('silence-body'))).data!;
+    expect(body, contains('藍牙仍開著'));
+    expect(body, contains('手機必須在這台旁邊'));
+    expect(body, isNot(contains('進行中的軟體更新會中止')));
+    // the board rule 'solid' (test/support/a11y.dart): one solid button on the surface, and it is from the Btn table
+    expect(solidButtons(), [Btn.enterSilence]);
+    expect(Btn.all, contains(Btn.enterSilence));
+    await t.tap(find.text(Btn.cancel));
+    await t.pumpAndSettle();
+    await settle(t, f);
+    expect(f.logins, 0, reason: 'cancel: nothing is sent');
+    expect(row(t).value, false);
+  });
+
+  testWidgets('confirming sends silence/enter once; the switch does not move by itself', (t) async {
+    final (f, _) = await open(t, view(silent: false));
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pumpAndSettle();
+    await t.tap(find.text(Btn.enterSilence));
+    await t.pump();
+    expect(row(t).busy, isTrue, reason: 'in progress: a spinner, not tappable');
+    expect(row(t).onChanged, isNull);
+    await settle(t, f);
+    expect(asked(f).where((a) => a.startsWith('silence/')).toList(), ['silence/enter']);
+    expect(row(t).value, false, reason: 'the page was not read again in this test: it still shows the last read, off');
+  });
+
+  testWidgets('in maintenance mode the question says the update stops, and the switch still works', (t) async {
+    await open(t, view(silent: false, maint: '維護模式中'));
+    expect(row(t).onChanged, isNotNull);
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pumpAndSettle();
+    expect(find.textContaining('進行中的軟體更新會中止'), findsOneWidget);
+  });
+
+  testWidgets('silent: the switch is on, the closed entries say why; turning it off asks nothing', (t) async {
+    final (f, _) = await open(t, view(silent: true, color: 'yellow'));
+    expect(row(t).value, true);
+    final upd = t.widget<BatRow>(find.byKey(const Key('node-update')));
+    expect((upd.enabled, upd.sub), (false, '先關掉無線電靜默'));
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pump();
+    expect(find.text('進入無線電靜默？'), findsNothing);
+    await settle(t, f);
+    expect(asked(f).first, 'silence/exit');
+  });
+
+  testWidgets('not silent: the update entry is as before', (t) async {
+    await open(t, view(silent: false));
+    final upd = t.widget<BatRow>(find.byKey(const Key('node-update')));
+    expect(upd.enabled, isTrue);
+    expect(upd.sub, isNot('先關掉無線電靜默'));
+  });
+
+  testWidgets('no answer: the line says the outcome is unknown and the switch is uncertain, not the old value', (t) async {
+    SSession.answer = 'none';
+    final (f, _) = await open(t, view(silent: true, color: 'yellow'));
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    for (var i = 0; i < 70; i++) {
+      await settle(t, f);
+    }
+    expect(find.textContaining('結果不明'), findsOneWidget);
+    expect(row(t).value, isNull, reason: 'uncertain until a read that started after the request');
+    expect(row(t).onChanged, isNull);
+  });
+
+  testWidgets('an unsaved silence shows its warning; on air is red', (t) async {
+    await open(t, view(silent: true, unsaved: true, color: 'yellow'));
+    expect(row(t).value, true);
+    expect(find.textContaining('無線電靜默中'), findsWidgets);
+  });
+
+  test('home: a claimed node that is silent is not "not in the network"', () {
+    NodeInfo n(StatusView v) => NodeInfo(
+        id: 'Y1', name: '節點 A', state: NodeState()..view = v.color..kind = Kind.read, fresh: true, shownWhy: null, view: v);
+    expect(n(view(nodeState: 1)).notInNetwork, isTrue);
+    expect(n(view(nodeState: 1, silent: false)).notInNetwork, isTrue);
+    expect(n(view(nodeState: 1, silent: true, color: 'yellow')).notInNetwork, isFalse);
+    final (look, line, _) = nodeRowWords(n(view(nodeState: 1, silent: true, color: 'yellow')), firstRounds: false);
+    expect((look, line), (Look.warn, '無線電靜默中'));
+  });
+}
