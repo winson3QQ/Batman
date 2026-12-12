@@ -45,16 +45,20 @@ class _MorePageState extends State<MorePage> {
 
   bool _tech = false;
   StreamSubscription<void>? _sub;
+  Timer? _wait;
 
   @override
   void initState() {
     super.initState();
     _sub = widget.app.link.changed.listen((_) => mounted ? setState(() {}) : null);
+    // #255 §10b: the two closed rows open again when the node's reboot or apply is over
+    _wait = UiState.waitTicker(() => widget.ui.busyLeft(widget.id) > 0, () => mounted ? setState(() {}) : null);
   }
 
   @override
   void dispose() {
     _sub?.cancel();
+    _wait?.cancel();
     super.dispose();
   }
 
@@ -97,6 +101,9 @@ class _MorePageState extends State<MorePage> {
     final v = n.view;
     // §2.6 (review A m9 / B m7): 離開網路 only on a fresh read that says the node can leave
     final canLeave = n.fresh && v != null && v.canLeave;
+    // #255 §10b: the node is rebooting or applying a change this app sent — resetting or removing it now would act on
+    // a state that is about to change
+    final away = n.busyLeft > 0;
     return BatPage(title: Btn.more, body: [
       BatCard(children: [
         BatRow(
@@ -154,24 +161,29 @@ class _MorePageState extends State<MorePage> {
           icon: Icons.restart_alt,
           title: '恢復出廠設定',
           // #255 silence design v3 §3.4: the node refuses a reset while it is silent — closed here, with the reason
-          sub: _silent(a) ? silenceWords().locked : '節點會忘記這支手機；不是清除資料',
+          sub: away ? awayLocked : (_silent(a) ? silenceWords().locked : '節點會忘記這支手機；不是清除資料'),
           danger: true,
-          enabled: !_silent(a),
+          enabled: !_silent(a) && !away,
           onTap: () => _push(ResetPage(app: a, ui: widget.ui, id: widget.id, deps: widget.resetDeps)),
         ),
         BatRow(
+          key: const Key('more-remove'),
           icon: Icons.delete_outline,
           title: '從這支手機移除這台節點',
           // #255 (2026-12-06): the old sub said "只能請維修人員重新燒錄", which is false for a node whose identity
           // is in a secure element — re-flashing its card changes nothing and the node stays claimed for ever.
-          sub: '請先「恢復出廠設定」再移除，否則沒有金鑰可以重置它',
+          sub: away ? awayLocked : '請先「恢復出廠設定」再移除，否則沒有金鑰可以重置它',
           danger: true,
+          enabled: !away,
           onTap: () => _remove(n.name),
         ),
       ]),
     ]);
   }
 }
+
+/// #255 §10b: why 恢復出廠設定 and 移除 are closed while the node reboots or applies a change
+const awayLocked = '等節點套用完變更';
 
 /// The parts of a status view the leave page shows (the verdict, the ⚠️ line, the unfinished-change line).
 StatusFields leaveFieldsOf(StatusView v) => StatusFields(

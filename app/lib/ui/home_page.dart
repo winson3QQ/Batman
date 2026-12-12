@@ -34,16 +34,21 @@ NodeInfo nodeInfo(AppLink a, String id, [UiState? ui]) {
   final s = c.states[id]!;
   final now = a.link.now();
   final when = a.link.readWall[id]; // wall time (the core's clock stops in deep sleep; review pr1 A-m8)
+  final fresh = c.fresh(id, now);
+  // #255 §10b: a fresh read ends what the app waited for from this node (a reboot, an apply)
+  if (ui != null && fresh && when != null && s.extra is StatusView) ui.seen(id, when, op: (s.extra as StatusView).op);
   return NodeInfo(
     id: id,
     name: ui?.nodes[id]?.nick ?? '節點 ${last4(id)}',
     state: s,
-    fresh: c.fresh(id, now),
+    fresh: fresh,
     shownWhy: c.shownWhy(id),
     view: s.extra is StatusView ? s.extra as StatusView : null,
     readWall: when,
     prev: ui?.nodes[id],
     downLeft: ui?.downLeft(id) ?? 0,
+    busyLeft: ui?.busyLeft(id) ?? 0,
+    overdue: ui?.overdue(id) ?? false,
   );
 }
 
@@ -120,7 +125,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver implements LeaseListener {
   StreamSubscription<void>? _sub;
-  Timer? _tick;
+  Timer? _tick, _wait;
   // #329 PR 7 T11: the claim-pending ids as listed; whether each is still a todo is decided at build against the
   // states of that moment (a node record that arrives after the list was read ends its todo at once)
   List<String> _pendingIds = const [];
@@ -139,6 +144,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     a.nets.addListener(_netsChanged); // #329 PR 3 §2.6: row 6 and the join todos follow the network records
     a.sw.addListener(_netsChanged); // #329 PR 4 §2.8: 「軟體更新還沒做完」
     _tick = Timer.periodic(const Duration(seconds: 15), (_) => mounted ? setState(() {}) : null);
+    // #255 §10b: a countdown counts — every second while some node reboots, not every 15 s
+    _wait = UiState.waitTicker(() => widget.ui.anyBusy, () => mounted ? setState(() {}) : null);
     a.reg.listeners.add(this); // T-H3: the todos are computed again once a lease is released (design §5.1)
     _todos();
   }
@@ -163,6 +170,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     _tick?.cancel();
+    _wait?.cancel();
     super.dispose();
   }
 
@@ -277,10 +285,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     // §2.7: the claim page pops ClaimDone when a node was added -> 3.2 取名 -> 3.5 / 3.6; a claim that ends after the
     // page was closed leaves its line for the home page (F41)
     final done = await openUnderLeaseFor<ClaimDone>(
-        context, a, '新增節點', (u) => ClaimPage(ble: a.ble, use: u, goneNote: (s) => a.lastClaimNote = s));
+        context, a, '新增節點', (u) => ClaimPage(ble: a.ble, use: u, goneNote: (s) => a.lastClaimNote = s, busy: (d) => widget.ui.busyLeft(d) > 0));
     // #255 (owner, 2026-12-06): a claim reboots the node. Remember how long it said it would be away, so the rows
     // below say 「重開中」 for that long instead of 「正在找節點…」 — the page before this one said it succeeded.
-    if (done != null) widget.ui.markDown(done.id, done.downS);
+    // A claim with no reboot (applied in place): whatever was waited for under this id before is over.
+    if (done != null) done.downS > 0 ? widget.ui.markDown(done.id, done.downS) : widget.ui.clearDown(done.id);
     a.link.setPage(nl.Page.home);
     await _todos();
     if (done == null || !mounted) {

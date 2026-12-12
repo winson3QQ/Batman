@@ -658,6 +658,11 @@ class SettingsView {
   /// `flow::applied`). The seconds a result may take before the node counts as stuck; -1 = not such an answer.
   /// Like the reboot answer it is `read` = false: the page reads the values back once status says it is done.
   final PlatformInt64 applyS;
+
+  /// #255 §10b: the countdown of a reboot. A reboot answer (key 5): seconds until the node is expected back, key 5
+  /// + key 6 (`flow::down_window_s`). An in-place answer: the window of the fallback reboot (key 6, bounded), the
+  /// last part of `apply_s`. -1 = neither answer.
+  final PlatformInt64 downS;
   final String name;
   final String country;
   final PlatformInt64 channel;
@@ -668,6 +673,7 @@ class SettingsView {
     required this.read,
     required this.rebootS,
     required this.applyS,
+    required this.downS,
     required this.name,
     required this.country,
     required this.channel,
@@ -680,6 +686,7 @@ class SettingsView {
       read.hashCode ^
       rebootS.hashCode ^
       applyS.hashCode ^
+      downS.hashCode ^
       name.hashCode ^
       country.hashCode ^
       channel.hashCode ^
@@ -694,6 +701,7 @@ class SettingsView {
           read == other.read &&
           rebootS == other.rebootS &&
           applyS == other.applyS &&
+          downS == other.downS &&
           name == other.name &&
           country == other.country &&
           channel == other.channel &&
@@ -857,6 +865,11 @@ class StatusView {
   /// key 16.3: it should be silent and the node cannot show that no radio is up
   final bool silentOnAir;
 
+  /// #255 radio owner §8: where the node's last change stands (status key 10, `flow::op_state`): "pending" (it is
+  /// being applied), "stuck" (S5′: it failed and so did the reboot that should have recovered it — the node needs a
+  /// power cycle), "ok" | "isolated" | "failed", or "" (no such record, or not a fresh status answer).
+  final String op;
+
   const StatusView({
     this.chip,
     required this.color,
@@ -880,6 +893,7 @@ class StatusView {
     this.silent,
     required this.silentUnsaved,
     required this.silentOnAir,
+    required this.op,
   });
 
   @override
@@ -905,7 +919,8 @@ class StatusView {
       timeLines.hashCode ^
       silent.hashCode ^
       silentUnsaved.hashCode ^
-      silentOnAir.hashCode;
+      silentOnAir.hashCode ^
+      op.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -933,7 +948,8 @@ class StatusView {
           timeLines == other.timeLines &&
           silent == other.silent &&
           silentUnsaved == other.silentUnsaved &&
-          silentOnAir == other.silentOnAir;
+          silentOnAir == other.silentOnAir &&
+          op == other.op;
 }
 
 /// The status page's team section (254-app-team-status v2.4 §6); `visible` false = not shown (version N, or no read).

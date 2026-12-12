@@ -19,6 +19,8 @@ class NodeInfo {
     this.readWall,
     this.prev,
     this.downLeft = 0,
+    this.busyLeft = 0,
+    this.overdue = false,
   });
   final String id;
   final String name; // the nickname (UiState) or 「節點 XXXX」
@@ -32,6 +34,19 @@ class NodeInfo {
   /// (`UiState.downLeft`; 0 = nothing expected). A claim reboots the node, and a page that said it succeeded must
   /// not hand the user back to 「正在找節點…」 while that is still running.
   final int downLeft;
+
+  /// #255 §10b: seconds the node is still rebooting or applying a change this app sent (`UiState.busyLeft`): its
+  /// reset and removal are closed for that long.
+  final int busyLeft;
+
+  /// #255 §8: that time passed and the node was not read again (`UiState.overdue`).
+  final bool overdue;
+
+  /// The countdown and [overdue] stand in for "not read" and "cannot find it" only — never for a reason that is not
+  /// about reach (Bluetooth, the keys, an identity mismatch, a refused login).
+  bool get _awayApplies => !fresh && (shownWhy == null || shownWhy == Why.notFound);
+  bool get rebooting => downLeft > 0 && _awayApplies;
+  bool get notBack => overdue && _awayApplies;
 
   // §5.1 row 6 (F46). #255 silence design v3 §3.4: a node that keeps radio silence is shown as silent, not as a node
   // waiting to be joined (joining it now can only fail: its radios stay off)
@@ -151,7 +166,14 @@ HomeHero decideHome(HomeInputs i) {
         red.length == 1 ? '${red.first.name}：${red.first.view!.sentence}' : '有 ${red.length} 台節點有問題',
         action: red.length == 1 ? HomeAction.seeNode : HomeAction.showList, node: red.first.id);
   }
-  final unreach = ns.where((n) => n.shownWhy != null && n.shownWhy != Why.identity).toList();
+  // #255 §8 (S5′): the node says its change failed and so did the reboot — the one thing to do is a power cycle
+  final stuck = fresh.where((n) => n.view?.op == 'stuck').toList();
+  if (stuck.isNotEmpty) {
+    return HomeHero(7, Look.bad, stuck.length == 1 ? '${stuck.first.name}：$needsPowerCycle' : '有 ${stuck.length} 台節點要斷電重開',
+        action: stuck.length == 1 ? HomeAction.seeNode : HomeAction.showList, node: stuck.first.id);
+  }
+  // a node the app knows is rebooting is not 「手機連不到」 for that window (it falls to the 重開中 rule below)
+  final unreach = ns.where((n) => n.shownWhy != null && n.shownWhy != Why.identity && !n.rebooting).toList();
   if (unreach.isNotEmpty) {
     return HomeHero(8, Look.warn, _many(unreach, '手機連不到X', '手機連不到 N 台節點'),
         next: '可能沒開機、還在開機、離太遠，或另一支手機正在連它。',
@@ -165,7 +187,7 @@ HomeHero decideHome(HomeInputs i) {
     // that, and the node says for how long), this is not 「還沒讀到…」 — the page before this one said the change
     // succeeded. Verified on the phone the same day: the row below already said 重開中 while this line still said
     // 還沒讀到, which is the very sentence the owner complained about.
-    final rebooting = stale.where((n) => n.downLeft > 0).toList();
+    final rebooting = stale.where((n) => n.rebooting).toList();
     if (rebooting.length == stale.length) {
       return HomeHero(
           10,
@@ -229,6 +251,10 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   // 「讀取於」 only for a fresh read; an older one is 「上次讀取」 (review r3 F-m6)
   final meta = when != null
       ? withTail('${n.fresh ? '讀取於' : '上次讀取'} ${hhmm(when)}') : (before != null ? withTail(before) : tail);
+  // #255 §10b / §8: a reboot the node told the app about is not "we cannot find it", and not 「上次讀取…」 either
+  // (a settings change reboots a node the phone has read). Only for that window; after it, say that it is not back.
+  if (n.rebooting) return (Look.busy, '重開中，約 ${n.downLeft} 秒後回來', meta);
+  if (n.notBack) return (Look.warn, overdueRow, meta);
   final why = n.shownWhy;
   if (why != null) {
     return switch (why) {
@@ -242,6 +268,7 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   }
   final v = n.view;
   if (n.fresh && v != null) {
+    if (v.op == 'stuck') return (Look.bad, needsPowerCycle, meta); // S5′
     if (n.notInNetwork) return (Look.warn, '還沒加入隊伍網路', meta);
     final look = switch (n.state.view) { 'green' => Look.ok, 'yellow' => Look.warn, 'red' => Look.bad, _ => Look.unk };
     return (look, v.sentence, meta);
@@ -249,13 +276,17 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   if (n.state.kind == Kind.read && when != null) return (Look.unk, '上次讀取 ${hhmm(when)}${wasTail(n)}', tail);
   if (n.state.responded) return (Look.unk, '有回應，還沒拿到狀態', meta);
   if (n.state.last == Concl.notYet && !firstRounds) return (Look.unk, '附近有還沒認出來的裝置，還在找', meta);
-  // #255 (owner, 2026-12-06): the node told the app it was rebooting (a claim does). Until that window passes this
-  // is not "we cannot find it" — the page before this one said the change succeeded, so say what is happening and
-  // how long it should take. Only after the window do the ordinary 「找不到」 words apply.
-  if (n.downLeft > 0) return (Look.busy, '重開中，約 ${n.downLeft} 秒後回來', meta);
   if (before != null && !firstRounds) return (Look.unk, before, tail);
   return (Look.busy, '正在找節點…', meta);
 }
+
+/// #255 radio owner design v3 §8 (S5′) / §10b: the node cannot recover by itself.
+const needsPowerCycle = '請將節點斷電重開';
+
+/// The row of a node that was expected back (a reboot, or a change it was applying) and was not read again, and the
+/// line under it. The phone cannot tell a node that is stuck from one that is out of reach, so it says what it knows.
+const overdueRow = '重開後還沒回來';
+const overdueNext = '節點就在旁邊仍然如此：$needsPowerCycle。';
 
 /// Under [whyNext] of [Why.notFound] when [NodeState.strangers]: a device nearby answered and does not know this
 /// phone's record. It may be this node after a reset or a new card, or somebody else's.

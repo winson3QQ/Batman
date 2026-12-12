@@ -5841,17 +5841,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SettingsView dco_decode_settings_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return SettingsView(
       read: dco_decode_bool(arr[0]),
       rebootS: dco_decode_i_64(arr[1]),
       applyS: dco_decode_i_64(arr[2]),
-      name: dco_decode_String(arr[3]),
-      country: dco_decode_String(arr[4]),
-      channel: dco_decode_i_64(arr[5]),
-      bwMhz: dco_decode_i_64(arr[6]),
-      apSsid: dco_decode_String(arr[7]),
+      downS: dco_decode_i_64(arr[3]),
+      name: dco_decode_String(arr[4]),
+      country: dco_decode_String(arr[5]),
+      channel: dco_decode_i_64(arr[6]),
+      bwMhz: dco_decode_i_64(arr[7]),
+      apSsid: dco_decode_String(arr[8]),
     );
   }
 
@@ -5906,8 +5907,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StatusView dco_decode_status_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 22)
-      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
+    if (arr.length != 23)
+      throw Exception('unexpected arr length: expect 23 but see ${arr.length}');
     return StatusView(
       chip: dco_decode_opt_box_autoadd_bool(arr[0]),
       color: dco_decode_String(arr[1]),
@@ -5931,6 +5932,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       silent: dco_decode_opt_box_autoadd_bool(arr[19]),
       silentUnsaved: dco_decode_bool(arr[20]),
       silentOnAir: dco_decode_bool(arr[21]),
+      op: dco_decode_String(arr[22]),
     );
   }
 
@@ -7264,6 +7266,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_read = sse_decode_bool(deserializer);
     var var_rebootS = sse_decode_i_64(deserializer);
     var var_applyS = sse_decode_i_64(deserializer);
+    var var_downS = sse_decode_i_64(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_country = sse_decode_String(deserializer);
     var var_channel = sse_decode_i_64(deserializer);
@@ -7273,6 +7276,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       read: var_read,
       rebootS: var_rebootS,
       applyS: var_applyS,
+      downS: var_downS,
       name: var_name,
       country: var_country,
       channel: var_channel,
@@ -7361,6 +7365,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_silent = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_silentUnsaved = sse_decode_bool(deserializer);
     var var_silentOnAir = sse_decode_bool(deserializer);
+    var var_op = sse_decode_String(deserializer);
     return StatusView(
       chip: var_chip,
       color: var_color,
@@ -7384,6 +7389,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       silent: var_silent,
       silentUnsaved: var_silentUnsaved,
       silentOnAir: var_silentOnAir,
+      op: var_op,
     );
   }
 
@@ -8627,6 +8633,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.read, serializer);
     sse_encode_i_64(self.rebootS, serializer);
     sse_encode_i_64(self.applyS, serializer);
+    sse_encode_i_64(self.downS, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_String(self.country, serializer);
     sse_encode_i_64(self.channel, serializer);
@@ -8691,6 +8698,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bool(self.silent, serializer);
     sse_encode_bool(self.silentUnsaved, serializer);
     sse_encode_bool(self.silentOnAir, serializer);
+    sse_encode_String(self.op, serializer);
   }
 
   @protected

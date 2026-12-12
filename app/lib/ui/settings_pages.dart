@@ -15,7 +15,7 @@ import '../src/nodelink/app_link.dart';
 import '../src/nodelink/lease.dart';
 import '../src/nodelink/node_link.dart' show NodeLink;
 import '../src/rust/api/owner.dart' show SettingsView, silenceWords;
-import 'home_logic.dart' show last4;
+import 'home_logic.dart' show last4, needsPowerCycle;
 import 'home_page.dart' show nodeInfo;
 import 'net_pages.dart' show keepScreen;
 import 'theme.dart';
@@ -89,7 +89,45 @@ String apSetLine(SettingsView v, String sent) {
 Duration applyPollEvery = const Duration(seconds: 2);
 
 /// The node did not finish and cannot recover by itself (S5′, or nothing within the limit it gave).
-const stuckLine = '請將節點斷電重開。';
+const stuckLine = '$needsPowerCycle。';
+
+/// The fallback reboot's window when the answer did not carry one (Rust flow::RESET_DOWN_DEFAULT_S).
+const downDefaultS = 150;
+
+/// §10b 「倒數只在重開時出現」: the one line of a node that reboots for a change this app sent, 「重開中，約 N 秒後
+/// 回來」 (the home page's words), for as long as [UiState.downLeft] says; nothing otherwise.
+class AwayLine extends StatefulWidget {
+  const AwayLine({super.key, required this.ui, required this.id});
+  final UiState ui;
+  final String id;
+
+  @override
+  State<AwayLine> createState() => _AwayLineState();
+}
+
+class _AwayLineState extends State<AwayLine> {
+  late final Timer _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+
+  @override
+  void initState() {
+    super.initState();
+    _tick; // started with the line
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = widget.ui.downLeft(widget.id);
+    if (left <= 0) return const SizedBox.shrink();
+    return Text('重開中，約 $left 秒後回來',
+        key: const Key('away-line'), style: TextStyle(fontSize: Fs.body, height: 1.6, color: BatTheme.of(context).ink));
+  }
+}
 
 /// Rust `error_text`: settings/set refused with E_BUSY
 const setBusyMark = '[SET_BUSY]';
@@ -122,16 +160,23 @@ Future<ConsoleReply> readBackApplied(OwnerConsole c, bool Function() gone, Stopw
 /// >= 0) makes [applying] run once and the same session waits for the node's report ([readBackApplied]), on new
 /// sessions if the link goes, until the result is known or the node's limit runs out. The reply's `inPlace` says
 /// which way it went: in place, a reply that is not a read settings answer means [stuckLine].
+///
+/// [ui] is told what the app now waits for from the node (#255 §10b / §8), so that every page agrees: a reboot the
+/// answer announced (key 5) -> the countdown; an apply in place -> closed, no countdown; the link going during that
+/// apply -> the node is on its fallback reboot: the countdown ([away] runs once); a result -> over; none within the
+/// limit, or the node says it is stuck -> [UiState.markStuck].
 Future<({OpReply r, bool inPlace})> setAndReadBack(OpDeps d, String id, String name,
     Future<ConsoleReply> Function(OwnerConsole c) set,
-    {required bool Function() gone, required void Function() applying}) async {
+    {required bool Function() gone, required void Function() applying, UiState? ui, void Function()? away}) async {
   var applyS = -1;
+  var downS = downDefaultS;
   final since = Stopwatch();
   var r = await OpSession.once(d, id, name, (c, g) {
     return set(c).then((a) async {
       final v = a.kind == ReplyKind.answer ? a.settings : null;
       if (v != null && v.applyS >= 0) {
         applyS = v.applyS.toInt();
+        if (v.downS >= 0) downS = v.downS.toInt();
       } else if (a.kind == ReplyKind.answer && a.text.startsWith(setBusyMark)) {
         // E_BUSY: is the node applying another change? Then wait for it like for our own, with no sentence, and show
         // what the node has afterwards (this set was not taken and is not sent again). Busy for another reason
@@ -143,16 +188,33 @@ Future<({OpReply r, bool inPlace})> setAndReadBack(OpDeps d, String id, String n
         return a;
       }
       since.start();
+      ui?.markApply(id, applyS);
       if (!gone()) applying();
       return readBackApplied(c, gone, since, applyS);
     });
   }, gone: gone);
-  if (applyS < 0) return (r: r, inPlace: false);
+  if (applyS < 0) {
+    final v = okSettings(r);
+    if (v != null && v.rebootS >= 0) ui?.markDown(id, v.downS > 0 ? v.downS.toInt() : downDefaultS, inS: v.rebootS.toInt());
+    return (r: r, inPlace: false);
+  }
+  var told = false;
   while (!gone() && okSettings(r)?.read != true && !isStuck(r) && since.elapsed.inSeconds < applyS) {
+    // the link went while the node applied (the node is not reached, or the session ended without an answer): it is
+    // on its fallback reboot (design §8, S3 row of the App). Not for a session this phone could not start for its
+    // own reasons (another operation holds the lease).
+    final linkWent = r.end == OpEnd.login || (r.end == OpEnd.done && r.reply!.kind != ReplyKind.answer);
+    if (!told && linkWent) {
+      told = true;
+      final left = applyS - since.elapsed.inSeconds;
+      ui?.markFallback(id, left < downS ? left : downS);
+      away?.call();
+    }
     await Future<void>.delayed(applyPollEvery);
     if (gone()) break;
     r = await OpSession.once(d, id, name, (c, g) => readBackApplied(c, gone, since, applyS), gone: gone);
   }
+  if (!gone()) okSettings(r)?.read == true ? ui?.clearDown(id) : ui?.markStuck(id);
   return (r: r, inPlace: true);
 }
 
@@ -266,6 +328,8 @@ class _WifiPageState extends State<WifiPage> {
       return c.setAp(ssid, pass);
     },
         gone: () => !mounted,
+        ui: widget.ui,
+        away: () => mounted ? setState(() {}) : null,
         // §10b: in place. The row spins and keeps the old name until the node's own report.
         applying: () => setState(() {
               _sending = false;
@@ -360,6 +424,7 @@ class _WifiPageState extends State<WifiPage> {
             if (nodeInfo(widget.app, widget.id, widget.ui).view?.silent == true)
               Text(silenceWords().wifiNote, key: const Key('wifi-silent'), style: TextStyle(fontSize: Fs.meta, height: 1.5, color: t.sub)),
             if (_line.isNotEmpty) SayLine(_line, key: const Key('wifi-line'), style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.ink)),
+            AwayLine(ui: widget.ui, id: widget.id),
           ],
           foot: [
             BatButton(_sending ? '正在送出…' : '送出', onPressed: can ? _send : null),
@@ -480,6 +545,8 @@ class _CountryPageState extends State<CountryPage> {
       return c.setCountry(cc);
     },
         gone: () => !mounted,
+        ui: widget.ui,
+        away: () => mounted ? setState(() {}) : null,
         applying: () => setState(() {
               _sending = false;
               _applying = true;
@@ -550,6 +617,7 @@ class _CountryPageState extends State<CountryPage> {
         ]),
         if (no != null && no.isNotEmpty) Text(no, key: const Key('country-why'), style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.sub)),
         if (_line.isNotEmpty) SayLine(_line, key: const Key('country-line'), style: TextStyle(fontSize: Fs.body, height: 1.6, color: t.ink)),
+        AwayLine(ui: widget.ui, id: widget.id),
       ], foot: [
         if ((cur == null || _again) && !_reading) BatButton('重新讀取', kind: BtnKind.secondary, onPressed: _sending ? null : _read),
         Text('後四碼 ${last4(widget.id)}', textAlign: TextAlign.center, style: TextStyle(fontSize: Fs.meta, color: t.sub)),

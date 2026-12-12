@@ -22,7 +22,7 @@ import 'team_pages.dart' show MembersPage;
 
 import '../src/flows/rekey_send.dart' show rustLast4, sameLast4;
 import 'net_pages.dart' show CheckNetPage, NetFormPage, goMake;
-import 'settings_pages.dart' show WifiPage, opDeps, opLine, rebootLine, stuckLine;
+import 'settings_pages.dart' show WifiPage, downDefaultS, opDeps, opLine, rebootLine, stuckLine;
 import '../src/flows/op_session.dart' show OpDeps, OpEnd;
 import '../src/flows/owner_console.dart' show ReplyKind;
 import '../src/flows/time_set.dart' show TimeAuto, timeBusyRetry;
@@ -54,7 +54,7 @@ class _NodePageState extends State<NodePage> {
   final _timeAuto = TimeAuto();
   String _timeLine = '';
   bool _timeSending = false;
-  Timer? _busyTimer;
+  Timer? _busyTimer, _wait;
   // #255 radio silence (design 255-silence-design-v3 §3.4): a tap on the switch runs one flow; the switch itself
   // shows the node's last read. The moment a request is written, the read the app holds is marked stale in the link
   // core (design §3.3; code review MAJOR-2): it was taken before the request and is not the node's state any more —
@@ -98,6 +98,12 @@ class _NodePageState extends State<NodePage> {
         gone: () => !mounted,
         progress: (p) => mounted ? setState(() => _silPhase = p) : null);
     link.refresh(); // the read the switch follows from here on — asked for even when this page is gone
+    // #255 §10b: the node fell back to a reboot to end the silence — the pages count down, its reset is closed
+    if (e.stuck) {
+      widget.ui.markStuck(widget.id);
+    } else if (e.rebootS >= 0) {
+      widget.ui.markDown(widget.id, e.rebootS > 0 ? e.rebootS : downDefaultS);
+    }
     if (!mounted) return;
     setState(() {
       _silBusy = false;
@@ -152,6 +158,8 @@ class _NodePageState extends State<NodePage> {
   void initState() {
     super.initState();
     _sub = widget.app.link.changed.listen((_) => mounted ? setState(() {}) : null);
+    // #255 §10b: the countdown of a reboot counts, and the page changes when it ends
+    _wait = UiState.waitTicker(() => widget.ui.busyLeft(widget.id) > 0, () => mounted ? setState(() {}) : null);
     widget.app.nets.addListener(_netsChanged); // #329 PR 3 §2.4: the network group follows the records
     widget.app.sw.addListener(_netsChanged); // #329 PR 4 §2.8: 「還沒做完」
     if (widget.openUpdate) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _update() : null);
@@ -172,6 +180,7 @@ class _NodePageState extends State<NodePage> {
     widget.app.sw.removeListener(_netsChanged);
     _sub?.cancel();
     _busyTimer?.cancel(); // the retry's refresh is this page's: it goes with the page
+    _wait?.cancel();
     super.dispose();
   }
 
@@ -293,7 +302,7 @@ class _NodePageState extends State<NodePage> {
   /// #255 owner reset §3.6: a node whose record is here but that is not found (it may have been reset, with the
   /// answer lost on the way): 「再確認一次」 looks for it as unclaimed, makes it prove itself, and asks before the
   /// record is removed. Null = no button.
-  List<Widget>? _recheck(AppLink a, NodeInfo n) => n.shownWhy == Why.notFound
+  List<Widget>? _recheck(AppLink a, NodeInfo n) => n.shownWhy == Why.notFound && !n.rebooting && !n.notBack
       ? [
           BatButton('再確認一次',
               key: const Key('node-recheck'),
@@ -344,8 +353,11 @@ class _NodePageState extends State<NodePage> {
       if (n.fresh && v != null) ...v.timeLines,
       if (_timeLine.isNotEmpty) _timeLine,
       if (_silLine.isNotEmpty) _silLine,
-      if (n.shownWhy != null) whyNext(n.shownWhy!),
-      if (n.shownWhy == Why.notFound && n.state.strangers) strangersNext,
+      // #255 §10b / §8: while the node reboots for a change this app sent, and when it did not come back, the page
+      // does not say "may be off or too far", and never invites a re-claim of a node the phone still owns
+      if (n.notBack) overdueNext,
+      if (n.shownWhy != null && !n.rebooting && !n.notBack) whyNext(n.shownWhy!),
+      if (n.shownWhy == Why.notFound && n.state.strangers && !n.rebooting && !n.notBack) strangersNext,
     ];
     return BatPage(
       title: n.name,
