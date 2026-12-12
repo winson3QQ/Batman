@@ -64,7 +64,7 @@ void main() {
 
   /// The node set to [cc] (what settings/get answers).
   void country(Fx f, String cc) => (f.rigs[0].session as P4Session).now =
-      SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, apSsid: 'node-ap');
+      SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'node-ap');
 
   KeyAbilities soft() => KeyAbilities.from({
         'RECORD_AES': 1, 'OWNER_SIGN': 1, 'ADMIN_SIGN': 1, 'OWNER_ENC': 0, 'appUsable': true, 'claim': true,

@@ -877,6 +877,10 @@ fn settings_text(b: &Value) -> String {
 pub struct SettingsView {
     pub read: bool,
     pub reboot_s: i64,
+    /// #255 radio owner §10b: the node applies the change in place, no reboot (its answer is {4, 6, 8} without key 5,
+    /// `flow::applied`). The seconds a result may take before the node counts as stuck; -1 = not such an answer.
+    /// Like the reboot answer it is `read` = false: the page reads the values back once status says it is done.
+    pub apply_s: i64,
     pub name: String,
     pub country: String,
     pub channel: i64,
@@ -888,9 +892,14 @@ fn settings_view(b: &Value) -> SettingsView {
     let text = |v: Option<&Value>| v.and_then(Value::as_text).map(statuspage::shown).unwrap_or_default();
     let num = |v: Option<&Value>| v.and_then(Value::as_uint).and_then(|n| i64::try_from(n).ok()).unwrap_or(-1);
     let halow = b.get(10);
+    let apply_s = match (b.get(4), flow::applied(b)) {
+        (Some(_), flow::Applied::InPlace { max_s }) => i64::try_from(max_s).unwrap_or(-1),
+        _ => -1,
+    };
     SettingsView {
         read: [1, 2, 10, 20].iter().any(|k| b.get(*k).is_some()),
         reboot_s: if b.get(4).is_some() { num(b.get(5)) } else { -1 },
+        apply_s,
         name: text(b.get(1)),
         country: text(b.get(2)),
         channel: num(halow.and_then(|h| h.get(1))),
@@ -1253,8 +1262,9 @@ impl OwnerSession {
                         "status" => status_text(&b),
                         "settings/get" => format!("目前設定：{}", settings_text(&b)),
                         // a #255 node applies the change at a reboot and answers with that, not with the settings
-                        "settings/set" => match settings_view(&b).reboot_s {
-                            r if r >= 0 => format!("設定已送出：節點會在 {r} 秒後自己重新開機來套用"),
+                        "settings/set" => match settings_view(&b) {
+                            v if v.reboot_s >= 0 => format!("設定已送出：節點會在 {} 秒後自己重新開機來套用", v.reboot_s),
+                            v if v.apply_s >= 0 => "設定已送出：節點正在套用".to_string(),
                             _ => format!("設定已更新：{}", settings_text(&b)),
                         },
                         "ssh_keys/set" => "[SSH_DONE] SSH 金鑰已設定".into(),
@@ -1620,6 +1630,13 @@ impl OwnerSession {
             (v.time_auto, v.time_lines) = clock::view(st, now);
         }
         v
+    }
+
+    /// #255 radio owner §10b: where the change the node is applying stands, from the last status-page read:
+    /// "pending" | "ok" | "isolated" | "failed" | "stuck", or "" when that read is not a fresh answer (`flow::op_state`).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn apply_state(&self) -> String {
+        apply_state_of(self.page_fresh, self.page_status.as_ref()).to_string()
     }
 
     /// The team section of the status page (254-app-team-status v2.4 §6, `team_names`) from the last status-page
@@ -2816,6 +2833,13 @@ pub(crate) fn chip_line(chip: bool) -> &'static str {
         "安全晶片 有"
     } else {
         "安全晶片 沒有"
+    }
+}
+
+pub(crate) fn apply_state_of(fresh: bool, st: Option<&Result<Value, u64>>) -> &'static str {
+    match (fresh, st) {
+        (true, Some(Ok(b))) => flow::op_state(b).name(),
+        _ => "",
     }
 }
 
@@ -4344,7 +4368,7 @@ mod settings_tests {
     }
 
     fn view(name: &str, country: &str, channel: i64, bw: i64, ssid: &str) -> SettingsView {
-        SettingsView { read: true, reboot_s: -1, name: name.into(), country: country.into(), channel, bw_mhz: bw, ap_ssid: ssid.into() }
+        SettingsView { read: true, reboot_s: -1, apply_s: -1, name: name.into(), country: country.into(), channel, bw_mhz: bw, ap_ssid: ssid.into() }
     }
 
     #[test]
@@ -4407,6 +4431,39 @@ mod settings_tests {
         assert_eq!((settings_view(&body()).read, settings_view(&body()).reboot_s), (true, -1));
         // key 5 without the op hash is not that answer
         assert_eq!(settings_view(&Value::Map(vec![(Value::Uint(5), Value::Uint(5))])).reboot_s, -1);
+    }
+
+    /// #255 radio owner §10b (trace T9, the phone Wi-Fi and country rows): a node that applies the change in place
+    /// answers {4, 6, 8} without key 5. That is neither a reboot nor a read; `apply_s` is how long a result may take.
+    #[test]
+    fn a_node_that_applies_in_place_answers_a_set_with_neither_a_reboot_nor_a_setting() {
+        let live = Value::Map(vec![(Value::Uint(4), Value::Bytes(vec![7; 32])), (Value::Uint(6), Value::Uint(150)), (Value::Uint(8), Value::Uint(333))]);
+        let v = settings_view(&live);
+        assert_eq!((v.read, v.reboot_s, v.apply_s), (false, -1, 483));
+        let (mut s, mut n) = super::tests::logged_in();
+        let st = s.request_set_country("US".into()).unwrap();
+        let (_, _, a) = run(&mut s, &mut n, st, &[("op/nonce", nonce()), ("settings/set", Ok(live.clone()))]);
+        assert_eq!(a.detail, "設定已送出：節點正在套用");
+        assert_eq!(a.settings.map(|v| (v.read, v.reboot_s, v.apply_s)), Some((false, -1, 483)));
+        // a reboot answer and a read are not in place
+        let open = Value::Map(vec![(Value::Uint(4), Value::Bytes(vec![7; 32])), (Value::Uint(5), Value::Uint(5)), (Value::Uint(6), Value::Uint(90))]);
+        assert_eq!((settings_view(&open).reboot_s, settings_view(&open).apply_s), (5, -1));
+        assert_eq!(settings_view(&body()).apply_s, -1);
+        // key 8 without the op hash is not that answer
+        assert_eq!(settings_view(&Value::Map(vec![(Value::Uint(8), Value::Uint(333))])).apply_s, -1);
+    }
+
+    /// The apply's state comes from a FRESH status read only: a read refused with E_RATE keeps the earlier body, and
+    /// an earlier body must not end the wait.
+    #[test]
+    fn the_apply_state_is_read_from_a_fresh_status_only() {
+        let st = |r: &str| Value::Map(vec![(Value::Uint(10), Value::Map(vec![(Value::Uint(1), Value::Text(r.into()))]))]);
+        assert_eq!(apply_state_of(true, Some(&Ok(st("ok")))), "ok");
+        assert_eq!(apply_state_of(true, Some(&Ok(st("pending")))), "pending");
+        assert_eq!(apply_state_of(true, Some(&Ok(st("failed(reboot)")))), "stuck");
+        assert_eq!(apply_state_of(false, Some(&Ok(st("ok")))), "", "a kept read is not a result");
+        assert_eq!(apply_state_of(true, Some(&Err(12))), "");
+        assert_eq!(apply_state_of(true, None), "");
     }
 
     #[test]

@@ -18,7 +18,7 @@ import 'owner_console_test.dart' show Rig, Session;
 // frames: the request's write is n, the node's answer n + 1 (EchoRadio)
 const fGet = 70, fSet = 72, fSetNonce = 74, fLeave = 76, fPage = 78, fSw = 80, fSsh = 82;
 
-const view = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, apSsid: 'node-ap');
+const view = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'node-ap');
 
 OwnerStep st(OwnerKind kind,
         {int? frame, String detail = '', bool sent = false, bool left = false, bool sw = false, SettingsView? settings}) =>

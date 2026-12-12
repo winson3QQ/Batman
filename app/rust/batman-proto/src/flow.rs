@@ -371,6 +371,46 @@ fn down_window_s_raw(body: &Value) -> u64 {
     body.get(6).and_then(Value::as_uint).unwrap_or(RESET_DOWN_DEFAULT_S).min(RESET_DOWN_MAX_S)
 }
 
+/// Where a change the node accepted stands, from status key 10 `last_op` {1 result, 2 kind, 3 gen, 4 signer}
+/// (`node/sl3net.go` sl3Status). A change applied in place leaves `pending` within the boot that committed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpState {
+    /// no last_op, or a result this app does not know: not a result
+    Unknown,
+    Pending,
+    Ok,
+    /// applied; no other member in reach (not a failure)
+    Isolated,
+    /// the node reported a failure after it applied the change at a reboot
+    Failed,
+    /// `failed(reboot)`: the apply failed and the reboot did too (S5′) — the node needs a power cycle
+    Stuck,
+}
+
+impl OpState {
+    pub fn name(self) -> &'static str {
+        match self {
+            OpState::Unknown => "",
+            OpState::Pending => "pending",
+            OpState::Ok => "ok",
+            OpState::Isolated => "isolated",
+            OpState::Failed => "failed",
+            OpState::Stuck => "stuck",
+        }
+    }
+}
+
+pub fn op_state(status: &Value) -> OpState {
+    match status.get(10).and_then(|l| l.get(1)).and_then(Value::as_text) {
+        Some("pending") => OpState::Pending,
+        Some("ok") => OpState::Ok,
+        Some("isolated") => OpState::Isolated,
+        Some("failed(reboot)") => OpState::Stuck,
+        Some(r) if r.starts_with("failed(") => OpState::Failed,
+        _ => OpState::Unknown,
+    }
+}
+
 /// The outcome of 「恢復出廠設定」 — the owner-op `reset` (docs/design/255-owner-reset.md §3.6, §11). An OK is NOT
 /// proof that the node forgot its owner: the phone's record goes only when the node itself is found unclaimed and
 /// proves it is the same node (`needs_probe`). The refusals that leave the record alone can only come before the
