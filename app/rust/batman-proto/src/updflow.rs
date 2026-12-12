@@ -2,6 +2,7 @@
 //! session (loginflow::into_conn, DAC pinned) of one of this phone's nodes; the admin's net record or a member's mnet.
 //!   0 the target rule (§2.0): admin — the node's entry in key 11 with this phone's owner_pub (its ecdh_pub is the
 //!     one used); member — mnet key 7 or key 10 holds its current-version secrets.
+//!     A member's phone is on an owner session too (loginflow.rs: psk_owner): it reads what the admin's reads.
 //!   1 info -> `join_state`: Unknown -> wait 2 s and read again (3 reads); InProgress / OtherNetwork / NotApplied /
 //!     key 11 true -> stop with its line.
 //!   2 key 4 must pass the version rule (`version_ok`, fail-closed); key 9 = the phone's version -> already; > -> warn.
@@ -10,7 +11,10 @@
 //!   4 network/update {1: [{1 netcfg, 2 members}, …, {1, 2, 3 secrets}]} (no owner-op, 219 §5.3) -> whatever the
 //!     answer, info again: key 9 = current -> changed; key 11 true -> applying; key 9 unchanged after
 //!     E_REJECTED{2: 14} -> an app bug; else not changed.
-//! Never sent automatically (§3.1 / §3.4): only from the button.
+//!   5 a two-phase (v2.0) node keeps the chain as its pending: network/switch {1: Sign1} makes it current
+//!     (255-app-switch-design-v3.md). The admin signs the switch now; a member's phone sends the one its update
+//!     brought (mnet key 11, 255-member-switch-design-v3.md §3.4) and sends nothing at all without it.
+//! Two callers: the button, and the send after a join that left the node behind (owner.rs `send_update`).
 
 use crate::cbor::Value;
 use crate::conn::{Conn, MAX_MESSAGE};
@@ -104,8 +108,8 @@ pub enum End {
     /// key about 20 s later)
     Switched,
     /// network/update refused with E_STALE_VERSION (5): the node's version or its pending does not continue into
-    /// this phone's chain; no switch sent
-    OtherPending,
+    /// this phone's chain; no switch sent. `rejoin` as for NotApplied
+    OtherPending { rejoin: bool },
     /// E_BUSY (7) and the node's version unchanged: it is applying another change
     Busy,
     /// the switch refused with E_STORAGE (10)
@@ -116,12 +120,14 @@ pub enum End {
     SentUnread,
     /// the admin key did not sign the switch: the update is out, the switch is not
     SwitchSignFailed,
-    /// already at the phone's version, by a switch the node says is not signed by an admin of that version
-    NotOurs,
+    /// already at the phone's version, by a switch the node says is not signed by an admin of that version; `rejoin`
+    /// as for NotApplied
+    NotOurs { rejoin: bool },
     /// already at the phone's version, and the node reports that its switch did not come through
     SwitchFailed,
-    /// a member's connection: this version cannot switch the node (nothing sent)
-    MemberCannot,
+    /// a member's phone holds no switch object for its version (mnet key 11), or one that does not name the chain it
+    /// would send: nothing sent (255-member-switch-design-v3.md §3.4). `rejoin` as for NotApplied
+    NoSwitch { rejoin: bool },
 }
 
 /// Every `End` once (the texts' test walks it). The match below does not compile when a variant is added: add it
@@ -131,15 +137,16 @@ pub fn all_ends() -> Vec<End> {
     let all = vec![
         Record, NotVerified, NotListed, NotAdmin, NoSecrets, Unknown, InProgress, OtherNetwork, NotApplied { rejoin: true },
         NotApplied { rejoin: false }, Unfinished, NeedsSoftware, AlreadyCurrent, NodeNewer, TooFar { rejoin: true },
-        TooFar { rejoin: false }, Updated, Applying, AppBug, NotChanged, SignFailed, Broken("x".into()), Switched, OtherPending,
-        Busy, Storage, SwitchRefused, SentUnread, SwitchSignFailed, NotOurs, SwitchFailed, MemberCannot,
+        TooFar { rejoin: false }, Updated, Applying, AppBug, NotChanged, SignFailed, Broken("x".into()), Switched,
+        OtherPending { rejoin: true }, OtherPending { rejoin: false }, Busy, Storage, SwitchRefused, SentUnread, SwitchSignFailed,
+        NotOurs { rejoin: true }, NotOurs { rejoin: false }, SwitchFailed, NoSwitch { rejoin: true }, NoSwitch { rejoin: false },
     ];
     for e in &all {
         match e {
             Record | NotVerified | NotListed | NotAdmin | NoSecrets | Unknown | InProgress | OtherNetwork | NotApplied { .. }
             | Unfinished | NeedsSoftware | AlreadyCurrent | NodeNewer | TooFar { .. } | Updated | Applying | AppBug | NotChanged
-            | SignFailed | Broken(_) | Switched | OtherPending | Busy | Storage | SwitchRefused | SentUnread | SwitchSignFailed
-            | NotOurs | SwitchFailed | MemberCannot => {}
+            | SignFailed | Broken(_) | Switched | OtherPending { .. } | Busy | Storage | SwitchRefused | SentUnread
+            | SwitchSignFailed | NotOurs { .. } | SwitchFailed | NoSwitch { .. } => {}
         }
     }
     all
@@ -184,12 +191,13 @@ impl Drop for Held {
 
 enum Who {
     Admin { rec: Held, entry: Member },
-    Member { secrets: Option<Vec<u8>>, k7: bool },
+    /// `switch`: mnet key 11 when it is for mnet's version (MNet::switch_for_current)
+    Member { secrets: Option<Vec<u8>>, k7: bool, switch: Option<Vec<u8>> },
 }
 
 enum Step {
     Info { reads: u32 },
-    /// §3.3: already at the phone's version (an admin's connection): the node's last_op
+    /// §3.3: already at the phone's version: the node's last_op
     Status { tries: u32 },
     Sign { chain: Vec<Version>, payload: Vec<u8>, before: u64 },
     Reply { before: u64 },
@@ -248,10 +256,12 @@ impl SendUpdate {
             if !k7 && secrets.is_none() {
                 return Err(End::NoSecrets);
             }
+            let cfg = m.netcfg().map_err(|_| End::Record)?;
+            self.admin_hashes = admin_hashes(&cfg.admins);
             self.net_id = m.net_id;
             self.version = m.version;
             self.history = m.history();
-            self.who = Some(Who::Member { secrets, k7 });
+            self.who = Some(Who::Member { secrets, k7, switch: m.switch_for_current() });
         } else {
             let rec = netrec::decode(&inp.record_plain).map_err(|_| End::Record)?;
             let cfg = rec.netcfg().map_err(|_| End::Record)?;
@@ -264,7 +274,7 @@ impl SendUpdate {
             if !cfg.admins.contains(&inp.admin_pub) {
                 return Err(End::NotAdmin);
             }
-            self.admin_hashes = cfg.admins.iter().map(|a| { use sha2::{Digest, Sha256}; Sha256::digest(a).into() }).collect();
+            self.admin_hashes = admin_hashes(&cfg.admins);
             self.net_id = rec.base.net_id;
             self.version = cfg.version;
             self.history = rec.history().map_err(|_| End::Record)?;
@@ -364,11 +374,8 @@ impl SendUpdate {
         let Some(k9) = b.get(9).and_then(Value::as_uint) else { return self.end(End::Unknown) };
         let cur = self.version as u64;
         if k9 == cur {
-            // §3.3: an admin's connection sees the node's last_op (kind and signer); a member's does not
-            return match self.who {
-                Some(Who::Admin { .. }) => self.status(1),
-                _ => self.end(End::AlreadyCurrent),
-            };
+            // §3.3: the owner session sees the node's last_op (kind and signer) — the member's phone too
+            return self.status(1);
         }
         if k9 > cur {
             return self.end(End::NodeNewer);
@@ -387,10 +394,20 @@ impl SendUpdate {
                 }
                 Err(e) => self.end(End::Broken(e)),
             },
-            // §3.4: a member's phone has no switch to send; the first phase alone would leave the new key on a
-            // node that cannot change to it
-            Some(Who::Member { secrets: Some(_), .. }) => self.end(End::MemberCannot),
             Some(Who::Member { secrets: None, .. }) => self.end(End::NoSecrets),
+            // member-switch §3.4: without the switch for this version the first phase alone would leave the new key
+            // on a node that cannot change to it. The switch names mnet key 3; the chain comes from key 9: it must be
+            // the switch for the net_config that is sent, or the node refuses it after it took the update.
+            Some(Who::Member { secrets: Some(s), switch, .. }) => {
+                let sent = chain.last().and_then(|x| cose::object_hash(&x.netcfg).ok());
+                let named = switch.as_ref().and_then(|o| cose::payload_of(o, cose::CT_SWITCH)).and_then(|p| p.get(3).and_then(Value::as_bytes).map(<[u8]>::to_vec));
+                if named.is_none() || named.as_deref() != sent.as_ref().map(|h| &h[..]) {
+                    let rejoin = self.rejoin();
+                    return self.end(End::NoSwitch { rejoin });
+                }
+                let s = s.clone();
+                self.send(chain, &s, k9)
+            }
             None => self.end(End::Broken("no record".into())),
         }
     }
@@ -448,9 +465,17 @@ impl SendUpdate {
             JoinState::Applied { .. } if k9 == Some(self.version as u64) => End::Updated,
             JoinState::Applied { .. } if k9 == Some(before) => match reply {
                 // a two-phase node keeps the new version as its pending: the second phase
-                Outcome::Ok(_) => return self.sign_switch(before),
+                Outcome::Ok(_) => {
+                    return match self.who.as_ref() {
+                        Some(Who::Member { switch, .. }) => {
+                            let obj = switch.clone();
+                            self.send_switch(obj, before)
+                        }
+                        _ => self.sign_switch(before),
+                    }
+                }
                 Outcome::Err { code: flow::E_REJECTED, detail } if detail.get(2).and_then(Value::as_uint) == Some(REASON_COUNTRY) => End::AppBug,
-                Outcome::Err { code: E_STALE_VERSION, .. } => End::OtherPending,
+                Outcome::Err { code: E_STALE_VERSION, .. } => End::OtherPending { rejoin: self.rejoin() },
                 Outcome::Err { code: flow::E_BUSY, .. } => End::Busy,
                 _ => End::NotChanged,
             },
@@ -472,6 +497,13 @@ impl SendUpdate {
         let tbs = cose::sign1_tbs(cose::CT_SWITCH, cose::LABEL_SWITCH, &payload);
         self.st = Step::SignSwitch { payload, before };
         Some(Action::SignAdmin { tbs })
+    }
+
+    /// A member's phone: the admin's object as the update brought it (checked at the import and again in `on_info`),
+    /// never signed here.
+    fn send_switch(&mut self, obj: Option<Vec<u8>>, before: u64) -> Option<Action> {
+        let Some(obj) = obj.and_then(|o| crate::cbor::decode(&o).ok()) else { return self.end(End::Broken("switch object".into())) };
+        self.request("network/switch", Value::Map(vec![(Value::Uint(1), obj)]), Step::SwReply { before })
     }
 
     /// The result is the node's own current version, never the switch's answer (none of its keys is read).
@@ -519,10 +551,16 @@ impl SendUpdate {
         }
         let Some(signer) = op.get(4).and_then(Value::as_bytes) else { return self.end(End::Unknown) };
         if !self.admin_hashes.iter().any(|h| h[..] == *signer) {
-            return self.end(End::NotOurs);
+            let rejoin = self.rejoin();
+            return self.end(End::NotOurs { rejoin });
         }
         self.end(if result.starts_with("failed(") { End::SwitchFailed } else { End::AlreadyCurrent })
     }
+}
+
+fn admin_hashes(admins: &[[u8; 65]]) -> Vec<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    admins.iter().map(|a| Sha256::digest(a).into()).collect()
 }
 
 /// {1: [{1 netcfg, 2 members}, …, {1, 2, 3 secrets}]} (219-protocol.cddl update-step: secrets in the last step only)

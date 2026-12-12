@@ -888,7 +888,7 @@ fn m8_7c_needs_the_7a_generation_the_confirmed_sas_a_curve_point_and_the_aead() 
 fn stored_mnet(md: &Disk, cfg: Vec<u8>, version: u32, me: Option<Member>) {
     // the stored members = the vectors' v1 member_list (the next version's members chain to it, remove-member §2.2)
     let members = h(&vectors()["cose"]["member_list"]["sign1"]);
-    let x = MNet { net_id: h(&vectors()["keys"]["net_id"]).try_into().unwrap(), version, netcfg: cfg, members, secrets: vec![], net_root: [1; 32], me, invite_hash: [0; 32], versions: None, node_secrets: vec![] };
+    let x = MNet { net_id: h(&vectors()["keys"]["net_id"]).try_into().unwrap(), version, netcfg: cfg, members, secrets: vec![], net_root: [1; 32], me, invite_hash: [0; 32], versions: None, node_secrets: vec![], switch: None };
     md.put(MNET, &x.encode());
 }
 
@@ -1210,8 +1210,13 @@ fn m13_names() {
 fn records_round_trip() {
     let p = Pend { invite_hash: [1; 32], netcfg: vec![2], joinreq_hash: [3; 32], dac_hash: [4; 32], owner_enc_hash: [5; 32], device_id: "d".into(), joinreq: vec![7] };
     assert_eq!(Pend::decode(&p.encode()).unwrap(), p);
-    let x = MNet { net_id: [1; 16], version: 1, netcfg: vec![2], members: vec![3], secrets: vec![4], net_root: [5; 32], me: None, invite_hash: [6; 32], versions: None, node_secrets: vec![] };
+    let x = MNet { net_id: [1; 16], version: 1, netcfg: vec![2], members: vec![3], secrets: vec![4], net_root: [5; 32], me: None, invite_hash: [6; 32], versions: None, node_secrets: vec![], switch: None };
     assert!(MNet::decode(&x.encode()).unwrap() == x);
+    // #255 T-M13: key 11
+    let x = MNet { switch: Some(vec![7, 7]), ..x };
+    let y = MNet::decode(&x.encode()).unwrap();
+    assert_eq!(y.switch, Some(vec![7, 7]));
+    assert!(y == x);
     assert_eq!(mrec::pend_path(&[0xab; 16]), format!("mpend/{}", "ab".repeat(16)));
 }
 
@@ -1568,4 +1573,49 @@ fn t_a2_approve_drops_a_duplicated_address_from_both() {
     let (_, plain) = ad.get(REL).unwrap();
     let list = netrec::decode(&plain).unwrap().members().unwrap();
     assert!(list.iter().all(|m| m.mesh_addr.is_none()), "{list:?}");
+}
+
+// #255 T-M7 / T-N4e (docs/design/255-member-switch-design-v3.md §3.3, §4b): the approval import writes mnet again and
+// carries key 11 as it was; whether it still counts is judged when it is read (the same version: yes; the next one or
+// a replaced record: no). On the code before this change: key 11 does not exist.
+#[test]
+fn sw_the_approval_import_carries_key_11() {
+    let v = vectors();
+    let id: [u8; 16] = h(&v["keys"]["net_id"]).try_into().unwrap();
+    let v1 = h(&v["cose"]["net_config"]["sign1"]);
+    let sw = sign1(&admin(), cose::CT_SWITCH, &cbor::encode(&m(vec![(1, V::Bytes(id.to_vec())), (2, V::Uint(1)), (3, V::Bytes(cose::object_hash(&v1).unwrap().to_vec()))])));
+    let stored = |md: &Disk| {
+        stored_mnet(md, v1.clone(), 1, None);
+        let mut x = MNet::decode(&md.get(MNET).unwrap().1).unwrap();
+        x.switch = Some(sw.clone());
+        assert_eq!(x.switch_for_current(), Some(sw.clone()), "a v1 switch on a v1 mnet counts");
+        md.put(MNET, &x.encode());
+    };
+    // the same version
+    let (_, md, ap, _) = to_approval(&v);
+    stored(&md);
+    let y = import_all(&md, &ap);
+    assert_eq!((y.switch.clone(), y.switch_for_current()), (Some(sw.clone()), Some(sw.clone())));
+    // the next version: the bytes are carried, and no longer count
+    let (_, md, ap, _) = to_approval(&v);
+    stored(&md);
+    let a2 = next_version(&md, &ap, vec![]);
+    let y = import_all(&md, &a2);
+    assert_eq!((y.version, y.switch.clone(), y.switch_for_current()), (2, Some(sw.clone()), None));
+    // a record replaced by one 2+ versions ahead (remove-member §3.6-2)
+    let (_, md, ap, _) = to_approval(&v);
+    stored(&md);
+    pend_with_cfg(&md, cfg_v(3, Some([1; 32]), id, &admin()));
+    let target: [u8; 32] = Sha256::digest(owner_enc_pub()).into();
+    let plain = cbor::encode(&m(vec![(2, V::Bytes(h(&v["keys"]["net_root"])))]));
+    let enc = cose::encrypt_to(&plain, cose::LABEL_MSECRETS, &owner_enc_pub(), &target, &id, 3).unwrap();
+    let ms = sign1(&admin(), cose::CT_MSECRETS, &cose::net_secrets_payload(&id, 3, &target, &enc.object));
+    let a3 = edit_bundle(&approval_at(&ap, 3), |e| set(e, 4, item(&ms)));
+    let (pg, pp) = md.get(PEND).unwrap();
+    let (mg, mp) = md.get(MNET).unwrap();
+    let Prepared::Ready { sas, eph_pub, pend_gen } = approve::prepare_import(&a3, Some((pg, &pp[..])), Some(&mp[..]), true).unwrap() else { panic!("not Ready") };
+    let z = ecdh_z(OWNER_ENC_PRIV, &eph_pub);
+    let (out, _, _) = approve::import(&a3, (pg, &pp), pend_gen, Some((&mp[..], mg)), &z, &sas, true).unwrap();
+    let y = MNet::decode(&out).unwrap();
+    assert_eq!((y.version, y.switch.clone(), y.switch_for_current()), (3, Some(sw.clone()), None));
 }

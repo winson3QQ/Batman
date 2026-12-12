@@ -515,9 +515,11 @@ impl Drop for UpdateBundle {
     }
 }
 
-/// §2.3 for one person: N net_secrets + 1 member_secrets, each signed, then the hex.
+/// §2.3 for one person: N net_secrets + 1 member_secrets + the network-switch of this version (#255,
+/// 255-member-switch-design-v3.md §5.1), each signed, then the hex.
 pub struct UpdateBundle {
     rec: Option<NetRec>,
+    net_id: [u8; 16],
     version: u32,
     chain: Vec<Version>,
     nodes: Vec<Member>,
@@ -530,7 +532,7 @@ pub struct UpdateBundle {
 impl UpdateBundle {
     /// `record_plain`: the record read when the button was pressed; `person`: the owner_pub chosen on the screen.
     pub fn start(record_plain: &[u8], admin_pub: &[u8; 65], owner_pub: &[u8; 65], person: &[u8; 65]) -> (UpdateBundle, BundleAction) {
-        let mut b = UpdateBundle { rec: None, version: 0, chain: vec![], nodes: vec![], enc_pub: [0; 65], signed: vec![], payload: vec![], over: true };
+        let mut b = UpdateBundle { rec: None, net_id: [0; 16], version: 0, chain: vec![], nodes: vec![], enc_pub: [0; 65], signed: vec![], payload: vec![], over: true };
         let a = match b.begin(record_plain, admin_pub, owner_pub, person) {
             Ok(a) => a,
             Err(e) => BundleAction::Done(BundleEnd::Refused(e)),
@@ -571,6 +573,7 @@ impl UpdateBundle {
             return Err(BundleRefusal::Record);
         }
         self.enc_pub = first.owner_enc_pub;
+        self.net_id = rec.base.net_id;
         self.version = cur;
         self.chain = chain;
         self.nodes = nodes;
@@ -579,10 +582,13 @@ impl UpdateBundle {
         self.next().ok_or(BundleRefusal::Record)
     }
 
-    /// the next SignAdmin: the i-th node's net_secrets, then the member_secrets
+    /// the next SignAdmin: the i-th node's net_secrets, then the member_secrets, then the switch
     fn next(&mut self) -> Option<BundleAction> {
-        let rec = self.rec.as_ref()?;
         let i = self.signed.len();
+        if i > self.nodes.len() {
+            return self.next_switch();
+        }
+        let rec = self.rec.as_ref()?;
         let r = if let Some(m) = self.nodes.get(i) {
             secrets_payload(rec, self.version, &m.ecdh_pub, &m.dac_pub_hash, false).map(|p| (p, cose::CT_SECRETS, cose::LABEL_SECRETS))
         } else {
@@ -599,6 +605,27 @@ impl UpdateBundle {
         }
     }
 
+    /// The last SignAdmin: the switch to this version, naming the net_config the update itself carries (what the
+    /// member's phone checks it against: mupdate.rs rule 7). The record's secrets are in the signed objects by now and
+    /// are not kept through this signature.
+    fn next_switch(&mut self) -> Option<BundleAction> {
+        if let Some(r) = self.rec.as_mut() {
+            clear_secrets(r);
+        }
+        self.rec = None;
+        let Some(h) = self.chain.last().and_then(|x| cose::object_hash(&x.netcfg).ok()) else {
+            return self.done(BundleEnd::Broken("net_config hash".into()));
+        };
+        let p = cbor::encode(&Value::Map(vec![
+            (Value::Uint(1), Value::Bytes(self.net_id.to_vec())),
+            (Value::Uint(2), Value::Uint(self.version as u64)),
+            (Value::Uint(3), Value::Bytes(h.to_vec())),
+        ]));
+        let tbs = cose::sign1_tbs(cose::CT_SWITCH, cose::LABEL_SWITCH, &p);
+        self.payload = p;
+        Some(BundleAction::SignAdmin { tbs })
+    }
+
     fn done(&mut self, e: BundleEnd) -> Option<BundleAction> {
         self.over = true;
         if let Some(r) = self.rec.as_mut() {
@@ -613,9 +640,14 @@ impl UpdateBundle {
             return None;
         }
         let Ok(s) = sig::der_to_raw_low_s(der) else { return self.done(BundleEnd::SignFailed) };
-        let ct = if self.signed.len() < self.nodes.len() { cose::CT_SECRETS } else { cose::CT_MSECRETS };
+        let n = self.nodes.len();
+        let ct = match self.signed.len() {
+            i if i < n => cose::CT_SECRETS,
+            i if i == n => cose::CT_MSECRETS,
+            _ => cose::CT_SWITCH,
+        };
         self.signed.push(cose::sign1(ct, &self.payload, &s));
-        if self.signed.len() <= self.nodes.len() {
+        if self.signed.len() <= n + 1 {
             return self.next();
         }
         let item = |b: &[u8]| cbor::decode(b).map_err(|e| format!("{e:?}"));
@@ -625,14 +657,13 @@ impl UpdateBundle {
                 .iter()
                 .map(|x| Ok(Value::Map(vec![(Value::Uint(1), item(&x.netcfg)?), (Value::Uint(2), item(&x.members)?)])))
                 .collect::<Result<Vec<_>, String>>()?;
-            let n = self.nodes.len();
             let secrets = self.signed[..n].iter().map(|s| item(s)).collect::<Result<Vec<_>, String>>()?;
-            let rec = self.rec.as_ref().ok_or("no record")?;
             Ok(cbor::encode(&Value::Map(vec![
-                (Value::Uint(1), Value::Bytes(rec.base.net_id.to_vec())),
+                (Value::Uint(1), Value::Bytes(self.net_id.to_vec())),
                 (Value::Uint(2), Value::Array(steps)),
                 (Value::Uint(3), Value::Array(secrets)),
                 (Value::Uint(4), item(&self.signed[n])?),
+                (Value::Uint(5), item(&self.signed[n + 1])?),
             ])))
         };
         match build() {

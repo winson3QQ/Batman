@@ -26,13 +26,21 @@ RekeyEnd rekeyEnd(String line, ReplyKind kind, String deviceId) {
   // Rust: the id's last four, or the whole id when it is shorter (owner.rs:717)
   // #255 (255-app-switch-design-v3.md §3.2): 已收下新密碼… = a two-phase node took the switch (its current version is
   // the phone's; its radio changes key about 20 s later)
-  final m = RegExp(r'^\[UPDATED\] 節點 …(.{1,4}) (已是新密碼|已換成新密碼|已收下新密碼，約半分鐘後換過去|正在套用新密碼，稍後再看狀態頁)$').firstMatch(line);
+  final m = RegExp('^\\[UPDATED\\] 節點 …(.{1,4}) (已是新密碼|已換成新密碼|$_taken|正在套用新密碼，稍後再看狀態頁)\$').firstMatch(line);
   if (m != null && sameLast4(m[1]!, rustLast4(deviceId))) {
     return m[2] == '正在套用新密碼，稍後再看狀態頁' ? RekeyEnd.applying : RekeyEnd.current;
   }
   if (line == unfinishedLine) return RekeyEnd.unfinished;
   return RekeyEnd.failed;
 }
+
+/// Rust's Switched sentence after the node's last four (bridge rekey.rs update_text).
+const _taken = '已收下新密碼，約半分鐘後換過去';
+
+/// #255 (255-member-switch-design-v3.md §5.4): [line] says a two-phase node took the switch — its current version is
+/// the phone's, its radio changes key a little later. [rekeyEnd] reads it as current; the member's result line says
+/// 「已收下」 for it, not 「已換成」.
+bool isTaken(String line) => RegExp('^\\[UPDATED\\] 節點 …(.{1,4}) $_taken\$').hasMatch(line);
 
 /// Rust's Unfinished sentence (bridge rekey.rs:445).
 const unfinishedLine = '[REQ_FAIL] 沒有送出：節點還有沒完成的變更，等一下再按；超過 10 分鐘仍如此，重新開機一次';

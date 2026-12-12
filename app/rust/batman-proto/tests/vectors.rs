@@ -1229,6 +1229,7 @@ fn network_update_stale_secrets_are_never_sent_by_the_app() {
         invite_hash: [0; 32],
         versions: None,
         node_secrets: vec![],
+        switch: None,
     };
     assert!(mnet(obj(&step("stale_body_v2"), 3)).secrets_for(&dac_hash).is_none(), "the stale (version-1) secrets would be sent");
     assert_eq!(mnet(obj(&step("body_v2"), 3)).secrets_for(&dac_hash), Some(obj(&step("body_v2"), 3)));

@@ -103,6 +103,24 @@ void main() {
     await finish(t, a);
   });
 
+  // #255 T-M11 (255-member-switch-design-v3.md §4b): the send after a member's join when this phone has no switch for
+  // its version (it got there by an approval): Rust's sentence as it is, 「還沒換好」, no tick.
+  testWidgets('#255 member: the send after a join without the switch shows the way out', (t) async {
+    const line = '[REQ_FAIL] 沒有送出：這支手機沒有這一版的切換指令 — 請隊長重新產生你的更新包；隊長那邊若顯示你已經是目前的版本，請讓這台離開網路再重新加入';
+    final w = World()
+      ..script('mjoin', [ans('[JOINED] 已套用：節點 …$l4 已加入網路 bm-a', send: true)])
+      ..script('send', [ans(line)]);
+    final v = jp.World(const [], const {})..versions['mnet/m1'] = const VersionRead(6, name: '山隊');
+    teamDepsOverride = v.deps;
+    addTearDown(() => teamDepsOverride = null);
+    final a = await run(t, w, member: true);
+    expect(w.sends, ['mnet/m1 member=true']);
+    expect(find.textContaining('這支手機沒有這一版的切換指令 — 請隊長重新產生你的更新包；隊長那邊若顯示你已經是目前的版本，請讓這台離開網路再重新加入'), findsOneWidget);
+    expect(find.text('這台還沒換好，先不要跟隊長說換好了'), findsOneWidget);
+    expect(find.byKey(const Key('rekey-tick')), findsNothing);
+    await finish(t, a);
+  });
+
   testWidgets('the run of the app carries every page parameter, member too', (t) async {
     final a = app();
     final l = (await t.runAsync(() => a.link.acquire('加入網路', LeaseKind.session)))!;

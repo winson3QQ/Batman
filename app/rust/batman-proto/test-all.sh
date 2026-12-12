@@ -33,8 +33,10 @@ run(){ # <name> <must-run tests, comma-separated> [cargo args]
 SW=t4_the_whole_path_in_order_with_its_waits_and_no_secret_in_any_text,r1_a_stale_status_is_read_again_and_never_says_ssh_or_reflash
 # #255 owner reset (trace A4): the proof the App asks of a reset node, file form (both builds) and chip form (dev)
 RP=the_reset_node_is_proven,a_wrong_proof_is_not_this_node,another_node_with_the_same_last_four_is_not_proven
-run field-build first_contact_field_build_refuses_dev_certificates,$SW,$RP
-run dev-build first_contact_dev_build_accepts_dev_tofu,$SW,$RP,the_reset_chip_node_is_proven --features dev-trust
+# #255 member key change (255-member-switch-design-v3.md §16): the whole path, and rule 7's admin list
+MS=m2_n5_the_member_imports_and_sends_both_phases,n2_the_switch_is_checked_with_the_last_versions_own_admins,n4_the_stored_switch_counts_only_for_this_version
+run field-build first_contact_field_build_refuses_dev_certificates,$SW,$RP,$MS
+run dev-build first_contact_dev_build_accepts_dev_tofu,$SW,$RP,the_reset_chip_node_is_proven,$MS --features dev-trust
 # X3 (design §4.1 / §6): the field feature tree of this crate AND of the bridge, and the strings of a field build of the
 # bridge's library, each with its dev-trust control (app/tools/check-field-build.sh)
 CARGO=$CARGO ../../tools/check-field-build.sh all || fail=1

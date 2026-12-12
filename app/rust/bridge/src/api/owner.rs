@@ -3051,6 +3051,7 @@ mod team_tests {
             invite_hash: [1; 32],
             versions: None,
             node_secrets: vec![],
+            switch: None,
         }
         .encode();
         let (n, own) = team_names(Some(&info()), Some(&[0xa5; 32]), Some(&mnet), true);
@@ -3837,11 +3838,63 @@ mod rm_tests {
             invite_hash: [0; 32],
             versions: None,
             node_secrets: vec![],
+            switch: None,
         };
         let h = update_hint_of(Some(&info(1, [0x5a; 16])), Some(&node()), &pub65(0x31), &m.encode(), true);
         assert!(!h.button && h.line.contains("請隊長重新產生你的更新包"), "{}", h.line);
         // negative control: the admin phone never shows the member line for an excluded node
         assert!(!update_hint_of(Some(&info(2, [0x5a; 16])), Some(&node()), &pub65(0x11), &netrec::encode(&v3), false).line.contains("請隊長"));
+    }
+
+    // #255 T-M6 (255-member-switch-design-v3.md §5.4): the member's hint card, four cells. The card and the send's own
+    // sentence (update_text NoSwitch) point the same way out. On the code before this change: cells 2 and 3 show the
+    // button (and pressing it ends in NoSwitch).
+    #[test]
+    fn m6_the_members_hint_card_asks_for_the_switch_too() {
+        let r = record(vec![entry(0x55, 0x43, 0x11, MemberState::Applied), entry(0x57, 0x44, 0x31, MemberState::Approved)], "applied");
+        let v2 = rekeyed(&r, Target::Person(pub65(0x31)));
+        let id = [0x5a; 16];
+        let dac = netrec::dac_hash(&pub65(0x55));
+        let sec = sign1(cose::CT_SECRETS, &cose::net_secrets_payload(&id, 2, &dac, &Value::Map(vec![])));
+        let hash = cose::object_hash(&v2.base.netcfg).unwrap();
+        let sw = |ver: u64| {
+            let p = cbor::encode(&Value::Map(vec![(Value::Uint(1), Value::Bytes(id.to_vec())), (Value::Uint(2), Value::Uint(ver)), (Value::Uint(3), Value::Bytes(hash.to_vec()))]));
+            sign1(cose::CT_SWITCH, &p)
+        };
+        let mnet = |k7: bool, secrets: bool, switch: Option<Vec<u8>>| batman_proto::mrec::MNet {
+            net_id: id,
+            version: 2,
+            netcfg: v2.base.netcfg.clone(),
+            members: v2.base.members.clone(),
+            secrets: if k7 && secrets { sec.clone() } else { vec![] },
+            net_root: [7; 32],
+            me: k7.then(|| entry(0x55, 0x43, 0x31, MemberState::Applied)),
+            invite_hash: [0; 32],
+            versions: None,
+            node_secrets: if !k7 && secrets { vec![batman_proto::mrec::NodeSecrets { dac_hash: dac, secrets: sec.clone() }] } else { vec![] },
+            switch,
+        };
+        let hint = |m: &batman_proto::mrec::MNet| update_hint_of(Some(&info(1, id)), Some(&node()), &pub65(0x31), &m.encode(), true);
+        let long = "這台還在舊密碼，這支手機少了這一版的切換指令 — 請隊長重新產生你的更新包；隊長那邊若顯示你已經是目前的版本，請讓這台離開網路再重新加入";
+        let short = "這台還在舊密碼，這支手機少了這一版的切換指令 — 請隊長重新產生你的更新包";
+        for k7 in [true, false] {
+            // 1: the secrets and this version's switch -> the button
+            let h = hint(&mnet(k7, true, Some(sw(2))));
+            assert_eq!((h.line.as_str(), h.button), ("這台還在舊密碼 — 把新密碼送給節點", true), "k7 {k7}");
+            // 2 / 3: the secrets, no switch (none, or another version's) -> no button, the way out by the kind of node
+            for s in [None, Some(sw(1)), Some(vec![1, 2, 3])] {
+                let h = hint(&mnet(k7, true, s));
+                assert_eq!((h.line.as_str(), h.button), (if k7 { long } else { short }, false), "k7 {k7}");
+            }
+        }
+        // 4: the key 7 node without secrets -> as before (the button; the send says NoSecrets)
+        for s in [None, Some(sw(2))] {
+            let h = hint(&mnet(true, false, s));
+            assert_eq!((h.line.as_str(), h.button), ("這台還在舊密碼 — 把新密碼送給節點", true));
+        }
+        // not this phone's node at all -> as before
+        let h = hint(&mnet(false, false, Some(sw(2))));
+        assert!(!h.button && h.line.contains("沒有它的新密碼"), "{}", h.line);
     }
 
     #[test]

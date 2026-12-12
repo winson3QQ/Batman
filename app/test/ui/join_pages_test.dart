@@ -112,7 +112,10 @@ class TeamRust extends FakeRust {
       step(OwnerKind.answer, hex: 'PENDHEX', sas: '5678');
 
   @override
-  String crateApiRekeyUpdateNetId({required String hex}) => 'nn';
+  String crateApiRekeyUpdateNetId({required String hex}) {
+    if (hex == 'OLDFORMAT') throw '這份更新包沒有切換指令，請隊長更新 App 後重新產生';
+    return 'nn';
+  }
 
   @override
   UpdatePrep crateApiRekeyMemberUpdatePrepare(
@@ -541,6 +544,16 @@ void main() {
       expect(w.disk, ['cas mnet/nn']);
     });
 
+    // #255 T-M10: an update made by an App before the member path — Rust's own sentence, nothing read or written
+    testWidgets('an update without the switch: the sentence says who must update', (t) async {
+      final w = World([], {});
+      await open(t, w, (a) => UpdateImportPage(app: a, ui: UiState(MemStore())));
+      await paste(t, 'OLDFORMAT');
+      expect(find.textContaining('這份更新包沒有切換指令，請隊長更新 App 後重新產生'), findsOneWidget);
+      expect(w.disk, isEmpty);
+      expect(w.ecdh, isEmpty);
+    });
+
     testWidgets('already imported: the warning, nothing written', (t) async {
       rust.updateState = UpdateState.alreadyImported;
       final w = World([], {});
@@ -574,6 +587,18 @@ void main() {
       await show(t, RekeyEnd.applying, true);
       expect(find.text('這支手機的版本讀不到'), findsOneWidget);
       expect(find.text('這台還沒換好，先不要跟隊長說換好了'), findsOneWidget);
+    });
+
+    // #255 T-M10 / T-M14 (255-member-switch-design-v3.md §5.4): a two-phase node took the switch — its radio has
+    // not changed yet, so the member's line does not say 「已換成」; still no tick; both rules name 「已收下」.
+    testWidgets('#255 member: 已收下 is said as 已收下, never a tick', (t) async {
+      await t.pumpWidget(host(const Scaffold(
+          body: RekeyResult(end: RekeyEnd.current, line: '[UPDATED] 節點 …01 已收下新密碼，約半分鐘後換過去', member: true))));
+      expect(find.byKey(const Key('rekey-tick')), findsNothing);
+      expect(find.text('這台節點已收下這支手機的版本'), findsOneWidget);
+      expect(find.text('這台節點已換成這支手機的版本'), findsNothing);
+      expect(kMemberRekeyRule.contains('看到「已收下」的，一分鐘後再按一次「送出」確認。'), isTrue);
+      expect(kRekeyOthersRule.contains('「已換成這支手機的版本」（剛送出時是「已收下這支手機的版本」）'), isTrue);
     });
   });
 }
