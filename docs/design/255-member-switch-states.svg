@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 600" font-family="sans-serif" font-size="13">
+  <rect width="1180" height="600" fill="#ffffff"/>
+  <defs>
+    <marker id="k" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 z" fill="#000"/></marker>
+    <marker id="b" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 z" fill="#0b57d0"/></marker>
+  </defs>
+  <text x="20" y="26" font-size="16" font-weight="bold">#255 隊員的手機：mnet 對「隊長的第 V 版」的狀態</text>
+  <text x="20" y="46">狀態＝隊員手機裡存的值（mnet 的版本、有沒有這一版的 switch）。黑＝已存在；藍＝這次要做的。節點那一側的狀態圖是 255-app-switch-states.svg，沒有改。</text>
+
+  <circle cx="60" cy="130" r="10" fill="#000"/>
+  <text x="80" y="134">App 沒裝／沒有 mnet</text>
+
+  <ellipse cx="200" cy="270" rx="150" ry="46" fill="#fff" stroke="#000"/>
+  <text x="200" y="264" text-anchor="middle" font-weight="bold">M0 舊版本</text>
+  <text x="200" y="282" text-anchor="middle">mnet 版本 &lt; V</text>
+
+  <ellipse cx="620" cy="270" rx="170" ry="46" fill="#fff" stroke="#0b57d0" stroke-width="2"/>
+  <text x="620" y="264" text-anchor="middle" font-weight="bold" fill="#0b57d0">M1 可以送</text>
+  <text x="620" y="282" text-anchor="middle" fill="#0b57d0">mnet 版本 = V，鍵 11 是這一版的 switch</text>
+
+  <ellipse cx="620" cy="470" rx="170" ry="46" fill="#fff" stroke="#000"/>
+  <text x="620" y="464" text-anchor="middle" font-weight="bold">M2 沒有 switch</text>
+  <text x="620" y="482" text-anchor="middle">mnet 版本 = V，鍵 11 缺或是別的版本</text>
+
+  <ellipse cx="1010" cy="270" rx="140" ry="46" fill="#fff" stroke="#000"/>
+  <text x="1010" y="264" text-anchor="middle" font-weight="bold">節點已換</text>
+  <text x="1010" y="282" text-anchor="middle">每台自己的節點現用 = V</text>
+
+  <path d="M62,140 L130,232" stroke="#000" fill="none" marker-end="url(#k)"/>
+  <text x="20" y="190">[匯入隊長的同意（入網）]</text>
+
+  <path d="M350,262 L448,262" stroke="#0b57d0" stroke-width="2" fill="none" marker-end="url(#b)"/>
+  <text x="300" y="210" fill="#0b57d0">[匯入帶 switch 的更新包，驗過]</text>
+  <text x="300" y="226" fill="#0b57d0">／寫 mnet（版本、金鑰、鍵 11）</text>
+
+  <path d="M790,262 L868,262" stroke="#0b57d0" stroke-width="2" fill="none" marker-end="url(#b)"/>
+  <text x="770" y="210" fill="#0b57d0">[對每台節點按「送出」]</text>
+  <text x="770" y="226" fill="#0b57d0">／update＋存好的 switch</text>
+
+  <path d="M300,306 C380,420 430,450 452,460" stroke="#000" fill="none" marker-end="url(#k)"/>
+  <text x="170" y="400">[經「同意」前進一版（另一台節點入網）]</text>
+  <text x="170" y="416">[舊版 App 重寫了 mnet，鍵 11 掉了]</text>
+
+  <path d="M620,424 L620,318" stroke="#0b57d0" stroke-width="2" fill="none" marker-end="url(#b)"/>
+  <text x="632" y="372" fill="#0b57d0">[再匯入同一版的更新包]／補上鍵 11</text>
+
+  <path d="M790,470 C900,470 960,400 990,318" stroke="#000" stroke-dasharray="5,4" fill="none" marker-end="url(#k)"/>
+  <text x="850" y="500">出路二：讓節點離開網路再加入（入網不需要 switch）</text>
+
+  <text x="20" y="560" fill="#0b57d0">M2 按「送出」：什麼都不送，「這支手機沒有這一版的切換指令，請隊長重新產生你的更新包」。</text>
+  <text x="20" y="580">「節點已換」之後 mnet 留著鍵 11，下一版的更新包匯入時整個換掉。</text>
+</svg>

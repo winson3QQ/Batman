@@ -603,6 +603,8 @@ update-bundle = {             ; 254-app-remove-member v6.4 §2.3 (dev-trust buil
   2 => [1*16 update-version], ; contiguous, up to the current version
   3 => [+ secrets-sign1],     ; the current version, one per node of that member (key 3 = its DAC hash)
   4 => msecrets-sign1,        ; the current version, for that member's owner_enc_pub
+  5 => switch-sign1,          ; required (255-member-switch-design-v3): the switch for the current version, which the
+                              ; member's phone forwards to its own nodes as network/switch
 }
 update-version = { 1 => netcfg-sign1, 2 => members-sign1 }
 qr-fragment = {               ; when one QR is not enough (§12 Q7)
