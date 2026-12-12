@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"batman-prov/cbor"
@@ -23,11 +24,13 @@ type silenceSide struct {
 	onAir     []bool   // what OnAir answers, in order; the last one repeats
 	asked     int
 	linksDown int
+	order     []string // "links", "wifi", "look": what the close did, in order
 }
 
 func (x *silenceSide) air() bool {
 	i := x.asked
 	x.asked++
+	x.order = append(x.order, "look")
 	if len(x.onAir) == 0 {
 		return false
 	}
@@ -54,7 +57,9 @@ func silenceRig(t *testing.T) (*rig, *s4Side, *silenceSide) {
 		return nil
 	}
 	r.n.r.OnAir = x.air
-	r.n.r.LinksDown = func() error { x.linksDown++; return nil }
+	r.n.r.LinksDown = func() error { x.linksDown++; x.order = append(x.order, "links"); return nil }
+	down := r.n.r.RadioDown
+	r.n.r.RadioDown = func(all bool) error { x.order = append(x.order, "wifi"); return down(all) }
 	r.n.mu.Unlock()
 	return r, s, x
 }
@@ -97,8 +102,11 @@ func TestSilenceEnterCloses(t *testing.T) {
 	if len(s.radios) != 1 || !s.radios[0] {
 		t.Fatalf("after the reply: radios %v (want all down)", s.radios)
 	}
-	if x.linksDown != 1 || x.asked != 2 {
-		t.Fatalf("read-back: link-down %d (want 1), looked %d times (want 2)", x.linksDown, x.asked)
+	// 47ee 2026-12-13: with netifd not answering, `wifi down` alone kept the node on air for half a minute and more.
+	// The kernel's links go down first (that needs no netifd), then netifd is told, then the kernel is looked at; a
+	// link that is still up gets one more try.
+	if got := strings.Join(x.order, " "); got != "links wifi look links look" {
+		t.Fatalf("the close did [%s], want [links wifi look links look]", got)
 	}
 }
 
@@ -109,8 +117,8 @@ func TestSilenceEnterReadBackClean(t *testing.T) {
 		t.Fatal("enter")
 	}
 	s.later[0]()
-	if x.linksDown != 0 || x.asked != 1 {
-		t.Fatalf("nothing was up: link-down %d (want 0), looked %d (want 1)", x.linksDown, x.asked)
+	if got := strings.Join(x.order, " "); got != "links wifi look" {
+		t.Fatalf("the close did [%s], want [links wifi look]", got)
 	}
 }
 
