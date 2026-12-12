@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 760" font-family="sans-serif" font-size="13">
+  <rect width="1180" height="760" fill="#ffffff"/>
+  <defs>
+    <marker id="k" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 z" fill="#000"/></marker>
+    <marker id="b" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 z" fill="#0b57d0"/></marker>
+  </defs>
+  <text x="20" y="26" font-size="16" font-weight="bold">#255 App 的換金鑰第二段：一台節點對「手機紀錄的第 V 版」的狀態</text>
+  <text x="20" y="46">狀態＝節點上存的值（現用版本、pending、last_op 的 kind／result）。黑＝已存在（節點端，已合併）；藍＝這次 App 要做的。每次重開都經過「開機中」。</text>
+
+  <circle cx="60" cy="120" r="10" fill="#000"/>
+  <text x="80" y="124">未上電／App 沒開</text>
+
+  <ellipse cx="170" cy="250" rx="120" ry="44" fill="#fff" stroke="#000"/>
+  <text x="170" y="244" text-anchor="middle" font-weight="bold">A 舊版本</text>
+  <text x="170" y="262" text-anchor="middle">現用 &lt; V，沒有 pending</text>
+
+  <ellipse cx="500" cy="250" rx="125" ry="44" fill="#fff" stroke="#000"/>
+  <text x="500" y="244" text-anchor="middle" font-weight="bold">B 待切換</text>
+  <text x="500" y="262" text-anchor="middle">現用 &lt; V，pending = V</text>
+
+  <ellipse cx="850" cy="250" rx="140" ry="44" fill="#fff" stroke="#000"/>
+  <text x="850" y="244" text-anchor="middle" font-weight="bold">C 切換中</text>
+  <text x="850" y="262" text-anchor="middle">現用 = V，last_op = switch／pending</text>
+
+  <ellipse cx="1010" cy="450" rx="140" ry="44" fill="#fff" stroke="#000"/>
+  <text x="1010" y="444" text-anchor="middle" font-weight="bold">D 已換好</text>
+  <text x="1010" y="462" text-anchor="middle">現用 = V，ok／isolated／ok(silent)</text>
+
+  <ellipse cx="640" cy="450" rx="130" ry="44" fill="#fff" stroke="#000"/>
+  <text x="640" y="444" text-anchor="middle" font-weight="bold">開機中</text>
+  <text x="640" y="462" text-anchor="middle">新金鑰已在 R；開機照它起</text>
+
+  <ellipse cx="640" cy="640" rx="150" ry="44" fill="#fff" stroke="#000"/>
+  <text x="640" y="634" text-anchor="middle" font-weight="bold">E 換了但無線電沒起來</text>
+  <text x="640" y="652" text-anchor="middle">現用 = V，failed(radio｜converge…)</text>
+
+  <ellipse cx="1010" cy="640" rx="130" ry="44" fill="#fff" stroke="#000"/>
+  <text x="1010" y="634" text-anchor="middle" font-weight="bold">S5′ 停住</text>
+  <text x="1010" y="652" text-anchor="middle">failed(reboot)，等人斷電</text>
+
+  <ellipse cx="170" cy="450" rx="130" ry="44" fill="#fff" stroke="#000"/>
+  <text x="170" y="444" text-anchor="middle" font-weight="bold">X 別人的 pending</text>
+  <text x="170" y="462" text-anchor="middle">現用 &lt; V，pending 接不上 V</text>
+
+  <path d="M60,130 L140,208" stroke="#000" fill="none" marker-end="url(#k)"/>
+  <text x="20" y="180">[上電、節點在這個網路]</text>
+
+  <path d="M290,240 L372,240" stroke="#0b57d0" stroke-width="2" fill="none" marker-end="url(#b)"/>
+  <text x="258" y="196" fill="#0b57d0">[按「送出」，update 回 Ok]</text>
+  <text x="258" y="212" fill="#0b57d0">／節點存 pending（現用不變）</text>
+
+  <path d="M625,240 L708,240" stroke="#0b57d0" stroke-width="2" fill="none" marker-end="url(#b)"/>
+  <text x="590" y="180" fill="#0b57d0">[同一次連線，switch 回 Ok]</text>
+  <text x="590" y="196" fill="#0b57d0">／record←pending、</text>
+  <text x="590" y="212" fill="#0b57d0">　last_op=switch/pending</text>
+
+  <path d="M500,206 C470,130 540,130 515,204" stroke="#0b57d0" stroke-width="2" fill="none" marker-end="url(#b)"/>
+  <text x="420" y="120" fill="#0b57d0">[再按「送出」／App 中途被關]／update 冪等，不變</text>
+
+  <path d="M900,292 L975,404" stroke="#000" fill="none" marker-end="url(#k)"/>
+  <text x="950" y="330">[20 s 後換金鑰，判定有結果]</text>
+  <text x="950" y="346">／last_op=ok｜isolated｜ok(silent)</text>
+
+  <path d="M790,290 L690,406" stroke="#000" fill="none" marker-end="url(#k)"/>
+  <text x="520" y="330">[套用失敗、斷電、節點回鍵 5]</text>
+  <text x="520" y="346">／重開</text>
+
+  <path d="M772,450 L868,450" stroke="#000" fill="none" marker-end="url(#k)"/>
+  <text x="776" y="438">[開機判定 ok…]</text>
+
+  <path d="M640,494 L640,594" stroke="#000" fill="none" marker-end="url(#k)"/>
+  <text x="650" y="548">[開機判定 failed(x)]</text>
+
+  <path d="M770,618 L880,628" stroke="#000" fill="none" marker-end="url(#k)"/>
+  <text x="770" y="700">[退回的重開也沒發生]／failed(reboot)</text>
+
+  <path d="M1010,596 C1100,540 1100,520 1050,494" stroke="#000" stroke-dasharray="5,4" fill="none" marker-end="url(#k)"/>
+  <text x="1085" y="560">[人斷電重開]</text>
+
+  <path d="M170,294 L170,404" stroke="#000" fill="none" marker-end="url(#k)"/>
+  <text x="20" y="350">[另一位管理員先送了他的版本]</text>
+
+  <path d="M110,412 C60,360 70,320 105,286" stroke="#000" stroke-dasharray="5,4" fill="none" marker-end="url(#k)"/>
+  <text x="20" y="520">出路：主人讓它離開網路再入網（離開清掉 pending）</text>
+  <text x="20" y="540" fill="#0b57d0">App：update 被拒 5 → 說這一句，不送 switch</text>
+
+  <text x="20" y="710">v2：這個流程的結果只看「現用版本是不是 V」（到 C 就是「已換成新密碼」）。D／E／S5′ 是節點切換之後的健康狀態，由首頁與節點頁顯示，不由這個流程顯示。</text>
+  <text x="20" y="730" fill="#0b57d0">藍色的箭頭都由「送出」觸發；App 自己不存「送到哪一步」，每次都從節點的 info（現用版本）重新判斷。</text>
+</svg>

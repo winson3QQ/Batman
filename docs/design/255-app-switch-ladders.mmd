@@ -1,0 +1,117 @@
+%% #255 App 的換金鑰第二段（network/switch）— 階梯圖。設計：255-app-switch-design-v3.md §10。
+%% 線：App（隊長手機）｜provd（節點，無特權）｜helper（節點，root）。App↔provd 跨 B5；provd↔helper 跨 B6。
+%% 每條線的上限與出處在設計 §10 的表。這個流程沒有輪詢。
+
+%% ---------- L1：正常（v2.0 節點） ----------
+sequenceDiagram
+    participant A as App（隊長手機）
+    participant P as provd
+    participant H as helper
+    Note over A: 一次一個 lease；info 最多重讀 3 次
+    Note over P: 一個請求最多 8 chunk／65400 B；等 helper 最多 330 s
+    Note over H: 套用中與試用中，改狀態的請求回 EBusy
+    A->>P: [B5] info
+    P->>H: [B6] info.net
+    H-->>P: {版本 V-1, net_id}
+    P-->>A: info {4 版本字串, 9: V-1, 10 net_id, 11 false}
+    A->>A: 隊長金鑰簽 secrets
+    A->>P: [B5] network/update {1: [步驟…]}
+    P->>H: [B6] net.apply
+    H-->>P: {1: V}（存成 pending；現用不變）
+    P-->>A: Ok {1: V}
+    A->>P: [B5] info
+    P-->>A: {9: V-1}（沒變 → 這是兩段式的節點，要送第二段；已是 V → 一段式的舊節點，到此結束「已換成新密碼」）
+    A->>A: pending_hash = 剛送的最後一步 netcfg 的雜湊；隊長金鑰簽 switch
+    A->>P: [B5] network/switch {1: sign1}
+    P->>H: [B6] net.apply
+    Note over H: 先驗章（pending 的管理員）→ 再比 net_id／版本／雜湊 → record←pending
+    H-->>P: {1: V, 4, 6, 8}
+    P-->>A: Ok（內容 App 不讀）
+    A->>P: [B5] info
+    P-->>A: {9: V}
+    Note over A,H: 結束：App「節點 …XXXX 已換成新密碼」＝節點現用版本 V。之後約 20 s 節點換無線電的金鑰，那是它的健康狀態，由首頁／節點頁顯示
+
+%% ---------- L2：不回答 ----------
+sequenceDiagram
+    participant A as App
+    participant P as provd
+    A->>P: [B5] network/switch {1: sign1}
+    Note over A,P: 連線斷了，沒有收到回答（節點可能收下，也可能沒有）
+    Note over A: 既有的「結果不明」；不打勾；App 不記「送過」
+    Note over A,P: 使用者再按一次「送出」
+    A->>P: [B5] info
+    alt 鍵 9 == V
+        P-->>A: {9: V}
+        Note over A: 「已是新密碼」（擁有者連線先照 L5 看 status 的簽署者）
+    else 鍵 9 < V
+        P-->>A: {9: V-1}
+        Note over A: 重送兩段；update 對同一個物件冪等
+    end
+    Note over A,P: 結束：兩邊的看法都來自節點的現用版本，不會各說各話
+
+%% ---------- L3：拒絕 ----------
+sequenceDiagram
+    participant A as App
+    participant P as provd
+    participant H as helper
+    A->>P: [B5] network/update
+    alt 節點上有接不上的 pending
+        P-->>A: Err 5
+        Note over A: 不送 switch；「這台有另一個待切換的版本（可能是別的管理員送的）…請讓它離開網路再重新加入」
+    else 套用中／試用中
+        P-->>A: Err 7
+        Note over A: 不送 switch；「節點正在處理別的變更，等一下再按」
+    else Ok
+        P-->>A: Ok {1: V}
+    end
+    A->>P: [B5] network/switch
+    P->>H: [B6] net.apply
+    alt 套用中
+        H-->>P: EBusy
+        P-->>A: Err 7
+    else 沒有 pending／不是這個 pending／verdict 不是 valid
+        H-->>P: EState
+        P-->>A: Err 11 {}
+    else 簽章不對／形狀不對
+        H-->>P: EBadObject
+        P-->>A: Err 4 {}
+    else 儲存
+        H-->>P: EStorage
+        P-->>A: Err 10
+    end
+    A->>P: [B5] info
+    P-->>A: {9: ?}
+    Note over A: 鍵 9 == V →「已換成新密碼」（不管剛才是哪個拒絕碼）；沒變 → 7：忙碌句；4：「節點沒有接受（App 的問題）」；10：儲存句；其餘：「沒有換成功，可再試」
+
+%% ---------- L4：對話中途重開 ----------
+sequenceDiagram
+    participant A as App
+    participant P as provd
+    participant H as helper
+    A->>P: [B5] network/switch
+    P->>H: [B6] net.apply
+    H-->>P: Ok（已提交：現用 = V）
+    Note over P,H: 節點重開（重開模式、斷電）或 helper 重啟，最後一次 info 沒有回答
+    A->>P: [B5] info（連線已斷）
+    Note over A: 既有的「結果不明」；不打勾
+    Note over A,H: 節點回來後照新版本起。再按「送出」→ 鍵 9 == V →「已是新密碼」
+    Note over A,H: 結束：App 以為「不知道」；節點實際 V。沒有矛盾，只是還沒確認
+
+%% ---------- L5：對方有惡意或被接管；版本號相同而內容不同 ----------
+sequenceDiagram
+    participant A as App（擁有者連線）
+    participant P as provd
+    Note over A,P: [B5] 一開始鍵 9 就等於 V
+    A->>P: info
+    P-->>A: {9: V}
+    A->>P: status（遇 12：等 1 s 再問一次）
+    alt last_op 的 kind 是 switch，簽署者不是這一版的管理員
+        P-->>A: {10: {2: "switch", 4: 陌生的雜湊}}
+        Note over A: 「⚠️ 這台的版本號相同，但不是這支手機送的版本；請讓它離開網路再重新加入」，不打勾
+    else 簽署者是這一版的管理員／kind 是別的／沒有鍵 10
+        P-->>A: {10: …}
+        Note over A: 「已是新密碼」
+    else 讀不到
+        Note over A: 「讀不到節點的網路狀態，稍後再試」，不打勾
+    end
+    Note over A,P: 被接管的節點可以謊報鍵 9 與簽署者（既有殘餘）；App 不因此改手機的紀錄、不影響別台的列。switch 回覆的內容 App 一個鍵都不讀
