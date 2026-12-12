@@ -98,6 +98,14 @@ ssh-keygen -F 10.41.254.1          # works
 grep '^10.41.254.1 ' ~/.ssh/known_hosts   # finds nothing, even when present
 ```
 
+## New boot format (#405)
+
+[#405 — `405-signed-boot-design-v3.md`, frozen 2026-12-12, not implemented]
+
+- Before flashing, read the board's EEPROM version (`vcgencmd bootloader_version` and `bootloader_config` over ssh on its current card, or the bench record) and give it to the flashing tool; a version or config that is not on the payload's verified list is refused.
+- Both slots unbootable (no answer, green LED solid, no flash code): **reflash**. Renaming `BOOTOFF.IMG` back to `BOOT.IMG` on a PC only helps a slot whose image was renamed by hand and whose root is intact; a slot the product disabled has its root head cleared.
+- p1 unreadable (the node stays locked as `f5 internal` after its automatic restarts): use the flashing tool's **repair p1 only** mode. It rewrites p1 with slot B as the default and slot A disabled, and leaves p3–p6 alone, so the node keeps its identity (on p5) and data. Any bypass marker on p1 is gone afterwards.
+
 ## Install your SSH key before running the setup wizard
 
 Do this *first* — the setup wizard sets a root password, and if you mistype or forget it
