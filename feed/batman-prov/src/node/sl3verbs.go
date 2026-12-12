@@ -653,9 +653,9 @@ func (n *Node) ownerRemoveR(rec *provstore.Record, body cbor.Map, signer []byte)
 	return cbor.M(7, persisted), nil
 }
 
-// RadiosOff takes every radio down and reads the kernel back (255-silence-design-v3 §3.2): an interface still up — or
-// a kernel that cannot be read — gets one link-down and a second look; what is left is logged (status key 16.3 reports
-// it). The helper calls it at start too (§5.3).
+// RadiosOff takes every radio down and reads the kernel back (255-silence-design-v3 §3.2): the kernel's links, then
+// netifd, then a look — an interface still up, or a kernel that cannot be read, gets one more link-down and a second
+// look; what is left is logged (status key 16.3 reports it). The helper calls it at start too (§5.3).
 //
 // It runs under the node's mutex and only while the node should still be silent: silence.enter calls it 3 s after its
 // reply, and an exit accepted in between must not get its radios taken down by that late step (code review MAJOR-1;
@@ -673,6 +673,18 @@ func (n *Node) RadiosOff(who string) {
 			return
 		}
 	}
+	// The kernel's links first: that needs nothing but sysfs and uci, so the node is off the air within a second
+	// also when netifd does not answer (47ee 2026-12-13: `wifi down` then waits out its limit while the radios
+	// transmit). Then netifd is told (its own state must say "down" too, or it would bring them back), then the kernel
+	// is looked at, and a link that is still up gets one more try.
+	links := func() {
+		if n.r.LinksDown != nil {
+			if err := n.r.LinksDown(); err != nil {
+				n.Log("%s: link down: %v", who, err)
+			}
+		}
+	}
+	links()
 	if n.r.RadioDown != nil {
 		if err := n.r.RadioDown(true); err != nil {
 			n.Log("%s: radios down: %v", who, err)
@@ -681,11 +693,7 @@ func (n *Node) RadiosOff(who string) {
 	if n.r.OnAir == nil || !n.r.OnAir() {
 		return
 	}
-	if n.r.LinksDown != nil {
-		if err := n.r.LinksDown(); err != nil {
-			n.Log("%s: link down: %v", who, err)
-		}
-	}
+	links()
 	if n.r.OnAir() {
 		n.Log("%s: a wireless interface is still up (or the kernel could not be read) — the node is NOT silent", who)
 	}
