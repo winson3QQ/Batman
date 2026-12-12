@@ -345,7 +345,9 @@ pub fn import(hex: &str, mnet: Option<&[u8]>, mnet_gen: u64, expected_gen: u64, 
         }
         merge(&mut x, &c.mine);
         x.switch = Some(c.switch);
-        return Ok((x.encode(), x.net_id, mnet_gen));
+        let out = x.encode();
+        x.net_root = [0; 32];
+        return Ok((out, x.net_id, mnet_gen));
     }
     let z = z.ok_or(Refusal::Stale)?;
     cose::recipient_eph(&c.ms_enc)?;

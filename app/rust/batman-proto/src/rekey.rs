@@ -582,6 +582,11 @@ impl UpdateBundle {
         self.next().ok_or(BundleRefusal::Record)
     }
 
+    /// Whether the copy of the record (SAE / net_root) is still held (the tests' view: gone before the switch is signed).
+    pub fn holds_record(&self) -> bool {
+        self.rec.is_some()
+    }
+
     /// the next SignAdmin: the i-th node's net_secrets, then the member_secrets, then the switch
     fn next(&mut self) -> Option<BundleAction> {
         let i = self.signed.len();
