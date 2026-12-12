@@ -1,31 +1,31 @@
-%% #405 v2 ladders L0-L6. One vertical line per component; limits are written on the line they belong to, with
+%% #405 v3 ladders L0-L6. One vertical line per component; limits are written on the line they belong to, with
 %% their source. Each ladder ends with what each side believes against what is true. Design §10 has the table.
 
 %% ---------------------------------------------------------------- L0: the bootloader
 sequenceDiagram
     autonumber
     participant S as batman-slot (root)
-    participant O as slot outer FAT (p3 / p7) and p1 bootcfg
-    participant BL as Pi bootloader (EEPROM)<br/>version >= floor, PARTITION_WALK != 0 (design 2.6)<br/>ramdisk <= 180 MB (prior art A.1)<br/>no boot watchdog configured (design 0b)
+    participant O as slot outer FAT (p1 / p3) and autoboot.txt on p1
+    participant BL as Pi bootloader (EEPROM)<br/>version on the verified list, PARTITION_WALK != 0 (design 2.6)<br/>ramdisk <= 180 MB (prior art A.1)<br/>no boot watchdog configured (design 0b)
     participant K as kernel + userspace<br/>CONFIG_PANIC_TIMEOUT=1 (firmware generic/config-6.6:4422)
     Note over S,O: before: batman-slot left the slot in one of the combinations of design 7
     BL->>O: read p1 autoboot.txt ([all] / [tryboot] boot_partition=N) — unsigned by the platform's design
     BL->>O: read the slot's outer config.txt (boot_ramdisk=1)
     alt boot.img present (I)
-        BL->>O: load boot.img as a ramdisk; level 2: boot.sig is not verified (A2)
+        BL->>O: load boot.img as a ramdisk; level 2: boot.sig is not read (device test E1b, E1c)
         BL->>K: start4.elf, config.txt [boot_partition=N] -> cmdline-a/b.txt, kernel
         alt root head valid (H)
             K->>K: mount root, boot
             K-->>S: DT chosen/bootloader partition, tryboot, rsts, boot-mode
-            Note over S,K: end: userspace believes slot = batman_slot on the cmdline; true = DT partition. assert_fw_sane compares; a value that is not 2 or 3 is refused (A12).
+            Note over S,K: end: userspace believes slot = batman_slot on the cmdline; true = DT partition. assert_fw_sane compares; a value that is not 1 or 2 is refused.
         else root head cleared (no H)
             K->>K: no root -> panic -> reboot (the existing unbounded-but-rare loop, SL-7 8a)
         end
     else no boot.img, or the outer FAT is not a valid FAT (refusal by the bootloader)
-        BL->>O: PARTITION_WALK: next bootable partition (A1, A1b)
-        Note over S,BL: end: batman-slot believes "this slot cannot boot"; true only if A1 holds on this EEPROM.
-    else no answer: the bootloader hangs (A1 false, or EEPROM flashed back below the floor)
-        Note over BL: LED pattern, needs a power cycle — the dead end of design 7; nothing on the node runs to notice
+        BL->>O: next bootable partition (device test E4a, E4-A1b, E4b warm and cold, E5a, E5b)
+        Note over S,BL: end: batman-slot believes "this slot cannot boot"; true on the verified EEPROM (every rename in the experiments); unknown on any other version, so batman-slot refuses there.
+    else no answer: both slots without BOOT.IMG (device test E6), or an EEPROM outside the verified list
+        Note over BL: green LED solid, no flash code; needs a person — the dead end of design 7; nothing on the node runs to notice
     else power cut in the middle of the boot
         Note over BL,K: nothing is written during boot by this path; the next power-on starts again from autoboot.txt
     else hostile but well-formed boot.img on the card (boundary B8)
@@ -36,21 +36,21 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant W as helper worker (root)<br/>write timeout slotWriteT (node/update.go)
-    participant S as batman-slot (root, private mount ns)<br/>slot lock: one at a time, others wait 3 s then rc 14 (batman-slot:113-121)<br/>boot.img <= 64 MiB, outer FAT 256 MiB
+    participant S as batman-slot (root, private mount ns)<br/>slot lock: one at a time, others wait 3 s then rc 14 (batman-slot:113-121)<br/>boot.img exactly 48 MiB, outer FAT 128 MiB
     participant F as slot outer FAT + root partition
     Note over W,S: same trust zone (root to root). The payload passed the update signature before this call (254-p3-impl 3.7.5).
     W->>S: write <payload dir> (SHA256SUMS with exactly three names, metadata, boot.img, boot.sig, root.squashfs)
-    alt a check before anything is touched fails (EEPROM contract, names, sizes, layout): refusal
+    alt a check before anything is touched fails (EEPROM list, names, sizes, outer config.txt, one image file present): refusal
         S-->>W: rc 13 / 18, the slot is untouched
         Note over W,F: end: W believes "not written"; true. Agree.
     else lock held: refusal
         S-->>W: rc 14
         Note over W: answers E_BUSY, re-reads bootinfo after 60 s (node/update.go:38)
     else checks pass
-        S->>F: 1 disarm  2 invalidate (delete boot.img, clear root head, BAD)  3 mkfs.fat, config.txt, BAD
-        S->>F: 4 root  5 BOOTNEW.SIG, BOOTNEW.IMG  6 read all three back uncached
+        S->>F: 1 disarm  2 invalidate (rename BOOT.IMG to BOOTOFF.IMG, clear root head, BAD)
+        S->>F: 3 root  4 overwrite BOOTOFF.IMG in place, BOOTNEW.SIG  5 read all three back uncached
         alt all match
-            S->>F: 8 rename sig  9 rename img  10 remove BAD  11 VERIFIED
+            S->>F: 7 rename sig  8 rename BOOTOFF.IMG to BOOT.IMG  9 remove BAD  10 VERIFIED
             S-->>W: rc 0
             Note over W,F: end: W believes "verified, this payload"; the slot is BOOTABLE S1. Agree.
         else mismatch: refusal
@@ -90,14 +90,14 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant S1 as sysupgrade stage 1 (platform-ab.sh, live system)<br/>records gate + EEPROM result, valid 600 s (OTAGATE)
-    participant S2 as stage 2 (ramfs: no vcgencmd, has mkfs.fat, sha256sum, flock)
+    participant S2 as stage 2 (ramfs: no vcgencmd; has sha256sum, flock)
     participant B as batman-slot stage-root / apply<br/>stage-root prints ONE line on stdout (batman-slot:653-656)
-    S1->>S1: tar members = exactly the five names; /tmp holds boot.img (platform-ab.sh:191)
+    S1->>S1: SHA256SUMS = exactly the three names; /tmp holds boot.img (platform-ab.sh:191)
     alt old-format payload on a new node: refusal in stage 1
         Note over S1: refused before services stop
     else passes
         S1->>S2: kill services, pivot
-        S2->>B: stage-root (invalidate, format), stream root, apply
+        S2->>B: stage-root (invalidate), stream root, apply (begin_write is idempotent: the streamed root is kept)
         alt B refuses (rc 13 / 18)
             Note over S2: reboot; the slot is DISABLED or untouched
         else no answer / stage 2 killed in the middle
@@ -110,16 +110,18 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant A as batman-autocommit (one-shot, procd does not restart it)
-    participant S as batman-slot boot-tidy<br/>supply check; EEPROM contract
+    participant S as batman-slot boot-tidy<br/>supply check; EEPROM verified list
     participant F as the other slot
     A->>S: boot-tidy (only on the committed default slot)
-    alt the other slot has no boot.img
+    alt the other slot has no BOOT.IMG
         S->>F: finish the disable: clear root head, BAD (idempotent)
+    else it has BOOT.IMG and its root head is not a squashfs
+        S->>F: write BAD (reason: root unusable)
     else it has boot.img and its version is clearly below the floor
-        alt EEPROM contract ok
-            S->>F: invalidate (delete boot.img, clear root head, BAD)
-        else refusal
-            S-->>A: rc 18, nothing changed; halow-status shows why
+        alt EEPROM on the verified list
+            S->>F: invalidate (rename BOOT.IMG to BOOTOFF.IMG, clear root head, BAD)
+        else EEPROM not on the list
+            S->>F: kernel layer only: clear root head, BAD (no rename); halow-status shows why
         end
     else not comparable / unreadable / supply low
         S-->>A: left alone this boot (existing)
@@ -145,7 +147,9 @@ sequenceDiagram
     else the run was cancelled in the middle
         Note over O: no artifacts: refuse
     else hostile but well-formed: the RUN ITSELF was tampered with (action, runner package, workflow)
-        Note over O: every check passes and K signs it — the residual of design 2.7, until the rootfs is reproducible (#73)
+        Note over O: every check passes and K signs it — residual R-a of design 2.7, until the rootfs is reproducible (#73)
+    else hostile but well-formed: main carries a change the owner did not look at
+        Note over O: release-sign.sh shows the commit list against the owner's local clone and asks; what the owner confirms without reading is residual R-b
     end
     Note over CI,O: end: release-sign.sh believes "this is the build of that commit on main"; what it can prove is "this is what that run produced".
 
