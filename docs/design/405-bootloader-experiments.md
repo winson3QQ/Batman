@@ -1,0 +1,47 @@
+# #405 開機程式實驗紀錄（2026-12-12）
+
+**機器**：Raspberry Pi 4 Model B Rev 1.5（revision `d03115`），實驗台的第三台，沒有 HaLow 模組、沒有 608B。EEPROM `2026/09/23`（`vcgencmd bootloader_version` 的 timestamp 1790164934）；`bootloader_config`：`BOOT_UART=0 WAKE_ON_GPIO=1 POWER_OFF_ON_HALT=0`（沒有 `PARTITION_WALK`、`BOOT_ORDER`、`SIGNED_BOOT`）。OTP row 47–55 全部 `00000000`（沒有客戶鑰匙、沒有 secure-boot 旗標）。
+
+**卡**：現行的六分割區 A/B 卡（p1 bootA 64 MiB FAT16 含 `autoboot.txt`、p3 bootB 64 MiB FAT16），映像 2.0.2-wsl.2 / wsl.3 bench。開機程式的編號 A = 1、B = 2。
+
+**限制**：沒有序列埠線，開機程式內部做了什麼沒有直接紀錄；證據是節點開起來之後自己讀到的值（`/proc/cmdline` 的記號、`/proc/device-tree/chosen/bootloader/` 的四個值、`boot-reasons.log`）與現場的燈號。沒有可遙控的插座，冷開機由擁有者拔插電。
+
+**怎麼分辨「從 `boot.img` 開的」**：每個測試映像的 cmdline 帶一個記號（`batman_e1=`、`batman_e2=`、`batman_e3=`）。
+
+**測試映像**：把槽自己的 366 個開機檔（約 21 MB）做成 24 或 32 MiB 的 FAT16（`fsck.fat` rc 0；在節點上 loop 掛載後逐檔比對相同）。
+
+| # | 做了什麼 | 結果 | 證據 |
+|---|---|---|---|
+| E1a | A 槽：外層 `config.txt` = `boot_ramdisk=1`，有 `boot.img`、沒有簽章檔；原本的散檔還留在外層。設 tryboot → A | **開起來**，48 秒回到線上 | cmdline 有 `batman_slot=A batman_e1=ramdisk`；DT `partition=1 tryboot=1 boot-mode=1`；旗標回到 0；`is-trial` rc 0；autocommit 記「slot A is an uncommitted trial — gate until uptime 600s, revert=1」 |
+| E2 | `boot.img` 的 `config.txt` 末尾：`[boot_partition=2] cmdline=cmdline-b.txt`、`[boot_partition=1] cmdline=cmdline-a.txt`、`[boot_partition=7] cmdline=cmdline-x.txt`、`[all]`；映像裡沒有 `cmdline.txt`；外層的散檔**全部刪掉** | **選到第 1 個分割區那一份** | cmdline 有 `batman_e2=a`（若條件被忽略、最後一個贏，會是 `x`） |
+| E1b | 加上格式正確的 `boot.sig`（`rpi-eeprom-digest` 的版面），用一把板子沒見過的 RSA-2048 簽 | 照開 | 同上 |
+| E1c | 同一個 `boot.sig`，第一行的 sha256 故意改錯 | 照開 → 沒開 `SIGNED_BOOT` 時開機程式不讀 `boot.sig` | 同上 |
+| E4a | A 槽（第 1 分割區，也放著 `autoboot.txt`）的 `boot.img` 改名拿掉；tryboot → A | **沒有卡住**，42 秒後在 B 槽 | cmdline `batman_slot=B`；DT `partition=2 tryboot=1`；`is-trial` rc 1 |
+| E3 | **同一個映像放在兩個槽**（sha256 相同），`[boot_partition=1]` → a、`[boot_partition=2]` → b；B 槽的外層只剩 `config.txt`、`boot.img`、`boot.sig`。tryboot → B | B 選到自己的那一份 | cmdline `root=…0004 batman_slot=B batman_e3=b`；DT `partition=2` |
+| E4-A1b | 預設 A（新格式，外層沒有 `start4.elf`），B 的 `boot.img` 拿掉；tryboot → B | **繞回第 1 分割區，把新格式的 A 開起來**，46 秒 | cmdline `batman_slot=A batman_e3=a`；DT `partition=1 tryboot=1` |
+| E4b 暖 | 預設槽 A 的 `boot.img` 拿掉，B 完好，不設 tryboot，`reboot` | 42 秒後在 B | DT `partition=2 tryboot=0`；`is-trial` rc 0 |
+| E4b 冷 | 同上，擁有者拔插電 | 約 40 秒後在 B | `boot-reasons`：`UNCLEAN (power loss…)`；DT `partition=2 tryboot=0 rsts=00001000`；autocommit：「slot B is uncommitted but this is NOT a tryboot boot (stale fallback?) — will commit when healthy, will NOT reboot」 |
+| E5a | B 槽外層的開機磁區清成 0（先存起來）；預設 A；tryboot → B | 48 秒後在 A：開機程式略過不是有效 FAT 的分割區 | DT `partition=1 tryboot=1`。產品這一側：`batman-slot fw-part B` →「GPT index 3 for slot B is not a FAT partition」；`bootinfo B` 掛載失敗 |
+| E5b | **第 1 個分割區**的開機磁區清成 0（A 的外層與 `autoboot.txt` 都讀不到）；`reboot` | 38 秒後在 B，**編號沒有位移** | cmdline `…0004 batman_slot=B batman_e3=b`；DT `partition=2`。產品這一側：`fw-part B` 回 **1**（開機程式說 2）；`fw-part A` 報錯；`is-trial` rc 2；autocommit：「cannot determine slot commit state … leaving as-is (no commit, no revert)」 |
+| E6 | **兩個槽**的 `boot.img` 都拿掉；`reboot` | **回不來** | 不回 ICMPv6、ssh 連不上；現場：綠燈恆亮不變、網路孔的燈恆亮，沒有閃爍碼 |
+| E6 復原 | 擁有者把卡插到電腦，第 1 分割區的檔改名回來（Windows 寫成 `boot.IMG`）；上電 | 約 35 秒後在 A（預設的 B 仍不可開 → 又一次冷開機的 walk）；之後從 ssh 修好 B | cmdline `batman_slot=A`；DT `partition=1 tryboot=0 rsts=00001000`。檔名的大小寫不影響開機程式 |
+
+每一次開起來都在 38–48 秒內回到 ssh，和這張卡舊格式的重開時間同一個範圍（沒有做成對的量測）。
+
+## 順帶看到的
+
+- 這張卡的 A 槽是晶片版的映像（wsl.3），板子沒有 608B → 判定 `f5 identity-lost` → `batman-slot commit` 拒絕（「slot A is never committed」，SL-7 的規則照常運作）。實驗裡把預設槽換成 A 是手動寫 `autoboot.txt`（暫存檔加改名）。
+- 節點入不了網時約開機後 95 秒會自己重開一次（joinwatch，有上限）；實驗時每次開機先 `touch /tmp/batman-autocommit.hold` 擋住。
+- DT 的 `rsts`：第一次 tryboot 是 `00001020`，之後幾次是 `00000020`，上電開機是 `00001000`。沒有查這幾個位元的意義。
+- 外層的散檔在不在不影響從 `boot.img` 開機（E1a 還在、E2 起全刪）。
+- 兩槽的開機檔除了 `cmdline.txt` 以外逐位元組相同（366 個檔）。
+
+## 沒有做的
+
+- 1、2 以外的分割區號碼（沒有任何一段條件成立、沒有 cmdline）會不會照預期由核心重開。
+- 100 次重開落在哪一槽的統計（E7，進行中，結果補在這裡）。
+- 48 MiB 的映像、128 MiB 的外層（設計定的大小；這裡用的是 24 / 32 MiB 與 64 MiB）。
+- 比 2026-09-23 新或舊的 EEPROM。
+- 實驗台的另外兩台（同一版 EEPROM，板子版次沒有比對）。
+- `SIGNED_BOOT=1`（第三級）。
+- 就地覆寫一個既有的檔（實驗裡換映像用的是「寫暫名、改名蓋過去」）。

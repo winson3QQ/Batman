@@ -4,8 +4,8 @@
     <marker id="k" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#111"/></marker>
     <marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#1257c4"/></marker>
   </defs>
-  <text x="20" y="26" font-size="16" font-weight="bold">#405 v2 — states of ONE slot. A state = three stored values:</text>
-  <text x="20" y="46" fill="#333">I = boot.img on the slot's outer FAT (the bootloader can load it) · H = the root partition starts with a valid squashfs (the kernel can mount it) · B = BATMAN-BAD on the outer FAT</text>
+  <text x="20" y="26" font-size="16" font-weight="bold">#405 v3 — states of ONE slot. A state = three stored values:</text>
+  <text x="20" y="46" fill="#333">I = a file NAMED BOOT.IMG on the slot's outer FAT (the bootloader can load it) · H = the root partition starts with a valid squashfs (the kernel can mount it) · B = BATMAN-BAD on the outer FAT</text>
   <text x="20" y="64" fill="#333">Black: exists today (the switch was the cmdline). Blue: what #405 changes. Power cut in any state: the same state. Full list of the eight combinations: design §7.</text>
 
   <circle cx="60" cy="170" r="12" fill="#111"/>
@@ -19,11 +19,11 @@
   <ellipse cx="860" cy="170" rx="150" ry="50" fill="#eef4ff" stroke="#1257c4" stroke-width="2"/>
   <text x="860" y="156" text-anchor="middle" font-weight="bold" fill="#1257c4">DISABLED   – – B</text>
   <text x="860" y="175" text-anchor="middle" fill="#1257c4">reason in B: writing / verify failed / below floor</text>
-  <text x="860" y="192" text-anchor="middle" fill="#1257c4">the bootloader skips the slot (A1)</text>
+  <text x="860" y="192" text-anchor="middle" fill="#1257c4">the bootloader skips the slot (device test E4a, E4b)</text>
 
   <ellipse cx="580" cy="390" rx="185" ry="48" fill="#eef4ff" stroke="#1257c4" stroke-width="2"/>
   <text x="580" y="378" text-anchor="middle" font-weight="bold" fill="#1257c4">DISABLE NOT FINISHED   – H –  /  – – –</text>
-  <text x="580" y="397" text-anchor="middle" fill="#1257c4">no boot.img, no BAD yet: the bootloader skips it,</text>
+  <text x="580" y="397" text-anchor="middle" fill="#1257c4">no BOOT.IMG, no BAD yet: the bootloader skips it,</text>
   <text x="580" y="414" text-anchor="middle" fill="#1257c4">it is never selected (no I)</text>
 
   <ellipse cx="860" cy="560" rx="165" ry="50" fill="#eef4ff" stroke="#1257c4" stroke-width="2"/>
@@ -31,40 +31,42 @@
   <text x="860" y="565" text-anchor="middle" fill="#1257c4">verified new content; it can boot,</text>
   <text x="860" y="582" text-anchor="middle" fill="#1257c4">it is never armed or committed (B)</text>
 
-  <ellipse cx="220" cy="560" rx="190" ry="48" fill="#f6f6f6" stroke="#111" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text x="220" y="548" text-anchor="middle" font-weight="bold">ROOT DAMAGED   I – (B or –)</text>
-  <text x="220" y="567" text-anchor="middle">not made by this mechanism (bad card, tampering):</text>
-  <text x="220" y="584" text-anchor="middle">the kernel cannot mount root and reboots</text>
+  <ellipse cx="220" cy="560" rx="200" ry="50" fill="#eef4ff" stroke="#1257c4" stroke-width="2"/>
+  <text x="220" y="546" text-anchor="middle" font-weight="bold" fill="#1257c4">ROOT UNUSABLE   I – B  (I – – until marked)</text>
+  <text x="220" y="565" text-anchor="middle" fill="#1257c4">rule 3 on an unverified EEPROM; bad card; tampering:</text>
+  <text x="220" y="582" text-anchor="middle" fill="#1257c4">the kernel cannot mount root and reboots (as today)</text>
 
   <line x1="72" y1="170" x2="173" y2="170" stroke="#111" stroke-width="1.5" marker-end="url(#k)"/>
   <text x="80" y="146">[card built from a</text><text x="80" y="161">signed payload] /</text>
 
   <path d="M425,160 C520,130 620,130 708,160" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
-  <text x="566" y="112" text-anchor="middle" fill="#1257c4">[a write to this slot starts] or [SL-7 rule 3: below the floor, EEPROM contract ok] /</text>
-  <text x="566" y="129" text-anchor="middle" fill="#1257c4">invalidate: 1 delete boot.img  2 clear root head  3 write BAD</text>
+  <text x="566" y="112" text-anchor="middle" fill="#1257c4">[a write to this slot starts] or [SL-7 rule 3: below the floor, EEPROM on the verified list] /</text>
+  <text x="566" y="129" text-anchor="middle" fill="#1257c4">invalidate: 1 rename BOOT.IMG to BOOTOFF.IMG  2 clear root head  3 write BAD</text>
 
   <path d="M712,186 C620,232 520,232 428,186" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
   <text x="570" y="252" text-anchor="middle" fill="#1257c4">[written AND all three read back equal] /</text>
-  <text x="570" y="269" text-anchor="middle" fill="#1257c4">rename sig, rename img, remove BAD, write VERIFIED</text>
+  <text x="570" y="269" text-anchor="middle" fill="#1257c4">rename sig, rename BOOTOFF.IMG to BOOT.IMG, remove BAD, write VERIFIED</text>
 
   <path d="M330,220 C340,300 390,345 420,366" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
   <text x="372" y="300" fill="#1257c4">[invalidate interrupted</text><text x="372" y="317" fill="#1257c4">after step 1 or 2] / –</text>
 
   <path d="M740,366 C780,330 810,280 835,222" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
-  <text x="610" y="318" fill="#1257c4">[next boot: boot-tidy sees</text><text x="610" y="335" fill="#1257c4">no boot.img] / finish 2, 3</text>
+  <text x="610" y="318" fill="#1257c4">[next boot: boot-tidy sees</text><text x="610" y="335" fill="#1257c4">no BOOT.IMG] / finish 2, 3</text>
 
   <path d="M905,220 C925,330 920,430 895,508" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
   <text x="930" y="392" fill="#1257c4">[write interrupted</text><text x="930" y="409" fill="#1257c4">after the img rename] / –</text>
 
   <path d="M815,510 C790,420 800,300 835,222" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
-  <text x="640" y="490" fill="#1257c4">[next write] /</text><text x="640" y="507" fill="#1257c4">invalidate, format</text>
+  <text x="640" y="490" fill="#1257c4">[next write] /</text><text x="640" y="507" fill="#1257c4">invalidate (from step 1)</text>
 
-  <path d="M250,514 C270,420 290,300 296,222" fill="none" stroke="#111" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#k)"/>
-  <text x="60" y="440">[next successful write] /</text>
+  <path d="M250,512 C270,420 290,300 296,222" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
+  <text x="60" y="440" fill="#1257c4">[next successful write] /</text>
+  <path d="M262,220 C215,300 190,420 190,508" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
+  <text x="20" y="318" fill="#1257c4">[rule 3: below the floor,</text><text x="20" y="335" fill="#1257c4">EEPROM NOT on the list] /</text><text x="20" y="352" fill="#1257c4">clear root head, write BAD</text>
 
   <path d="M1000,150 C1075,110 1075,230 1000,190" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
   <text x="1012" y="248" fill="#1257c4">[write failed ·</text><text x="1012" y="265" fill="#1257c4">mismatch] / –</text>
 
   <text x="20" y="660" fill="#333" font-size="12">Bounded: every round of DISABLED -> write -> DISABLED needs a person or the App to start an update. boot-tidy finishes an unfinished disable once per boot and then ends.</text>
-  <text x="20" y="680" fill="#333" font-size="12">Dead ends: both slots not bootable -> reflash the card. A1 / A1b false -> the bootloader hangs on a slot without boot.img: that is why A1 must hold before the design is frozen.</text>
+  <text x="20" y="680" fill="#333" font-size="12">Dead ends: both slots not bootable -> no answer, green LED solid (device test E6): reflash, or rename BOOTOFF.IMG back on a PC. The product never disables the running slot.</text>
 </svg>
