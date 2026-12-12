@@ -263,6 +263,25 @@ func (n *Node) netSwitchR(rec *provstore.Record, body cbor.Map) (cbor.Map, *Erro
 	return openReply(op, rep, 1, pend.Version), nil
 }
 
+// silenceStatus is status key 16 (255-silence-design-v3 §3.1, owner only): {1 want, 2 unsaved, 3 on_air}. 3 is set
+// when the node should be silent and the helper cannot show that no wireless interface is up (one is up, or the
+// kernel could not be read, or the read is not wired) — never the other way round. The kernel is read only while
+// silenced.
+func (n *Node) silenceStatus() cbor.Map {
+	want, unsaved, err := n.r.Store.SilenceFacts()
+	if err != nil {
+		return nil
+	}
+	v := cbor.M(1, want)
+	if unsaved {
+		v = append(v, cbor.Entry{K: uint64(2), V: true})
+	}
+	if want && (n.r.OnAir == nil || n.r.OnAir()) {
+		v = append(v, cbor.Entry{K: uint64(3), V: true})
+	}
+	return cbor.Map{{K: uint64(16), V: v}}
+}
+
 // sl3Status: status.get's SL-3 keys (§6 point 6, §8) — 10 last_op, 11 pending. The owner (full) sees last_op whole
 // and the pending's {version, signer_hash}; a member sees last_op's result and that a pending exists.
 func (n *Node) sl3Status(full bool) cbor.Map {
@@ -291,6 +310,7 @@ func (n *Node) sl3Status(full bool) cbor.Map {
 	}
 	if full {
 		out = append(out, n.maintStatus(a)...) // S6: keys 12, 13 (§8, owner only)
+		out = append(out, n.silenceStatus()...)
 	}
 	return out
 }
