@@ -4,7 +4,7 @@
     <marker id="k" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#111"/></marker>
     <marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#1257c4"/></marker>
   </defs>
-  <text x="20" y="26" font-size="16" font-weight="bold">#405 v3 — states of ONE slot. A state = three stored values:</text>
+  <text x="20" y="26" font-size="16" font-weight="bold">#405 v3 (frozen) — states of ONE slot. A state = three stored values:</text>
   <text x="20" y="46" fill="#333">I = a file NAMED BOOT.IMG on the slot's outer FAT (the bootloader can load it) · H = the root partition starts with a valid squashfs (the kernel can mount it) · B = BATMAN-BAD on the outer FAT</text>
   <text x="20" y="64" fill="#333">Black: exists today (the switch was the cmdline). Blue: what #405 changes. Power cut in any state: the same state. Full list of the eight combinations: design §7.</text>
 
@@ -17,8 +17,8 @@
   <text x="300" y="192" text-anchor="middle">S2 verified earlier / new card</text>
 
   <ellipse cx="860" cy="170" rx="150" ry="50" fill="#eef4ff" stroke="#1257c4" stroke-width="2"/>
-  <text x="860" y="156" text-anchor="middle" font-weight="bold" fill="#1257c4">DISABLED   – – B</text>
-  <text x="860" y="175" text-anchor="middle" fill="#1257c4">reason in B: writing / verify failed / below floor</text>
+  <text x="860" y="156" text-anchor="middle" font-weight="bold" fill="#1257c4">DISABLED   – – B  /  – H B</text>
+  <text x="860" y="175" text-anchor="middle" fill="#1257c4">reason in B: writing / verify-failed / below-floor (– H B: root written, write not finished)</text>
   <text x="860" y="192" text-anchor="middle" fill="#1257c4">the bootloader skips the slot (device test E4a, E4b)</text>
 
   <ellipse cx="580" cy="390" rx="185" ry="48" fill="#eef4ff" stroke="#1257c4" stroke-width="2"/>
@@ -57,7 +57,7 @@
   <text x="930" y="392" fill="#1257c4">[write interrupted</text><text x="930" y="409" fill="#1257c4">after the img rename] / –</text>
 
   <path d="M815,510 C790,420 800,300 835,222" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
-  <text x="640" y="490" fill="#1257c4">[next write] /</text><text x="640" y="507" fill="#1257c4">invalidate (from step 1)</text>
+  <text x="640" y="490" fill="#1257c4">[next write] /</text><text x="640" y="507" fill="#1257c4">invalidate (from step 1; two names: steps 2, 3 only)</text>
 
   <path d="M250,512 C270,420 290,300 296,222" fill="none" stroke="#1257c4" stroke-width="2" marker-end="url(#b)"/>
   <text x="60" y="440" fill="#1257c4">[next successful write] /</text>
@@ -68,5 +68,5 @@
   <text x="1012" y="248" fill="#1257c4">[write failed ·</text><text x="1012" y="265" fill="#1257c4">mismatch] / –</text>
 
   <text x="20" y="660" fill="#333" font-size="12">Bounded: every round of DISABLED -> write -> DISABLED needs a person or the App to start an update. boot-tidy finishes an unfinished disable once per boot and then ends.</text>
-  <text x="20" y="680" fill="#333" font-size="12">Dead ends: both slots not bootable -> no answer, green LED solid (device test E6): reflash, or rename BOOTOFF.IMG back on a PC. The product never disables the running slot.</text>
+  <text x="20" y="680" fill="#333" font-size="12">Dead ends: both slots not bootable -> no answer, green LED solid (E6): reflash. Slot cannot be written (two names / wrong size / no room) -> reflash. p1 unreadable -> node locked: auto-restart or "repair p1". Outer does not mount -> boot-tidy does nothing.</text>
 </svg>

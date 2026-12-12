@@ -1,4 +1,4 @@
-%% #405 v3 ladders L0-L6. One vertical line per component; limits are written on the line they belong to, with
+%% #405 v3 (frozen) ladders L0-L7. One vertical line per component; limits are written on the line they belong to, with
 %% their source. Each ladder ends with what each side believes against what is true. Design §10 has the table.
 
 %% ---------------------------------------------------------------- L0: the bootloader
@@ -90,9 +90,10 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant S1 as sysupgrade stage 1 (platform-ab.sh, live system)<br/>records gate + EEPROM result, valid 600 s (OTAGATE)
-    participant S2 as stage 2 (ramfs: no vcgencmd; has sha256sum, flock)
+    participant S2 as stage 2 (ramfs: no vcgencmd, no /rom; ab-layout and eeprom-verified copied in by RAMFS_COPY_DATA; RUNDIR/eeprom-ok from stage 1)
     participant B as batman-slot stage-root / apply<br/>stage-root prints ONE line on stdout (batman-slot:653-656)
     S1->>S1: SHA256SUMS = exactly the three names; /tmp holds boot.img (platform-ab.sh:191)
+    Note over S1,B: boundary B14 without the update signature: root may sysupgrade an unsigned new-format payload and it is accepted (I-6, as today)
     alt old-format payload on a new node: refusal in stage 1
         Note over S1: refused before services stop
     else passes
@@ -113,15 +114,25 @@ sequenceDiagram
     participant S as batman-slot boot-tidy<br/>supply check; EEPROM verified list
     participant F as the other slot
     A->>S: boot-tidy (only on the committed default slot)
-    alt the other slot has no BOOT.IMG
-        S->>F: finish the disable: clear root head, BAD (idempotent)
-    else it has BOOT.IMG and its root head is not a squashfs
-        S->>F: write BAD (reason: root unusable)
+    alt the outer does not mount
+        S-->>A: nothing this boot, one log line (also when assert_fw_sane ends with rc 17 / 18)
+    else lock held or the outer is mounted elsewhere (refusal)
+        S-->>A: rc 14, nothing; asked again next boot
+    else the other slot has no BOOT.IMG
+        S->>F: finish only what is missing: clear root head if present, BAD if absent
+    else two image names
+        S->>F: below the floor: clear root head, BAD (no rename)
+    else BOOT.IMG present, root head read OK and not a squashfs, no BAD, supply ok
+        S->>F: write BAD (reason: root-unusable)
+    else BOOT.IMG, BAD below-floor, root head cleared, EEPROM on the list
+        S->>F: finish step 1 (rename to BOOTOFF.IMG)
     else it has boot.img and its version is clearly below the floor
         alt EEPROM on the verified list
             S->>F: invalidate (rename BOOT.IMG to BOOTOFF.IMG, clear root head, BAD)
-        else EEPROM not on the list
+        else EEPROM read and not on the list
             S->>F: kernel layer only: clear root head, BAD (no rename); halow-status shows why
+        else EEPROM unreadable
+            S-->>A: nothing this boot
         end
     else not comparable / unreadable / supply low
         S-->>A: left alone this boot (existing)
@@ -138,7 +149,8 @@ sequenceDiagram
     participant O as owner's computer: release-sign.sh + YubiKey (K)
     CI->>GH: boot.img, boot.sig, root.squashfs, payload; four sha256 lines in the job summary; attestations
     O->>GH: fetch the run by id
-    alt run is workflow_dispatch on main, head_sha on main, attestations verify, hashes equal, all content gates pass, stamp commits = the pin
+    O->>O: list start = last entry of the local signing log; must equal the private record and the prefixes in the last signed S; must be an ancestor
+    alt ONE attestation satisfies rows 2-5 (main, release-build.yml, workflow_dispatch, hosted, this run), commit == local main HEAD == given commit, hashes equal, all content gates and the workflow lint pass
         O->>O: sign S with K; record run id, commit, hashes, boot-key=dev in the private release
     else artifacts expired or unreachable (no answer)
         Note over O: refuse; a rebuild is a different rootfs and is verified from the start
@@ -149,7 +161,7 @@ sequenceDiagram
     else hostile but well-formed: the RUN ITSELF was tampered with (action, runner package, workflow)
         Note over O: every check passes and K signs it — residual R-a of design 2.7, until the rootfs is reproducible (#73)
     else hostile but well-formed: main carries a change the owner did not look at
-        Note over O: release-sign.sh shows the commit list against the owner's local clone and asks; what the owner confirms without reading is residual R-b
+        Note over O: the list starts from the local log, so a GitHub account alone cannot hide a commit; account plus this computer, or confirming without reading, is residual R-b / R-d
     end
     Note over CI,O: end: release-sign.sh believes "this is the build of that commit on main"; what it can prove is "this is what that run produced".
 
@@ -165,3 +177,27 @@ sequenceDiagram
     else no answer / the node restarts in the middle
         Note over App: existing timeout screen / new handshake
     end
+
+%% ---------------------------------------------------------------- L7: operator -> board -> flashing tool (boundary B9)
+sequenceDiagram
+    autonumber
+    participant Op as operator
+    participant Bd as the board on its current card<br/>needs a card that boots and ssh
+    participant T as flashing tool (PC)<br/>trusts only the operator's --eeprom value and the payload's own eeprom-verified
+    participant N as the node on the new card (first boot)
+    Op->>Bd: ssh vcgencmd bootloader_version / bootloader_config
+    alt the board answers
+        Bd-->>Op: timestamp, config lines
+    else no answer (no bootable card)
+        Note over Op: read the bench record of that board; none -> nothing to give
+    end
+    Op->>T: signed payload + S, --eeprom <ts> <config sha256>
+    alt value missing, or not in the payload's list, or S does not verify for this build kind
+        T-->>Op: refused, card untouched
+    else passes
+        T->>T: write the card (or "repair p1" only)
+        opt hostile but well-formed: a listed value for a board that is not
+            N->>N: batman-slot reads the EEPROM itself; not listed -> every slot write refused (rc 21), halow-status shows it
+        end
+    end
+    Note over Op,N: end: the tool believes "this board's EEPROM is on the list" because the operator said so; the node checks for itself before its first slot write.
