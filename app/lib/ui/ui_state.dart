@@ -60,58 +60,94 @@ class UiState {
   /// pages then say so, and never invite a re-claim or a removal of a node the phone still owns.
   ///
   /// NOT in the record on purpose: the record rejects a field it does not know (`node field outside the list`), so a
-  /// new key would make an older build drop the whole state. The window is at most 900 s, so losing it when the app
-  /// is killed only brings back the old wording for the rest of one reboot.
+  /// new key would make an older build drop the whole state. Every wait is bounded here ([maxWaitS], [overdueForS]),
+  /// whatever the node said, so losing it when the app is killed only brings back the old wording for some minutes.
   final Map<String, _Wait> _wait = {};
 
   /// The wall clock (tests move it).
   DateTime Function() now = DateTime.now;
   int get _ms => now().toUtc().millisecondsSinceEpoch;
 
-  /// A node answers a verb that reboots it and goes down some seconds later (`reboot_in_s`: 5, 20 for a network
-  /// switch, sl3verbs.go), and needs about 30 s to boot. A read taken within this many seconds of the answer is from
-  /// before the reboot and does not end the wait.
-  static const rebootGraceS = 30;
+  /// The longest the app waits for a node, whatever the node's answer said (the seconds come from the node: key 5 and
+  /// key 6 are each bounded to 600 s by Rust, key 8 + key 6 to 900 s). A hostile or broken node cannot close its own
+  /// reset and removal for longer than this.
+  static const maxWaitS = 1200;
 
-  /// The node reboots and will be away for [s] seconds from now (0 or less: nothing is expected).
-  void markDown(String id, int s) {
+  /// How long a node that did not come back is shown as such ([overdue]). After it the ordinary words return —
+  /// with their 「再確認一次」 and re-claim hint, which are the way out when the node was reset or re-flashed meanwhile.
+  static const overdueForS = 600;
+
+  /// A node answers a verb that reboots it and goes down `reboot_in_s` later (5, 20 for a network switch,
+  /// sl3verbs.go), and needs about 30 s to boot. A read taken within `reboot_in_s` + this many seconds of the answer
+  /// is from before the reboot and does not end the wait.
+  static const rebootGraceS = 25;
+
+  int _bounded(int s) => s > maxWaitS ? maxWaitS : s;
+
+  /// The node reboots [inS] seconds from now and will be back within [s] seconds from now (0 or less: nothing is
+  /// expected).
+  void markDown(String id, int s, {int inS = 5}) {
     if (s <= 0) return;
-    _wait[id] = _Wait(_ms, _ms + s * 1000, true);
+    final until = _ms + _bounded(s) * 1000;
+    final grace = ((inS < 0 ? 0 : _bounded(inS)) + rebootGraceS) * 1000;
+    _wait[id] = _Wait(_ms, until, until, grace);
   }
 
   /// The node applies a change in place; its result takes at most [s] seconds (0 or less: nothing is expected).
   void markApply(String id, int s) {
     if (s <= 0) return;
-    _wait[id] = _Wait(_ms, _ms + s * 1000, false);
+    _wait[id] = _Wait(_ms, _ms + _bounded(s) * 1000, 0, 0);
+  }
+
+  /// The link went while the node applied in place: it is on its fallback reboot, back within [s] seconds. The
+  /// countdown starts; how long the node stays closed is still the apply's own limit (nothing is opened earlier).
+  /// Without an apply being waited for this is [markDown].
+  void markFallback(String id, int s) {
+    final w = _wait[id];
+    if (w == null || w.graceMs != 0 || _ms >= w.until) return markDown(id, s);
+    if (s <= 0 || w.downUntil != 0) return; // said once: the countdown does not start over
+    final d = _ms + _bounded(s) * 1000;
+    _wait[id] = _Wait(w.since, w.until, d < w.until ? d : w.until, 0);
   }
 
   /// The node did not finish and cannot recover by itself: [overdue] from now, until it is read again.
-  void markStuck(String id) => _wait[id] = _Wait(_ms, _ms, false);
+  void markStuck(String id) => _wait[id] = _Wait(_ms, _ms, 0, 0);
 
   /// Seconds until the node is expected back from a reboot, 0 when none is expected or the window has passed.
-  int downLeft(String id) => _wait[id]?.reboot == true ? busyLeft(id) : 0;
+  int downLeft(String id) => _left(_wait[id]?.downUntil ?? 0);
 
   /// Seconds the node is still expected to be busy (rebooting or applying), 0 when nothing is expected.
-  int busyLeft(String id) {
-    final w = _wait[id];
-    if (w == null) return 0;
-    final left = ((w.until - _ms) / 1000).ceil();
+  int busyLeft(String id) => _left(_wait[id]?.until ?? 0);
+
+  int _left(int until) {
+    final left = ((until - _ms) / 1000).ceil();
     return left > 0 ? left : 0;
   }
 
-  /// The time passed and the node was not read again.
+  /// The time passed and the node was not read again — said for [overdueForS], then the wait is forgotten.
   bool overdue(String id) {
     final w = _wait[id];
-    return w != null && _ms >= w.until;
+    if (w == null || _ms < w.until) return false;
+    if (_ms >= w.until + overdueForS * 1000) {
+      _wait.remove(id);
+      return false;
+    }
+    return true;
   }
 
   /// A fresh read of the node taken at [at], with where its last change stands ([StatusView.op]). It ends the wait
-  /// when it is from after the change — after a reboot: from after the node came back ([rebootGraceS]) — and the node
-  /// does not say it is still applying or stuck.
+  /// when it is from after the change — after a reboot: from after the node came back — and the node does not say it
+  /// is still applying or stuck. A node that answers 「still applying」 is not rebooting: the countdown of a fallback
+  /// reboot ends, the wait goes on.
   void seen(String id, DateTime at, {required String op}) {
     final w = _wait[id];
-    if (w == null || op == 'pending' || op == 'stuck') return;
-    if (at.toUtc().millisecondsSinceEpoch >= w.since + (w.reboot ? rebootGraceS * 1000 : 0)) _wait.remove(id);
+    if (w == null) return;
+    final ms = at.toUtc().millisecondsSinceEpoch;
+    if (op == 'pending' || op == 'stuck') {
+      if (w.graceMs == 0 && w.downUntil != 0 && ms >= w.since) _wait[id] = _Wait(w.since, w.until, 0, 0);
+      return;
+    }
+    if (ms >= w.since + w.graceMs) _wait.remove(id);
   }
 
   /// Some node is rebooting or applying (a page that shows several nodes ticks while this holds).
@@ -290,6 +326,7 @@ class UiState {
 
   /// 「從這支手機移除這台節點」: its nickname and status go too.
   Future<void> forget(String id) async {
+    _wait.remove(id); // #255 §10b: what the app waited for belonged to that record
     if (nodes.remove(id) != null) await _save();
   }
 }
@@ -331,7 +368,12 @@ class RecordUiStore implements UiStore {
 }
 
 class _Wait {
-  const _Wait(this.since, this.until, this.reboot);
-  final int since, until; // UTC ms
-  final bool reboot;
+  const _Wait(this.since, this.until, this.downUntil, this.graceMs);
+
+  /// UTC ms: when the wait began; when the node must have a result by (it is closed until then, overdue after);
+  /// when a reboot's countdown ends (0: no countdown).
+  final int since, until, downUntil;
+
+  /// A read within this many ms of [since] is from before the node's reboot (0: not a reboot the node announced).
+  final int graceMs;
 }

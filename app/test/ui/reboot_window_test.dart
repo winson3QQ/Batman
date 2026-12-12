@@ -103,8 +103,61 @@ void main() {
       expect((u.downLeft('n'), u.busyLeft('n'), u.overdue('n')), (1, 1, false));
       c.add(1);
       expect((u.downLeft('n'), u.busyLeft('n'), u.overdue('n')), (0, 0, true));
-      c.add(3600);
-      expect(u.overdue('n'), isTrue, reason: 'it stays overdue until the node is read');
+      c.add(UiState.overdueForS - 1);
+      expect(u.overdue('n'), isTrue, reason: 'said for a while');
+      c.add(1);
+      expect(u.overdue('n'), isFalse, reason: 'then forgotten: the ordinary words, with their way out, come back');
+    });
+
+    // code review MAJOR-1: the seconds come from the node. Whatever it says, the node's reset is not closed for
+    // longer than maxWaitS, and a huge value never turns into "overdue at once".
+    test('the seconds are the node\'s: bounded', () {
+      for (final huge in [1000000000000, 0x7fffffffffffffff]) {
+        final c = Clock();
+        final u = uiAt(c);
+        u.markDown('n', huge, inS: huge);
+        expect((u.downLeft('n'), u.busyLeft('n'), u.overdue('n')), (UiState.maxWaitS, UiState.maxWaitS, false), reason: '$huge');
+        c.add(UiState.maxWaitS + UiState.rebootGraceS);
+        u.seen('n', c.t, op: 'ok');
+        expect(u.overdue('n'), isFalse, reason: 'the grace is bounded too: a read ends it');
+        u.markApply('n', huge);
+        expect((u.busyLeft('n'), u.overdue('n')), (UiState.maxWaitS, false), reason: '$huge');
+        u.markFallback('n', huge);
+        expect(u.downLeft('n'), UiState.maxWaitS);
+      }
+    });
+
+    // code review MAJOR-2: the link going during an apply starts the countdown and must not open the node earlier
+    test('a fallback reboot during an apply: the countdown, and the node stays closed for the apply\'s own limit', () {
+      final c = Clock();
+      final u = uiAt(c);
+      u.markApply('n', 483);
+      c.add(10);
+      u.markFallback('n', 150);
+      expect((u.downLeft('n'), u.busyLeft('n')), (150, 473));
+      c.add(150);
+      expect((u.downLeft('n'), u.busyLeft('n'), u.overdue('n')), (0, 323, false), reason: 'still closed, not overdue');
+      // asked again: the countdown does not start over
+      u.markFallback('n', 150);
+      expect(u.downLeft('n'), 0);
+      // the node answers 「still applying」: it is not rebooting
+      u.markApply('m', 483);
+      u.markFallback('m', 150);
+      c.add(5);
+      u.seen('m', c.t, op: 'pending');
+      expect((u.downLeft('m'), u.busyLeft('m')), (0, 478));
+      // nothing was waited for: a plain reboot
+      u.markFallback('k', 150);
+      expect((u.downLeft('k'), u.busyLeft('k')), (150, 150));
+    });
+
+    test('the record is removed: nothing is waited for under that id', () async {
+      final c = Clock();
+      final u = UiState(MemStore()..ids = ['n'])..now = c.call;
+      await u.load();
+      u.markStuck('n');
+      await u.forget('n');
+      expect((u.busyLeft('n'), u.overdue('n')), (0, false));
     });
 
     test('an apply in place: no countdown, the node is closed, overdue at the limit', () {
@@ -123,9 +176,20 @@ void main() {
       c.add(4);
       u.seen('n', c.t, op: '');
       expect(u.downLeft('n'), 146, reason: 'read before the node went down (it reboots some seconds after its answer)');
-      c.add(UiState.rebootGraceS - 4);
+      c.add(5 + UiState.rebootGraceS - 4 - 1);
+      u.seen('n', c.t, op: 'ok');
+      expect(u.downLeft('n'), 121, reason: 'one second before reboot_in_s + the grace');
+      c.add(1);
       u.seen('n', c.t, op: 'ok');
       expect((u.downLeft('n'), u.busyLeft('n'), u.overdue('n')), (0, 0, false));
+      // a node that said it reboots later (20 s for a network switch): the grace follows
+      u.markDown('n', 170, inS: 20);
+      c.add(40);
+      u.seen('n', c.t, op: 'ok');
+      expect(u.downLeft('n'), 130, reason: 'read before it went down');
+      c.add(5);
+      u.seen('n', c.t, op: 'ok');
+      expect(u.downLeft('n'), 0);
       // overdue, then read: over
       u.markDown('n', 150);
       c.add(200);

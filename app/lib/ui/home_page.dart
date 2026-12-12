@@ -288,7 +288,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
         context, a, '新增節點', (u) => ClaimPage(ble: a.ble, use: u, goneNote: (s) => a.lastClaimNote = s, busy: (d) => widget.ui.busyLeft(d) > 0));
     // #255 (owner, 2026-12-06): a claim reboots the node. Remember how long it said it would be away, so the rows
     // below say 「重開中」 for that long instead of 「正在找節點…」 — the page before this one said it succeeded.
-    if (done != null) widget.ui.markDown(done.id, done.downS);
+    // A claim with no reboot (applied in place): whatever was waited for under this id before is over.
+    if (done != null) done.downS > 0 ? widget.ui.markDown(done.id, done.downS) : widget.ui.clearDown(done.id);
     a.link.setPage(nl.Page.home);
     await _todos();
     if (done == null || !mounted) {

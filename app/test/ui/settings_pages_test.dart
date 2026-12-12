@@ -761,6 +761,7 @@ void main() {
       await settle(t, f);
       await t.pump(const Duration(seconds: 1));
       expect(pageUi.downLeft(id), inInclusiveRange(130, 150), reason: 'key 6, not the whole wait of 483 s');
+      expect(pageUi.busyLeft(id), inInclusiveRange(460, 483), reason: 'the node stays closed for the apply\'s own limit');
       expect(find.textContaining(RegExp(r'^重開中，約 1[345]\d 秒後回來$')), findsOneWidget);
       expect(row(t).busy, isTrue);
       expect(row(t).right, 'node-ap', reason: 'the old value stays');

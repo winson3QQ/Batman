@@ -1005,7 +1005,12 @@ fn settings_view(b: &Value) -> SettingsView {
         apply_s,
         down_s: match (b.get(4), flow::applied(b)) {
             (None, _) => -1,
-            (_, flow::Applied::Reboot { down_s }) => i64::try_from(down_s).unwrap_or(0).saturating_add(num(b.get(5)).max(0)),
+            // key 5 comes from the node: not a uint -> no countdown (as `reboot_s`); bounded like the window itself,
+            // so a wrong or hostile value cannot keep the node's reset closed for hours (at most 2 x 600 s)
+            (_, flow::Applied::Reboot { down_s }) => match b.get(5).and_then(Value::as_uint) {
+                Some(in_s) => i64::try_from(down_s.saturating_add(in_s.min(flow::RESET_DOWN_MAX_S))).unwrap_or(-1),
+                None => -1,
+            },
             (_, flow::Applied::InPlace { max_s }) => i64::try_from(flow::down_window_s(b).min(max_s)).unwrap_or(-1),
         },
         name: text(b.get(1)),
@@ -4681,6 +4686,14 @@ mod settings_tests {
         assert_eq!((v.apply_s, v.down_s), (483, 150));
         let v = settings_view(&op(vec![(6, 600), (8, 800)]));
         assert_eq!((v.apply_s, v.down_s), (900, 600));
+        // key 5 is the node's: bounded, never an overflow (review: a value like 10^12 closed the reset for ever)
+        for huge in [1_000_000_000_000, u64::MAX / 2, u64::MAX] {
+            assert_eq!(settings_view(&op(vec![(5, huge), (6, 90)])).down_s, flow::RESET_DOWN_MAX_S as i64 + 90, "{huge}");
+            assert_eq!(settings_view(&op(vec![(5, huge), (6, huge)])).down_s, 2 * flow::RESET_DOWN_MAX_S as i64, "{huge}");
+        }
+        // key 5 that is not a number announces no reboot the app can count: no countdown, like `reboot_s`
+        let odd = Value::Map(vec![(Value::Uint(4), Value::Bytes(vec![7; 32])), (Value::Uint(5), Value::Text("soon".into())), (Value::Uint(6), Value::Uint(90))]);
+        assert_eq!((settings_view(&odd).reboot_s, settings_view(&odd).down_s), (-1, -1));
         // neither answer
         assert_eq!(settings_view(&body()).down_s, -1);
         assert_eq!(settings_view(&Value::Map(vec![(Value::Uint(5), Value::Uint(5)), (Value::Uint(6), Value::Uint(90))])).down_s, -1);

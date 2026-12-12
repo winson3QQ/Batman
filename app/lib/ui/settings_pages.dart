@@ -195,16 +195,19 @@ Future<({OpReply r, bool inPlace})> setAndReadBack(OpDeps d, String id, String n
   }, gone: gone);
   if (applyS < 0) {
     final v = okSettings(r);
-    if (v != null && v.rebootS >= 0) ui?.markDown(id, v.downS > 0 ? v.downS.toInt() : downDefaultS);
+    if (v != null && v.rebootS >= 0) ui?.markDown(id, v.downS > 0 ? v.downS.toInt() : downDefaultS, inS: v.rebootS.toInt());
     return (r: r, inPlace: false);
   }
   var told = false;
   while (!gone() && okSettings(r)?.read != true && !isStuck(r) && since.elapsed.inSeconds < applyS) {
-    if (!told) {
-      // the link went while the node applied: it is on its fallback reboot (design §8, S3 row of the App)
+    // the link went while the node applied (the node is not reached, or the session ended without an answer): it is
+    // on its fallback reboot (design §8, S3 row of the App). Not for a session this phone could not start for its
+    // own reasons (another operation holds the lease).
+    final linkWent = r.end == OpEnd.login || (r.end == OpEnd.done && r.reply!.kind != ReplyKind.answer);
+    if (!told && linkWent) {
       told = true;
       final left = applyS - since.elapsed.inSeconds;
-      ui?.markDown(id, left < downS ? left : downS);
+      ui?.markFallback(id, left < downS ? left : downS);
       away?.call();
     }
     await Future<void>.delayed(applyPollEvery);
