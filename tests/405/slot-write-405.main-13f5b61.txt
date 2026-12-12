@@ -1,0 +1,46 @@
+FAIL C19 fw-part B with p1's boot sector zeroed: 2 from ab-layout (today's FAT count says 1) — rc=0 out=[1|] err=[]
+FAIL S1 bootinfo B on a bootable new-format slot: verified=- bad=0 bootcfg=sha256(CONFIG.TXT) -- and nothing after — rc=18 out=[] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S2 bootinfo B, image named BOOTOFF.IMG (no BATMAN-BAD): bad=1 — rc=18 out=[] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S12 bootinfo B with an edited CONFIG.TXT: bootcfg is its hash (not the key-8 constant), bad=0 — rc=18 out=[] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S13 bootinfo B, outer not mountable: rc 0, bad=1, bootcfg = 64 zeros — rc=18 out=[] err=[mount: /mnt/slotboot.1053: wrong fs type, bad option, bad superblock on /dev/loop0p3, missing codepage or helper program, or other error.|       dmesg(1) may have more information after failed mount system call.|batman-slot: mount /dev/loop0p3 failed (nothing written)|]
+FAIL S9 bootinfo B with two image names: bad=1 — rc=18 out=[] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S11 bootinfo B with a zero-size BOOT.IMG: bad=1 — rc=18 out=[] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL X5 write B: rc 0; BOOT.IMG = payload boot.img, BOOT.SIG = payload boot.sig, no BATMAN-BAD / BOOTOFF.IMG / BOOTNEW.SIG, VERIFIED = sums+boot_id, root = payload — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL W6 write B overwrites in place: write rc 0 and BOOT.IMG keeps its first cluster and size (cluster=4 size=50331648) — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL X5 write rc 0 does not arm (tryboot flag 0) — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL S1 arm the slot written in this boot (key-8 list = the constant): rc 0, flag set — rc=13 out=[] err=[batman-slot: slot B does not carry its real cmdline — refusing to arm it|]
+ok   P1/P2 write B, payload 'fourth': rc 13, slot untouched
+ok   P1/P2 write B, payload 'small': rc 13, slot untouched
+ok   P1/P2 write B, payload 'bigsig': rc 13, slot untouched
+FAIL P1/P2 write B, payload 'oldfmt': rc 13, slot untouched — rc=0 out=[batman-slot: slot B verified (rootfs + boot files match SHA256SUMS, read back uncached)|batman-slot: slot B written and verified, NOT armed (batman-slot arm <sha> <key8-file>)|] err=[]
+FAIL S9/P5 write B with two image names: rc 21, nothing written (no BATMAN-BAD, root unchanged) — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL S11/P5 write B with a zero-size BOOT.IMG: rc 21, not deleted on the node — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL S10 write B with neither name (48 MiB lost, space left): creates a new image and completes, rc 0 — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL S10/P5 write B with neither name and no room for 48 MiB: rc 21 — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+ok   P4 write B whose CONFIG.TXT is not the one line: refused (rc 13), slot not written
+FAIL P7 write with an extra EEPROM setting (BOOT_ORDER): rc 21, slot untouched — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL P7 write with an EEPROM version not on the list: rc 21, slot untouched — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL P8 precheck-node with an EEPROM setting off the list: rc 21 (refused before the upload) — rc=0 out=[batman-slot: node ready for an OTA into slot B|] err=[]
+FAIL P8 precheck-node with two image names on the target: rc 21 — rc=0 out=[batman-slot: node ready for an OTA into slot B|] err=[]
+FAIL P6 write while bootloader_version fails: rc 18 (try later), slot untouched — rc=13 out=[] err=[batman-slot: WARN: cannot read the Pi 4 bootloader version — firmware-level fallback unknown|batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL P6 write while vcgencmd hangs: rc 18 within 30 s (took 120s), slot untouched — rc=13 out=[] err=[batman-slot: no /tmp/tmp.MVdYondPaO/pl/boot|]
+FAIL S5 boot-tidy, other slot only renamed (– H –): clears root head, writes BATMAN-BAD disable-finished — rc=0 out=[] err=[]
+FAIL S6 boot-tidy, renamed and root cleared (– – –): writes BATMAN-BAD disable-finished — rc=0 out=[batman-slot: boot-tidy: slot B unreadable — left alone|] err=[]
+FAIL S7 boot-tidy, BOOT.IMG present, root magic wrong, no mark: BATMAN-BAD root-unusable, BOOT.IMG kept — rc=0 out=[batman-slot: boot-tidy: slot B unreadable — left alone|] err=[]
+FAIL S8 boot-tidy, I – B below-floor and EEPROM on the list: BOOT.IMG renamed to BOOTOFF.IMG — rc=0 out=[batman-slot: boot-tidy: slot B already disabled|] err=[]
+FAIL X3 boot-tidy, other slot below the floor, EEPROM on the list: BOOTOFF.IMG, root head cleared (64 KiB), BATMAN-BAD below-floor — rc=0 out=[batman-slot: boot-tidy: slot B (1.5.19-wsl.1+o) is below the version floor 1.5.20 — disabled until an update rewrites it|] err=[]
+FAIL X4 boot-tidy, below the floor, EEPROM read and off the list: only ②③ (BOOT.IMG kept, root cleared, below-floor) — rc=0 out=[batman-slot: boot-tidy: slot B (1.5.19-wsl.1+o) is below the version floor 1.5.20 — disabled until an update rewrites it|] err=[]
+FAIL X4 boot-tidy, below the floor, EEPROM unreadable: nothing this boot — rc=0 out=[batman-slot: boot-tidy: slot B (1.5.19-wsl.1+o) is below the version floor 1.5.20 — disabled until an update rewrites it|] err=[]
+FAIL S9/X10 boot-tidy, two names and below the floor: only ②③, the FAT area unchanged (no rename on a shared chain) — rc=0 out=[batman-slot: boot-tidy: slot B (1.5.19-wsl.1+o) is below the version floor 1.5.20 — disabled until an update rewrites it|] err=[]
+ok   S13/X11 boot-tidy, other outer not mountable: nothing done (root intact)
+ok   S1 rollback to a bootable B (new format): allowed, [all]=2
+FAIL S2/S9/S11/S12 rollback to B (renamed): refused, [all] stays 1 — rc=0 out=[batman-slot: rolled back — default is now slot B ([all]=2); reboot to enter it|] err=[]
+FAIL S2/S9/S11/S12 rollback to B (twonames): refused, [all] stays 1 — rc=0 out=[batman-slot: rolled back — default is now slot B ([all]=2); reboot to enter it|] err=[]
+FAIL S2/S9/S11/S12 rollback to B (zerosize): refused, [all] stays 1 — rc=0 out=[batman-slot: rolled back — default is now slot B ([all]=2); reboot to enter it|] err=[]
+FAIL S2/S9/S11/S12 rollback to B (config): refused, [all] stays 1 — rc=0 out=[batman-slot: rolled back — default is now slot B ([all]=2); reboot to enter it|] err=[]
+FAIL O5 test-invalidate on a production rom: refused, B untouched — rc=2 out=[] err=[usage: batman-slot active|target|layout|fw-part A|B|stage-root <dir>|apply <dir>|commit|rollback|is-trial|verify|precheck-node|write <dir>|arm <sha> <key8-file>|disarm|bootinfo A|B|tryboot-other|boot-tidy|power-ok|reboot committed [reason]|]
+FAIL O5 test-invalidate of the running slot: refused — rc=2 out=[] err=[usage: batman-slot active|target|layout|fw-part A|B|stage-root <dir>|apply <dir>|commit|rollback|is-trial|verify|precheck-node|write <dir>|arm <sha> <key8-file>|disarm|bootinfo A|B|tryboot-other|boot-tidy|power-ok|reboot committed [reason]|]
+FAIL O5 test-invalidate of the committed default slot: refused — rc=2 out=[] err=[usage: batman-slot active|target|layout|fw-part A|B|stage-root <dir>|apply <dir>|commit|rollback|is-trial|verify|precheck-node|write <dir>|arm <sha> <key8-file>|disarm|bootinfo A|B|tryboot-other|boot-tidy|power-ok|reboot committed [reason]|]
+FAIL O5 test-invalidate B on a bench rom: BOOTOFF.IMG, root head cleared, BATMAN-BAD — rc=2 out=[] err=[usage: batman-slot active|target|layout|fw-part A|B|stage-root <dir>|apply <dir>|commit|rollback|is-trial|verify|precheck-node|write <dir>|arm <sha> <key8-file>|disarm|bootinfo A|B|tryboot-other|boot-tidy|power-ok|reboot committed [reason]|]
+ok   S15 write while running an uncommitted trial of B: rc 10 (existing, batman-slot:575), slot A untouched
+405-SLOT-WRITE cases=45 fails=38
