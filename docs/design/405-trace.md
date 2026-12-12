@@ -355,3 +355,13 @@
 
 **main `13f5b61` 上：`cases=46 fails=46`**（原始輸出 `tests/405/slot-interrupt-405.main-13f5b61.txt`）。第一次跑有 9 例假通過：寫入在 main 上一開始就失敗，所以「下次開機沒動它」「`arm` 拒絕」「鎖沒被佔」都成立。改成先要求前提成立（注入點觸發、狀態對、寫入 rc 0、真的卡在注入點），第三次跑 46 例全 FAIL。
 
+### 19b. 第三批：`tests/405/status-405.sh`（2026-12-12）
+
+`halow-status` 看得到什麼（C8、D5、D11、B5、K1、T14）。和 `tests/sl2/halow-status-posture-255.sh` 一樣在 busybox ash 下跑、不用 root。這個測試定下 `batman-slot` 寫進飛行紀錄的五種槽事件行（`SLOT DISABLED`、`DISABLE-FINISHED`、`WRITE-CUT`、`OUTER-UNWRITABLE`、`EEPROM-UNVERIFIED`）與 SLOTS 那一行要說的話（檔頭有格式）。
+
+**main `13f5b61` 上：`cases=18 fails=12`。** 6 個通過都是「不該做的事沒做」：不掛載、不拿鎖、不呼叫 `batman-slot`（C8，2 例），以及文字和 JSON 都不宣稱 signed / verified / secure boot（K1，4 例）。這類在 main 上本來就會過，所以另做**突變對照**：在 SLOTS 那一段插入一次 `mount`、一次 `flock`，並讓文字帶「verified boot」→ **`cases=18 fails=18`**，6 例都抓到。
+- 第一版 C8 只在 busybox ash 下跑，突變版的 `mount` 沒被記到：busybox ash 會先用自己內建的 `mount`，不經 PATH 上的替身。已改成 C8 另用 dash 跑一次，突變版的 `mount` 就記到了。
+- K1 第一版用了錯的參數（`--json`；正確是 `json`），JSON 是空的也算過。已改成 JSON 沒有內容就 FAIL。
+
+原始輸出（main 與突變版）：`tests/405/status-405.main-13f5b61-and-mutant.txt`。
+
