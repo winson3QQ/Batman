@@ -108,6 +108,15 @@ class P4Session extends Session {
     return st(OwnerKind.write, frame: fLeave, sent: true);
   }
 
+  /// #255 radio owner §10b: what `applyState` says after each status-page read, in order (the last one repeats)
+  List<String> applyStates = ['ok'];
+  int applyReads = 0;
+  @override
+  String applyState() {
+    final i = applyReads++;
+    return applyStates[i < applyStates.length ? i : applyStates.length - 1];
+  }
+
   @override
   OwnerStep requestStatusPage() {
     asked.add('status page');
@@ -205,6 +214,16 @@ void main() {
       expect((a.kind, a.settings), (ReplyKind.answer, view));
       expect('$a ${a.text} ${ses(r).asked}', isNot(contains('correct-horse-1')));
       expect(r.logs.join(' '), isNot(contains('correct-horse-1')), reason: 'security review LOW-2: the console log');
+      await r.c.close();
+    });
+
+    test('#255: applyState is one status-page read and the apply state of the session', () async {
+      final r = rig();
+      ses(r).applyStates = ['pending', 'ok'];
+      final a = await r.run(r.c.applyState);
+      final b = await r.run(r.c.applyState);
+      expect((a.kind, a.value, b.value), (ReplyKind.answer, 'pending', 'ok'));
+      expect(ses(r).asked, ['status page', 'status page']);
       await r.c.close();
     });
 

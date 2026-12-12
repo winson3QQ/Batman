@@ -397,6 +397,8 @@ fn a_refused_proof_is_not_a_rejected_certificate() {
 /// claim reports that window; a node that applies it in place answers {6, 8} WITHOUT key 5, and the claim reports no
 /// window at all — the naming page then has no 「節點正在重開」 line to show (6c89, 2026-12-11: it said 150 s after a
 /// claim that never rebooted).
+// the vectors' node carries a dev certificate: the dev build only (a field build refuses it before any claim)
+#[cfg(feature = "dev-trust")]
 #[test]
 fn a_claim_applied_in_place_reports_no_reboot_window() {
     let v = vectors();

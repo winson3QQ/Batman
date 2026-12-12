@@ -83,6 +83,37 @@ String apSetLine(SettingsView v, String sent) {
   return '已更新。手機請用新的名稱「${v.apSsid.isEmpty ? sent : v.apSsid}」和密碼連線。';
 }
 
+// ---- #255 radio owner design v3 §10b: a change the node applies in place -------------------------------------------
+
+/// How often the page asks the node where the apply stands (provd answers one status a second per connection).
+Duration applyPollEvery = const Duration(seconds: 2);
+
+/// The node did not finish and cannot recover by itself (S5′, or nothing within the limit it gave).
+const stuckLine = '請將節點斷電重開。';
+const _stuckMark = '[APPLY_STUCK]';
+
+/// After a set the node answered with `applyS` >= 0: asks where the apply stands until the node says it ended, then
+/// reads the settings — the reply is that read (what the page shows is what the node answers AFTER the apply, never
+/// what was sent). A reply that is not an answer (the link went) is returned as it is: the caller starts over on a
+/// new session with what is left of [left]. [left] runs out, or the node says `stuck`: the [stuckLine] reply.
+Future<ConsoleReply> readBackApplied(OwnerConsole c, bool Function() gone, Stopwatch since, int applyS) async {
+  while (true) {
+    if (since.elapsed.inSeconds >= applyS) return const ConsoleReply(ReplyKind.answer, _stuckMark);
+    await Future<void>.delayed(applyPollEvery);
+    if (gone()) return const ConsoleReply(ReplyKind.notSent, '');
+    final r = await c.applyState();
+    if (r.kind != ReplyKind.answer) return r;
+    switch (r.value) {
+      case 'ok' || 'isolated' || 'failed':
+        return c.settings();
+      case 'stuck':
+        return const ConsoleReply(ReplyKind.answer, _stuckMark);
+    }
+  }
+}
+
+bool isStuck(OpReply r) => r.end == OpEnd.done && r.reply!.kind == ReplyKind.answer && r.reply!.text == _stuckMark;
+
 SettingsView? okSettings(OpReply r) => r.end == OpEnd.done && r.reply!.kind == ReplyKind.answer ? r.reply!.settings : null;
 
 // ---- the node's rules for the phone AP (plan P7 / D1: settingsset.go:60-78, 254-p3-impl §3.3) ----------------------
@@ -126,6 +157,7 @@ class _WifiPageState extends State<WifiPage> {
   final _pass = TextEditingController();
   SettingsView? _now;
   bool _reading = false, _sending = false, _show = false;
+  bool _applying = false; // #255 §10b: the node is applying the change in place (the row spins, the old name stays)
   String _line = '';
   bool _again = false; // 「重新讀取」 is offered
   bool _ssidEdited = false; // #329 PR 7 (p1p2-check phone_wifi): the name's rule is said once the user has typed in it
@@ -178,7 +210,9 @@ class _WifiPageState extends State<WifiPage> {
       _line = '';
       _again = false;
     });
-    final r = await OpSession.once(_d, widget.id, '手機 Wi-Fi', (c, gone) {
+    var applyS = -1;
+    final since = Stopwatch();
+    var r = await OpSession.once(_d, widget.id, '手機 Wi-Fi', (c, gone) {
       // §2.4 (review D m6): out of the field only now, after the login, right before the request; checked once more
       // (code review B m7: what is sent is what was checked)
       final pass = _pass.text;
@@ -187,9 +221,42 @@ class _WifiPageState extends State<WifiPage> {
         return Future.value(const ConsoleReply(ReplyKind.notSent, '[REQ_FAIL] 名稱或密碼不符合節點的規定，沒有送出'));
       }
       _d.memo.drop(widget.id); // 329-takeover.md §1.2: a set whose answer is lost leaves no entry
-      return c.setAp(ssid, pass);
+      return c.setAp(ssid, pass).then((a) {
+        final v = a.kind == ReplyKind.answer ? a.settings : null;
+        if (v == null || v.applyS < 0) return a;
+        // §10b: in place. The same session waits for the node's own report, then reads the name back.
+        applyS = v.applyS.toInt();
+        since.start();
+        if (mounted) {
+          setState(() {
+            _sending = false;
+            _applying = true;
+          });
+        }
+        return readBackApplied(c, () => !mounted, since, applyS);
+      });
     }, gone: () => !mounted);
     if (!mounted) return;
+    if (_applying) {
+      // the link went before the node's result: new sessions until it is known or the node's limit runs out
+      while (mounted && okSettings(r)?.read != true && !isStuck(r) && since.elapsed.inSeconds < applyS) {
+        await Future<void>.delayed(applyPollEvery);
+        if (!mounted) return;
+        r = await OpSession.once(_d, widget.id, '手機 Wi-Fi', (c, gone) => readBackApplied(c, gone, since, applyS), gone: () => !mounted);
+      }
+      if (!mounted) return;
+      final v = okSettings(r);
+      setState(() {
+        _applying = false;
+        if (v != null && v.read) {
+          _now = v;
+          _d.memo.put(widget.id, v);
+        } else {
+          _line = stuckLine;
+        }
+      });
+      return;
+    }
     final v = okSettings(r);
     setState(() {
       _sending = false;
@@ -212,7 +279,7 @@ class _WifiPageState extends State<WifiPage> {
     final t = BatTheme.of(context);
     final ssidBad = apSsidProblem(_ssid.text);
     final passBad = _pass.text.isEmpty ? null : apPassProblem(_pass.text);
-    final can = !_reading && !_sending && ssidBad == null && _pass.text.isNotEmpty && passBad == null;
+    final can = !_reading && !_sending && !_applying && ssidBad == null && _pass.text.isNotEmpty && passBad == null;
     final cur = _now;
     return PopScope(
       canPop: !_sending,
@@ -224,6 +291,7 @@ class _WifiPageState extends State<WifiPage> {
               BatRow(
                   icon: Icons.wifi,
                   title: '目前的名稱',
+                  busy: _applying,
                   right: memoLabel(reading: _reading, own: cur?.apSsid, last: _d.memo[widget.id]?.apSsid)),
             ]),
             TextField(

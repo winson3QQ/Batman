@@ -592,6 +592,14 @@ class OwnerConsole {
     return _ask((s) => s.requestSettings(), read: true);
   }
 
+  /// #255 radio owner design v3 §10b: where the change the node is applying stands. One status-page read;
+  /// [ConsoleReply.value] is Rust's `apply_state`: "pending" | "ok" | "isolated" | "failed" | "stuck", or "" when the
+  /// read was not a fresh answer (E_RATE keeps the earlier one, which must not end the wait).
+  Future<ConsoleReply> applyState() {
+    _keyError = false;
+    return _ask((s) => s.requestStatusPage(), read: true, derive: (s, st) => s.applyState());
+  }
+
   /// `settings/set` {2: country} (nodes.dart:1694). Waits [joinWait] (the node takes up to about 230 s: D2); a lost link
   /// after the signed write is 「結果不明」 (§2.1 (a)).
   /// #329 PR 6 D11: only a country of [allowedCountries] is sent; any other is refused here, nothing goes out
