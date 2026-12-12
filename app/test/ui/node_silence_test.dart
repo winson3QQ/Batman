@@ -30,7 +30,7 @@ StatusView view({bool? silent, bool unsaved = false, bool onAir = false, String 
         color: color, row: '3', sentence: silent == true ? '無線電靜默中' : 'x', lagNote: '', warning: '', note: '',
         nodeState: nodeState, netId: '', version: '', tech: const [], fresh: true, rateNote: '', unfinished: '',
         unfinishedUnderVerdict: false, maintNote: maint, canLeave: false, timeAuto: false, timeLines: const [],
-        silent: silent, silentUnsaved: unsaved, silentOnAir: onAir);
+        silent: silent, silentUnsaved: unsaved, silentOnAir: onAir, op: '');
 
 void main() {
   final rust = nus.FakeRust();
@@ -53,6 +53,8 @@ void main() {
     }
   }
 
+  late UiState pageUi; // of the page opened last
+
   Future<(Fx, dynamic)> open(WidgetTester t, StatusView v) async {
     final f = Fx(rust, logins: 2, make: SSession.new);
     final a = app();
@@ -62,7 +64,7 @@ void main() {
       ..readAt = a.link.now()
       ..extra = v
       ..last = Concl.read;
-    await t.pumpWidget(host(NodePage(app: a, id: id, ui: UiState(MemStore()), deps: f.d)));
+    await t.pumpWidget(host(NodePage(app: a, id: id, ui: pageUi = UiState(MemStore()), deps: f.d)));
     await t.pump();
     return (f, a);
   }
@@ -181,6 +183,27 @@ void main() {
     expect(find.text('進入無線電靜默？'), findsNothing);
     await settle(t, f);
     expect(asked(f).first, 'silence/exit');
+  });
+
+  // #255 §10b: ending the silence fell back to a reboot (the answer's key 5) -> the app counts down for this node
+  // (its row everywhere, UiState); in place there is no countdown. Negative control: markDown removed from
+  // _silenceTap -> the first FAILS.
+  testWidgets('ending the silence by a reboot starts the countdown; in place it does not', (t) async {
+    for (final reboot in [true, false]) {
+      SSession.results = [reboot ? res(rebootS: 150) : res()];
+      final (f, _) = await open(t, view(silent: true, color: 'yellow'));
+      await t.ensureVisible(rowKey);
+      await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+      await t.pump();
+      await settle(t, f);
+      expect(asked(f).first, 'silence/exit');
+      if (reboot) {
+        expect(pageUi.downLeft(id), inInclusiveRange(140, 150));
+      } else {
+        expect((pageUi.downLeft(id), pageUi.busyLeft(id), pageUi.overdue(id)), (0, 0, false));
+      }
+      await t.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('not silent: the update entry is as before', (t) async {

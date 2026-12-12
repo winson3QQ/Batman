@@ -572,6 +572,10 @@ pub struct StatusView {
     pub silent_unsaved: bool,
     /// key 16.3: it should be silent and the node cannot show that no radio is up
     pub silent_on_air: bool,
+    /// #255 radio owner §8: where the node's last change stands (status key 10, `flow::op_state`): "pending" (it is
+    /// being applied), "stuck" (S5′: it failed and so did the reboot that should have recovered it — the node needs a
+    /// power cycle), "ok" | "isolated" | "failed", or "" (no such record, or not a fresh status answer).
+    pub op: String,
 }
 
 /// What became of the last `silence/enter` / `silence/exit` of this session (`OwnerSession::silence_result`).
@@ -976,6 +980,10 @@ pub struct SettingsView {
     /// `flow::applied`). The seconds a result may take before the node counts as stuck; -1 = not such an answer.
     /// Like the reboot answer it is `read` = false: the page reads the values back once status says it is done.
     pub apply_s: i64,
+    /// #255 §10b: the countdown of a reboot. A reboot answer (key 5): seconds until the node is expected back, key 5
+    /// + key 6 (`flow::down_window_s`). An in-place answer: the window of the fallback reboot (key 6, bounded), the
+    /// last part of `apply_s`. -1 = neither answer.
+    pub down_s: i64,
     pub name: String,
     pub country: String,
     pub channel: i64,
@@ -995,6 +1003,11 @@ fn settings_view(b: &Value) -> SettingsView {
         read: [1, 2, 10, 20].iter().any(|k| b.get(*k).is_some()),
         reboot_s: if b.get(4).is_some() { num(b.get(5)) } else { -1 },
         apply_s,
+        down_s: match (b.get(4), flow::applied(b)) {
+            (None, _) => -1,
+            (_, flow::Applied::Reboot { down_s }) => i64::try_from(down_s).unwrap_or(0).saturating_add(num(b.get(5)).max(0)),
+            (_, flow::Applied::InPlace { max_s }) => i64::try_from(flow::down_window_s(b).min(max_s)).unwrap_or(-1),
+        },
         name: text(b.get(1)),
         country: text(b.get(2)),
         channel: num(halow.and_then(|h| h.get(1))),
@@ -3011,6 +3024,7 @@ pub(crate) fn status_view_of(st: Option<&Result<Value, u64>>, info: Option<&Valu
         silent: statuspage::silence_of(a).map(|s| s.want),
         silent_unsaved: statuspage::silence_of(a).is_some_and(|s| s.unsaved),
         silent_on_air: statuspage::silence_of(a).is_some_and(|s| s.on_air),
+        op: apply_state_of(fresh, st).into(),
     }
 }
 
@@ -4563,7 +4577,7 @@ mod settings_tests {
     }
 
     fn view(name: &str, country: &str, channel: i64, bw: i64, ssid: &str) -> SettingsView {
-        SettingsView { read: true, reboot_s: -1, apply_s: -1, name: name.into(), country: country.into(), channel, bw_mhz: bw, ap_ssid: ssid.into() }
+        SettingsView { read: true, reboot_s: -1, apply_s: -1, down_s: -1, name: name.into(), country: country.into(), channel, bw_mhz: bw, ap_ssid: ssid.into() }
     }
 
     #[test]
@@ -4646,6 +4660,45 @@ mod settings_tests {
         assert_eq!(settings_view(&body()).apply_s, -1);
         // key 8 without the op hash is not that answer
         assert_eq!(settings_view(&Value::Map(vec![(Value::Uint(8), Value::Uint(333))])).apply_s, -1);
+    }
+
+    /// #255 §10b (the countdown only at a reboot): `down_s` is when the node is expected back after a reboot answer
+    /// (key 5 + key 6), and the fallback reboot's window of an in-place answer (key 6); a read has none.
+    #[test]
+    fn a_set_answer_says_how_long_a_reboot_keeps_the_node_away() {
+        let op = |rest: Vec<(u64, u64)>| {
+            let mut m = vec![(Value::Uint(4), Value::Bytes(vec![7; 32]))];
+            m.extend(rest.into_iter().map(|(k, v)| (Value::Uint(k), Value::Uint(v))));
+            Value::Map(m)
+        };
+        assert_eq!(settings_view(&op(vec![(5, 5), (6, 90)])).down_s, 95);
+        assert_eq!(settings_view(&op(vec![(5, 20), (6, 150)])).down_s, 170);
+        // key 6 missing or absurd: bounded like every reboot window (flow::down_window_s)
+        assert_eq!(settings_view(&op(vec![(5, 5)])).down_s, 5 + flow::RESET_DOWN_DEFAULT_S as i64);
+        assert_eq!(settings_view(&op(vec![(5, 5), (6, 999_999)])).down_s, 5 + flow::RESET_DOWN_MAX_S as i64);
+        // in place: the fallback reboot's window, never more than the whole wait
+        let v = settings_view(&op(vec![(6, 150), (8, 333)]));
+        assert_eq!((v.apply_s, v.down_s), (483, 150));
+        let v = settings_view(&op(vec![(6, 600), (8, 800)]));
+        assert_eq!((v.apply_s, v.down_s), (900, 600));
+        // neither answer
+        assert_eq!(settings_view(&body()).down_s, -1);
+        assert_eq!(settings_view(&Value::Map(vec![(Value::Uint(5), Value::Uint(5)), (Value::Uint(6), Value::Uint(90))])).down_s, -1);
+    }
+
+    /// #255 radio owner §8: the status view carries where the node's last change stands. `failed(reboot)` in a fresh
+    /// answer is the one result that means "power-cycle it" (S5′); a stale answer and an error say nothing.
+    #[test]
+    fn the_status_view_says_where_the_last_change_stands() {
+        let st = |r: &str| Value::Map(vec![(Value::Uint(10), Value::Map(vec![(Value::Uint(1), Value::Text(r.into()))]))]);
+        let view = |b: Option<&Result<Value, u64>>, fresh: bool| status_view_of(b, None, fresh, false, statuspage::JoinButton::NoRecord).op;
+        assert_eq!(view(Some(&Ok(st("failed(reboot)"))), true), "stuck");
+        for (r, want) in [("pending", "pending"), ("ok", "ok"), ("ok(silent)", "ok"), ("isolated", "isolated"), ("failed(apply)", "failed"), ("", "")] {
+            assert_eq!(view(Some(&Ok(st(r))), true), want, "{r}");
+        }
+        assert_eq!(view(Some(&Ok(st("failed(reboot)"))), false), "", "a stale answer is not the node's state now");
+        assert_eq!(view(Some(&Err(7)), true), "");
+        assert_eq!(view(None, true), "");
     }
 
     /// The apply's state comes from a FRESH status read only: a read refused with E_RATE keeps the earlier body, and

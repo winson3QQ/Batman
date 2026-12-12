@@ -103,7 +103,7 @@ class SettingsPage extends StatelessWidget {
           BatRow(
               icon: Icons.qr_code,
               title: '新增節點（舊版頁面）',
-              onTap: () => openUnderLease(context, app, '新增節點', (u) => ClaimPage(ble: app.ble, use: u))),
+              onTap: () => openUnderLease(context, app, '新增節點', (u) => ClaimPage(ble: app.ble, use: u, busy: (d) => ui.busyLeft(d) > 0))),
           BatRow(
               icon: Icons.bluetooth_searching,
               title: '附近的節點（藍牙測試）',
