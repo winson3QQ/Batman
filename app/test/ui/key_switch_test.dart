@@ -129,15 +129,19 @@ void main() {
       expect((old.look, old.text), (Look.bad, '節點 RB1：$heavy'), reason: 'negative control');
     });
 
-    test('nodeInfo takes it from UiState', () {
+    test('nodeInfo takes it from UiState, for a read taken after the switch only', () {
       final c = Clock();
       final u = uiAt(c);
       final a = app();
       readNow(a, view('7'), c.t);
       expect(nodeInfo(a, id, u).settled, isFalse);
+      c.add(1);
       u.keySwitched(id, -1);
+      expect(nodeInfo(a, id, u).settled, isFalse, reason: 'that read is from before the switch: the node\'s own words');
+      readNow(a, view('7'), c.t);
       expect(nodeInfo(a, id, u).settled, isTrue);
       c.add(UiState.switchSettleS);
+      readNow(a, view('7'), c.t);
       expect(nodeInfo(a, id, u).settled, isFalse);
     });
 
@@ -145,8 +149,8 @@ void main() {
       final c = Clock();
       final u = uiAt(c);
       final a = app();
-      readNow(a, view('7'), c.t);
       u.keySwitched(id, -1);
+      readNow(a, view('7'), c.t);
       await t.pumpWidget(host(NodePage(app: a, id: id, ui: u)));
       expect(find.text(settleLine), findsOneWidget);
       expect(find.textContaining('請找維修人員'), findsNothing);

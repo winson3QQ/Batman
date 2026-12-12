@@ -157,24 +157,25 @@ class UiState {
   /// ([settling]); after it the node's own sentence returns.
   /// ⚠️ A conservative value: how long a team really needs is not measured yet (two nodes, #255's device round).
   static const switchSettleS = 300;
-  final Map<String, int> _switched = {}; // id -> UTC ms the settling ends
+  final Map<String, (int, int)> _switched = {}; // id -> (UTC ms of the switch, UTC ms the settling ends)
 
   /// `SendDeps.switched`: the node took the switch. [awayS] > 0: it said it reboots to change over (the countdown,
   /// its reset closed — [markDown]; `network/switch` reboots 20 s after its answer, sl3verbs.go).
   void keySwitched(String id, int awayS) {
-    _switched[id] = _ms + switchSettleS * 1000;
+    _switched[id] = (_ms, _ms + switchSettleS * 1000);
     if (awayS > 0) markDown(id, awayS, inS: 20);
   }
 
-  /// This phone sent the node a key switch a short while ago.
-  bool settling(String id) {
-    final until = _switched[id];
-    if (until == null) return false;
-    if (_ms >= until) {
+  /// This phone sent the node a key switch a short while ago — and, given [readAt], the read was taken after it (a
+  /// verdict read before the switch has nothing to do with it; code review before the PR, finding 1).
+  bool settling(String id, {DateTime? readAt}) {
+    final w = _switched[id];
+    if (w == null) return false;
+    if (_ms >= w.$2) {
       _switched.remove(id);
       return false;
     }
-    return true;
+    return readAt == null || readAt.toUtc().millisecondsSinceEpoch >= w.$1;
   }
 
   /// Some node is rebooting or applying (a page that shows several nodes ticks while this holds).
