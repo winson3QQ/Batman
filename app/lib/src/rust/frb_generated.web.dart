@@ -463,6 +463,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SettingsView dco_decode_settings_view(dynamic raw);
 
   @protected
+  SilenceResult dco_decode_silence_result(dynamic raw);
+
+  @protected
+  SilenceWords dco_decode_silence_words(dynamic raw);
+
+  @protected
   StatusInfo dco_decode_status_info(dynamic raw);
 
   @protected
@@ -934,6 +940,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SettingsView sse_decode_settings_view(SseDeserializer deserializer);
+
+  @protected
+  SilenceResult sse_decode_silence_result(SseDeserializer deserializer);
+
+  @protected
+  SilenceWords sse_decode_silence_words(SseDeserializer deserializer);
 
   @protected
   StatusInfo sse_decode_status_info(SseDeserializer deserializer);
@@ -1487,6 +1499,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_settings_view(SettingsView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_silence_result(SilenceResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_silence_words(SilenceWords self, SseSerializer serializer);
 
   @protected
   void sse_encode_status_info(StatusInfo self, SseSerializer serializer);
