@@ -1146,9 +1146,9 @@ impl OwnerSession {
     /// (off), no arguments. The Answer's text is only the line known at once; the page reads the status again and then
     /// asks `silence_result`. The switch itself is never set from here: it shows `StatusView.silent`.
     #[flutter_rust_bridge::frb(sync)]
-    pub fn request_silence(&mut self, on: bool) -> Result<OwnerStep, String> {
+    pub fn request_silence(&mut self, silent: bool) -> Result<OwnerStep, String> {
         self.silence = None;
-        self.owner_op(if on { SILENCE_ENTER } else { SILENCE_EXIT }, Value::Map(vec![]))
+        self.owner_op(if silent { SILENCE_ENTER } else { SILENCE_EXIT }, Value::Map(vec![]))
     }
 
     /// What became of the last `request_silence`, read against the last status-page read (ask for the page first).

@@ -117,7 +117,7 @@ class FakeSession implements OwnerSession {
       rateNote: '',
       unfinished: '',
       unfinishedUnderVerdict: false,
-      maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
+      maintNote: '', canLeave: false, timeAuto: false, timeLines: const [], silentUnsaved: false, silentOnAir: false);
   @override
   UpdateHint updateHint({required List<int> recordPlain, required bool member}) => const UpdateHint(line: 'hint', button: true);
   // 254-app-team-status §6: the status page also asks for the team section (hidden, as in version N)

@@ -229,7 +229,7 @@ abstract class OwnerSession implements RustOpaqueInterface {
   /// The silence switch (#255 silence design v3 §5.4, §5.5): the owner-op `silence/enter` (on) or `silence/exit`
   /// (off), no arguments. The Answer's text is only the line known at once; the page reads the status again and then
   /// asks `silence_result`. The switch itself is never set from here: it shows `StatusView.silent`.
-  OwnerStep requestSilence({required bool on_});
+  OwnerStep requestSilence({required bool silent});
 
   /// `ssh_keys/set` {1: [lines]} (an owner-op; P2): the node keeps every line it did not add for an app, so this adds
   /// (or replaces the app-added) keys. op/nonce goes out first; its answer becomes a Sign step.

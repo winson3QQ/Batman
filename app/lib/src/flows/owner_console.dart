@@ -71,6 +71,8 @@ const sshUnclearLine = '[REQ_FAIL] 結果不明 — 可以再送一次同一組�
 /// flow::Reset::NoReply and the same 150 s as flow::RESET_DOWN_DEFAULT_S (test/flows/reset_src_test.dart holds both).
 const resetUnclearLine = '[RESET_UNSURE] 不確定有沒有完成，請靠近節點再確認一次';
 /// #174: time/set was written, no answer — the next status read shows what the node has (a re-send is harmless)
+/// #255 radio silence: the request was written and no answer came — the node may have changed (Rust silence::UNSURE)
+const silenceUnclearLine = '[REQ_FAIL] 結果不明 — 重新連上後會顯示這台現在的狀態';
 const timeUnclearLine = '[TIME] 校正時間送出了，但沒有收到回應；下次讀取狀態時會再確認';
 const resetDownDefault = Duration(seconds: 150);
 
@@ -632,6 +634,21 @@ class OwnerConsole {
   Future<ConsoleReply> timeSet() {
     _keyError = false;
     return _ask((s) => s.requestTimeSet(), wait: const Duration(seconds: 30), unclear: timeUnclearLine, endedAfterSent: true);
+  }
+
+  /// The silence switch (#255 silence design v3 §5.4, §5.5): the owner-op `silence/enter` ([on]) or `silence/exit`,
+  /// never re-sent. A write that got no answer is 「結果不明」. The answer says nothing about where the node stands:
+  /// [silenceState] reads that.
+  Future<ConsoleReply> silence(bool on) {
+    _keyError = false;
+    return _ask((s) => s.requestSilence(silent: on),
+        wait: const Duration(seconds: 20), unclear: silenceUnclearLine, endedAfterSent: true);
+  }
+
+  /// One status-page read; [ConsoleReply.value] is Rust's `silence_result` against that read (a [SilenceResult]).
+  Future<ConsoleReply> silenceState() {
+    _keyError = false;
+    return _ask((s) => s.requestStatusPage(), read: true, derive: (s, st) => s.silenceResult());
   }
 
   /// 「恢復出廠設定」 (255-owner-reset.md §3.6): the owner-op `reset`, never re-sent. An answer's value is the number of

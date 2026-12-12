@@ -459,7 +459,7 @@ void main() {
     a.link.core.states[id]!.extra = StatusView(
         color: 'green', row: '3', sentence: 'x', lagNote: '', warning: '', note: '', nodeState: 2, netId: '', version: '',
         tech: const ['回覆\u001e代碼 7\u001f'], fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false,
-        maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
+        maintNote: '', canLeave: false, timeAuto: false, timeLines: const [], silentUnsaved: false, silentOnAir: false);
     t.view.physicalSize = const Size(1080, 4000);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -726,7 +726,7 @@ void main() {
 
     StatusView withTech(List<String> tech) => StatusView(
         color: 'green', row: '3', sentence: 'x', lagNote: '', warning: '', note: '', nodeState: 2, netId: '', version: '',
-        tech: tech, fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false, maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
+        tech: tech, fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false, maintNote: '', canLeave: false, timeAuto: false, timeLines: const [], silentUnsaved: false, silentOnAir: false);
 
     // Negative controls: the soft warning dropped from keyLines -> the warning row FAILs; diagCopy given one more
     // field (the full device id) -> the whitelist check FAILs.
@@ -815,7 +815,7 @@ void main() {
     final at = DateTime(2026, 11, 15, 22, 48); // home_logic_test's node() read time
     StatusView v(String c, {int nodeState = 2}) => StatusView(
         color: c, row: '3', sentence: 's', lagNote: '', warning: '', note: '', nodeState: nodeState, netId: '', version: '',
-        tech: const [], fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false, maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
+        tech: const [], fresh: true, rateNote: '', unfinished: '', unfinishedUnderVerdict: false, maintNote: '', canLeave: false, timeAuto: false, timeLines: const [], silentUnsaved: false, silentOnAir: false);
 
     // Negative control: heroTime back to 「fresh only」 (null for an older read) -> the 上次讀取 cases FAIL.
     test('about one node: fresh -> 讀取於 HH:MM:SS; older -> 上次讀取 HH:MM + what it said then', () {

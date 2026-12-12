@@ -248,7 +248,7 @@ abstract class RustLibApi extends BaseApi {
 
   OwnerStep crateApiOwnerOwnerSessionRequestSilence({
     required OwnerSession that,
-    required bool on_,
+    required bool silent,
   });
 
   OwnerStep crateApiOwnerOwnerSessionRequestSshKeys({
@@ -1833,7 +1833,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   OwnerStep crateApiOwnerOwnerSessionRequestSilence({
     required OwnerSession that,
-    required bool on_,
+    required bool silent,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -1843,7 +1843,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_bool(on_, serializer);
+          sse_encode_bool(silent, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
         },
         codec: SseCodec(
@@ -1851,7 +1851,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiOwnerOwnerSessionRequestSilenceConstMeta,
-        argValues: [that, on_],
+        argValues: [that, silent],
         apiImpl: this,
       ),
     );
@@ -1860,7 +1860,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiOwnerOwnerSessionRequestSilenceConstMeta =>
       const TaskConstMeta(
         debugName: "OwnerSession_request_silence",
-        argNames: ["that", "on_"],
+        argNames: ["that", "silent"],
       );
 
   @override
@@ -9092,8 +9092,8 @@ class OwnerSessionImpl extends RustOpaque implements OwnerSession {
   /// The silence switch (#255 silence design v3 §5.4, §5.5): the owner-op `silence/enter` (on) or `silence/exit`
   /// (off), no arguments. The Answer's text is only the line known at once; the page reads the status again and then
   /// asks `silence_result`. The switch itself is never set from here: it shows `StatusView.silent`.
-  OwnerStep requestSilence({required bool on_}) => RustLib.instance.api
-      .crateApiOwnerOwnerSessionRequestSilence(that: this, on_: on_);
+  OwnerStep requestSilence({required bool silent}) => RustLib.instance.api
+      .crateApiOwnerOwnerSessionRequestSilence(that: this, silent: silent);
 
   /// `ssh_keys/set` {1: [lines]} (an owner-op; P2): the node keeps every line it did not add for an app, so this adds
   /// (or replaces the app-added) keys. op/nonce goes out first; its answer becomes a Sign step.
