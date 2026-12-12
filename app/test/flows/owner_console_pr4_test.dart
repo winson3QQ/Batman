@@ -137,6 +137,8 @@ class P4Session extends Session {
         const (fSet + 1) => switch (setAnswer) {
             'ok' => st(OwnerKind.answer, detail: '設定已更新：名稱 BCM2711-6c89', settings: setView),
             'ended' => st(OwnerKind.ended, detail: '連線出錯\u001ex\u001f'),
+            // #255: E_BUSY (Rust error_text's mark for settings/set)
+            'busy' => st(OwnerKind.answer, detail: '[SET_BUSY] 設定沒有成功：節點忙碌\u001e代碼 7\u001f'),
             _ => st(OwnerKind.answer, detail: '[REQ_FAIL] 設定沒有成功：節點不接受這個值\u001e代碼 2，原因 13\u001f' /* #329 PR 6 D7: Rust's shape */),
           },
         const (fLeave + 1) => leaveMode == 'left'

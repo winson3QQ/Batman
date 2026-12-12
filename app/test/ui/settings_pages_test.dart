@@ -703,6 +703,45 @@ void main() {
       expect(find.textContaining('移除'), findsNothing, reason: 'never guide the owner to remove a node they still own');
     });
 
+    // §10b: the node answers E_BUSY because it is applying another change (status key 10 pending): no sentence, the
+    // row spins, and when the node is done the row shows what the node has. Nothing is sent a second time.
+    // Negative control: the [SET_BUSY] branch of setAndReadBack removed -> the first FAILS (the busy line is shown).
+    testWidgets('busy while the node applies another change: no sentence, the row spins, then the read value', (t) async {
+      final f = await openWifi(t);
+      final s = f.rigs[1].session as P4Session;
+      s.setAnswer = 'busy';
+      s.now = after;
+      s.applyStates = ['pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending'];
+      await t.enterText(find.byKey(const Key('wifi-ssid')), 'mine');
+      await t.enterText(find.byKey(const Key('wifi-pass')), secret);
+      await t.pump();
+      await t.tap(find.widgetWithText(FilledButton, '送出'));
+      await settle(t, f);
+      expect(row(t).busy, isTrue);
+      expect(find.byKey(const Key('wifi-line')), findsNothing);
+      expect(find.textContaining('忙碌'), findsNothing);
+      s.applyStates = ['ok'];
+      await settle(t, f);
+      expect(row(t).busy, isFalse);
+      expect(row(t).right, 'new-ap', reason: 'what the node has now, not what this page sent');
+      expect(find.textContaining('忙碌'), findsNothing);
+      expect(s.asked.where((a) => a.startsWith('settings/set')).length, 1, reason: 'never sent again by itself');
+    });
+
+    testWidgets('busy for another reason (nothing pending): the node line as before', (t) async {
+      final f = await openWifi(t);
+      final s = f.rigs[1].session as P4Session;
+      s.setAnswer = 'busy';
+      s.applyStates = [''];
+      await t.enterText(find.byKey(const Key('wifi-ssid')), 'mine');
+      await t.enterText(find.byKey(const Key('wifi-pass')), secret);
+      await t.pump();
+      await t.tap(find.widgetWithText(FilledButton, '送出'));
+      await settle(t, f);
+      expect(row(t).busy, isFalse);
+      expect(find.textContaining('節點忙碌'), findsOneWidget);
+    });
+
     testWidgets('no result within the limit the node gave: the same line', (t) async {
       final (f, s) = await sendWifi(t, ['pending'],
           answer: const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 0, apSsid: ''));

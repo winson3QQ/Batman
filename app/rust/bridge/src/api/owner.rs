@@ -840,7 +840,10 @@ fn error_text(asked: &str, code: u64, detail: &Value) -> String {
     let why = reason_text(detail).unwrap_or_else(|| code_text(code).into());
     let reason = detail.get(2).and_then(Value::as_uint).map(|r| format!("，原因 {r}")).unwrap_or_default();
     let verb = detail.get(1).and_then(Value::as_text).map(|v| format!("，{}", statuspage::shown(v))).unwrap_or_default();
-    format!("[REQ_FAIL] {}沒有成功：{why}\u{1E}代碼 {code}{reason}{verb}\u{1F}", verb_text(asked))
+    // #255 §10b: a settings/set the node refuses because it is busy has its own mark; the page then looks whether the
+    // node is applying another change and waits for it without a sentence (`settings_pages.dart` setBusyMark)
+    let mark = if asked == SETTINGS_SET && code == flow::E_BUSY { "[SET_BUSY]" } else { "[REQ_FAIL]" };
+    format!("{mark} {}沒有成功：{why}\u{1E}代碼 {code}{reason}{verb}\u{1F}", verb_text(asked))
 }
 
 /// A whitelist of fields (no passphrase); #329 PR 6 D3: every node string through `statuspage::shown` (a compromised
@@ -4455,6 +4458,15 @@ mod settings_tests {
 
     /// The apply's state comes from a FRESH status read only: a read refused with E_RATE keeps the earlier body, and
     /// an earlier body must not end the wait.
+    // #255 §10b: settings/set refused with E_BUSY carries its own mark (the page waits instead of showing a line);
+    // every other refusal, and E_BUSY for another verb, keeps [REQ_FAIL].
+    #[test]
+    fn a_busy_settings_set_is_marked() {
+        assert!(error_text(SETTINGS_SET, flow::E_BUSY, &Value::Null).starts_with("[SET_BUSY] "));
+        assert!(error_text(SETTINGS_SET, flow::E_REJECTED, &Value::Null).starts_with("[REQ_FAIL] "));
+        assert!(error_text("ssh_keys/set", flow::E_BUSY, &Value::Null).starts_with("[REQ_FAIL] "));
+    }
+
     #[test]
     fn the_apply_state_is_read_from_a_fresh_status_only() {
         let st = |r: &str| Value::Map(vec![(Value::Uint(10), Value::Map(vec![(Value::Uint(1), Value::Text(r.into()))]))]);
