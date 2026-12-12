@@ -101,6 +101,7 @@
 - 寫入:Rust store 唯一寫者、CAS(R4)。所有寫回紀錄的流程(R24)把 k13 與成員 k10 納入 NetRec 結構,原樣保留。
 
 ### 2.2 成員紀錄 `mnet/<id>`
+- **(2026-12-12,#255 `255-member-switch-design-v3.md`)k11 切換指令**:網主簽的 `network/switch` 物件(bstr,可缺),匯入更新包時驗過才存。取用時比對 payload 的 net_id / 版本 / netcfg 雜湊,對不上當作沒有(和 k10 同一個做法)。
 - **k9 歷代**:同 k13 格式,從這支手機第一次匯入的版本起,保留最近 32 版。沒有 k9 = 只有目前版本(k3 / k4)。
 - **k10 本版給自己節點的 secrets**:`[ {1 dac_hash, 2 net_secrets Sign1} ]`(這支手機擁有、且包裡有的每一台)。**取用時比對 secrets payload 的版本 = mnet 目前版本**,不符當作沒有。
 - **k5 = k7 那台的目前版 secrets**(隊員模式加入只送 k5,R17);匯入時一定換成新版(§3.4-4)。mnet 沒有 k7 時 k5 不動、也不使用(沒有 k7 就沒有隊員模式加入,B-m7)。
@@ -109,6 +110,7 @@
 - **其他寫入者要帶上 k9 / k10**(R27,A-M5):`approve::import` 從頭建 MNet 時,若已有同 net_id 的 mnet:同版路 → k9 / k10 帶過去;**+1 路 → k9 帶過去(舊 mnet 沒有 k9 時,把舊的 k3 / k4 當成一項帶過去)並加上新的 k3 / k4,k10 清空**(舊 k10 是前一版的 secrets,帶過去會被送給節點而被拒,A-M1);走 TooOld 取代(§3.6-2)時 k9 重設為只有這一版、k10 清空;join2 隊員模式寫 mnet 時原樣保留 k9 / k10。歷代中間缺的版本 = 「沒有,不比」(B-m2)。
 
 ### 2.3 更新包(kind 4,網主 → 成員)
+**(2026-12-12,#255)加 k5 = 網主簽的 `network/switch`(目前版本),必要:沒有 k5 的包拒收。** 規則、理由與測試在 `255-member-switch-design-v3.md`;下面的格式區塊是加 k5 之前的。
 ```
 {1: net_id,
  2: [+ {1 netcfg Sign1, 2 members Sign1}],   ; 從 start 到目前版本,連續
@@ -166,6 +168,7 @@
 - 這個畫面隨時可從成員名單再進來(「產生更新包」),與有沒有新的移除無關。
 
 ### 3.4 成員:匯入
+**(2026-12-12,#255)新增規則 7**:k5 的 switch 由**最後一份 netcfg 自己的 admins** 簽,payload 的 net_id / 版本 / 雜湊要等於那份 netcfg 的;不過 → 整包拒收。同一版再匯入也會補上缺的 switch。見 `255-member-switch-design-v3.md` §3.2。
 「貼上網主的更新包」(dev-trust build)→ 第一段(Rust)讀 mnet(記 generation)並依序驗證,全過才進第二段:
 1. 大小 / 形狀(§2.3);net_id = 某個 mnet;沒有對應 mnet → 「請先匯入網主的同意」;
 2. 鏈:把鏈中 ≤ mnet 目前版本的各版去掉 —— 與 mnet k9 中同版號者逐 byte 比對,不同 = 分叉(拒絕並告警);比 mnet k9 最舊一版還舊的,**略過不比**(B-m3);剩下的第一版必須 = mnet 版本 + 1,netcfg 由 **mnet k3 的 admins** 簽、prev_hash = OBJECT_HASH(mnet k3);之後每一版由前一版 admins 簽、prev_hash 連續、version 連續、net_id 相同、國碼 = 前一版;members 由前一版 admins 簽、net_id / version = 該版、prev_hash = 前一版 members 的 OBJECT_HASH;第一版 > mnet 版本 + 1 → 「你的資料太舊,請網主讓你的節點離開網路、再重新邀請你」(重產會得到同一個起點,沒有用;與 §2.3 一致,第 8 輪 A-m1);
@@ -259,6 +262,7 @@
 
 - 資產:新 SAE / net_root、成員名單的完整性、被排除者是否真的被擋在新 mesh 外。
 - 被移除的人:§3.7。其他留下的成員:不能偽造網主簽章、不能改別人的 mnet(包只對自己的金鑰加密;偽造的重新邀請要舊 admins 簽)。讀剪貼簿的 app:沒有明文秘密;**成員名冊**(名稱、owner_pub、owner_enc_pub、ecdh_pub、DAC hash)會被看到 → 誠實界線。惡意 app / 被攻陷的 OS:與今天相同。遺失的網主手機:ADMIN_SIGN 無使用者驗證 → 誠實界線 + checklist。遺失的成員手機:移除那個人,他的其他節點用新手機重新認領、離開再加入。**網主自己的節點遺失 / 被抓**:§3.1「排除這台」(使用者決定)。成員的節點遺失:移除那個人(依決定只能整個人),他的其他節點離開再加入。
+- (2026-12-12,#255)R32 的界線在 v2.0 的兩段式節點上:更新包另帶可轉送的切換指令,持有包的人能影響切換的時機、拿不到金鑰(細節在私有紀錄)。
 - 自己的錯:重簽同版號(只簽一次 + 開始前 k9 檢查);送錯 DAC(擁有者連線 pin DAC + secrets 依 dac_hash 選);送給 wsl.24(k4 規則,fail-closed);紀錄回滾:k9 檢查**只擋得住部分情況**(連得上的自己節點也停在舊版、或網路裡已沒有自己的節點時擋不住);回滾要 root(store.rs:8-11),與被攻陷的 OS 同一條誠實界線,不加機制(B-m3)。被抓的自己節點:對象守則擋(§2.0 入口 1、2,B1)。**回滾可能不需要 root**:Manifest 沒設 `allowBackup`(預設 true);targetSdk 36 的 release build adb backup 不含 app data,但 debug / dev build 可以(B-m7)→ **本 PR 在 Manifest 設 `android:allowBackup="false"`**(T31);debuggable 的 dev build 仍可用 `run-as` 改寫 app 資料 —— dev 機的誠實界線(B-m5)。**其他成員提早替別人換節點**:拿到包的舊網成員(含被移除的人在被移除前拿到的舊包不算 —— 他拿不到新包)可以用成員 session 替別人的節點送 update(R32),打亂「包發完才換」的順序 —— 只影響分裂的時機,不漏秘密,誠實界線(B-m4)。**串通**:留下的成員把自己解出的新 net_root / 他節點的 SAE 交給被移除的人,擋不住 —— 內部人問題,誠實界線(B-m10)。**共同擁有者**:節點有 owner/add,app 還沒有;一台節點有兩位擁有者時,本單只依網主 k11 的 owner_pub 分組,另一位擁有者仍能登入那台 —— 誠實界線(B-m8)。
 - 秘密衛生:新結構(更新包、mnet k10、解出的 member_secrets)**以及換密碼流程用到的既有結構**(`joinflow::NetRecord`、`invite::Action::Persist{plain}` 今天 derive Debug,B-m7)比照 MNet 不 derive Debug / 手寫遮蔽的 Debug、明文用完歸零、錯誤訊息不帶物件內容。
 - 驗證:T11(被移除者拿到別人的包 → 解不開、節點拒絕)、T12(竄改 / 未簽 secrets / 舊包 / 偽造重新邀請 → 拒絕、mnet 不變)、T14(真機:被移除者的節點連不上新 mesh)。

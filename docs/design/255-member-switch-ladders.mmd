@@ -1,0 +1,81 @@
+%% #255 隊員的手機換自己節點的金鑰（更新包帶 switch）— 階梯圖。設計：255-member-switch-design-v3.md §10。
+%% 線：隊長手機｜隊員手機｜provd（隊員的節點）｜helper。隊長→隊員跨 B10（人手傳遞）；手機↔provd 跨 B5；provd↔helper 跨 B6。
+
+%% ---------- L1：正常 ----------
+sequenceDiagram
+    participant L as 隊長手機
+    participant M as 隊員手機
+    participant P as provd（隊員的節點）
+    participant H as helper
+    Note over L: 更新包最多 128 KiB、16 步
+    L->>L: 簽：每台節點的 secrets、member_secrets、★這一版的 switch（多一次簽章）
+    L-->>M: [B10] 更新包 {1 net_id, 2 步驟, 3 secrets, 4 msecrets, ★5 switch}
+    Note over M: 匯入：既有的六條規則；★驗 switch（最後一份 netcfg 自己的管理員、net_id／版本／雜湊）→ 存進 mnet 鍵 11
+    M->>P: [B5] info（擁有者連線：隊員是自己節點的主人）
+    P-->>M: {9: V-1}
+    Note over M: mnet 有這一版的 switch 才往下；沒有 → 「請隊長重新產生你的更新包；隊長那邊若顯示你已是目前的版本，請讓這台離開網路再重新加入」，什麼都不送
+    M->>P: [B5] network/update（存好的 secrets）
+    P->>H: [B6] net.apply
+    H-->>P: {1: V}（pending）
+    P-->>M: Ok
+    M->>P: [B5] info
+    P-->>M: {9: V-1}
+    M->>P: [B5] network/switch {1: 存好的 sign1}（隊員不簽）
+    P->>H: [B6] net.apply
+    Note over H: 先驗章（pending 的管理員＝隊長）→ 比 net_id／版本／雜湊
+    H-->>P: Ok
+    P-->>M: Ok（內容不讀）
+    M->>P: [B5] info
+    P-->>M: {9: V}
+    Note over M,H: 結束：隊員手機「已收下新密碼，約半分鐘後換過去」＝節點現用 V
+
+%% ---------- L2：不回答（匯入後、或送出途中連線斷） ----------
+sequenceDiagram
+    participant M as 隊員手機
+    participant P as provd
+    M->>P: [B5] network/switch
+    Note over M,P: 連線斷了 → 既有的「結果不明」；mnet 不變（switch 仍在鍵 11）
+    M->>P: [B5] info（再按一次）
+    P-->>M: {9: V} →「已是新密碼」；{9: V-1} → 重送兩段（update 冪等）
+    Note over M,P: 結束：手機不記「送過」；兩邊的看法都來自節點的現用版本
+
+%% ---------- L3：拒絕 ----------
+sequenceDiagram
+    participant L as 隊長手機
+    participant M as 隊員手機
+    participant P as provd
+    L-->>M: [B10] 更新包
+    alt 舊版 App 產生的包（沒有鍵 5）
+        Note over M: 拒收整包：「這份更新包沒有切換指令，請隊長更新 App 後重新產生」
+    else switch 的簽章不是最後一份 netcfg 的管理員／版本或雜湊不符
+        Note over M: 拒收整包（既有的「內容驗證沒有通過」）；mnet 不變
+    else 既有的拒絕（Fork／TooOld／Older／NotForMe…）
+        Note over M: 既有的句子
+    end
+    M->>P: [B5] network/update／network/switch
+    P-->>M: Err 5／7／11／4／10
+    Note over M: 和隊長的路徑同一張表（255-app-switch-design-v3.md §3.2）：依之後的 info 鍵 9 決定
+
+%% ---------- L4：對話中途重開 ----------
+sequenceDiagram
+    participant M as 隊員手機
+    participant P as provd
+    M->>P: [B5] network/switch
+    P-->>M: Ok
+    Note over P: 節點重開或 helper 重啟，最後一次 info 沒有回答
+    Note over M: 「結果不明」；再按 → 鍵 9 == V →「已是新密碼」
+    Note over M,P: App 被關在「匯入」與「寫入 mnet」之間：mnet 的寫入是既有的原子寫（write_cas），要嘛舊的、要嘛新的（含鍵 11）
+
+%% ---------- L5：對方有惡意或被接管 ----------
+sequenceDiagram
+    participant X as 中途的人（聊天群組、被排除的人）
+    participant M as 隊員手機
+    participant P as provd
+    X-->>M: [B10] 改過的更新包
+    alt 拿掉鍵 5
+        Note over M: 鍵 5 是必要的 → 拒收整包
+    else 換成別的版本／別的網路／別人簽的 switch
+        Note over M: 驗章或比對不過 → 拒收整包
+    end
+    Note over X,P: [B5] 拿得到包的人：switch 是明文、可轉送；他能影響切換的時機，拿不到新金鑰（殘餘，細節在私有紀錄）
+    Note over M,P: 被接管的節點謊報鍵 9：既有殘餘；隊員那一側本來就從不打勾
