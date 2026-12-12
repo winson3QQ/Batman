@@ -1,0 +1,380 @@
+  epoch 0: 1 sector writes (subsets): sector 264
+name=p3-off-def layout=p3 fillers=0 hole=no op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 264
+name=p1-off-def-f0-hno layout=p1 fillers=0 hole=no op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 264
+name=p1-off-def-f0-hyes layout=p1 fillers=0 hole=yes op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 265
+name=p1-off-def-f3-hno layout=p1 fillers=3 hole=no op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 1; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 265
+name=p1-off-def-f3-hyes layout=p1 fillers=3 hole=yes op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 265
+name=p1-off-def-f5-hno layout=p1 fillers=5 hole=no op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 1; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 265
+name=p1-off-def-f5-hyes layout=p1 fillers=5 hole=yes op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 266
+name=p1-off-def-f8-hno layout=p1 fillers=8 hole=no op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 2, new entry sector 2; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 266, sector 264
+name=p1-off-def-f8-hyes layout=p1 fillers=8 hole=yes op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 2, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 267
+name=p1-off-def-f12-hno layout=p1 fillers=12 hole=no op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 3, new entry sector 3; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 267
+name=p1-off-def-f12-hyes layout=p1 fillers=12 hole=yes op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 3, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 268
+name=p1-off-def-f16-hno layout=p1 fillers=16 hole=no op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 4, new entry sector 4; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 268
+name=p1-off-def-f16-hyes layout=p1 fillers=16 hole=yes op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 4, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 269
+name=p1-off-def-f20-hno layout=p1 fillers=20 hole=no op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 5, new entry sector 5; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 269
+name=p1-off-def-f20-hyes layout=p1 fillers=20 hole=yes op=off mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 5, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 264
+name=p3-off-dsync layout=p3 fillers=0 hole=no op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 264
+name=p1-off-dsync-f0-hno layout=p1 fillers=0 hole=no op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 264
+name=p1-off-dsync-f0-hyes layout=p1 fillers=0 hole=yes op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 265, sector 265, sector 265
+name=p1-off-dsync-f3-hno layout=p1 fillers=3 hole=no op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 1; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 265
+name=p1-off-dsync-f3-hyes layout=p1 fillers=3 hole=yes op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 265, sector 265, sector 265
+name=p1-off-dsync-f5-hno layout=p1 fillers=5 hole=no op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 1; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 265
+name=p1-off-dsync-f5-hyes layout=p1 fillers=5 hole=yes op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 266, sector 266, sector 266
+name=p1-off-dsync-f8-hno layout=p1 fillers=8 hole=no op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 2, new entry sector 2; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 266
+name=p1-off-dsync-f8-hyes layout=p1 fillers=8 hole=yes op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 2, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 267, sector 267, sector 267
+name=p1-off-dsync-f12-hno layout=p1 fillers=12 hole=no op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 3, new entry sector 3; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 267
+name=p1-off-dsync-f12-hyes layout=p1 fillers=12 hole=yes op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 3, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 268, sector 268, sector 268
+name=p1-off-dsync-f16-hno layout=p1 fillers=16 hole=no op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 4, new entry sector 4; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 268
+name=p1-off-dsync-f16-hyes layout=p1 fillers=16 hole=yes op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 4, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 269, sector 269, sector 269
+name=p1-off-dsync-f20-hno layout=p1 fillers=20 hole=no op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 5, new entry sector 5; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 269
+name=p1-off-dsync-f20-hyes layout=p1 fillers=20 hole=yes op=off mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 5, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 264
+name=p3-on-def layout=p3 fillers=0 hole=no op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 264
+name=p1-on-def-f0-hno layout=p1 fillers=0 hole=no op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 264
+name=p1-on-def-f0-hyes layout=p1 fillers=0 hole=yes op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 265
+name=p1-on-def-f3-hno layout=p1 fillers=3 hole=no op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 1; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 265
+name=p1-on-def-f3-hyes layout=p1 fillers=3 hole=yes op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 265
+name=p1-on-def-f5-hno layout=p1 fillers=5 hole=no op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 1; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 265
+name=p1-on-def-f5-hyes layout=p1 fillers=5 hole=yes op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 266
+name=p1-on-def-f8-hno layout=p1 fillers=8 hole=no op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 2, new entry sector 2; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 266
+name=p1-on-def-f8-hyes layout=p1 fillers=8 hole=yes op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 2, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 267
+name=p1-on-def-f12-hno layout=p1 fillers=12 hole=no op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 3, new entry sector 3; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 267
+name=p1-on-def-f12-hyes layout=p1 fillers=12 hole=yes op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 3, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 268
+name=p1-on-def-f16-hno layout=p1 fillers=16 hole=no op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 4, new entry sector 4; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 268
+name=p1-on-def-f16-hyes layout=p1 fillers=16 hole=yes op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 4, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 1 sector writes (subsets): sector 269
+name=p1-on-def-f20-hno layout=p1 fillers=20 hole=no op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 5, new entry sector 5; 2 states replayed; final state ('new', True)
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 2 sector writes (subsets): sector 264, sector 269
+name=p1-on-def-f20-hyes layout=p1 fillers=20 hole=yes op=on mount=rw,noatime kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 5, new entry sector 0; 4 states replayed; final state ('new', True)
+  both     chain intact  1
+  neither  chain BROKEN  1
+  new      chain intact  1
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 264
+name=p3-on-dsync layout=p3 fillers=0 hole=no op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 264
+name=p1-on-dsync-f0-hno layout=p1 fillers=0 hole=no op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 264
+name=p1-on-dsync-f0-hyes layout=p1 fillers=0 hole=yes op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 0, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 265, sector 265, sector 265
+name=p1-on-dsync-f3-hno layout=p1 fillers=3 hole=no op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 1; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 265
+name=p1-on-dsync-f3-hyes layout=p1 fillers=3 hole=yes op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 265, sector 265, sector 265
+name=p1-on-dsync-f5-hno layout=p1 fillers=5 hole=no op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 1; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 265
+name=p1-on-dsync-f5-hyes layout=p1 fillers=5 hole=yes op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 1, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 266, sector 266, sector 266
+name=p1-on-dsync-f8-hno layout=p1 fillers=8 hole=no op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 2, new entry sector 2; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 266
+name=p1-on-dsync-f8-hyes layout=p1 fillers=8 hole=yes op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 2, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 267, sector 267, sector 267
+name=p1-on-dsync-f12-hno layout=p1 fillers=12 hole=no op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 3, new entry sector 3; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 267
+name=p1-on-dsync-f12-hyes layout=p1 fillers=12 hole=yes op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 3, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 268, sector 268, sector 268
+name=p1-on-dsync-f16-hno layout=p1 fillers=16 hole=no op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 4, new entry sector 4; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 268
+name=p1-on-dsync-f16-hyes layout=p1 fillers=16 hole=yes op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 4, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 269, sector 269, sector 269
+name=p1-on-dsync-f20-hno layout=p1 fillers=20 hole=no op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 5, new entry sector 5; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  new      chain intact  4
+  old      chain intact  1
+  epoch 0: 3 sector writes (subsets): sector 264, sector 264, sector 269
+name=p1-on-dsync-f20-hyes layout=p1 fillers=20 hole=yes op=on mount=rw,noatime,dirsync kernel=6.6.114.1-microsoft-standard-WSL2
+  old entry sector 5, new entry sector 0; 8 states replayed; final state ('new', True)
+  both     chain intact  3
+  neither  chain BROKEN  1
+  new      chain BROKEN  1
+  new      chain intact  2
+  old      chain intact  1
+ALL: both/intact=104, neither/BROKEN=24, new/BROKEN=13, new/intact=127, old/intact=60
