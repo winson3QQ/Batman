@@ -168,8 +168,8 @@
 1. （既有）授權、判定；拿 `helper.flock`。
 2. **（新）寫 `RUNDIR/closed`（`<boot_id> silence`）；刪 `RUNDIR/wireless-verified`。** 從這一步起，這次開機沒有 setup 過得了閘門。
 3. （既有）`closeR`：提交 R 或記進 unpersisted。**（新）用既有的 `n.Log` 記一行：`silence.enter` 與簽署者的金鑰雜湊**（第一輪 B：進入不留紀錄；最多四位擁有者時這一行分得出是誰，log 不持久）。
-4. （既有）回覆 `{7}`；3 秒後 `wifi down`。
-5. **（新）讀回**：`kernPhys()`；有 UP 的介面 → `linkDown` → 再讀一次；仍有 → log（鍵 16.3 會回報）。
+4. （既有）回覆 `{7}`；3 秒後關電台。**順序（2026-12-13 真機後改）**：先把核心裡每個 UP 的無線介面 link down（只讀 sysfs 與 uci，不問 netifd；HaLow 的介面照既有做法刪掉）→ 再 `wifi down`（讓 netifd 自己的狀態也是「關」，等待上限 8 秒）。原因：netifd 不回應時，`wifi down` 會等到它自己放棄，那段時間電台仍在發射——47ee 上量到 65 秒；改完是 5 秒。
+5. **（新）讀回**：從 sysfs 看核心；還有 UP 的介面（或讀不到）→ 再 link down 一次 → 再看一次；仍有 → log（鍵 16.3 會回報）。
 
 **和基準 `255-state-layout.md:81` 的順序不同之處**：基準是「closed → 刪封印 → wifi down → 讀回 → 寫 R」，這裡 R 與回覆在 `wifi down` 之前——因為既有的行為是「回覆先到、3 秒後才關」（I12，`TestS4SilenceEnter`），不改。基準要的性質（關不取決於 R 寫不寫得成、從第一步起電台開不回來）兩種順序都成立。
 
