@@ -241,7 +241,7 @@ class BatCard extends StatelessWidget {
 /// A row in a card: icon, title, optional second line, optional value on the right, a chevron when tappable.
 class BatRow extends StatelessWidget {
   const BatRow(
-      {super.key, required this.icon, required this.title, this.sub, this.right, this.onTap, this.danger = false, this.enabled = true, this.trail});
+      {super.key, required this.icon, required this.title, this.sub, this.right, this.onTap, this.danger = false, this.enabled = true, this.trail, this.busy = false});
   final IconData icon;
 
   /// #329 PR 7 (p1p2-check 5.5): the icon at the end of a tappable row in place of the chevron (a fold: expand_more /
@@ -251,6 +251,10 @@ class BatRow extends StatelessWidget {
   final String? sub, right;
   final VoidCallback? onTap;
   final bool danger, enabled;
+
+  /// #255 radio owner §10b: the node is applying a change to this row's value — a spinner beside the value, which
+  /// stays the old one until the new one is read back
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -277,6 +281,13 @@ class BatRow extends StatelessWidget {
                   child: Padding(
                       padding: const EdgeInsets.only(left: 8),
                       child: Text(right!, textAlign: TextAlign.end, style: TextStyle(fontSize: Fs.note, color: t.sub)))),
+            if (busy)
+              Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: t.sub, semanticsLabel: '套用中'))),
             if (onTap != null && enabled) Icon(trail ?? Icons.chevron_right, size: 20, color: t.sub),
           ]),
         ),

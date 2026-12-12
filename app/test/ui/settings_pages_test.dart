@@ -596,4 +596,68 @@ void main() {
       expect(f.d.memo[id]!.country, 'US');
     });
   });
+
+  // #255 radio owner design v3 §10b (trace T9, the phone Wi-Fi row): a node that applies the change in place answers
+  // with neither a reboot nor the settings. The page waits on the node's own report (status key 10) in the same
+  // session, then shows the name READ BACK from the node. No 「已更新」, no 「重新讀取」, no second reminder.
+  group('#255 in place', () {
+    const live = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 483, apSsid: '');
+    const after = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'new-ap');
+    setUp(() => applyPollEvery = const Duration(milliseconds: 50));
+    tearDown(() => applyPollEvery = const Duration(seconds: 2));
+
+    Future<(Fx, P4Session)> sendWifi(WidgetTester t, List<String> states, {int logins = 2, SettingsView answer = live}) async {
+      final f = await openWifi(t, logins: logins);
+      final s = f.rigs[1].session as P4Session;
+      s.setView = answer;
+      s.now = after;
+      s.applyStates = states;
+      await t.enterText(find.byKey(const Key('wifi-ssid')), 'new-ap');
+      await t.enterText(find.byKey(const Key('wifi-pass')), secret);
+      await t.pump();
+      await t.tap(find.widgetWithText(FilledButton, '送出'));
+      return (f, s);
+    }
+
+    BatRow row(WidgetTester t) => t.widget<BatRow>(find.widgetWithText(BatRow, '目前的名稱'));
+
+    testWidgets('the row keeps the old name and spins while the node applies, then shows the name read back', (t) async {
+      final (f, s) = await sendWifi(t, ['pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending']);
+      await settle(t, f);
+      expect(row(t).busy, isTrue, reason: 'still pending: the row spins');
+      expect(row(t).right, 'node-ap', reason: 'the old value stays; the sent one is not shown as current');
+      expect(find.byKey(const Key('wifi-line')), findsNothing, reason: 'no sentence while applying');
+      expect(sendEnabled(t), isFalse);
+      s.applyStates = ['ok'];
+      await settle(t, f);
+      expect(row(t).busy, isFalse);
+      expect(row(t).right, 'new-ap', reason: 'the value the node answered after the apply');
+      expect(find.textContaining('已更新'), findsNothing);
+      expect(find.textContaining('重新讀取'), findsNothing);
+      expect(find.textContaining('手機請用新的名稱'), findsNothing);
+      expect(s.asked.first, 'settings/set ap new-ap');
+      expect(s.asked.last, 'settings/get', reason: 'read back after the node said ok');
+      expect(s.asked.where((a) => a == 'settings/get').length, 1, reason: 'not before');
+      expect(f.d.memo[id]!.apSsid, 'new-ap');
+      expect(f.reg.current, isNull, reason: 'the lease is given back');
+    });
+
+    testWidgets('S5′ (failed(reboot)): one line, the old name stays', (t) async {
+      final (f, _) = await sendWifi(t, ['pending', 'stuck']);
+      await settle(t, f);
+      expect(find.text(stuckLine), findsOneWidget);
+      expect(row(t).busy, isFalse);
+      expect(row(t).right, 'node-ap');
+      expect(find.textContaining('移除'), findsNothing, reason: 'never guide the owner to remove a node they still own');
+    });
+
+    testWidgets('no result within the limit the node gave: the same line', (t) async {
+      final (f, s) = await sendWifi(t, ['pending'],
+          answer: const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 0, apSsid: ''));
+      await settle(t, f);
+      expect(find.text(stuckLine), findsOneWidget);
+      expect(row(t).busy, isFalse);
+      expect(s.asked, ['settings/set ap new-ap'], reason: 'nothing is read as a result');
+    });
+  });
 }
