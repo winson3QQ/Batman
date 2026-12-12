@@ -3,7 +3,8 @@
 //! (rules 1-6) against mnet as read (its generation); Kotlin does the ECDH with the member_secrets' ephemeral key;
 //! `import` checks everything again with the same generation, decrypts net_root and returns the new mnet (key 9 +
 //! the new versions, keys 2-6 the current one, key 5 = the key 7 node's secrets, key 10 = this version's secrets of
-//! the own nodes). Nothing is written here; trust comes only from the admin signatures and the encryption to this
+//! the own nodes). #255 (255-member-switch-design-v3.md §3.1 – §3.3): the update's key 5 = the admin's network-switch
+//! of its last version, required; rule 7 checks it and it becomes mnet key 11. Nothing is written here; trust comes only from the admin signatures and the encryption to this
 //! phone's / its nodes' keys.
 
 use sha2::{Digest, Sha256};
@@ -70,6 +71,7 @@ struct Parsed {
     steps: Vec<Version>,
     secrets: Vec<Vec<u8>>,
     msecrets: Vec<u8>,
+    switch: Vec<u8>,
 }
 
 fn sign1_item(v: &Value) -> Result<Vec<u8>, Refusal> {
@@ -99,7 +101,11 @@ fn parse(hex: &str) -> Result<Parsed, Refusal> {
         return Err(Refusal::Format("too large"));
     }
     let v = cbor::decode(&raw).map_err(|_| Refusal::Format("not deterministic CBOR"))?;
-    cose::exact_keys(&v, &[1, 2, 3, 4], &[]).map_err(|_| Refusal::Format("update keys"))?;
+    // an update made before #255 (no key 5) is told apart: the admin's App is older (the member is told so)
+    if cose::exact_keys(&v, &[1, 2, 3, 4], &[]).is_ok() {
+        return Err(Refusal::Format("no switch"));
+    }
+    cose::exact_keys(&v, &[1, 2, 3, 4, 5], &[]).map_err(|_| Refusal::Format("update keys"))?;
     let net_id: [u8; 16] = v.get(1).and_then(Value::as_bytes).and_then(|b| b.try_into().ok()).ok_or(Refusal::Format("net_id"))?;
     let Some(Value::Array(st)) = v.get(2) else { return Err(Refusal::Format("steps")) };
     if st.is_empty() || st.len() > MAX_STEPS as usize {
@@ -121,7 +127,8 @@ fn parse(hex: &str) -> Result<Parsed, Refusal> {
     }
     let secrets = se.iter().map(sign1_item).collect::<Result<Vec<_>, _>>()?;
     let msecrets = sign1_item(v.get(4).unwrap_or(&Value::Null))?;
-    Ok(Parsed { net_id, steps, secrets, msecrets })
+    let switch = sign1_item(v.get(5).unwrap_or(&Value::Null))?;
+    Ok(Parsed { net_id, steps, secrets, msecrets, switch })
 }
 
 /// The net_id an update names (parsed only: it picks which mnet to read, never trusted).
@@ -169,9 +176,11 @@ struct Checked {
     mine: Vec<NodeSecrets>,
     ms_enc: Value,
     ms_target: [u8; 32],
+    /// the update's key 5 (rule 7 passed)
+    switch: Vec<u8>,
 }
 
-/// Rules 1-6 against mnet.
+/// Rules 1-7 against mnet.
 fn check(p: &Parsed, x: &MNet, own: &[OwnNode], owner_enc_pub: &[u8; 65]) -> Result<Checked, Refusal> {
     if p.net_id != x.net_id {
         return Err(Refusal::NoNetwork);
@@ -271,7 +280,19 @@ fn check(p: &Parsed, x: &MNet, own: &[OwnNode], owner_enc_pub: &[u8; 65]) -> Res
         return Err(Refusal::NotForThisPhone);
     }
     let ms_enc = ms.payload.get(4).cloned().ok_or(Refusal::Invalid("member secrets"))?;
-    Ok(Checked { new, cur, mine, ms_enc, ms_target })
+    // rule 7: the switch is signed by the LAST net_config's own admins (what the node verifies it with:
+    // node/sl3net.go:233) — not by `signers`, the version before's — and names this net_id, the current version and
+    // that net_config. With nothing new, the last net_config is mnet's stored one (`prev_cfg` / `prev_cfg_hash` never
+    // left it): the update's own steps were only compared byte for byte.
+    let sw = cose::verify_sign1(&p.switch, cose::CT_SWITCH, cose::LABEL_SWITCH, &prev_cfg.admins).map_err(|_| Refusal::Invalid("switch signature"))?;
+    cose::exact_keys(&sw.payload, &[1, 2, 3], &[]).map_err(|_| Refusal::Invalid("switch keys"))?;
+    if sw.payload.get(1).and_then(Value::as_bytes) != Some(&x.net_id[..])
+        || sw.payload.get(2).and_then(Value::as_uint) != Some(cur as u64)
+        || sw.payload.get(3).and_then(Value::as_bytes) != Some(&prev_cfg_hash[..])
+    {
+        return Err(Refusal::Invalid("switch net_id / version / hash"));
+    }
+    Ok(Checked { new, cur, mine, ms_enc, ms_target, switch: p.switch.clone() })
 }
 
 /// What `prepare` found.
@@ -279,7 +300,8 @@ fn check(p: &Parsed, x: &MNet, own: &[OwnNode], owner_enc_pub: &[u8; 65]) -> Res
 pub enum Prepared {
     /// new versions up to `to`: Kotlin ECDH(OWNER_ENC) with `eph_pub`, then `import` with the same `mnet_gen`
     Advance { to: u32, eph_pub: [u8; 65], mnet_gen: u64 },
-    /// the same version, with own-node secrets mnet key 10 lacks: `import` (no ECDH) writes them
+    /// the same version, with something mnet lacks — own-node secrets (key 10) or this version's switch (key 11):
+    /// `import` (no ECDH) writes them
     AddSecrets { mnet_gen: u64 },
     /// the same version, nothing new: 「已經匯入過」
     AlreadyImported,
@@ -289,9 +311,10 @@ fn mnet_of(mnet: Option<&[u8]>) -> Result<MNet, Refusal> {
     MNet::decode(mnet.ok_or(Refusal::NoNetwork)?).map_err(|_| Refusal::Invalid("stored network"))
 }
 
-/// mnet has no current-version secrets for one of `mine` (B-m4: only then the same version writes)
+/// mnet has no current-version secrets for one of `mine` (B-m4), or no switch for its version (#255): only then the
+/// same version writes
 fn adds(x: &MNet, mine: &[NodeSecrets]) -> bool {
-    mine.iter().any(|m| x.secrets_for(&m.dac_hash).is_none())
+    mine.iter().any(|m| x.secrets_for(&m.dac_hash).is_none()) || x.switch_for_current().is_none()
 }
 
 /// §3.4 first part. `mnet`: mnet/<net_id> as read (plain) and its generation.
@@ -321,6 +344,7 @@ pub fn import(hex: &str, mnet: Option<&[u8]>, mnet_gen: u64, expected_gen: u64, 
             return Err(Refusal::Stale);
         }
         merge(&mut x, &c.mine);
+        x.switch = Some(c.switch);
         return Ok((x.encode(), x.net_id, mnet_gen));
     }
     let z = z.ok_or(Refusal::Stale)?;
@@ -357,6 +381,7 @@ pub fn import(hex: &str, mnet: Option<&[u8]>, mnet_gen: u64, expected_gen: u64, 
         }
     }
     x.node_secrets = c.mine;
+    x.switch = Some(c.switch);
     let out = x.encode();
     x.net_root = [0; 32];
     Ok((out, x.net_id, mnet_gen))

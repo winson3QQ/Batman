@@ -536,6 +536,8 @@ pub fn import(hex: &str, pend: (u64, &[u8]), expected_pend_gen: u64, mnet: Optio
             mesh_addr: None,
         },
     };
+    // #255: key 11 goes along as it was; whether it still counts is judged when it is read (mrec.rs)
+    let switch = old.as_ref().and_then(|o| o.switch.clone());
     // remove-member §2.2: the other writers keep keys 9 / 10
     let (versions, node_secrets) = match (bound.path, old) {
         (Path::Same, Some(o)) => (o.versions, o.node_secrets),
@@ -558,6 +560,7 @@ pub fn import(hex: &str, pend: (u64, &[u8]), expected_pend_gen: u64, mnet: Optio
         invite_hash: p.invite_hash,
         versions,
         node_secrets,
+        switch,
     };
     Ok((m.encode(), cfg.net_id, mnet_gen))
 }

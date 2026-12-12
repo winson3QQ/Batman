@@ -236,7 +236,7 @@ fn bundle_step(a: Option<BundleAction>) -> Option<OwnerStep> {
             hex,
             ..OwnerStep::text(
                 OwnerKind::Answer,
-                "[UPDATE] 更新包已複製到剪貼簿。已複製 ≠ 已換好：對方要在他的 App 匯入，他的節點才會換；這支手機看不到對方節點的狀態。包都交出去之後，再到狀態頁把你自己的節點換成新密碼。請把你節點的手機 Wi-Fi 密碼改掉（換密碼不會換手機 Wi-Fi）。本次沒有換：手機 Wi-Fi 密碼、Meshtastic / LoRa 頻道金鑰、TAK（OTS）憑證。".into(),
+                "[UPDATE] 更新包已複製到剪貼簿。請私下交給本人，不要貼在群組。已複製 ≠ 已換好：對方要在他的 App 匯入，他的節點才會換；這支手機看不到對方節點的狀態。包都交出去之後，再到狀態頁把你自己的節點換成新密碼。請把你節點的手機 Wi-Fi 密碼改掉（換密碼不會換手機 Wi-Fi）。本次沒有換：手機 Wi-Fi 密碼、Meshtastic / LoRa 頻道金鑰、TAK（OTS）憑證。".into(),
             )
         },
         BundleAction::Done(BundleEnd::Refused(r)) => OwnerStep::text(OwnerKind::Answer, format!("[REQ_FAIL] 沒有產生更新包：{}", bundle_refusal_text(&r))),
@@ -343,6 +343,8 @@ fn mupdate_text(e: &mupdate::Refusal) -> String {
         R::Format(w) => match *w {
             "another kind of qr-object" => "這不是更新包（這是另一種碼：邀請碼、申請碼或同意碼貼錯了地方）".into(),
             "too large" => "這不是 App 產生的更新包（太大），沒有匯入".into(),
+            // #255: an update from an App before the member path — the default sentence would bring the same one again
+            "no switch" => "這份更新包沒有切換指令，請隊長更新 App 後重新產生".into(),
             _ => "這不是正確的更新包（內容不完整或已損壞），請隊長重新產生你的更新包".into(),
         },
         R::NoNetwork => "請先匯入隊長的同意".into(),
@@ -403,7 +405,7 @@ pub fn member_update_prepare(hex: String, mnet_plain: Option<Vec<u8>>, mnet_gen:
     let r = mupdate::prepare(&hex, mnet_plain.as_deref(), mnet_gen, &own_of(&node_records), &key65(owner_enc_pub, "owner_enc_pub")?).map_err(|e| mupdate_text(&e))?;
     Ok(match r {
         Prepared::Advance { to, eph_pub, mnet_gen } => UpdatePrep { state: UpdateState::Advance, eph_pub: eph_pub.to_vec(), mnet_gen, detail: format!("[UPDATE] 更新到第 {to} 版") },
-        Prepared::AddSecrets { mnet_gen } => UpdatePrep { state: UpdateState::AddSecrets, eph_pub: vec![], mnet_gen, detail: "[UPDATE] 補上另一台節點的新密碼".into() },
+        Prepared::AddSecrets { mnet_gen } => UpdatePrep { state: UpdateState::AddSecrets, eph_pub: vec![], mnet_gen, detail: "[UPDATE] 補上這一版缺的資料".into() },
         Prepared::AlreadyImported => UpdatePrep { state: UpdateState::AlreadyImported, eph_pub: vec![], mnet_gen, detail: "[UPDATE] 已經匯入過".into() },
     })
 }
@@ -431,6 +433,9 @@ pub fn member_update_import(hex: String, mnet_plain: Option<Vec<u8>>, mnet_gen: 
 
 pub(crate) const NOT_LISTED: &str = "這台不在隊伍網路的隊員名單裡（被排除或被忘記），只能「離開網路」；要加回請用「加入網路」";
 const NO_SECRETS: &str = "這台的新密碼不在這支手機，請隊長重新產生你的更新包";
+const NO_SWITCH: &str = "這支手機沒有這一版的切換指令";
+const ASK_UPDATE: &str = "請隊長重新產生你的更新包";
+const OR_REJOIN: &str = "隊長那邊若顯示你已經是目前的版本，請讓這台離開網路再重新加入";
 
 pub(crate) fn update_text(e: &updflow::End, member: bool, last4: &str) -> String {
     use updflow::End as E;
@@ -462,16 +467,21 @@ pub(crate) fn update_text(e: &updflow::End, member: bool, last4: &str) -> String
         E::Broken(w) => format!("[REQ_FAIL] 中斷\u{1E}{w}\u{1F}"),
         // ---- #255, a two-phase (v2.0) node: docs/design/255-app-switch-design-v3.md §3.2 – §3.4 ----
         E::Switched => format!("[UPDATED] 節點 …{last4} 已收下新密碼，約半分鐘後換過去"),
-        E::OtherPending => format!("{fail}這台的版本和這支手機接不上（可能有別人送的待切換版本）；請讓它離開網路再重新加入"),
+        E::OtherPending { rejoin: false } => format!("{fail}這台的版本和這支手機接不上（可能有別人送的待切換版本）；請讓這台離開網路，再請隊長重新邀請這台"),
+        E::OtherPending { rejoin: true } => format!("{fail}這台的版本和這支手機接不上（可能有別人送的待切換版本）；請讓它離開網路再重新加入"),
         // not 「沒有送出」: at the switch the update is already with the node (code review 2026-12-12)
         E::Busy => "[REQ_FAIL] 節點正在處理別的變更，等一下再按".into(),
         E::Storage => "[REQ_FAIL] 沒有換成功：節點的儲存有問題".into(),
         E::SwitchRefused => "[REQ_FAIL] ⚠️ 節點沒有接受（App 的問題，請回報）\u{1E}代碼 4\u{1F}".into(),
         E::SentUnread => "[REQ_FAIL] 已送出，但讀不到這台現在的版本；再按一次確認".into(),
         E::SwitchSignFailed => "[REQ_FAIL] 還沒換成：手機的管理者金鑰無法簽章，再按一次".into(),
-        E::NotOurs => "[REQ_FAIL] ⚠️ 這台的版本號相同，但不是這支手機送的版本；請讓它離開網路再重新加入".into(),
+        E::NotOurs { rejoin: false } => "[REQ_FAIL] ⚠️ 這台的版本號相同，但不是這支手機送的版本；請讓這台離開網路，再請隊長重新邀請這台".into(),
+        E::NotOurs { rejoin: true } => "[REQ_FAIL] ⚠️ 這台的版本號相同，但不是這支手機送的版本；請讓它離開網路再重新加入".into(),
         E::SwitchFailed => "[REQ_FAIL] 請將節點斷電重開。".into(),
-        E::MemberCannot => format!("{fail}這一版還不能從隊員的手機換這台的密碼，請找隊長"),
+        // #255 member path (255-member-switch-design-v3.md §3.4): two ways out for a node that can join again by itself
+        // (the phone cannot tell which applies: it does not see the admin's record); one for a member's other node
+        E::NoSwitch { rejoin: true } => format!("{fail}{NO_SWITCH} — {ASK_UPDATE}；{OR_REJOIN}"),
+        E::NoSwitch { rejoin: false } => format!("{fail}{NO_SWITCH} — {ASK_UPDATE}"),
     }
 }
 
@@ -494,11 +504,16 @@ pub(crate) fn update_hint_of(info: Option<&Value>, node: Option<&Verified>, owne
         if k10 != Some(&m.net_id[..]) || !behind(m.version) {
             return none();
         }
-        let mine = m.me.as_ref().is_some_and(|e| e.dac_pub_hash == h) || m.secrets_for(&h).is_some();
-        if mine {
-            old
-        } else {
-            UpdateHint { line: "這台還在舊密碼，這支手機沒有它的新密碼 — 請隊長重新產生你的更新包".into(), button: false }
+        // #255 (255-member-switch-design-v3.md §5.4): the card names the same way out as the send's own sentence
+        let k7 = m.me.as_ref().is_some_and(|e| e.dac_pub_hash == h);
+        let lacks = "這台還在舊密碼，這支手機少了這一版的切換指令";
+        match (m.secrets_for(&h).is_some(), m.switch_for_current().is_some()) {
+            (true, true) => old,
+            (true, false) if k7 => UpdateHint { line: format!("{lacks} — {ASK_UPDATE}；{OR_REJOIN}"), button: false },
+            (true, false) => UpdateHint { line: format!("{lacks} — {ASK_UPDATE}"), button: false },
+            // the key 7 node without its secrets: as before (the send says NoSecrets)
+            (false, _) if k7 => old,
+            (false, _) => UpdateHint { line: "這台還在舊密碼，這支手機沒有它的新密碼 — 請隊長重新產生你的更新包".into(), button: false },
         }
     } else {
         let Ok(r) = netrec::decode(record_plain) else { return none() };
@@ -602,7 +617,7 @@ mod pr5_rekey_texts {
         // #255: a two-phase node took the switch. Dart's rekeyEnd reads this one as `current` too.
         assert_eq!(update_text(&End::Switched, false, "ab12"), "[UPDATED] 節點 …AB12 已收下新密碼，約半分鐘後換過去");
         // every other new end is a failure line: never a tick (rekeyEnd's default)
-        for e in [End::OtherPending, End::Busy, End::Storage, End::SwitchRefused, End::SentUnread, End::SwitchSignFailed, End::NotOurs, End::SwitchFailed, End::MemberCannot] {
+        for e in [End::OtherPending { rejoin: true }, End::OtherPending { rejoin: false }, End::Busy, End::Storage, End::SwitchRefused, End::SentUnread, End::SwitchSignFailed, End::NotOurs { rejoin: true }, End::NotOurs { rejoin: false }, End::SwitchFailed, End::NoSwitch { rejoin: true }, End::NoSwitch { rejoin: false }] {
             assert!(update_text(&e, false, "ab12").starts_with("[REQ_FAIL] "), "{e:?}");
         }
         assert_eq!(update_text(&End::SwitchFailed, false, "ab12"), "[REQ_FAIL] 請將節點斷電重開。");
@@ -610,6 +625,51 @@ mod pr5_rekey_texts {
             update_text(&End::Unfinished, false, "ab12"),
             "[REQ_FAIL] 沒有送出：節點還有沒完成的變更，等一下再按；超過 10 分鐘仍如此，重新開機一次"
         );
+    }
+}
+
+// #255 T-X1 / T-M12 / T-M14 (255-member-switch-design-v3.md §3.4, §5.4): the member path's sentences, word for word.
+#[cfg(test)]
+mod member_switch_texts {
+    use super::{bundle_step, mupdate_text, update_text};
+    use batman_proto::mupdate::Refusal;
+    use batman_proto::rekey::{BundleAction, BundleEnd};
+    use batman_proto::updflow::End;
+
+    #[test]
+    fn the_member_paths_sentences_are_pinned() {
+        let ask = "[REQ_FAIL] 沒有送出：這支手機沒有這一版的切換指令 — 請隊長重新產生你的更新包";
+        // a key 7 node (or the leader): both ways out, the usual one first
+        assert_eq!(update_text(&End::NoSwitch { rejoin: true }, true, "ab12"), format!("{ask}；隊長那邊若顯示你已經是目前的版本，請讓這台離開網路再重新加入"));
+        // a member's other node cannot join again by itself: only the admin's update
+        assert_eq!(update_text(&End::NoSwitch { rejoin: false }, true, "ab12"), ask);
+        assert_eq!(
+            update_text(&End::OtherPending { rejoin: false }, true, "ab12"),
+            "[REQ_FAIL] 沒有送出：這台的版本和這支手機接不上（可能有別人送的待切換版本）；請讓這台離開網路，再請隊長重新邀請這台"
+        );
+        assert_eq!(
+            update_text(&End::NotOurs { rejoin: false }, true, "ab12"),
+            "[REQ_FAIL] ⚠️ 這台的版本號相同，但不是這支手機送的版本；請讓這台離開網路，再請隊長重新邀請這台"
+        );
+        // the leader's two sentences are as #540 left them
+        assert_eq!(
+            update_text(&End::OtherPending { rejoin: true }, false, "ab12"),
+            "[REQ_FAIL] 沒有送出：這台的版本和這支手機接不上（可能有別人送的待切換版本）；請讓它離開網路再重新加入"
+        );
+        assert_eq!(update_text(&End::NotOurs { rejoin: true }, false, "ab12"), "[REQ_FAIL] ⚠️ 這台的版本號相同，但不是這支手機送的版本；請讓它離開網路再重新加入");
+    }
+
+    #[test]
+    fn an_update_without_the_switch_names_the_way_out() {
+        // the default sentence (「請隊長重新產生」) would bring the same old-format update again
+        assert_eq!(mupdate_text(&Refusal::Format("no switch")), "這份更新包沒有切換指令，請隊長更新 App 後重新產生");
+        assert!(mupdate_text(&Refusal::Format("update keys")).starts_with("這不是正確的更新包"));
+    }
+
+    #[test]
+    fn the_copied_update_says_to_hand_it_over_in_private() {
+        let st = bundle_step(Some(BundleAction::Done(BundleEnd::Out { hex: "00".into() }))).unwrap();
+        assert!(st.detail.starts_with("[UPDATE] 更新包已複製到剪貼簿。請私下交給本人，不要貼在群組。已複製 ≠ 已換好"), "{}", st.detail);
     }
 }
 

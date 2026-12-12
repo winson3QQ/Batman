@@ -422,13 +422,13 @@ mod tests {
     // #329 PR 5 V-M1 / R19: the member's 「這支手機是第 N 版」 is MNet key 2 (what an import sets to the update's `to`)
     #[test]
     fn pr5_mnet_version_is_the_mnet_version() {
-        let m = MNet { net_id: [0xab; 16], version: 9, netcfg: vec![], members: vec![], secrets: vec![], net_root: [0; 32], me: None, invite_hash: [0; 32], versions: None, node_secrets: vec![] };
+        let m = MNet { net_id: [0xab; 16], version: 9, netcfg: vec![], members: vec![], secrets: vec![], net_root: [0; 32], me: None, invite_hash: [0; 32], versions: None, node_secrets: vec![], switch: None };
         assert_eq!(mnet_summary(m.encode()).unwrap().version, Some(9));
     }
 
     #[test]
     fn mnet_summary_shows_no_secret() {
-        let m = MNet { net_id: [0xab; 16], version: 1, netcfg: vec![], members: vec![], secrets: vec![], net_root: [0x5e; 32], me: None, invite_hash: [0; 32], versions: None, node_secrets: vec![] };
+        let m = MNet { net_id: [0xab; 16], version: 1, netcfg: vec![], members: vec![], secrets: vec![], net_root: [0x5e; 32], me: None, invite_hash: [0; 32], versions: None, node_secrets: vec![], switch: None };
         let v = mnet_summary(m.encode()).unwrap();
         assert_eq!((v.net_id.as_str(), v.entry_state.as_str()), ("ab".repeat(16).as_str(), ""));
         assert!(!format!("{} {} {}", v.net_id, v.net_name, v.device_last4).contains(&"5e".repeat(32)));
@@ -470,7 +470,7 @@ mod review2_tests {
     fn network_names_are_shown_filtered() {
         use batman_proto::cose;
         let cfg = cose::sign1(cose::CT_NETCFG, &cose::net_config_payload(&[0xab; 16], 1, None, "家\u{202E}裡\n網", "US", "m", 40, 4, &[[4; 65]]), &[1; 64]);
-        let m = MNet { net_id: [0xab; 16], version: 1, netcfg: cfg, members: vec![], secrets: vec![], net_root: [0; 32], me: None, invite_hash: [0; 32], versions: None, node_secrets: vec![] };
+        let m = MNet { net_id: [0xab; 16], version: 1, netcfg: cfg, members: vec![], secrets: vec![], net_root: [0; 32], me: None, invite_hash: [0; 32], versions: None, node_secrets: vec![], switch: None };
         assert_eq!(mnet_summary(m.encode()).unwrap().net_name, "家\u{FFFD}裡\u{FFFD}網");
         assert_eq!(invite::display_name("ok 名稱"), "ok 名稱");
     }

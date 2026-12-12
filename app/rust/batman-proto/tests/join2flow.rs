@@ -1043,7 +1043,7 @@ fn mnet(me: Option<Member>) -> MNet {
     let e = cose::encrypt_to(&plain, cose::LABEL_SECRETS, &node.ecdh_pub, &dac, &NET_ID, 1).unwrap();
     let p = cose::net_secrets_payload(&NET_ID, 1, &dac, &e.object);
     let secrets = cose::sign1(cose::CT_SECRETS, &p, &sig::der_to_raw_low_s(&signed(ADMIN, &cose::sign1_tbs(cose::CT_SECRETS, cose::LABEL_SECRETS, &p))).unwrap());
-    MNet { net_id: NET_ID, version: 1, netcfg: rec.base.netcfg, members: rec.base.members, secrets, net_root: [0x77; 32], me, invite_hash: [1; 32], versions: None, node_secrets: vec![] }
+    MNet { net_id: NET_ID, version: 1, netcfg: rec.base.netcfg, members: rec.base.members, secrets, net_root: [0x77; 32], me, invite_hash: [1; 32], versions: None, node_secrets: vec![], switch: None }
 }
 fn my_entry(state: MemberState) -> Member {
     Member { device_id: Some("aabbccddeeff00112233".into()), ..member(0x77, 0x42, "node-2233", state) }
@@ -1072,8 +1072,10 @@ fn member_join(x: &MNet, country: &str, set_up: impl FnOnce(&mut Node)) -> (Run,
 
 #[test]
 fn m9_member_join_sends_the_approvals_secrets_and_writes_only_mnet() {
-    let x = mnet(Some(my_entry(MemberState::Joining)));
+    // #255 T-M13: key 11 goes through the join's mnet writes as it is
+    let x = MNet { switch: Some(vec![7, 7]), ..mnet(Some(my_entry(MemberState::Joining))) };
     let (run, n, disk) = member_join(&x, "US", |_| {});
+    assert_eq!(MNet::decode(&disk.read().0).unwrap().switch, Some(vec![7, 7]), "key 11 kept by PersistMnet");
     assert_eq!(run.end, Some(End::Applied { country_unverified: false, save_pending: false }));
     assert_eq!(n.got, ["settings/get", "op/nonce", "network/join"]);
     assert_eq!(run.admin_signs, 0, "the secrets are the approval's: never signed here");

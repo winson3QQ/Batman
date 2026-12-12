@@ -212,6 +212,7 @@ fn p_mnet(me: N) -> MNet {
         invite_hash: [9; 32],
         versions: None,
         node_secrets: vec![],
+        switch: None,
     }
 }
 fn own(ns: &[N]) -> Vec<OwnNode> {
@@ -284,6 +285,8 @@ struct Node {
     last_op: Option<V>,
     /// the payload of every switch object it accepted or refused (what the phone signed)
     switches: Vec<V>,
+    /// every switch object as it arrived (its bytes)
+    switch_raw: Vec<Vec<u8>>,
 }
 
 fn sha(b: &[u8]) -> Vec<u8> {
@@ -331,6 +334,7 @@ fn pair(who: N) -> (Conn, Node) {
         status_q: VecDeque::new(),
         last_op: None,
         switches: vec![],
+        switch_raw: vec![],
     };
     (Conn::new(s, FL), node)
 }
@@ -400,6 +404,7 @@ impl Node {
     fn switch(&mut self, body: &V) -> Ans {
         let Some(obj) = body.get(1) else { return Ans::Err(4, m(vec![])) };
         let obj = cbor::encode(obj);
+        self.switch_raw.push(obj.clone());
         let Some((ver, hash, keys)) = self.pending.clone() else { return Ans::Err(11, m(vec![])) };
         let Ok(sw) = cose::verify_sign1(&obj, cose::CT_SWITCH, cose::LABEL_SWITCH, &[pk(ADMIN)]) else {
             return Ans::Err(4, m(vec![]));
@@ -601,7 +606,8 @@ fn t3_an_older_record_gets_one_version_and_every_member_is_listed() {
 #[test]
 fn t4_updates_after_the_commit_sign_only_secrets_and_carry_the_stored_bytes() {
     let after = removed(&team(), Target::Person(pk(Q)));
-    assert_eq!(bundle_signs(&after, P), 2, "one node + member_secrets: netcfg / members are never signed again");
+    // #255 T-M1: + the switch (255-member-switch-design-v3.md §5.1)
+    assert_eq!(bundle_signs(&after, P), 3, "one node + member_secrets + the switch: netcfg / members are never signed again");
     let hex = bundle(&after, P).unwrap();
     let raw = batman_proto::invite::qr_object(&hex, rekey::QR_UPDATE).unwrap();
     let v = cbor::decode(&raw).unwrap();
@@ -1124,26 +1130,30 @@ fn t27_the_target_rule() {
     assert_eq!(send(&mut node, conn, netrec::encode(&v2), false, None).end, updflow::End::NotVerified);
 }
 
+// #255 T-M8 (255-member-switch-design-v3.md §4b): a one-phase node changes at the update and gets no switch — but the
+// member's phone still asks for its stored switch first (before the update it cannot tell which kind the node is).
 #[test]
-// #255 T-M1 / T-N6 (255-app-switch-design-v3.md §3.4): a member's phone has no switch to send, so it does not send
-// the first phase either (until the member path has its own design). Before #255 this test expected `Updated`.
-fn t30_the_member_does_not_send_after_import() {
-    let mut rec = team();
-    rec.list.as_mut().unwrap().push(entry(B2, MemberState::Approved, None));
-    let v2 = removed(&rec, Target::Person(pk(Q)));
-    let (_, x) = import(&p_mnet(B), &bundle(&v2, P).unwrap(), &[B, B2]).unwrap();
+fn t30_m8_the_member_and_a_one_phase_node() {
+    let (v2, _, x) = mteam();
+    let mut lost = x.clone();
+    lost.switch = None;
     for n in [B, B2] {
         let (conn, mut node) = pair(n);
-        let s = send(&mut node, conn, x.encode(), true, Some(verified(n)));
-        assert_eq!((s.end, s.signs), (updflow::End::MemberCannot, 0), "member: nothing signed");
+        let s = msend(&mut node, conn, &x);
+        assert_eq!((s.end, s.signs), (updflow::End::Updated, 0), "member: nothing signed");
+        assert_eq!(node.got, vec!["info", "network/update", "info"], "no switch to a one-phase node");
+        assert_eq!(node.keys, (v2.base.sae.clone(), v2.base.net_root.to_vec()));
+        // no switch for this version in mnet: nothing is sent, the node keeps its key
+        let (conn, mut node) = pair(n);
+        let s = msend(&mut node, conn, &lost);
+        assert_eq!(s.end, updflow::End::NoSwitch { rejoin: n.dac == B.dac });
         assert_eq!(node.got, vec!["info"], "nothing state-changing is sent");
         assert_eq!(node.keys, (SAE1.to_string(), ROOT1.to_vec()), "the node keeps its key");
-        let _ = &v2;
-        // already at the phone's version: as before, and a member's connection does not ask for status
+        // already at the phone's version: the owner session reads status; a one-phase node has no key 10
         let (conn, mut cur) = pair(n);
         cur.version = 2;
-        assert_eq!(send(&mut cur, conn, x.encode(), true, Some(verified(n))).end, updflow::End::AlreadyCurrent);
-        assert_eq!(cur.got, vec!["info"]);
+        assert_eq!(msend(&mut cur, conn, &x).end, updflow::End::AlreadyCurrent);
+        assert_eq!(cur.got, vec!["info", "status"]);
     }
     // the member's non-key-7 node out of the network: the admin re-invites it
     let (conn, mut node) = pair(B2);
@@ -1553,9 +1563,9 @@ fn s2_n9_no_switch_after_a_refused_update() {
     let (c, mut n) = node2();
     n.pending = Some((2, [0x99; 32], n.keys.clone()));
     let s = go(&mut n, c);
-    assert_eq!(s.end, E::OtherPending);
+    assert_eq!(s.end, E::OtherPending { rejoin: true });
     assert!(!n.got.iter().any(|v| v == "network/switch"), "{:?}", n.got);
-    for (code, detail, want) in [(4, m(vec![]), E::NotChanged), (7, m(vec![]), E::Busy), (11, m(vec![]), E::NotChanged), (11, m(vec![(2, V::Uint(14))]), E::AppBug), (5, m(vec![]), E::OtherPending)] {
+    for (code, detail, want) in [(4, m(vec![]), E::NotChanged), (7, m(vec![]), E::Busy), (11, m(vec![]), E::NotChanged), (11, m(vec![(2, V::Uint(14))]), E::AppBug), (5, m(vec![]), E::OtherPending { rejoin: true })] {
         let (c, mut n) = node2();
         n.update_q.push_back(Ans::Err(code, detail));
         let s = go(&mut n, c);
@@ -1661,8 +1671,8 @@ fn s7_already_current_reads_the_nodes_last_op() {
         assert_eq!(run(&|n| n.last_op = Some(last_op(r, "switch", &me))).0, E::SwitchFailed, "{r}");
     }
     // T-N3: a switch signed by a key that is not an admin of the phone's version
-    assert_eq!(run(&|n| n.last_op = Some(last_op("ok", "switch", &sha(&pk(Q))))).0, E::NotOurs);
-    assert_eq!(run(&|n| n.last_op = Some(last_op("ok", "switch", &[]))).0, E::NotOurs);
+    assert_eq!(run(&|n| n.last_op = Some(last_op("ok", "switch", &sha(&pk(Q))))).0, E::NotOurs { rejoin: true });
+    assert_eq!(run(&|n| n.last_op = Some(last_op("ok", "switch", &[]))).0, E::NotOurs { rejoin: true });
     // another kind, or a node without key 10 (one-phase): as before
     assert_eq!(run(&|n| n.last_op = Some(last_op("ok", "settings", &[]))).0, E::AlreadyCurrent);
     assert_eq!(run(&|n| n.last_op = Some(last_op("failed(radio)", "join", &me))).0, E::AlreadyCurrent);
@@ -1692,4 +1702,326 @@ fn n11_the_switch_is_built_from_the_phones_own_chain() {
     assert_eq!(n.switches.len(), 1);
     assert_eq!(n.switches[0].get(2).and_then(V::as_uint), Some(2));
     assert_eq!(n.switches[0].get(3).and_then(V::as_bytes), Some(&cose::object_hash(&v2.base.netcfg).unwrap()[..]));
+}
+
+// ---- #255: the member's phone (docs/design/255-member-switch-design-v3.md §16) --------------------------------------
+
+/// P has B (mnet key 7) and B2; Q is removed -> v2; P's phone imported its update.
+/// (the admin's v2 record, the update, P's mnet)
+fn mteam() -> (NetRec, String, MNet) {
+    let mut rec = team();
+    rec.list.as_mut().unwrap().push(entry(B2, MemberState::Approved, None));
+    let v2 = removed(&rec, Target::Person(pk(Q)));
+    let hex = bundle(&v2, P).unwrap();
+    let (i, x) = import(&p_mnet(B), &hex, &[B, B2]).unwrap();
+    assert_eq!(i, Imp::Advanced(2));
+    (v2, hex, x)
+}
+/// a v2.0 node of P's at version 1
+fn mnode(n: N) -> (Conn, Node) {
+    let (c, mut x) = pair(n);
+    x.two_phase = true;
+    x.k4 = "2.0.2-wsl.25+73ca7ed.fw5ef1a61.bench".into();
+    (c, x)
+}
+fn msend(node: &mut Node, c: Conn, x: &MNet) -> Sent {
+    let who = node.who;
+    send(node, c, x.encode(), true, Some(verified(who)))
+}
+/// the update's key 5 as bytes (None = it has none)
+fn key5(hex: &str) -> Option<Vec<u8>> {
+    cbor::decode(&batman_proto::invite::qr_object(hex, 4).unwrap()).unwrap().get(5).map(cbor::encode)
+}
+fn last_cfg(hex: &str) -> Vec<u8> {
+    let v = cbor::decode(&batman_proto::invite::qr_object(hex, 4).unwrap()).unwrap();
+    let V::Array(st) = v.get(2).unwrap() else { panic!() };
+    cbor::encode(st.last().unwrap().get(1).unwrap())
+}
+fn sw_payload(net: &[u8], ver: u64, hash: &[u8]) -> Vec<u8> {
+    cbor::encode(&m(vec![(1, V::Bytes(net.to_vec())), (2, V::Uint(ver)), (3, V::Bytes(hash.to_vec()))]))
+}
+/// a network-switch object signed by `by`
+fn sw_obj(by: u8, net: &[u8], ver: u64, hash: &[u8]) -> Vec<u8> {
+    sign1(by, cose::CT_SWITCH, &sw_payload(net, ver, hash))
+}
+/// the update with its key 5 replaced
+fn with_switch(hex: &str, obj: &[u8]) -> String {
+    edit(hex, |e| set(e, 5, cbor::decode(obj).unwrap()))
+}
+
+// T-M1: the admin signs one more object, last; it is the object the admin's own phone sends (updflow.rs sign_switch).
+// On the code before this change: 2 signatures, no key 5.
+#[test]
+fn m1_the_update_carries_the_switch_signed_last() {
+    let after = removed(&team(), Target::Person(pk(Q)));
+    let (mut b, mut a) = UpdateBundle::start(&netrec::encode(&after), &pk(ADMIN), &pk(OWNER), &pk(P));
+    let mut tbs_all = vec![];
+    let hex = loop {
+        a = match a {
+            BundleAction::SignAdmin { tbs } => {
+                tbs_all.push(tbs.clone());
+                b.signed(&der(ADMIN, &tbs)).unwrap()
+            }
+            BundleAction::Done(BundleEnd::Out { hex }) => break hex,
+            BundleAction::Done(e) => panic!("{e:?}"),
+        }
+    };
+    let want = sw_payload(&NET_ID, 2, &cose::object_hash(&after.base.netcfg).unwrap());
+    assert_eq!(tbs_all.len(), 3);
+    assert_eq!(tbs_all[2], cose::sign1_tbs(cose::CT_SWITCH, cose::LABEL_SWITCH, &want), "the third signature is the switch");
+    let k5 = key5(&hex).expect("key 5");
+    let s = cose::verify_sign1(&k5, cose::CT_SWITCH, cose::LABEL_SWITCH, &[pk(ADMIN)]).unwrap();
+    assert_eq!(cbor::encode(&s.payload), want);
+    assert_eq!(cose::object_hash(&last_cfg(&hex)).unwrap().to_vec(), s.payload.get(3).and_then(V::as_bytes).unwrap(), "the hash of the net_config the update carries");
+    // the admin key refuses the third signature: no update at all
+    let (mut b, mut a) = UpdateBundle::start(&netrec::encode(&after), &pk(ADMIN), &pk(OWNER), &pk(P));
+    let mut n = 0;
+    let end = loop {
+        a = match a {
+            BundleAction::SignAdmin { tbs } => {
+                n += 1;
+                b.signed(&if n == 3 { vec![] } else { der(ADMIN, &tbs) }).unwrap()
+            }
+            BundleAction::Done(e) => break e,
+        }
+    };
+    assert!(matches!(end, BundleEnd::SignFailed), "{end:?}");
+}
+
+// T-M2 / T-N5: the whole member path. The object is the same bytes from the update to the node (it is decoded and
+// encoded again on the way: mupdate.rs sign1_item), so the leader path's device runs speak for it too.
+// On the code before this change: MemberCannot.
+#[test]
+fn m2_n5_the_member_imports_and_sends_both_phases() {
+    let (v2, hex, x) = mteam();
+    let k5 = key5(&hex).expect("key 5");
+    assert_eq!(x.switch.as_deref(), Some(&k5[..]), "mnet key 11 = the update's key 5");
+    assert_eq!(x.switch_for_current(), Some(k5.clone()));
+    assert!(MNet::decode(&x.encode()).unwrap() == x, "key 11 is written and read back");
+    for n in [B, B2] {
+        let (c, mut node) = mnode(n);
+        let s = msend(&mut node, c, &x);
+        assert_eq!(node.got, vec!["info", "network/update", "info", "network/switch", "info"]);
+        assert_eq!((s.end, s.signs, s.waits), (updflow::End::Switched, 0, 0), "a member's phone signs nothing");
+        assert_eq!(s.sent, vec![false, true, false, true, false]);
+        assert_eq!((node.version, node.pending.is_none()), (2, true));
+        assert_eq!(node.keys, (v2.base.sae.clone(), v2.base.net_root.to_vec()));
+        assert_eq!(node.switch_raw, vec![k5.clone()], "byte for byte what the admin signed");
+    }
+}
+
+// T-M3 / T-N1 / T-N8: key 5 is required. An update without it is told apart (the admin's App is older); any other
+// key set is the old answer.
+#[test]
+fn m3_n1_n8_the_updates_keys() {
+    use mupdate::Refusal as R;
+    let (_, hex, _) = mteam();
+    let x = p_mnet(B);
+    let r = |h: &str| import(&x, h, &[B, B2]).map(|r| r.0);
+    assert_eq!(r(&hex), Ok(Imp::Advanced(2)), "the update as made imports");
+    let old = edit(&hex, |e| e.retain(|(k, _)| *k != V::Uint(5)));
+    assert_eq!(r(&old), Err(R::Format("no switch")));
+    assert_eq!(mupdate::update_net_id(&old), Err(R::Format("no switch")));
+    assert_eq!(r(&edit(&hex, |e| e.push((V::Uint(6), V::Uint(1))))), Err(R::Format("update keys")));
+    assert_eq!(r(&edit(&old, |e| e.push((V::Uint(6), V::Uint(1))))), Err(R::Format("update keys")), "key 6 instead of key 5");
+    // key 5 is not a COSE_Sign1 item
+    let k5 = key5(&hex).expect("key 5");
+    for bad in [V::Bytes(k5.clone()), V::Uint(1), V::Array(vec![])] {
+        assert_eq!(r(&edit(&hex, |e| set(e, 5, bad.clone()))), Err(R::Format("an item is not a COSE_Sign1")), "{bad:?}");
+    }
+}
+
+// T-M4 / T-M5: the same version again. An mnet an older App wrote again has no key 11: nothing is sent, and the same
+// update pasted again brings it back (no ECDH). On the code before this change: AlreadyImported.
+#[test]
+fn m4_m5_the_same_update_again_brings_the_switch_back() {
+    let (_, hex, x) = mteam();
+    assert_eq!(import(&x, &hex, &[B, B2]).unwrap().0, Imp::Already, "nothing missing: nothing written");
+    let mut lost = x.clone();
+    lost.switch = None;
+    for n in [B, B2] {
+        let (c, mut node) = mnode(n);
+        let s = msend(&mut node, c, &lost);
+        assert_eq!((s.end, s.signs), (updflow::End::NoSwitch { rejoin: n.dac == B.dac }, 0));
+        assert_eq!(node.got, vec!["info"], "no update without the switch: the new key would stay on a node that cannot change");
+    }
+    // the record changed between the two parts
+    let plain = lost.encode();
+    let Prepared::AddSecrets { mnet_gen } = mupdate::prepare(&hex, Some(&plain), 3, &own(&[B, B2]), &pk(P_ENC)).unwrap() else { panic!("not AddSecrets") };
+    assert_eq!(mupdate::import(&hex, Some(&plain), 4, mnet_gen, &own(&[B, B2]), &pk(P_ENC), None).map(|_| ()), Err(mupdate::Refusal::Stale));
+    let (i, back) = import(&lost, &hex, &[B, B2]).unwrap();
+    assert_eq!(i, Imp::Added);
+    assert!(back == x, "only key 11 came back");
+    let (c, mut node) = mnode(B);
+    assert_eq!(msend(&mut node, c, &back).end, updflow::End::Switched);
+    assert_eq!(import(&back, &hex, &[B, B2]).unwrap().0, Imp::Already);
+}
+
+// T-M9 / T-N6 / T-M12: the node is already at the phone's version. The member's phone is on an owner session too
+// (loginflow.rs:66), so it reads status key 10 like the leader's; the admins are mnet's net_config's.
+// On the code before this change: AlreadyCurrent without reading status.
+#[test]
+fn m9_n6_m12_already_current_on_the_members_phone() {
+    use updflow::End as E;
+    let (_, _, x) = mteam();
+    let run = |n: N, f: &dyn Fn(&mut Node)| {
+        let (c, mut node) = mnode(n);
+        node.version = 2;
+        f(&mut node);
+        let s = msend(&mut node, c, &x);
+        assert!(node.got.iter().all(|v| v == "info" || v == "status"), "{:?}", node.got);
+        assert_eq!(s.signs, 0);
+        (s.end, node.got.iter().filter(|v| *v == "status").count())
+    };
+    let me = admin_hash();
+    for n in [B, B2] {
+        assert_eq!(run(n, &|x| x.last_op = Some(last_op("ok", "switch", &me))), (E::AlreadyCurrent, 1));
+        assert_eq!(run(n, &|x| x.last_op = Some(last_op("failed(radio)", "switch", &me))), (E::SwitchFailed, 1));
+        assert_eq!(run(n, &|_| {}), (E::AlreadyCurrent, 1), "no key 10");
+        // T-N6: the switch it took is not signed by an admin of mnet's net_config (P's own key is not one)
+        for signer in [sha(&pk(Q)), sha(&pk(P)), vec![]] {
+            assert_eq!(run(n, &|x| x.last_op = Some(last_op("ok", "switch", &signer))).0, E::NotOurs { rejoin: n.dac == B.dac });
+        }
+    }
+    // T-M12: a pending this phone's chain does not pass through
+    for n in [B, B2] {
+        let (c, mut node) = mnode(n);
+        node.pending = Some((2, [0x99; 32], node.keys.clone()));
+        let s = msend(&mut node, c, &x);
+        assert_eq!(s.end, E::OtherPending { rejoin: n.dac == B.dac });
+        assert!(!node.got.iter().any(|v| v == "network/switch"), "{:?}", node.got);
+    }
+}
+
+// T-N2: rule 7 verifies with the LAST version's own admins (the node does: sl3net.go:233), not with the ones that
+// signed the secrets (the version before). Advancing: a v2 that hands the network to another key — the previous
+// admin's switch is refused (a wrong list takes it), the new admin's is taken. The same version: the rule runs there
+// too (there is one list only).
+#[test]
+fn n2_the_switch_is_checked_with_the_last_versions_own_admins() {
+    use mupdate::Refusal as R;
+    const NEW: u8 = 0x68;
+    let (_, hex, x2) = mteam();
+    let h2 = edit_step(&hex, 1, ADMIN, cose::CT_NETCFG, |e| set(e, 8, V::Array(vec![V::Bytes(pk(NEW).to_vec())])));
+    let hash = cose::object_hash(&last_cfg(&h2)).unwrap();
+    let x = p_mnet(B);
+    let by_old = sw_obj(ADMIN, &NET_ID, 2, &hash);
+    assert_eq!(import(&x, &with_switch(&h2, &by_old), &[B, B2]).map(|r| r.0), Err(R::Invalid("switch signature")));
+    let by_new = sw_obj(NEW, &NET_ID, 2, &hash);
+    let (i, y) = import(&x, &with_switch(&h2, &by_new), &[B, B2]).unwrap();
+    assert_eq!((i, y.switch.as_deref()), (Imp::Advanced(2), Some(&by_new[..])));
+    // the same version, mnet lacking key 11
+    let mut lost = x2.clone();
+    lost.switch = None;
+    let hash = cose::object_hash(&x2.netcfg).unwrap();
+    assert_eq!(import(&lost, &with_switch(&hex, &sw_obj(0x67, &NET_ID, 2, &hash)), &[B, B2]).map(|r| r.0), Err(R::Invalid("switch signature")));
+    let good = sw_obj(ADMIN, &NET_ID, 2, &hash);
+    let (i, y) = import(&lost, &with_switch(&hex, &good), &[B, B2]).unwrap();
+    assert_eq!((i, y.switch.as_deref()), (Imp::Added, Some(&good[..])));
+}
+
+// T-N3: each field of the switch on its own, advancing and at the same version. Nothing is written (import fails).
+#[test]
+fn n3_each_field_of_the_switch_on_its_own() {
+    use mupdate::Refusal as R;
+    let (_, hex, x2) = mteam();
+    let hash = cose::object_hash(&x2.netcfg).unwrap();
+    let mut lost = x2.clone();
+    lost.switch = None;
+    for (path, start) in [("advancing", p_mnet(B)), ("the same version", lost)] {
+        let r = |obj: &[u8]| import(&start, &with_switch(&hex, obj), &[B, B2]).map(|r| r.0);
+        assert!(r(&sw_obj(ADMIN, &NET_ID, 2, &hash)).is_ok(), "{path}: negative control");
+        let wrong = Err(R::Invalid("switch net_id / version / hash"));
+        assert_eq!(r(&sw_obj(ADMIN, &[0x99; 16], 2, &hash)), wrong, "{path}: net_id");
+        assert_eq!(r(&sw_obj(ADMIN, &NET_ID, 1, &hash)), wrong, "{path}: version");
+        assert_eq!(r(&sw_obj(ADMIN, &NET_ID, 3, &hash)), wrong, "{path}: version");
+        assert_eq!(r(&sw_obj(ADMIN, &NET_ID, 2, &cose::object_hash(&netcfg_v1()).unwrap())), wrong, "{path}: the hash of v1");
+        let extra = cbor::encode(&m(vec![(1, V::Bytes(NET_ID.to_vec())), (2, V::Uint(2)), (3, V::Bytes(hash.to_vec())), (4, V::Uint(1))]));
+        assert_eq!(r(&sign1(ADMIN, cose::CT_SWITCH, &extra)), Err(R::Invalid("switch keys")), "{path}");
+        // another content type: a real secrets object, and one with the switch's payload
+        assert_eq!(r(&node_secrets(2, SAE1, &ROOT1, B)), Err(R::Invalid("switch signature")), "{path}");
+        assert_eq!(r(&sign1(ADMIN, cose::CT_SECRETS, &sw_payload(&NET_ID, 2, &hash))), Err(R::Invalid("switch signature")), "{path}");
+    }
+}
+
+// T-N4a-d: mnet key 11 counts only when it names this mnet's net_id, version and net_config, as a switch object —
+// judged when it is read, so no writer has to remember to clear it. Whatever key 11 holds, mnet still opens.
+#[test]
+fn n4_the_stored_switch_counts_only_for_this_version() {
+    let (_, _, x) = mteam();
+    let hash = cose::object_hash(&x.netcfg).unwrap();
+    let with = |obj: Vec<u8>| {
+        let mut y = x.clone();
+        y.switch = Some(obj);
+        MNet::decode(&y.encode()).unwrap_or_else(|_| panic!("mnet must open"))
+    };
+    let nothing_sent = |plain: Vec<u8>, why: &str| {
+        let (c, mut node) = mnode(B);
+        let s = send(&mut node, c, plain, true, Some(verified(B)));
+        assert_eq!((s.end, node.got.clone()), (updflow::End::NoSwitch { rejoin: true }, vec!["info".to_string()]), "{why}");
+    };
+    assert!(with(sw_obj(ADMIN, &NET_ID, 2, &hash)).switch_for_current().is_some(), "negative control");
+    for (why, obj) in [
+        ("a: the version before", sw_obj(ADMIN, &NET_ID, 1, &hash)),
+        ("b: another net_config", sw_obj(ADMIN, &NET_ID, 2, &cose::object_hash(&netcfg_v1()).unwrap())),
+        ("c: another network", sw_obj(ADMIN, &[0x99; 16], 2, &hash)),
+        ("d: not a Sign1", vec![1, 2, 3]),
+        ("d: empty", vec![]),
+        ("d: another content type, the right payload", sign1(ADMIN, cose::CT_SECRETS, &sw_payload(&NET_ID, 2, &hash))),
+        ("d: one more payload key", sign1(ADMIN, cose::CT_SWITCH, &cbor::encode(&m(vec![(1, V::Bytes(NET_ID.to_vec())), (2, V::Uint(2)), (3, V::Bytes(hash.to_vec())), (4, V::Uint(1))])))),
+    ] {
+        let y = with(obj);
+        assert!(y.switch_for_current().is_none(), "{why}");
+        nothing_sent(y.encode(), why);
+    }
+    // key 11 that is not a byte string: mnet opens, no switch
+    let mut none = x.clone();
+    none.switch = None;
+    let mut v = cbor::decode(&none.encode()).unwrap();
+    let V::Map(e) = &mut v else { panic!() };
+    e.push((V::Uint(11), V::Uint(5)));
+    let plain = cbor::encode(&v);
+    let y = MNet::decode(&plain).unwrap_or_else(|_| panic!("mnet must open"));
+    assert!(y.switch_for_current().is_none());
+    nothing_sent(plain, "d: not a byte string");
+}
+
+// T-N7: the switch names mnet's key 3; the chain that is sent comes from key 9. When they differ nothing is sent
+// (without the check: the update goes out, the node refuses the switch, the new key stays in its pending).
+#[test]
+fn n7_the_switch_must_name_the_chain_that_is_sent() {
+    let (_, hex, mut x) = mteam();
+    let other = last_cfg(&edit_step(&hex, 1, ADMIN, cose::CT_NETCFG, |e| set(e, 4, V::Text("another".into()))));
+    x.versions.as_mut().unwrap().last_mut().unwrap().netcfg = other;
+    assert!(x.switch_for_current().is_some(), "key 11 still names key 3");
+    let (c, mut node) = mnode(B);
+    let s = msend(&mut node, c, &x);
+    assert_eq!((s.end, node.got), (updflow::End::NoSwitch { rejoin: true }, vec!["info".to_string()]));
+}
+
+// T-M11 / T-N4a as it happens: an approval moved P's phone to v3 (approve.rs Path::Next: version, key 3, key 5 new;
+// key 10 cleared; key 11 carried as it was) — the v2 switch is not sent to a node behind.
+#[test]
+fn m11_a_switch_of_the_version_before_is_not_sent() {
+    let (v2, _, x2) = mteam();
+    let mut v2b = v2.clone();
+    v2b.list.as_mut().unwrap().push(entry(D, MemberState::Approved, Some(2)));
+    let v3 = removed(&v2b, Target::Person(pk(Q)));
+    let (_, x3) = import(&x2, &bundle(&v3, P).unwrap(), &[B, B2]).unwrap();
+    let at_v2 = || {
+        let (c, mut node) = mnode(B);
+        node.version = 2;
+        node.cfg_hash = cose::object_hash(&v2.base.netcfg).unwrap();
+        (c, node)
+    };
+    let mut y = x3.clone();
+    y.node_secrets.clear();
+    y.switch = x2.switch.clone();
+    assert!(y.switch.is_some() && y.switch_for_current().is_none());
+    let (c, mut node) = at_v2();
+    let s = msend(&mut node, c, &y);
+    assert_eq!((s.end, node.got), (updflow::End::NoSwitch { rejoin: true }, vec!["info".to_string()]));
+    // negative control: with v3's own switch the same node changes
+    let (c, mut node) = at_v2();
+    assert_eq!((msend(&mut node, c, &x3).end, node.version), (updflow::End::Switched, 3));
 }

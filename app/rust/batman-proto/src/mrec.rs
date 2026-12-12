@@ -10,6 +10,9 @@
 //!   phone's first import (the last 32; absent = only the current one, keys 3 / 4); ?10 = this version's net_secrets
 //!   for the own nodes [{1 dac_hash, 2 net_secrets Sign1}] (used only when its version is the current one). Key 5 =
 //!   the key 7 node's current secrets.
+//!   #255 (255-member-switch-design-v3.md §3.3): ?11 = the admin's network-switch Sign1 an update brought (bstr). It
+//!   counts only while it names this record's net_id, version and net_config (`switch_for_current`); anything else in
+//!   key 11 is ignored and never keeps the record from opening.
 
 use crate::cbor::{self, Value};
 use crate::netrec::{self, Member, Version};
@@ -101,6 +104,8 @@ pub struct MNet {
     pub versions: Option<Vec<Version>>,
     /// key 10
     pub node_secrets: Vec<NodeSecrets>,
+    /// key 11 (as stored; use `switch_for_current`)
+    pub switch: Option<Vec<u8>>,
 }
 
 impl MNet {
@@ -125,6 +130,9 @@ impl MNet {
                 Value::Map(vec![(Value::Uint(1), Value::Bytes(x.dac_hash.to_vec())), (Value::Uint(2), Value::Bytes(x.secrets.clone()))])
             });
             m.push((Value::Uint(10), Value::Array(e.collect())));
+        }
+        if let Some(s) = &self.switch {
+            m.push((Value::Uint(11), Value::Bytes(s.clone())));
         }
         cbor::encode(&Value::Map(m))
     }
@@ -158,6 +166,7 @@ impl MNet {
             invite_hash: arr(&v, 8, "invite_hash")?,
             versions,
             node_secrets,
+            switch: v.get(11).and_then(Value::as_bytes).map(<[u8]>::to_vec),
         })
     }
 
@@ -180,6 +189,20 @@ impl MNet {
             return Some(self.secrets.clone());
         }
         self.node_secrets.iter().find(|x| x.dac_hash == *dac_hash && ok(&x.secrets)).map(|x| x.secrets.clone())
+    }
+
+    /// Key 11 when it is a network-switch object for this record's net_id, version and net_config; anything else
+    /// counts as none (as `secrets_for` does for another version's secrets). The signature was verified when the
+    /// update was imported; the node verifies it again.
+    pub fn switch_for_current(&self) -> Option<Vec<u8>> {
+        let s = self.switch.as_ref()?;
+        let p = crate::cose::payload_of(s, crate::cose::CT_SWITCH)?;
+        crate::cose::exact_keys(&p, &[1, 2, 3], &[]).ok()?;
+        let cfg = crate::cose::object_hash(&self.netcfg).ok()?;
+        (p.get(1).and_then(Value::as_bytes) == Some(&self.net_id[..])
+            && p.get(2).and_then(Value::as_uint) == Some(self.version as u64)
+            && p.get(3).and_then(Value::as_bytes) == Some(&cfg[..]))
+        .then(|| s.clone())
     }
 
     pub fn netcfg(&self) -> Result<netrec::NetCfg, Error> {

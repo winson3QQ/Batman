@@ -301,6 +301,16 @@ fn sign1_parts(obj: &[u8]) -> Result<Parts, Error> {
     Ok((prot, unprot, payload, sig))
 }
 
+/// The payload of a Sign1 whose protected header is exactly `ctype`'s (nothing verified: for an object this phone
+/// checked before it stored it).
+pub fn payload_of(obj: &[u8], ctype: &str) -> Option<Value> {
+    let (prot, _, payload, _) = sign1_parts(obj).ok()?;
+    if prot != protected(ctype) {
+        return None;
+    }
+    cbor::decode(&payload).ok()
+}
+
 /// OBJECT_HASH (§7.1) = SHA-256 of the Sig_structure: independent of the signature and the unprotected header (a
 /// forwarder changing s to n−s or adding unprotected fields does not change it). The label follows the protected
 /// content type.
