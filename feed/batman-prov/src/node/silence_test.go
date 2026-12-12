@@ -180,6 +180,25 @@ func TestSilenceExitRepeatedAfterAnotherEnterKeepsClosed(t *testing.T) {
 	}
 }
 
+// §5.3: at helper start the close is done again as one step under the node's mutex — the gate first, then the radios
+// — so that no verb runs between the two; a node that is not silenced is left alone.
+func TestSilenceRedo(t *testing.T) {
+	r, s, x := silenceRig(t)
+	r.n.SilenceRedo("start")
+	if len(x.closed) != 0 || len(x.order) != 0 || len(s.radios) != 0 {
+		t.Fatalf("not silenced: the redo closed %v, did [%s]", x.closed, strings.Join(x.order, " "))
+	}
+	x.onAir = []bool{false}
+	if c, _ := r.op("silence.enter", "silence/enter", cbor.M(), r.owner); c != OK {
+		t.Fatal("enter")
+	}
+	x.closed, x.order = nil, nil
+	r.n.SilenceRedo("start")
+	if len(x.closed) != 1 || x.closed[0] != "on:silence" || strings.Join(x.order, " ") != "links wifi look" {
+		t.Fatalf("the redo closed %v and did [%s], want [on:silence] and [links wifi look]", x.closed, strings.Join(x.order, " "))
+	}
+}
+
 // an exit that is refused (not silenced) leaves the flag alone
 func TestSilenceExitRefusedKeepsFlag(t *testing.T) {
 	r, _, x := silenceRig(t)

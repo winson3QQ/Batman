@@ -431,10 +431,7 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 		logf("sl3: silence at start: R not readable for the check: %v", serr)
 	}
 	if serr == nil && silenceRedoAtStart(want, code, silenceOnAir("/"), st.Degraded()) {
-		if err := converge.CloseRadioGate(rundir, bootID(), "silence"); err != nil {
-			logf("sl3: silence at start: closing the radio gate: %v", err)
-		}
-		n.RadiosOff("sl3: silence at start")
+		n.SilenceRedo("sl3: silence at start")
 	}
 	sl3Report(sl3ReportDeps{rep: st, rundir: rundir, boot: bootID(), log: logf, sleep: time.Sleep,
 		judge: func(lo *rstore.LastOp) string {
