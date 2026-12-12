@@ -103,6 +103,17 @@ func TestSilenceLinksDown(t *testing.T) {
 	if len(got) != 1 || got[0] != "radio1:wlh0" {
 		t.Fatalf("link-down calls %v, want [radio1:wlh0] (the radio from uci, without asking netifd)", got)
 	}
+	// review of the follow-ups MINOR-1: uci names two radios for one phy (a config fault) — the radio is then not
+	// known, but the links still go down
+	got = nil
+	two := map[string]*radioStatus{"radio0": {}, "radio1": {}}
+	two["radio0"].Config.Path, two["radio1"].Config.Path = "platform/soc/x", "soc/x"
+	if err := silenceLinksDown(down, root, two); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != ":wlh0" {
+		t.Fatalf("two uci radios on one phy: link-down calls %v, want [:wlh0]", got)
+	}
 	// a kernel that cannot be read is an error, not "nothing to do"
 	if err := silenceLinksDown(down, filepath.Join(t.TempDir(), "no-such-root"), nil); err == nil {
 		t.Fatal("no error for a sysfs that is not there")

@@ -404,7 +404,8 @@ func (n *Node) silenceExitR(body cbor.Map, signer []byte) (cbor.Map, *Error) {
 	// reboot path too (a reboot that fails must not leave the node looking closed on purpose). Not when the node is
 	// silenced again: a repeated request is answered from the change that already waits (C9) and commits nothing —
 	// the owner may have entered silence once more in between (code review MINOR-3).
-	if want, _, err := n.r.Store.SilenceFacts(); n.r.RadioClosed != nil && (err != nil || !want) {
+	// (a boot that only silences keeps the effective state silent until its reboot: a committed exit still drops it)
+	if want, _, err := n.r.Store.SilenceFacts(); n.r.RadioClosed != nil && (!rep.Dup || err != nil || !want) {
 		if err := n.r.RadioClosed(false, ""); err != nil {
 			n.Log("silence.exit: %v", err)
 		}
