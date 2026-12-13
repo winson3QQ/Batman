@@ -44,7 +44,11 @@ func TestParseKernAddr(t *testing.T) {
 
 func TestPlanNetChangedOnAddrKeys(t *testing.T) {
 	f := newFakeRadio(t)
-	get := func(k string) (string, bool) { return "", false }
+	uci := map[string]string{ // the two radios netifd lists in the fixture (as TestBuildRadioPlan)
+		"wireless.@wifi-device[0]": "wifi-device", "wireless.@wifi-device[1]": "wifi-device",
+		"wireless.radio0.type": "mac80211", "wireless.radio1.type": "morse",
+	}
+	get := func(k string) (string, bool) { v, ok := uci[k]; return v, ok }
 	in := radioPlanIn{Status: f.st, Get: get, ShaBefore: "a", ShaNow: "a", // the wireless file did not change
 		Changed: []string{"network.ahwlan.ipaddr", "dhcp.ahwlan.start"}}
 	p, err := buildRadioPlan(in)

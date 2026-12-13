@@ -155,6 +155,15 @@ func nodeRadioSys() radioSys {
 		status: nodeWirelessStatus,
 		reload: func() error { _, err := runT(applyRadioFor, "/bin/ubus", "call", "network", "reload"); return err },
 		wifiUp: func(r string) error { _, err := runT(applyRadioFor, "/sbin/wifi", "up", r); return err },
+		// #463 (design v3 §5.5): dnsmasq takes the new phone range; the kernel's addresses are the applied truth
+		dhcpReload: func() error { _, err := runT(applyRadioFor, "/etc/init.d/dnsmasq", "reload"); return err },
+		kernAddr: func() ([]string, error) {
+			out, err := runT(applyExecFor, "/sbin/ip", "-4", "-o", "addr", "show", "dev", "br-ahwlan")
+			if err != nil {
+				return nil, err
+			}
+			return parseKernAddr(out)
+		},
 		ifSSID: func(dev string) (string, error) {
 			out, err := runT(applyExecFor, "/usr/sbin/iw", "dev", dev, "info")
 			return iwSSID(out), err
@@ -334,6 +343,9 @@ func nodeApply(n *node.Node, st *rwrite.Store, lk *helperLock, rundir string, ro
 				p, err := buildRadioPlan(in)
 				if err != nil {
 					return err
+				}
+				if p.NetChanged && d.Cont != nil && ckeys.AddrOK(d.Cont.Addr) {
+					p.WantAddr = d.Cont.Addr.IPAddr // #463: the step passes only when the kernel has R's address
 				}
 				logf("apply: radio step: reload %v, enabled [%s], AP %v, mesh %v", p.FileChanged, strings.Join(p.Enabled, " "),
 					p.APRadio != "", p.MeshRadio != "")
