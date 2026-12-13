@@ -76,19 +76,19 @@
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 表已寫（`batman-mesh-dhcp.nft`，bridge 家族，三條路）。**WSL 跑不了**：WSL 核心沒有 nft 的 bridge 家族（`add table bridge` → `Operation not supported`，2026-12-13 實測）→ 這個測試改在節點上跑（真機）。**更正（2026-12-13）**：節點核心 6.6 的 bridge 家族就在 `nf_tables` 裡（`nft_chain_filter.c:229`），不需要 `kmod-nft-bridge`（那個套件只帶 meta／reject／conntrack 三個模組，這張表都沒用）；47ee 上 `nft add table bridge` 成功、整個檔 `nft -c -f` rc 0（只驗不載入）。先前加的依賴已拿掉，韌體鎖檔不用改 |
+| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 表已寫（`batman-mesh-dhcp.nft`，bridge 家族，三條路）。**WSL 跑不了**：WSL 核心沒有 nft 的 bridge 家族（`add table bridge` → `Operation not supported`，2026-12-13 實測）→ 這個測試改在 CI（GitHub 的 Ubuntu runner，`ci.yml` prov-p1 job，sudo）跑：節點上沒有 python3。**更正（2026-12-13）**：節點核心 6.6 的 bridge 家族就在 `nf_tables` 裡（`nft_chain_filter.c:229`），不需要 `kmod-nft-bridge`（那個套件只帶 meta／reject／conntrack 三個模組，這張表都沒用）；47ee 上 `nft add table bridge` 成功、整個檔 `nft -c -f` rc 0（只驗不載入）。先前加的依賴已拿掉，韌體鎖檔不用改 |
 | P2 | ping（ICMP）經 `bat0` 照樣通 | DF 同上 | — | 已寫（綠：ping 經 `bat0` 通，表載入後要仍然通） |
 | P3 | 表不在時 `fwcheck.sh` 報 | DF：拿掉表 → 檢查失敗 | 今天沒有這一項 | `fwcheck.sh` 已加（綠：`tests/w439/fwcheck-439.sh` 15 例全過，含新的「mesh 表不在」）；`tests/463/fwcheck-463.sh`（真 nft）同 P1，在節點上跑 |
-| P4 | 真機：過濾前後的 DHCP 紀錄（L1 的 NAK 消失）、含開機那幾秒 | DV T-P1 | 2026-12-13 的紀錄（`DHCPNAK … address not available`） | 真機 |
-| P5 | 真機：47ee 送 RA，6c89 熱點上的手機收不到 | DV T-P4 | 今天收得到（推論） | 真機 |
+| P4 | 真機：過濾前後的 DHCP 紀錄（L1 的 NAK 消失）、含開機那幾秒 | DV T-P1 | 2026-12-13 的紀錄（`DHCPNAK … address not available`） | **真機通過（2026-12-13）**：表在 47ee、6c89 還沒有時，手機向 47ee 要 `10.41.0.115` 被 47ee NAK、被 6c89（經 eth 那條路，不經 bat0）ACK；拔掉 47ee 的網路線後，手機只從 47ee 拿到 `10.41.145.127`（47ee：DISCOVER→OFFER→REQUEST→ACK；6c89 沒有新紀錄；`bat0` 的 67/68 丟棄計數 1）。開機那幾秒沒有單獨量 |
+| P5 | 真機：47ee 送 RA，6c89 熱點上的手機收不到 | DV T-P4 | 今天收得到（推論） | **測不到（2026-12-13）**：兩台都不送 RA（`dhcp.ahwlan.ra` 沒設；`bat0` 的 RA 丟棄規則計數兩台都 0；手機 wlan0 只有 link-local、沒有 IPv6 預設路由）→ 自然流量驗不了；要靠 P1 的封包測試（送假 RA），那個測試還沒在節點上跑 |
 | P6 | 真機：手機拿 `10.41.128.0` 能上線（不行就 k 從 1 開始） | DV | — | 真機 |
-| P7 | 租約 1h；手機換熱點後舊租約 1h 內放出 | DV T-P2 | 2026-12-13：12h | 真機 |
+| P7 | 租約 1h；手機換熱點後舊租約 1h 內放出 | DV T-P2 | 2026-12-13：12h | 部分：47ee、6c89 的 `dhcp-range` 都是 `…,1h`，手機的租約 `valid_lft` 從 3600 往下數（實測）；「舊租約 1h 內放出」沒有單獨量 |
 
 ## 7. 生命週期與中斷（§8、中斷表）
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| L1 | 認領：同一次開機換成導出位址 | DV T-C1（boot id 不變、`ip addr` 是導出值） | 今天 openmanetd 約 125 s 後重開 | 真機 |
+| L1 | 認領：同一次開機換成導出位址 | DV T-C1（boot id 不變、`ip addr` 是導出值） | 今天 openmanetd 約 125 s 後重開 | **真機通過（2026-12-13，6c89）**：恢復原廠 → `f1`、boot `c2496382` → App 認領（認領碼不經過我）→ 15:06:40 `apply claim: published without a reboot` → 同一個 boot `c2496382`、`valid`、`ip=10.41.109.138/16`（eth0 MAC 88:a2:9e:b5:6c:89 的導出值）、`start=58208`、`leasetime=1h`、`why=reserved`。47ee 走的是補寫（back-fill）那條：14:18:31 寫入 R、重開後 `10.41.72.239`（導出值） |
 | L2 | 認領或重選後熱點手機多快恢復（A7，最壞約 10 h） | DV T-C2、T-V4：量時間；太慢則重起熱點 | — | 真機 |
 | L3 | 升級（OTA）：R 沒有或不過 `ZoneOK` → 提交後補導出 | DV T-U1：overlay 放 `10.41.200.5`、R 清空 → 升級後位址在節點區 | — | 真機 |
 | L4 | 降版：另一槽的舊 overlay 把位址還原（殘留，記錄） | DV T-D1、T-D2 | — | 真機 |
@@ -109,12 +109,13 @@
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| A1 | 節點頁顯示讀回的位址（狀態回覆的新欄位；舊節點沒有就不顯示） | AP | — | 綠：node `TestStatusKey17Addr`、Rust `addr_of`（`tests/addr463.rs`）、Flutter 節點頁 `test/ui/addr_page_test.dart` |
+| A1 | 節點頁顯示讀回的位址（狀態回覆的新欄位；舊節點沒有就不顯示） | AP | — | 綠：node `TestStatusKey17Addr`、Rust `addr_of`（`tests/addr463.rs`）、Flutter 節點頁 `test/ui/addr_page_test.dart`；**真機（2026-12-13）**：手機上 A1E1 的節點頁顯示「位址 10.41.72.239」，與節點 `ip addr` 一致 |
 | A2 | 重選的確認句寫出「這台若是 TAK 伺服器，隊員要改設定」 | AP `TestRepickConfirmText` | — | 綠：擁有者 2026-12-13 定在「更多」頁第一張卡、國家下面；確認句（Rust `REPICK_CONFIRM`，提到 TAK）；`test/ui/repick_page_test.dart`（列、套用中鎖住、確認頁） |
-| A3 | 重選中顯示套用中（#551 的倒數）；結果以讀回為準 | AP | — | 綠：bridge `repick_reply_gives_the_address_and_the_wait`；`test/flows/repick_flow_test.dart` 6 例（就地、讀回不符、重開、卡住、拒絕、沒回）；頁面以讀回為準 |
+| A3 | 重選中顯示套用中（#551 的倒數）；結果以讀回為準 | AP | — | 綠：bridge `repick_reply_gives_the_address_and_the_wait`；`test/flows/repick_flow_test.dart` 6 例（就地、讀回不符、重開、卡住、拒絕、沒回）；頁面以讀回為準；**真機（2026-12-13）**：47ee 按下 14:54:42、14:54:57 頁面顯示「新位址 10.41.24.213」，節點同一個 boot `25435530`、`ip addr`、`dhcp-range` 都換了；6c89 15:14:39 按、15:14:54 顯示「新位址 10.41.32.73」 |
 
 ## 10. 合併（#463 驗收）
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| M1 | 兩組各自建立的節點合併後，節點位址與手機位址不重複；故意撞一次，重選解開；加一支持有位址的手機 | DV T-M1（要恢復原廠、重新認領：先問擁有者） | 今天：兩組都從 `10.41.1.1` 排 → 撞 | 真機 |
+| M1 | 兩組各自建立的節點合併後，節點位址與手機位址不重複；故意撞一次，重選解開；加一支持有位址的手機 | DV T-M1（要恢復原廠、重新認領：先問擁有者） | 今天：兩組都從 `10.41.1.1` 排 → 撞 | **部分（2026-12-13）**：做的是「恢復原廠、重新認領的 6c89 加入 47ee 的網路」（不是兩組各自建網再合）：合網後 47ee `10.41.24.213`、發 `10.41.172.176–191`；6c89 `10.41.109.138`、發 `10.41.227.96–111`，互 ping 通；手機在 47ee 熱點上持有 `10.41.145.127`。故意撞：用 ssh 把 6c89 改成 `10.41.24.213`（15:10），ssh 該位址回的是 6c89；App 在 6c89 的「更多」頁看到「現在 10.41.24.213」→ 換一個位址 → 「新位址 10.41.32.73」、同一個 boot、`apply settings: published without a reboot`。**新發現 M2**。兩組各自建網再合（第二支手機或第二組網）沒做 |
+| M2 | 撞號解開後，另一台（沒換的那台）多久連得到 | DV：記錄 batman-adv 分散式 ARP（DAT）表 | — | **真機發現（2026-12-13）**：6c89 換走後，6c89 的 DAT 仍記著 `10.41.24.213 → BCM2711-6c89_bat0`（它自己佔用那幾分鐘留下的），ARP 失敗、ping 不到 47ee；`batctl ping` 47ee 的 MAC 3/3 通。這筆在 5 分鐘到期（batman-adv 的 DAT 逾時）後消失，15:17:56 恢復（重選後約 3 分鐘）。**限制**：真的撞號解開後，最多約 5 分鐘別台可能還把舊位址送到換走的那台；記入設計的殘留。不加機制（等它到期即可；要加也只能是重選後送 gratuitous ARP，屬實作細節，下一輪再判） |
