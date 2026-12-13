@@ -443,6 +443,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RemovePlanView dco_decode_remove_plan_view(dynamic raw);
 
   @protected
+  RepickResult dco_decode_repick_result(dynamic raw);
+
+  @protected
   ReplayKind dco_decode_replay_kind(dynamic raw);
 
   @protected
@@ -920,6 +923,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RemovePlanView sse_decode_remove_plan_view(SseDeserializer deserializer);
+
+  @protected
+  RepickResult sse_decode_repick_result(SseDeserializer deserializer);
 
   @protected
   ReplayKind sse_decode_replay_kind(SseDeserializer deserializer);
@@ -1479,6 +1485,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     RemovePlanView self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_repick_result(RepickResult self, SseSerializer serializer);
 
   @protected
   void sse_encode_replay_kind(ReplayKind self, SseSerializer serializer);

@@ -109,9 +109,9 @@
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| A1 | 節點頁顯示讀回的位址（狀態回覆的新欄位；舊節點沒有就不顯示） | AP | — | 已寫：node 端 `TestStatusKey17Addr`（狀態鍵 17＝核心上的位址；紅：`RSource.KernAddr` 不存在）、Rust `addr_of`（`batman-proto/tests/addr463.rs`，要 `--cfg test463`；紅：編譯失敗）、Flutter 節點頁（`app/test463/addr_page_test.dart`，不在 `test/` 裡；紅：`StatusView` 沒有 `addr`） |
-| A2 | 重選的確認句寫出「這台若是 TAK 伺服器，隊員要改設定」 | AP `TestRepickConfirmText` | — | Rust 已寫（`addr::REPICK_CONFIRM` 要提到 TAK；紅：編譯失敗）；**按鈕放在哪一頁設計沒寫——實作時先給擁有者看畫面**，Flutter 測試隨畫面寫 |
-| A3 | 重選中顯示套用中（#551 的倒數）；結果以讀回為準 | AP | — | Rust 已寫（`addr::repick_answer`、`addr::settled`：以讀回為準；紅：編譯失敗）；Flutter 的倒數沿用 #551 |
+| A1 | 節點頁顯示讀回的位址（狀態回覆的新欄位；舊節點沒有就不顯示） | AP | — | 綠：node `TestStatusKey17Addr`、Rust `addr_of`（`tests/addr463.rs`）、Flutter 節點頁 `test/ui/addr_page_test.dart` |
+| A2 | 重選的確認句寫出「這台若是 TAK 伺服器，隊員要改設定」 | AP `TestRepickConfirmText` | — | 綠：擁有者 2026-12-13 定在「更多」頁第一張卡、國家下面；確認句（Rust `REPICK_CONFIRM`，提到 TAK）；`test/ui/repick_page_test.dart`（列、套用中鎖住、確認頁） |
+| A3 | 重選中顯示套用中（#551 的倒數）；結果以讀回為準 | AP | — | 綠：bridge `repick_reply_gives_the_address_and_the_wait`；`test/flows/repick_flow_test.dart` 6 例（就地、讀回不符、重開、卡住、拒絕、沒回）；頁面以讀回為準 |
 
 ## 10. 合併（#463 驗收）
 

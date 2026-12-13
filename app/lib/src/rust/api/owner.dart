@@ -10,9 +10,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'rekey.dart';
 import 'swupdate.dart';
 
-// These functions are ignored because they are not marked as `pub`: `addr_answer`, `apply_state_of`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `phone_time_body`, `reason_text`, `request_tagged`, `request`, `reset_step`, `settings_text`, `settings_view`, `silence_last`, `silence_result_of`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
+// These functions are ignored because they are not marked as `pub`: `addr_answer`, `apply_state_of`, `back_to_conn`, `chip_line`, `code_text`, `confirm_text`, `country_question`, `error_text`, `flow_busy`, `fresh_addr_then`, `join2_step`, `join2_text`, `join_state_text`, `join_step`, `joinreq_step`, `leave_info`, `link_text`, `list_kind`, `login_end_kind`, `login_end_text`, `login_step`, `member_join_text`, `net_made_text`, `new`, `owner_op`, `parse_record`, `persist_at`, `persist_step`, `phone_time_body`, `reason_text`, `repick_of`, `request_tagged`, `request`, `reset_step`, `settings_text`, `settings_view`, `silence_last`, `silence_result_of`, `start_then`, `status_text`, `status_view_of`, `sw_done`, `sw_frame`, `sw_signed`, `take_adv_key`, `team_names`, `text`, `update_step`, `verb_text`, `wipe_value`, `wipe`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AddrThen`, `Rec`, `SilenceLast`, `St`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
 
 Future<SealedRecord?> storeReadSealed({
   required String dir,
@@ -74,6 +74,9 @@ OwnerStep netForgetJoining({
   recordGen: recordGen,
   dacHash: dacHash,
 );
+
+/// The confirm sentence of 「換一個位址」 (#463 design v3 §4).
+String repickConfirm() => RustLib.instance.api.crateApiOwnerRepickConfirm();
 
 SilenceWords silenceWords() => RustLib.instance.api.crateApiOwnerSilenceWords();
 
@@ -143,6 +146,9 @@ abstract class OwnerSession implements RustOpaqueInterface {
   /// failed — exactly store_write_cas's "changed elsewhere" line for a generation mismatch, else the reason.
   OwnerStep? persistFailed({required String error});
 
+  /// What the node said to the last `request_repick` (empty address = no address taken).
+  RepickResult repickResult();
+
   /// "Confirm network" (join2 §3.2) for one of this phone's net records (opened by Kotlin; `record_gen` = the
   /// generation store_read_sealed gave): info key 10 / key 9 against the record; a match makes it applied.
   OwnerStep requestConfirmNetwork({
@@ -201,6 +207,11 @@ abstract class OwnerSession implements RustOpaqueInterface {
     required List<int> mnetPlain,
     required BigInt mnetGen,
   });
+
+  /// #463 「換一個位址」 (design v3 §5.5): the owner-op `addr/repick`, no arguments, never re-sent. The answer's text
+  /// is the line to show; `repick_result` says which address the node took and how long to wait for it. The result
+  /// is the status read-back (`StatusView.addr`), never the reply.
+  OwnerStep requestRepick();
 
   /// 「恢復出廠設定」 (255-owner-reset.md §3.6): the owner-op `reset` {}. The Answer carries `reset_search_s`; the
   /// phone's node record is never written or removed here (that happens only after `ResetProbe` proved the node).
@@ -620,6 +631,36 @@ class OwnerStep {
           loginCode == other.loginCode &&
           settings == other.settings &&
           resetSearchS == other.resetSearchS;
+}
+
+/// What the node said to `addr/repick` (#463, `OwnerSession::repick_result`).
+class RepickResult {
+  /// the new node address (a node-zone address); "" = none taken
+  final String addr;
+
+  /// applied in this boot: the longest to wait for the node's own report, seconds (reply key 8); else -1
+  final PlatformInt64 applyS;
+
+  /// applied by a reboot: the node's down window, seconds (`flow::reboot_away_s`); else -1
+  final PlatformInt64 rebootS;
+
+  const RepickResult({
+    required this.addr,
+    required this.applyS,
+    required this.rebootS,
+  });
+
+  @override
+  int get hashCode => addr.hashCode ^ applyS.hashCode ^ rebootS.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RepickResult &&
+          runtimeType == other.runtimeType &&
+          addr == other.addr &&
+          applyS == other.applyS &&
+          rebootS == other.rebootS;
 }
 
 /// A sealed record and the AAD Kotlin opens it with.
