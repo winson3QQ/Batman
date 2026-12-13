@@ -407,6 +407,8 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 		go runApplier(nodeApply(n, st, lk, rundir, rom, ks), kind, op, start) // its own state per apply
 	})
 	go runCC(nodeCC(rundir, st, trial, n.InMaint)) // S8: the carried commit, once per boot
+	// #463 design v3 §5.6: an address in the zones, once per boot (written to R; S11 applies it at the next boot)
+	go runBackfill(nodeBF(rundir, st, trial, n.InMaint), time.Sleep)
 	// S7 D3: p6 prov-state fields 4 / 6 from R (boot.Run and 99zz wrote them from the v1 record)
 	state := ""
 	if a, _ := st.Effective(); a != nil {

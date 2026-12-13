@@ -57,7 +57,8 @@ func TestS11LockedWritesNoAddr(t *testing.T) {
 // written at all, so no error comes back (negative control: this test FAILS on main).
 func TestS11ReadBackEveryBoot(t *testing.T) {
 	want := &rstore.Addr{IPAddr: "10.41.72.239", DHCPStart: 32768 + 16*5}
-	for _, drop := range []string{"set network.ahwlan.ipaddr=", "set dhcp.ahwlan.start=", "set dhcp.ahwlan.leasetime="} {
+	// only keys whose value differs between the two boots are written, so only those can be dropped
+	for _, drop := range []string{"set network.ahwlan.ipaddr=", "set dhcp.ahwlan.start="} {
 		u := node()
 		apply(t, u, withCont(&rstore.Cont{Hostname: "manet-1", Addr: &rstore.Addr{IPAddr: "10.41.20.5", DHCPStart: 32768}}))
 		u.dropLine = drop // the next boot: R holds another address and one of its writes does not take
