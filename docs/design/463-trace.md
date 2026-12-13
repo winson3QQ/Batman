@@ -76,7 +76,7 @@
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 表已寫（`batman-mesh-dhcp.nft`，bridge 家族，三條路）。**WSL 跑不了**：WSL 核心沒有 nft 的 bridge 家族（`add table bridge` → `Operation not supported`，2026-12-13 實測）→ 這個測試改在 CI（GitHub 的 Ubuntu runner，`ci.yml` prov-p1 job，sudo）跑：節點上沒有 python3。**更正（2026-12-13）**：節點核心 6.6 的 bridge 家族就在 `nf_tables` 裡（`nft_chain_filter.c:229`），不需要 `kmod-nft-bridge`（那個套件只帶 meta／reject／conntrack 三個模組，這張表都沒用）；47ee 上 `nft add table bridge` 成功、整個檔 `nft -c -f` rc 0（只驗不載入）。先前加的依賴已拿掉，韌體鎖檔不用改 |
+| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 表已寫（`batman-mesh-dhcp.nft`，bridge 家族，三條路）。**WSL 跑不了**：WSL 核心沒有 nft 的 bridge 家族（`add table bridge` → `Operation not supported`，2026-12-13 實測）→ 這個測試改在 CI（GitHub 的 Ubuntu runner，`ci.yml` prov-p1 job，sudo）跑：節點上沒有 python3。**CI 通過（`547dead4`，run 49126996727）：`DF-463 cases=14 fails=0`**。**更正（2026-12-13）**：節點核心 6.6 的 bridge 家族就在 `nf_tables` 裡（`nft_chain_filter.c:229`），不需要 `kmod-nft-bridge`（那個套件只帶 meta／reject／conntrack 三個模組，這張表都沒用）；47ee 上 `nft add table bridge` 成功、整個檔 `nft -c -f` rc 0（只驗不載入）。先前加的依賴已拿掉，韌體鎖檔不用改 |
 | P2 | ping（ICMP）經 `bat0` 照樣通 | DF 同上 | — | 已寫（綠：ping 經 `bat0` 通，表載入後要仍然通） |
 | P3 | 表不在時 `fwcheck.sh` 報 | DF：拿掉表 → 檢查失敗 | 今天沒有這一項 | `fwcheck.sh` 已加（綠：`tests/w439/fwcheck-439.sh` 15 例全過，含新的「mesh 表不在」）；`tests/463/fwcheck-463.sh`（真 nft）同 P1，在節點上跑 |
 | P4 | 真機：過濾前後的 DHCP 紀錄（L1 的 NAK 消失）、含開機那幾秒 | DV T-P1 | 2026-12-13 的紀錄（`DHCPNAK … address not available`） | **真機通過（2026-12-13）**：表在 47ee、6c89 還沒有時，手機向 47ee 要 `10.41.0.115` 被 47ee NAK、被 6c89（經 eth 那條路，不經 bat0）ACK；拔掉 47ee 的網路線後，手機只從 47ee 拿到 `10.41.145.127`（47ee：DISCOVER→OFFER→REQUEST→ACK；6c89 沒有新紀錄；`bat0` 的 67/68 丟棄計數 1）。開機那幾秒沒有單獨量 |
@@ -89,7 +89,7 @@
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
 | L1 | 認領：同一次開機換成導出位址 | DV T-C1（boot id 不變、`ip addr` 是導出值） | 今天 openmanetd 約 125 s 後重開 | **真機通過（2026-12-13，6c89）**：恢復原廠 → `f1`、boot `c2496382` → App 認領（認領碼不經過我）→ 15:06:40 `apply claim: published without a reboot` → 同一個 boot `c2496382`、`valid`、`ip=10.41.109.138/16`（eth0 MAC 88:a2:9e:b5:6c:89 的導出值）、`start=58208`、`leasetime=1h`、`why=reserved`。47ee 走的是補寫（back-fill）那條：14:18:31 寫入 R、重開後 `10.41.72.239`（導出值） |
-| L2 | 認領或重選後熱點手機多快恢復（A7，最壞約 10 h） | DV T-C2、T-V4：量時間；太慢則重起熱點 | — | 真機 |
+| L2 | 認領或重選後熱點手機多快恢復（A7，最壞約 10 h） | DV T-C2、T-V4：量時間；太慢則重起熱點 | — | **真機：不合格（2026-12-13，47ee＋Galaxy S20）**。14:54:57 重選後，手機在 T1（15:22:44）起把續租**單播到舊位址** `10.41.72.239:67`（DhcpClient 紀錄，退避 9 次）→ 沒人回；T2（15:45:14）改廣播 → 47ee 回 NAK（`address not available`，新範圍外）→ **Android 收到 NAK 就自己斷 Wi-Fi**（`CTRL-EVENT-DISCONNECTED reason=3 locally_generated=1`）→ 之後 18 分鐘以上沒有自己連回（亮螢幕也沒有；熱點一直在，hostapd 15:45:15 `AP-STA-DISCONNECTED`）。期間（重選後到 T2，最多約 50 分鐘）手機與節點同網段直連照常，閘道失效。結論：等租約不行，要照本列原本的備案「重起熱點」：重選（和認領）改了位址時，套用一併讓熱點的用戶重新連線，手機重連時的 INIT-REBOOT 被 NAK 後會走 DISCOVER（2026-12-13 14:52 實測過這條：47ee NAK `10.41.0.115` 後手機拿到新位址）。待實作與真機複驗 |
 | L3 | 升級（OTA）：R 沒有或不過 `ZoneOK` → 提交後補導出 | DV T-U1：overlay 放 `10.41.200.5`、R 清空 → 升級後位址在節點區 | — | 真機 |
 | L4 | 降版：另一槽的舊 overlay 把位址還原（殘留，記錄） | DV T-D1、T-D2 | — | 真機 |
 | L5 | 重選中斷：寫 R 前／後、套用中斷電或 TERM → 開機 S11 照 R 寫 | HP 的故障注入（寫 R 後丟掉套用）＋S1；DV T-I1 斷電（Shelly，先問） | — | 單元：S1＋R5（寫 R 之後套用沒做 → 開機 S11 照 R 寫）；斷電：真機 T-I1 |
