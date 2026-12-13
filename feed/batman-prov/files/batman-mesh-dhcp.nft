@@ -4,9 +4,11 @@
 # dhcp-authoritative stays right); a server on another node, or a rogue one, never reaches them across the mesh.
 # Ping (ICMP) and everything else still cross bat0 (dnsmasq's ping check needs it). eth0 is not filtered (the bench).
 # Three paths, the bridge family's three hooks: forward (port to port), input (to this node's own dnsmasq), output
-# (this node's dnsmasq out through bat0). IPv6 fragments to link-local / link-scope multicast through bat0 are dropped too:
-# a fragmented DHCPv6 or RA whose UDP / ICMPv6 header sits in a later fragment matches no port rule (code security review
-# before the PR, LOW-1); DHCPv6 and RA use only those addresses. Frames with a VLAN tag are not matched (no VLANs on br-ahwlan; see the
+# (this node's dnsmasq out through bat0). Known residual (code security review before the PR, LOW-1; the Gluon model has
+# it too): a DHCPv6 or RA fragmented so that its UDP / ICMPv6 header sits in a later fragment matches no port rule. Not
+# fixed by dropping link-local IPv6 fragments: that cuts alfred (UDP 16962, fragmented unicast between nodes — seen on
+# 47ee 2026-12-13, 50 packets in a minute). RA fragments are dropped by the receiver anyway (RFC 6980). Frames with a
+# VLAN tag are not matched (no VLANs on br-ahwlan; see the
 # trace). Loaded by fw4 with the whole ruleset (ruleset-post); delete-and-recreate: a reload never duplicates rules.
 # halow-status and batman-autocommit look for it by the rule comment (/usr/lib/batman/fwcheck.sh).
 
@@ -21,21 +23,17 @@ table bridge batman_mesh_dhcp {
 		oifname "bat0" ether type ip6 udp dport { 546, 547 } counter drop
 		iifname "bat0" ether type ip6 icmpv6 type nd-router-advert counter drop
 		oifname "bat0" ether type ip6 icmpv6 type nd-router-advert counter drop
-		iifname "bat0" ether type ip6 ip6 daddr { fe80::/10, ff02::/16 } exthdr frag exists counter drop
-		oifname "bat0" ether type ip6 ip6 daddr { fe80::/10, ff02::/16 } exthdr frag exists counter drop
 	}
 	chain input {
 		type filter hook input priority 0; policy accept;
 		iifname "bat0" ether type ip udp dport { 67, 68 } counter drop
 		iifname "bat0" ether type ip6 udp dport { 546, 547 } counter drop
 		iifname "bat0" ether type ip6 icmpv6 type nd-router-advert counter drop
-		iifname "bat0" ether type ip6 ip6 daddr { fe80::/10, ff02::/16 } exthdr frag exists counter drop
 	}
 	chain output {
 		type filter hook output priority 0; policy accept;
 		oifname "bat0" ether type ip udp dport { 67, 68 } counter drop
 		oifname "bat0" ether type ip6 udp dport { 546, 547 } counter drop
 		oifname "bat0" ether type ip6 icmpv6 type nd-router-advert counter drop
-		oifname "bat0" ether type ip6 ip6 daddr { fe80::/10, ff02::/16 } exthdr frag exists counter drop
 	}
 }
