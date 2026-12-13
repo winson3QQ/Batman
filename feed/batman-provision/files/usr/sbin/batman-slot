@@ -962,7 +962,11 @@ bounded() {
 ee_read() {
 	EE_TS=""; EE_CFG=""
 	command -v vcgencmd >/dev/null 2>&1 || return 1
-	_ed=$(tmpd eeread) || return 1
+	# the EEPROM settings can carry Morse's persistent secrets (#254 check-pvs-shim): their text only ever lands in the
+	# root-only run dir, never in /tmp — no run dir, no read (rc 18 upstream). Only the hash leaves this function.
+	[ "$RDOK" = 1 ] || return 1
+	_ed=$(batman_tmp -d eeread 2>/dev/null) || return 1
+	case "$_ed" in "$RUNDIR"/*) ;; *) rm -rf "$_ed"; return 1 ;; esac
 	if bounded 10 "$_ed/v" vcgencmd bootloader_version && bounded 10 "$_ed/c" vcgencmd bootloader_config; then
 		EE_TS=$(sed -n 's/^timestamp \([0-9][0-9]*\)$/\1/p' "$_ed/v" | head -n 1)
 		EE_CFG=$(tr -d '\r' < "$_ed/c" | awk 'NF && $1 !~ /^#/ && $1 !~ /^\[/' | LC_ALL=C sort | sha256sum | cut -d' ' -f1)

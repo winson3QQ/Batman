@@ -99,7 +99,8 @@ case "\$1" in
 get_throttled) echo "throttled=0x0" ;;
 bootloader_version) [ -f "$T/ee.hang" ] && sleep 120; [ -f "$T/ee.fail" ] && exit 1
 	printf '2026/09/23 12:02:14\nversion 456428dcbedc313131e5dc8be59a80f1f55cd9ba (release)\ntimestamp %s\nupdate-time 1790950793\ncapabilities 0x0000007f\n' "\$(cat "$T/ee.ts" 2>/dev/null || echo $EE_TS)" ;;
-bootloader_config) [ -f "$T/ee.hang" ] && sleep 120
+bootloader_config) exec 3>&1; readlink "/proc/\$\$/fd/3" >> "$T/vc-out.log"   # where the settings text lands (#254 pvs)
+	[ -f "$T/ee.hang" ] && sleep 120
 	printf '[all]\nBOOT_UART=0\nWAKE_ON_GPIO=1\nPOWER_OFF_ON_HALT=0\n'; cat "$T/ee.extra" 2>/dev/null; echo ;;
 *) exit 1 ;;
 esac

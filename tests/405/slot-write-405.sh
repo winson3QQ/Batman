@@ -93,6 +93,21 @@ reset; payload "$T/pl"; touch "$T/ee.hang"; s=$(date +%s); runin "$T/new.sq" wri
 expect "P6 write while vcgencmd hangs: rc 18 within 30 s (took ${e}s), slot untouched" 'known && [ "$RC" = 18 ] && [ "$e" -lt 30 ] && eval "$untouched"'
 pkill -f "$T/bin/vcgencmd" 2>/dev/null
 
+# ================= E8 (#254 check-pvs-shim, owner 2026-12-13): the EEPROM settings text never lands outside RUNDIR =====
+# The settings can carry Morse's persistent secrets. With the run dir's tmpfs out of inodes (mktemp fails there, the lock
+# file already exists), batman-slot must refuse (rc 18) rather than read them into /tmp.
+reset; : > "$T/vc-out.log"; run precheck-node
+okrun=$(grep -c . "$T/vc-out.log"); inside=$(grep -c "^$T/run/batman/" "$T/vc-out.log")
+expect "E8 precheck-node reads the settings only into the run dir (counts only if read at all: $inside of $okrun: $(head -1 "$T/vc-out.log"))" '[ "$RC" = 0 ] && [ "$okrun" -gt 0 ] && [ "$inside" = "$okrun" ]'
+reset; touch "$T/run/batman/batman-slot.flock"
+mkdir -p "$T/rdsave"; cp -a "$T/run/batman/." "$T/rdsave/"
+mount -t tmpfs -o size=1m,nr_inodes=8,mode=700 tmpfs "$T/run/batman" && cp -a "$T/rdsave/." "$T/run/batman/"
+k=0; while touch "$T/run/batman/fill.$k" 2>/dev/null; do k=$((k + 1)); [ $k -gt 50 ] && break; done
+: > "$T/vc-out.log"; run precheck-node
+outside=$(grep -vc "^$T/run/batman/" "$T/vc-out.log")
+umount "$T/run/batman"; rm -rf "$T/rdsave"
+expect "E8 run dir cannot hold a temp dir: rc 18, the settings never read outside it (outside reads: $outside)" 'known && [ "$RC" = 18 ] && [ "$outside" = 0 ]'
+
 # ================= boot-tidy (§3.2) on the committed slot A =================
 tidy(){ printf 'v1 %s valid\n' "$BID" > "$T/run/batman/verdict"; printf '%s\n' "$BID" > "$T/run/batman/converged"; run boot-tidy; }
 reset; $FE "${LOOP}p3" dup BOOT.IMG BOOTOFF.IMG >/dev/null; $FE "${LOOP}p3" drop BOOT.IMG >/dev/null; tidy
