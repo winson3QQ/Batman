@@ -39,7 +39,7 @@
 | S2 | 寫入的租約是 1h（`addrKeys` 與讀回兩處） | CK `TestS11LeaseOneHour` | 今天寫 12h（`uci.go:206`） | 已寫（紅：main 上 `leasetime "12h"`） |
 | S3 | 判定非 valid（F5）：不寫位址（照今天上鎖） | CK `TestS11LockedWritesNoAddr` | 既有行為，守住 | 已寫（綠：守住既有行為） |
 | S4 | R 的位址不過 `AddrOK` → 當作沒有：S11 不寫位址 | CK（沿用 `TestS8BadAddressInRIsAbsent`，`carried_test.go:256`） | 既有 | 已有 |
-| S5 | 讀回失敗 → 判定 `f5 internal`（既有規則），讀回改成每次做 | CK `TestS11ReadBackEveryBoot` | 今天讀回只在 bootstrap 時做（`markReserved`，`uci.go:213`） | 待寫 |
+| S5 | 讀回失敗 → 判定 `f5 internal`（既有規則），讀回改成每次做 | CK `TestS11ReadBackEveryBoot` | 今天讀回只在 bootstrap 時做（`markReserved`，`uci.go:213`） | 已寫（紅：main 上保留過的 overlay 根本不寫，丟掉的寫入不報錯；`ckeys/addr463_s11_test.go`） |
 | S6 | 第二次套用不寫任何東西（冪等） | CK（沿用 `TestUCIIdempotent`） | 既有 | 已有 |
 
 ## 3. R 的寫入者（§3、§5.6）
@@ -60,9 +60,9 @@
 | R2 | 成功：亂數值過 `ZoneOK`、原子寫 R、回覆新位址與套用方式 | HP `TestRepickWritesR` | 同上 | 已寫（紅：同 Z7） |
 | R3 | 拒絕：試用中、靜默中、busy、F6 R1（恢復原廠已提交） → 不寫 | HP `TestRepickRefusals`（四例） | 同上 | 已寫（紅：同 Z7；試用、靜默、恢復原廠已提交三例；busy 沿用既有機制） |
 | R4 | 經 HTTP 路的重選一律拒絕（只收 BLE） | HP／provd `TestRepickNotOverHTTP` | 同上 | 已寫（provd `TestRepickNotOverHTTP`：main 上通過——負向對照在實作時做突變：拿掉 HTTP 的拒絕 → 失敗） |
-| R5 | 套用：位址變更**會**觸發 network 與 dnsmasq reload（今天 `radiostep.go:134` 只看 wireless 檔的 hash） | HP `TestApplyReloadsOnAddrChange` | 今天的 `radioStep` 在只換位址時不 reload → 回「已套用」但舊位址還在（實作細節 A-M3） | 待寫 |
-| R6 | 套用的讀回看核心（`ip -4 addr show br-ahwlan`），不看 uci | HP `TestApplyJudgesKernelAddr`（`ip` 替身照真實輸出格式） | 今天的判定（`applynode.go:375-398`）不看位址 | 待寫 |
-| R7 | 就地套用失敗 → 退回重開一次；開機時 S11 照 R 寫（S1） | HP＋S1 | — | 待寫 |
+| R5 | 套用：位址變更**會**觸發 network 與 dnsmasq reload（今天 `radiostep.go:134` 只看 wireless 檔的 hash） | HP `TestApplyReloadsOnAddrChange` | 今天的 `radioStep` 在只換位址時不 reload → 回「已套用」但舊位址還在（實作細節 A-M3） | 已寫（紅：main 上編譯失敗，`radioPlan.NetChanged`／`radioSys.dhcpReload` 不存在；`cmd/batman-provhelper/apply463_test.go`） |
+| R6 | 套用的讀回看核心（`ip -4 addr show br-ahwlan`），不看 uci | HP `TestApplyJudgesKernelAddr`（`ip` 替身照真實輸出格式） | 今天的判定（`applynode.go:375-398`）不看位址 | 已寫（紅：同 R5，`parseKernAddr`／`radioSys.kernAddr` 不存在；解析用 47ee 2026-12-13 的真實輸出） |
+| R7 | 就地套用失敗 → 退回重開一次；開機時 S11 照 R 寫（S1） | HP＋S1 | — | 由 S1（開機時 S11 照 R 寫）涵蓋；退回重開的路徑沿用 #551 的既有測試 |
 
 ## 5. openmanetd（§5.7）
 
@@ -78,7 +78,7 @@
 |---|---|---|---|---|
 | P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 已寫（紅：main 上沒有這張表，7 個「該丟」的例子都收到；7 個對照都過；`tests/463/dhcp-filter-463.sh`，要 root：`wsl -u root`） |
 | P2 | ping（ICMP）經 `bat0` 照樣通 | DF 同上 | — | 已寫（綠：ping 經 `bat0` 通，表載入後要仍然通） |
-| P3 | 表不在時 `fwcheck.sh` 報 | DF：拿掉表 → 檢查失敗 | 今天沒有這一項 | 待寫 |
+| P3 | 表不在時 `fwcheck.sh` 報 | DF：拿掉表 → 檢查失敗 | 今天沒有這一項 | 已寫（紅：main 上沒有這張表、`fwcheck` 不找它，3 例都失敗；`tests/463/fwcheck-463.sh`，要 root） |
 | P4 | 真機：過濾前後的 DHCP 紀錄（L1 的 NAK 消失）、含開機那幾秒 | DV T-P1 | 2026-12-13 的紀錄（`DHCPNAK … address not available`） | 真機 |
 | P5 | 真機：47ee 送 RA，6c89 熱點上的手機收不到 | DV T-P4 | 今天收得到（推論） | 真機 |
 | P6 | 真機：手機拿 `10.41.128.0` 能上線（不行就 k 從 1 開始） | DV | — | 真機 |
@@ -92,26 +92,26 @@
 | L2 | 認領或重選後熱點手機多快恢復（A7，最壞約 10 h） | DV T-C2、T-V4：量時間；太慢則重起熱點 | — | 真機 |
 | L3 | 升級（OTA）：R 沒有或不過 `ZoneOK` → 提交後補導出 | DV T-U1：overlay 放 `10.41.200.5`、R 清空 → 升級後位址在節點區 | — | 真機 |
 | L4 | 降版：另一槽的舊 overlay 把位址還原（殘留，記錄） | DV T-D1、T-D2 | — | 真機 |
-| L5 | 重選中斷：寫 R 前／後、套用中斷電或 TERM → 開機 S11 照 R 寫 | HP 的故障注入（寫 R 後丟掉套用）＋S1；DV T-I1 斷電（Shelly，先問） | — | 待寫／真機 |
+| L5 | 重選中斷：寫 R 前／後、套用中斷電或 TERM → 開機 S11 照 R 寫 | HP 的故障注入（寫 R 後丟掉套用）＋S1；DV T-I1 斷電（Shelly，先問） | — | 單元：S1＋R5（寫 R 之後套用沒做 → 開機 S11 照 R 寫）；斷電：真機 T-I1 |
 | L6 | 靜默中的節點：別台不發節點區（兩區不相交） | CK Z4 的推論＋DV T-P3 | — | 真機 |
 
 ## 8. 安全（安全一節、STRIDE）
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| X1 | 位址的決定不讀 alfred | 讀碼＋CK／HP：導出與亂數的輸入只有 MAC 與本機亂數（函式簽章沒有鄰居資料） | — | 待寫 |
+| X1 | 位址的決定不讀 alfred | 讀碼＋CK／HP：導出與亂數的輸入只有 MAC 與本機亂數（函式簽章沒有鄰居資料） | — | 由 X5（導出與亂數的程式不碰網路）＋介面（`DeriveAddr` 只吃 MAC、`RandomAddr` 只吃亂數來源）涵蓋 |
 | X2 | 被攻破的 provd 偽造不了重選 | R1 | — | 待寫 |
 | X3 | 別台在 mesh 上的假 DHCP、假 RA 到不了這台熱點的手機 | P1、P5 | — | 待寫／真機 |
 | X4 | 殘留照實寫：L2 鄰居用靜態 IP 佔位址；全網 ping 耗盡；卡片換板；重選讓 ATAK 存的伺服器位址失效 | App 的確認句（AP `TestRepickConfirmText`）；不另測 | — | 待寫 |
-| X5 | 永久限制：認領、重選、導出不探測（不 ping、不 ARP） | CK／HP：導出與亂數函式不碰網路（沒有 socket 依賴；用 `go vet` 的 import 檢查） | — | 待寫 |
+| X5 | 永久限制：認領、重選、導出不探測（不 ping、不 ARP） | CK／HP：導出與亂數函式不碰網路（沒有 socket 依賴；用 `go vet` 的 import 檢查） | — | 已寫（守門：main 上通過；突變（加一個 `net.Dial`）→ 失敗，已驗；`ckeys/noprobe463_test.go`） |
 
 ## 9. App（§4、依賴元件）
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| A1 | 節點頁顯示讀回的位址（狀態回覆的新欄位；舊節點沒有就不顯示） | AP | — | 待寫 |
-| A2 | 重選的確認句寫出「這台若是 TAK 伺服器，隊員要改設定」 | AP `TestRepickConfirmText` | — | 待寫 |
-| A3 | 重選中顯示套用中（#551 的倒數）；結果以讀回為準 | AP | — | 待寫 |
+| A1 | 節點頁顯示讀回的位址（狀態回覆的新欄位；舊節點沒有就不顯示） | AP | — | 已寫：node 端 `TestStatusKey17Addr`（狀態鍵 17＝核心上的位址；紅：`RSource.KernAddr` 不存在）、Rust `addr_of`（`batman-proto/tests/addr463.rs`，要 `--cfg test463`；紅：編譯失敗）、Flutter 節點頁（`app/test463/addr_page_test.dart`，不在 `test/` 裡；紅：`StatusView` 沒有 `addr`） |
+| A2 | 重選的確認句寫出「這台若是 TAK 伺服器，隊員要改設定」 | AP `TestRepickConfirmText` | — | Rust 已寫（`addr::REPICK_CONFIRM` 要提到 TAK；紅：編譯失敗）；**按鈕放在哪一頁設計沒寫——實作時先給擁有者看畫面**，Flutter 測試隨畫面寫 |
+| A3 | 重選中顯示套用中（#551 的倒數）；結果以讀回為準 | AP | — | Rust 已寫（`addr::repick_answer`、`addr::settled`：以讀回為準；紅：編譯失敗）；Flutter 的倒數沿用 #551 |
 
 ## 10. 合併（#463 驗收）
 

@@ -118,3 +118,30 @@ func TestClaimAddrNoMAC(t *testing.T) {
 		t.Fatalf("no address, or not ZoneOK, after a claim without a MAC: %+v", a.Cont)
 	}
 }
+
+// A1 (node half): status key 17 = the address the kernel has on br-ahwlan (RSource.KernAddr, the same reader the
+// applier uses); owner and member both get it (an address is not a secret); a kernel that cannot be read = no key 17
+// (the App then shows nothing, never a guess). On main: no RSource.KernAddr, no key 17.
+func TestStatusKey17Addr(t *testing.T) {
+	r, _ := rRigClaimed(t)
+	var addrs []string
+	var kerr error
+	r.n.mu.Lock()
+	r.n.r.KernAddr = func() ([]string, error) { return addrs, kerr }
+	r.n.mu.Unlock()
+	key17 := func(m cbor.Map) (any, bool) { return m.Get(uint64(17)) }
+	addrs = []string{"10.41.72.239"}
+	for _, owner := range []bool{true, false} {
+		if v, ok := key17(r.n.sl3Status(owner)); !ok || v != "10.41.72.239" {
+			t.Fatalf("owner=%v: key 17 = %v %v, want the kernel's address", owner, v, ok)
+		}
+	}
+	addrs = []string{"10.41.167.68", "10.41.72.239"} // during an apply both can be up: the first one is sent
+	if v, _ := key17(r.n.sl3Status(true)); v != "10.41.167.68" {
+		t.Fatalf("two addresses: key 17 = %v", v)
+	}
+	addrs, kerr = nil, errors.New("ip failed")
+	if v, ok := key17(r.n.sl3Status(true)); ok {
+		t.Fatalf("an unreadable kernel still gave key 17 = %v", v)
+	}
+}

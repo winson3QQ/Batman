@@ -7,6 +7,7 @@ package ckeys
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"batman-prov/rstore"
@@ -48,5 +49,24 @@ func TestS11LockedWritesNoAddr(t *testing.T) {
 	apply(t, u, d)
 	if u.m["network.ahwlan.ipaddr"] != "10.41.254.77" || u.m["openmanetd.config.dhcpconfigured"] != "0" {
 		t.Fatalf("a locked apply touched the address: %s %s", u.m["network.ahwlan.ipaddr"], u.m["openmanetd.config.dhcpconfigured"])
+	}
+}
+
+// S5: the read-back now runs on EVERY boot, also over a reserved overlay: a write that does not take is an error
+// (-> f5 internal, the existing rule), and the error names a key, never a value. On main the reserved overlay is not
+// written at all, so no error comes back (negative control: this test FAILS on main).
+func TestS11ReadBackEveryBoot(t *testing.T) {
+	want := &rstore.Addr{IPAddr: "10.41.72.239", DHCPStart: 32768 + 16*5}
+	for _, drop := range []string{"set network.ahwlan.ipaddr=", "set dhcp.ahwlan.start=", "set dhcp.ahwlan.leasetime="} {
+		u := node()
+		apply(t, u, withCont(&rstore.Cont{Hostname: "manet-1", Addr: &rstore.Addr{IPAddr: "10.41.20.5", DHCPStart: 32768}}))
+		u.dropLine = drop // the next boot: R holds another address and one of its writes does not take
+		_, err := ApplyUCI(u, withCont(&rstore.Cont{Hostname: "manet-1", Addr: want}))
+		if err == nil {
+			t.Fatalf("%s dropped on a reserved overlay: apply succeeded", drop)
+		}
+		if strings.Contains(err.Error(), want.IPAddr) || strings.Contains(err.Error(), fmt.Sprint(want.DHCPStart)) {
+			t.Errorf("the error carries a value: %v", err)
+		}
 	}
 }
