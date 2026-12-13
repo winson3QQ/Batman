@@ -76,7 +76,7 @@
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 表已寫（`batman-mesh-dhcp.nft`，bridge 家族，三條路）。**WSL 跑不了**：WSL 核心沒有 nft 的 bridge 家族（`add table bridge` → `Operation not supported`，2026-12-13 實測）→ 這個測試改在節點上跑（真機）。節點核心 `CONFIG_NF_TABLES_BRIDGE=m`，但模組不在映像裡：`batman-prov` 加 `DEPENDS +kmod-nft-bridge`（沒有模組時 fw4 整組防火牆會載入失敗）；韌體 repo 的 `batman-config.lock` 要跟著改（另一個 PR） |
+| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 表已寫（`batman-mesh-dhcp.nft`，bridge 家族，三條路）。**WSL 跑不了**：WSL 核心沒有 nft 的 bridge 家族（`add table bridge` → `Operation not supported`，2026-12-13 實測）→ 這個測試改在節點上跑（真機）。**更正（2026-12-13）**：節點核心 6.6 的 bridge 家族就在 `nf_tables` 裡（`nft_chain_filter.c:229`），不需要 `kmod-nft-bridge`（那個套件只帶 meta／reject／conntrack 三個模組，這張表都沒用）；47ee 上 `nft add table bridge` 成功、整個檔 `nft -c -f` rc 0（只驗不載入）。先前加的依賴已拿掉，韌體鎖檔不用改 |
 | P2 | ping（ICMP）經 `bat0` 照樣通 | DF 同上 | — | 已寫（綠：ping 經 `bat0` 通，表載入後要仍然通） |
 | P3 | 表不在時 `fwcheck.sh` 報 | DF：拿掉表 → 檢查失敗 | 今天沒有這一項 | `fwcheck.sh` 已加（綠：`tests/w439/fwcheck-439.sh` 15 例全過，含新的「mesh 表不在」）；`tests/463/fwcheck-463.sh`（真 nft）同 P1，在節點上跑 |
 | P4 | 真機：過濾前後的 DHCP 紀錄（L1 的 NAK 消失）、含開機那幾秒 | DV T-P1 | 2026-12-13 的紀錄（`DHCPNAK … address not available`） | 真機 |
