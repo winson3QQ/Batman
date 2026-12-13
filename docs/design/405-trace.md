@@ -462,3 +462,23 @@ WSL（root）上：SW 45/45、SI 46/46、T15 24/24、ST 18/18、CD 25/25、BY 10
 還沒做：`release-sign.sh` 與 RS（第二個實作 PR）；`make-boot-img.sh` 接進映像建置與開發鑰匙、`dev-boot-key.fpr`；`ab-card-invariants.sh` 對 `build-gpt-ab-card.sh` 新分支的檢查；真機 T2、T3、T5、T7、T12、T-B4。Pi 3 節點因為 helper 只認新格式，經 App 更新一律被拒（原因碼 11），ssh sysupgrade 照舊——擁有者 2026-12-13 接受，已補記在設計 §2.3。
 
 **審查（2026-12-13）**：程式碼審查（high）7 項，修 6 項（`b8b58bd`：燒卡工具不再掛載未驗證的 squashfs、自帶 root 的非 rel／bench 映像拒絕、修卡時分割區掛著就拒絕、舊模式拒絕 #405 的 Pi 4 映像、`root_head` 的契約、Y4 改為不計分），回歸測試 `card-405.sh` R1–R4（修正前的 `84e3a85` 上四項都 FAIL）；第 7 項（Pi 3 的 App 更新）擁有者接受。安全審查沒有信心度 ≥ 8 的發現。CI 在 `84e3a85` 抓到三項（`fsize` 的 redirect、`eeprom-ok` 不在執行目錄路徑表、`ab-card` 缺 `mtools`），`6a0248f` 修正。
+
+## §19j 真機結果：第三塊 Pi 4（2026-12-14）
+
+建置：`2.0.2-wsl.19+355414a.fwe5c6622.bench.dirty`（bench 建置，feed 釘 `355414a`，`check-pvs-shim.sh` 用 firmware#48 `b3e5c79` 的允許清單）。卡：`build-ab-image.sh` 新格式，原始映像 sha256 `ccb84bc9…`；`boot.img` sha256 `64a55f5e…`（gate `check-boot-img-405.sh` 通過，366 個檔）；更新包 sums `6734f799…`。舊卡先整張備份（sha256 `6deabbd5…`，解壓重算過）。開發開機鑰匙是實驗用的那把（第二級，節點不驗章）。
+
+燒卡時 gate 擋下真實開機分割區的 `COPYING.linux`、`LICENCE.broadcom`：兩個授權文字檔加進允許清單（firmware#48 `d217881`，gate 33/33；負對照是那一次真實建置）。
+
+| 測項 | 做法 | 結果 | 證據（節點日誌） |
+|---|---|---|---|
+| T2 A 槽 | 燒卡後第一次開機 | 通過 | `BOOT slot=A … dt_tryboot=0 dt_partition=1 dt_bootmode=1`，`up=21`；`/boot` 只有 `BOOT.IMG` 等外層檔，沒有散檔；`bootinfo` 兩槽 `bootcfg=c4318a93…` = sha256(`boot_ramdisk=1\n`) |
+| T2 B 槽 | vcmailbox 設一次性 tryboot 後重開 | 通過 | `BOOT slot=B … dt_tryboot=1 dt_partition=2`，`up=20`，root p4；autocommit `up=119` commit B（`[all]=2`）；再普通重開 → `partition=2 tryboot=0` |
+| T3 | 一次 `fault.fw-override-once`（產品的測試接縫）+ 10 次普通重開 | 通過 | `FW-OVERRIDE … correcting restart to p2 (attempt 1)` → 下一次 `p_req=2 dt_partition=2`；10/10 落在預設槽 B（`T3 RESULT default_slot=10 other=0`） |
+| T12 | `test-invalidate A`（`BOOTOFF.IMG`、`BATMAN-BAD`、root 開頭清 0）後設 tryboot 指向 A 重開 | 通過 | 下一次開機 `tryboot=00000001 partition=00000002`、cmdline `batman_slot=B`、root p4：開機程式略過沒有 `BOOT.IMG` 的槽 |
+| T5 ssh sysupgrade（含 W13） | 在停用中的 A 上 `sysupgrade -n`（bench rom 的 `allow-no-maint`，I8） | 通過 | `APPLY-BEGIN target=A … streamed=yes` → `VERIFY slot=A result=ok` → `ARM target=A`；開進 A 的 trial（`partition=1 tryboot=1`）；`BATMAN-VERIFIED` = `6734f799… <boot_id>`；autocommit `up=118` commit A（`[all]=1`） |
+
+範圍與限制：
+- T3 的強制修正是從**正確的**槽（p2 → p2）走明確分割區重開，驗到的是「修正重開」那條路在新格式上可用；真的落錯槽（`p_req ≥ 32`）這 10 + 100（E7）次都沒有出現。
+- T5 只做了 ssh sysupgrade。App 那一條需要已認領的節點與手機進維護模式，還沒做。W13 的負對照（不冪等的版本在這條路 FAIL）沒有在真機上跑，離線的 SI 有。
+- T12 只做了「沒有 `BOOT.IMG`」的槽；`I – B`（S8／D6，核心重開回預設槽）沒有在真機上做。
+- 沒做：T5 的 App 路徑、T-B4（p1 開機磁區清 0，需要拔卡用燒卡工具「只修 p1」）、T7（#114 的治具）。
