@@ -1,8 +1,7 @@
 //! #463 address plan in the App (design docs/design/463-address-plan-design-v3.md; trace 463-trace.md §9 A1-A3).
 //!
-//! Written before the code. The whole file is compiled only with `RUSTFLAGS="--cfg test463"`: the functions it
-//! calls do not exist on main 970a2e91 (a plain `cargo test` / the app-tests CI must stay green until they land; the
-//! implementation PR removes the two attributes below). With the flag on main: does not build (negative control).
+//! Written before the code (negative control on main 970a2e91: the file did not build — `addr`, `addr_of` did not
+//! exist; it was compiled only with `--cfg test463` until they landed).
 //!
 //! The interface fixed here:
 //!   - `statuspage::addr_of(Answer) -> Option<String>`: status key 17 (the node's address as its kernel has it); None
@@ -10,8 +9,6 @@
 //!   - `addr::REPICK_CONFIRM`: the confirm sentence; it names the TAK-server consequence.
 //!   - `addr::repick_answer(&Value) -> Option<String>`: the new address from the reply's key 1 (display only: the
 //!     result is the status read-back, `addr::settled(want, read)`).
-#![allow(unexpected_cfgs)]
-#![cfg(test463)]
 
 use batman_proto::addr;
 use batman_proto::cbor::Value as V;

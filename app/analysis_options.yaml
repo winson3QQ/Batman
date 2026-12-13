@@ -13,7 +13,6 @@ analyzer:
   exclude:
     - build/**
     - android/**
-    - test463/**   # #463 tests written before the code (do not compile on main); moved into test/ with it
 
 linter:
   # The lint rules applied to this project can be customized in the

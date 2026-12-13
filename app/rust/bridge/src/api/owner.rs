@@ -578,6 +578,9 @@ pub struct StatusView {
     /// being applied), "stuck" (S5′: it failed and so did the reboot that should have recovered it — the node needs a
     /// power cycle), "ok" | "isolated" | "failed", or "" (no such record, or not a fresh status answer).
     pub op: String,
+    /// #463 (docs/design/463-address-plan-design-v3.md §4): status key 17, the node's address as its kernel has it
+    /// (`statuspage::addr_of`); "" when the node did not say — the page then shows no address line, never a guess.
+    pub addr: String,
 }
 
 /// What became of the last `silence/enter` / `silence/exit` of this session (`OwnerSession::silence_result`).
@@ -3042,6 +3045,7 @@ pub(crate) fn status_view_of(st: Option<&Result<Value, u64>>, info: Option<&Valu
         silent_unsaved: statuspage::silence_of(a).is_some_and(|s| s.unsaved),
         silent_on_air: statuspage::silence_of(a).is_some_and(|s| s.on_air),
         op: apply_state_of(fresh, st).into(),
+        addr: statuspage::addr_of(a).unwrap_or_default(),
     }
 }
 

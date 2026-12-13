@@ -351,6 +351,8 @@ class _NodePageState extends State<NodePage> {
       if (n.fresh && v != null && v.maintNote.isNotEmpty) v.maintNote,
       // #174: what the node's clock is doing (status key 14), and the last time/set's answer
       if (n.fresh && v != null) ...v.timeLines,
+      // #463 (design v3 §4): the address the node itself reports (status key 17); nothing when it did not say
+      if (n.fresh && v != null && v.addr.isNotEmpty) '位址 ${v.addr}',
       if (_timeLine.isNotEmpty) _timeLine,
       if (_silLine.isNotEmpty) _silLine,
       // #255 §10b / §8: while the node reboots for a change this app sent, and when it did not come back, the page

@@ -380,6 +380,18 @@ pub fn silence_of(a: Answer) -> Option<Silence> {
     Some(Silence { want, unsaved: on(2), on_air: on(3) })
 }
 
+/// Status key 17 (#463 design v3 §4, trace A1): the node's address as its kernel has it, read from the top level like
+/// key 16. None = absent (an older node, or its kernel could not be read), not text, or not a node-zone address — the
+/// App never shows a guess.
+pub fn addr_of(a: Answer) -> Option<String> {
+    let Answer::Body(v) = a else { return None };
+    let Value::Map(_) = v else { return None };
+    match v.get(17)? {
+        Value::Text(s) => crate::addr::node_addr(s),
+        _ => None,
+    }
+}
+
 /// §3: the verdict of one status result.
 pub fn link_verdict(a: Answer) -> Verdict {
     link_verdict_for(a, JoinButton::Member)

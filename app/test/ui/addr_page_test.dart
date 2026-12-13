@@ -1,19 +1,17 @@
 // #463 address plan (design docs/design/463-address-plan-design-v3.md; trace 463-trace.md §9 A1).
-// Written before the code, OUTSIDE test/ so the regular `flutter test` and CI stay green: run with
-// `flutter test test463/`. On main 970a2e91 it does not compile (StatusView has no `addr`) — the negative control.
-// The implementation PR moves it into test/ui/.
+// Written before the code (negative control on main 970a2e91: it did not compile — StatusView had no `addr`; it lived
+// outside test/ in test463/ until the code landed).
 //
 // A1: the node page shows the address the node itself reports (status key 17 -> StatusView.addr), as「位址 10.41.x.y」;
 // no line when the node did not say (an older node, or its kernel could not be read) — never a guess.
 import 'package:batman_app/src/rust/api/owner.dart' show StatusView;
 import 'package:batman_app/src/rust/frb_generated.dart';
 import 'package:batman_app/ui/node_page.dart';
-import 'package:batman_app/ui/ui_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../test/support/fake_node.dart' as nus show FakeRust;
-import '../test/ui/pages_test.dart' show app, host, id;
-import '../test/ui/reboot_window_test.dart' show Clock, readNow, uiAt;
+import '../support/fake_node.dart' as nus show FakeRust;
+import 'pages_test.dart' show app, host, id;
+import 'reboot_window_test.dart' show Clock, readNow, uiAt;
 
 StatusView view({String addr = ''}) => StatusView(
     color: 'green',

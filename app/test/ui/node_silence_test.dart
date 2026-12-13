@@ -30,7 +30,7 @@ StatusView view({bool? silent, bool unsaved = false, bool onAir = false, String 
         color: color, row: '3', sentence: silent == true ? '無線電靜默中' : 'x', lagNote: '', warning: '', note: '',
         nodeState: nodeState, netId: '', version: '', tech: const [], fresh: true, rateNote: '', unfinished: '',
         unfinishedUnderVerdict: false, maintNote: maint, canLeave: false, timeAuto: false, timeLines: const [],
-        silent: silent, silentUnsaved: unsaved, silentOnAir: onAir, op: '');
+        silent: silent, silentUnsaved: unsaved, silentOnAir: onAir, op: '', addr: '');
 
 void main() {
   final rust = nus.FakeRust();

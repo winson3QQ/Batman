@@ -44,7 +44,7 @@ StatusView view({String op = '', String color = 'green', String sentence = 'å·²é
     timeLines: const [],
     silentUnsaved: false,
     silentOnAir: false,
-    op: op);
+    op: op, addr: '');
 
 /// A clock the test moves: UiState and the "read at" times below use the same one.
 class Clock {

@@ -875,6 +875,10 @@ class StatusView {
   /// power cycle), "ok" | "isolated" | "failed", or "" (no such record, or not a fresh status answer).
   final String op;
 
+  /// #463 (docs/design/463-address-plan-design-v3.md §4): status key 17, the node's address as its kernel has it
+  /// (`statuspage::addr_of`); "" when the node did not say — the page then shows no address line, never a guess.
+  final String addr;
+
   const StatusView({
     this.chip,
     required this.color,
@@ -899,6 +903,7 @@ class StatusView {
     required this.silentUnsaved,
     required this.silentOnAir,
     required this.op,
+    required this.addr,
   });
 
   @override
@@ -925,7 +930,8 @@ class StatusView {
       silent.hashCode ^
       silentUnsaved.hashCode ^
       silentOnAir.hashCode ^
-      op.hashCode;
+      op.hashCode ^
+      addr.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -954,7 +960,8 @@ class StatusView {
           silent == other.silent &&
           silentUnsaved == other.silentUnsaved &&
           silentOnAir == other.silentOnAir &&
-          op == other.op;
+          op == other.op &&
+          addr == other.addr;
 }
 
 /// The status page's team section (254-app-team-status v2.4 §6); `visible` false = not shown (version N, or no read).

@@ -5946,8 +5946,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StatusView dco_decode_status_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 23)
-      throw Exception('unexpected arr length: expect 23 but see ${arr.length}');
+    if (arr.length != 24)
+      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
     return StatusView(
       chip: dco_decode_opt_box_autoadd_bool(arr[0]),
       color: dco_decode_String(arr[1]),
@@ -5972,6 +5972,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       silentUnsaved: dco_decode_bool(arr[20]),
       silentOnAir: dco_decode_bool(arr[21]),
       op: dco_decode_String(arr[22]),
+      addr: dco_decode_String(arr[23]),
     );
   }
 
@@ -7405,6 +7406,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_silentUnsaved = sse_decode_bool(deserializer);
     var var_silentOnAir = sse_decode_bool(deserializer);
     var var_op = sse_decode_String(deserializer);
+    var var_addr = sse_decode_String(deserializer);
     return StatusView(
       chip: var_chip,
       color: var_color,
@@ -7429,6 +7431,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       silentUnsaved: var_silentUnsaved,
       silentOnAir: var_silentOnAir,
       op: var_op,
+      addr: var_addr,
     );
   }
 
@@ -8738,6 +8741,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.silentUnsaved, serializer);
     sse_encode_bool(self.silentOnAir, serializer);
     sse_encode_String(self.op, serializer);
+    sse_encode_String(self.addr, serializer);
   }
 
   @protected

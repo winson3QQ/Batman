@@ -27,13 +27,13 @@
 
 // Section: imports
 
-use crate::api::claim::*;
-use crate::api::rekey::*;
-use crate::api::replay::*;
-use crate::api::reset::*;
 use crate::api::swupdate::*;
+use crate::api::rekey::*;
+use crate::api::claim::*;
+use crate::api::owner::*;
+use crate::api::reset::*;
 use crate::api::member::*;
-use crate::api::owner::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::replay::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -2575,7 +2575,8 @@ let mut var_silent = <Option<bool>>::sse_decode(deserializer);
 let mut var_silentUnsaved = <bool>::sse_decode(deserializer);
 let mut var_silentOnAir = <bool>::sse_decode(deserializer);
 let mut var_op = <String>::sse_decode(deserializer);
-return crate::api::owner::StatusView{chip: var_chip, color: var_color, row: var_row, sentence: var_sentence, lag_note: var_lagNote, warning: var_warning, note: var_note, node_state: var_nodeState, net_id: var_netId, version: var_version, tech: var_tech, fresh: var_fresh, rate_note: var_rateNote, unfinished: var_unfinished, unfinished_under_verdict: var_unfinishedUnderVerdict, can_leave: var_canLeave, maint_note: var_maintNote, time_auto: var_timeAuto, time_lines: var_timeLines, silent: var_silent, silent_unsaved: var_silentUnsaved, silent_on_air: var_silentOnAir, op: var_op};}
+let mut var_addr = <String>::sse_decode(deserializer);
+return crate::api::owner::StatusView{chip: var_chip, color: var_color, row: var_row, sentence: var_sentence, lag_note: var_lagNote, warning: var_warning, note: var_note, node_state: var_nodeState, net_id: var_netId, version: var_version, tech: var_tech, fresh: var_fresh, rate_note: var_rateNote, unfinished: var_unfinished, unfinished_under_verdict: var_unfinishedUnderVerdict, can_leave: var_canLeave, maint_note: var_maintNote, time_auto: var_timeAuto, time_lines: var_timeLines, silent: var_silent, silent_unsaved: var_silentUnsaved, silent_on_air: var_silentOnAir, op: var_op, addr: var_addr};}
                 }
                 
                 impl SseDecode for crate::api::claim::StepKind {
@@ -3613,7 +3614,8 @@ self.time_lines.into_into_dart().into_dart(),
 self.silent.into_into_dart().into_dart(),
 self.silent_unsaved.into_into_dart().into_dart(),
 self.silent_on_air.into_into_dart().into_dart(),
-self.op.into_into_dart().into_dart()
+self.op.into_into_dart().into_dart(),
+self.addr.into_into_dart().into_dart()
                 ].into_dart()
                 }
             }
@@ -4452,7 +4454,8 @@ crate::api::replay::ReplayNext::Recovered => { 5 }
 <Option<bool>>::sse_encode(self.silent, serializer);
 <bool>::sse_encode(self.silent_unsaved, serializer);
 <bool>::sse_encode(self.silent_on_air, serializer);
-<String>::sse_encode(self.op, serializer);}
+<String>::sse_encode(self.op, serializer);
+<String>::sse_encode(self.addr, serializer);}
                 }
                 
                 impl SseEncode for crate::api::claim::StepKind {
@@ -4600,13 +4603,13 @@ crate::api::rekey::UpdateState::AlreadyImported => { 2 }
 
 // Section: imports
 
-use crate::api::claim::*;
-use crate::api::rekey::*;
-use crate::api::replay::*;
-use crate::api::reset::*;
 use crate::api::swupdate::*;
+use crate::api::rekey::*;
+use crate::api::claim::*;
+use crate::api::owner::*;
+use crate::api::reset::*;
 use crate::api::member::*;
-use crate::api::owner::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::replay::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -4725,13 +4728,13 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::claim::*;
-use crate::api::rekey::*;
-use crate::api::replay::*;
-use crate::api::reset::*;
 use crate::api::swupdate::*;
+use crate::api::rekey::*;
+use crate::api::claim::*;
+use crate::api::owner::*;
+use crate::api::reset::*;
 use crate::api::member::*;
-use crate::api::owner::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::replay::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;
