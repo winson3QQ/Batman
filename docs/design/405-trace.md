@@ -459,4 +459,6 @@ WSL（root）上：SW 45/45、SI 46/46、T15 24/24、ST 18/18、CD 25/25、BY 10
 
 `ab-card` 的歸因：接在 #405 的測試之後在同一台主機上跑，Pi 4 與 Pi 3 各 4 例 FAIL（p6 被判成「卡回報 I/O 錯誤」）。`p6.sh` 的 `_p6_ioerr` 讀 `dmesg` 裡該裝置的 I/O 錯誤；#405 的測試故意弄壞 loop0 的外層，核心記下 `I/O error, dev loop0`（實測 3 行）。翻轉：只讓一個空的 loop 佔住 loop0，其他不變 → 36/4 變成 40/0。CI 每個 job 是新機器，所以 #405 的測試放在自己的 job。
 
-還沒做：`release-sign.sh` 與 RS（第二個實作 PR）；`make-boot-img.sh` 接進映像建置與開發鑰匙、`dev-boot-key.fpr`；`ab-card-invariants.sh` 對 `build-gpt-ab-card.sh` 新分支的檢查；真機 T2、T3、T5、T7、T12、T-B4。Pi 3 節點因為 helper 只認新格式，經 App 更新一律被拒（原因碼 11），ssh sysupgrade 照舊——設計沒寫這一點，已向擁有者提出。
+還沒做：`release-sign.sh` 與 RS（第二個實作 PR）；`make-boot-img.sh` 接進映像建置與開發鑰匙、`dev-boot-key.fpr`；`ab-card-invariants.sh` 對 `build-gpt-ab-card.sh` 新分支的檢查；真機 T2、T3、T5、T7、T12、T-B4。Pi 3 節點因為 helper 只認新格式，經 App 更新一律被拒（原因碼 11），ssh sysupgrade 照舊——擁有者 2026-12-13 接受，已補記在設計 §2.3。
+
+**審查（2026-12-13）**：程式碼審查（high）7 項，修 6 項（`b8b58bd`：燒卡工具不再掛載未驗證的 squashfs、自帶 root 的非 rel／bench 映像拒絕、修卡時分割區掛著就拒絕、舊模式拒絕 #405 的 Pi 4 映像、`root_head` 的契約、Y4 改為不計分），回歸測試 `card-405.sh` R1–R4（修正前的 `84e3a85` 上四項都 FAIL）；第 7 項（Pi 3 的 App 更新）擁有者接受。安全審查沒有信心度 ≥ 8 的發現。CI 在 `84e3a85` 抓到三項（`fsize` 的 redirect、`eeprom-ok` 不在執行目錄路徑表、`ab-card` 缺 `mtools`），`6a0248f` 修正。

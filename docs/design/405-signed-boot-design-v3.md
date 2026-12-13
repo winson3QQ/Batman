@@ -175,6 +175,7 @@ SHA256SUMS   metadata   boot.img   boot.sig   root.squashfs
   - 舊節點收到新包：App 路徑 → `parseSums` 拒絕（`updwork.go:507,634-655`），沒碰槽；加上 key 8 的 reason 5。`batman-slot write` / `apply` / `stage-root` → precheck rc 13（`:606`），在 `begin_write` 之前。ssh sysupgrade → 第一階段通過、第二階段拒絕、重開，槽沒被動（`platform-ab.sh:366-368`）。`sysupgrade -F` 與 bench 的 `NO_MAINT` 都過不了 precheck。
   - 新節點收到舊包：三個地方都因為名字不是那三個而拒絕。
 - **Pi 3 的卡**：`batman-slot` 是兩種板子共用的。`pi3` 佈局上所有寫槽的指令照舊走舊的散檔路徑，新格式的更新包在 `pi3` 上拒絕（rc 18）；Pi 3 已不在量產支援內（擁有者 2026-12-12），不為它做新格式。`ab-card-invariants.sh` 的 `pi3` 案例保留（第三輪 A-D11）。
+  - **補記（擁有者 2026-12-13，實作的程式碼審查提出）**：helper 是兩種板子共用的，它的 worker（`parseSums`）只收新格式，所以 **Pi 3 節點不能再經 App 更新**（收到舊格式的包回原因碼 11）；Pi 3 只用 ssh sysupgrade（`batman-slot` 在 `pi3` 佈局照舊走散檔路徑）。擁有者接受，不在 helper 保留舊格式。
 
 ### 2.4 兩個章的順序
 
