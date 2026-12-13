@@ -873,7 +873,7 @@ ab_get() {
 	printf '%s' "$_v"
 }
 img_bytes() { IMGB=$(ab_get img_bytes) || die_c 18 "cannot read img_bytes from $ABL"; case "$IMGB" in ''|*[!0-9]*) die_c 18 "img_bytes in $ABL is not a number" ;; esac; }
-fsize() { wc -c < "$1" 2>/dev/null | tr -dc '0-9'; }
+fsize() { { wc -c < "$1"; } 2>/dev/null | tr -dc '0-9'; }   # #320: the redirect inside the group
 
 # tboot_try ro|rw: tboot_open, but rc 1 (nothing mounted) when the outer does not mount (§2.2: E5a — a FAT that does
 # not mount is skipped by the bootloader, and "cannot read" is never acted on)

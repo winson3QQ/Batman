@@ -90,6 +90,8 @@ cfgsave-writes
 p5-check.rc
 # #255 SL-3 §10: batman-slot stage 1 writes the helper's ota-gate answer, stage 2 (sysupgrade ramfs) reads it
 ota-gate.rc
+# #405 §2.6: stage 1's bootloader result for the sysupgrade stage 2 (batman-slot ee_check writes, ee_check reads)
+eeprom-ok
 # #255 SL-3 S6 §9: the helper's root channel (rootchan.go rootSockName; root 0700 dir, a socket only root reaches);
 # #174 rtc-local-174.sh checks nobody cannot connect to it (X3)
 helper-root.sock
