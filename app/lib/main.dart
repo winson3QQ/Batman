@@ -18,6 +18,7 @@ import 'say.dart' show SayLine, logText, sayErr, techText;
 import 'ui/home_logic.dart' show last4;
 import 'ui/home_page.dart';
 import 'ui/intro_pages.dart';
+import 'ui/team_status_page.dart' show TeamPage;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'ui/ui_state.dart';
@@ -200,6 +201,9 @@ class _StartupCheckState extends State<StartupCheck> {
       final ui = UiState(RecordUiStore(a.records, _platform), log: (l) => debugPrint('BMAPP $l'));
       await ui.load();
       if (!mounted) return;
+      // #255 §10b: what a key switch leaves for the pages, and 8.4's way to the team status page
+      a.keySwitched = ui.keySwitched;
+      a.teamPage = () => TeamPage(app: a, ui: ui);
       final notes = lines.skip(1).toList(); // lines[0] is 「啟動檢查：正常」
       Widget home() => HomePage(app: a, ui: ui, devTrust: _devTrust, keys: keys, notes: notes);
       final nav = Navigator.of(context);

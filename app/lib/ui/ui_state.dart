@@ -150,6 +150,44 @@ class UiState {
     if (ms >= w.since + w.graceMs) _wait.remove(id);
   }
 
+  // ---- a key change this phone takes part in (#255 radio owner design v3 §10b; 255-app-switch-design-v3.md §19) --
+
+  /// After a node took a key switch it is on the new key some 20 s later; it links again only when the other nodes
+  /// have changed too, and the nodes not changed yet lose it. Owner 2026-12-13 (after the device run): while that is
+  /// going on, EVERY node of the network says its 「no other node heard / linked」 verdict as what it is then
+  /// ([settling]). It is going on from this phone's first switch of one of the network's nodes until this long after
+  /// its last: each switch starts the time again, so it lasts as long as the leader takes from node to node, not a
+  /// fixed while. After it every node's own sentence returns.
+  /// ⚠️ A conservative value: the node does not report its key version, so the end cannot be read from the nodes.
+  static const rekeySettleS = 1800;
+  final Map<String, (int, int)> _rekey = {}; // network id -> (UTC ms of its first switch, UTC ms of its last)
+
+  /// `SendDeps.switched`: the node [id] of the network [netId] took the switch. [awayS] > 0: it said it reboots to
+  /// change over (the countdown, its reset closed — [markDown]; `network/switch` reboots 20 s after its answer,
+  /// sl3verbs.go).
+  void keySwitched(String id, int awayS, String netId) {
+    final net = netId.toLowerCase();
+    if (net.isNotEmpty) {
+      final r = _rekey[net];
+      _rekey[net] = (r != null && _ms < r.$2 + rekeySettleS * 1000 ? r.$1 : _ms, _ms);
+    }
+    log?.call('ui: key switch taken by …${id.length > 4 ? id.substring(id.length - 4) : id}, reboot ${awayS > 0 ? '$awayS s' : 'none'}');
+    if (awayS > 0) markDown(id, awayS, inS: 20);
+  }
+
+  /// The network [netId] is changing its key ([keySwitched]) — and, given [readAt], the read was taken after its
+  /// first switch (a verdict read before it has nothing to do with it; code review before the PR, finding 1).
+  bool settling(String netId, {DateTime? readAt}) {
+    final net = netId.toLowerCase();
+    final r = _rekey[net];
+    if (r == null) return false;
+    if (_ms >= r.$2 + rekeySettleS * 1000) {
+      _rekey.remove(net);
+      return false;
+    }
+    return readAt == null || readAt.toUtc().millisecondsSinceEpoch >= r.$1;
+  }
+
   /// Some node is rebooting or applying (a page that shows several nodes ticks while this holds).
   bool get anyBusy => _wait.keys.any((id) => busyLeft(id) > 0);
 
@@ -326,7 +364,7 @@ class UiState {
 
   /// 「從這支手機移除這台節點」: its nickname and status go too.
   Future<void> forget(String id) async {
-    _wait.remove(id); // #255 §10b: what the app waited for belonged to that record
+    _wait.remove(id); // #255 §10b: what the app waited for belonged to that record (a network's key change is not)
     if (nodes.remove(id) != null) await _save();
   }
 }

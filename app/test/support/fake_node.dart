@@ -138,6 +138,11 @@ class FakeSession implements OwnerSession {
     return step(OwnerKind.write, frame: fSend);
   }
 
+  /// #255 §10b: what the node's answer to the switch said about a reboot (-1: none)
+  int awayS = -1;
+  @override
+  int updateAwayS() => awayS;
+
   @override
   dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
 }

@@ -94,6 +94,7 @@ FlowDeps flowDeps(AppLink a, Lease lease, {required AskUser askCountry, required
       },
       blocked: () => a.link.core.blocked,
       leaseValid: () => lease.valid,
+      switched: (id, awayS, net) => a.keySwitched?.call(id, awayS, net),
     );
 
 /// The old console's questions (nodes.dart:280-292, :656-663), as the new pages' dialogs.

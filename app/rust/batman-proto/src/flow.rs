@@ -344,6 +344,14 @@ pub fn down_window_s(body: &Value) -> u64 {
         .clamp(RESET_PROBE_SHORT_S, RESET_DOWN_MAX_S)
 }
 
+/// #255 radio owner design v3 §10b: an answer that announces a reboot (key 5 `reboot_in_s`, a number) — seconds until
+/// the node is expected back: key 5 + key 6, each bounded (`RESET_DOWN_MAX_S`), so a wrong or hostile value cannot
+/// keep the pages counting (and the node's reset closed) for hours. None: the answer announces no reboot.
+pub fn reboot_away_s(body: &Value) -> Option<u64> {
+    let in_s = body.get(5).and_then(Value::as_uint)?;
+    Some(down_window_s(body).saturating_add(in_s.min(RESET_DOWN_MAX_S)))
+}
+
 /// The longest an in-place apply is waited for: key 8 comes from the node (333 / 350 s today, plus key 6).
 pub const APPLY_MAX_S: u64 = 900;
 

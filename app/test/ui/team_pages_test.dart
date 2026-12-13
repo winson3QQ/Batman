@@ -510,6 +510,28 @@ void main() {
       expect(notThisNodeLine, isNotEmpty);
     });
 
+    // #255 (the reduced 「事後確認」, owner 2026-12-13): 8.4 keeps no count of who is back; it has a way to the team
+    // status page. The page comes from the app's start (AppLink.teamPage); without one the entry is not shown.
+    testWidgets('#255: 8.4 has a way to the team status page', (t) async {
+      rust.people = [person(me, '隊長', 'f0', self: true, nodes: [pnode('AA01', 'dA')])];
+      final w = leader(['9999aa01'], {'9999aa01': 'nn'})..dacs['9999aa01'] = 'dA';
+      await open(t, w, (a) {
+        a.teamPage = () => const Scaffold(body: Text('TEAM PAGE'));
+        return RekeyPage(app: a, netId: 'nn');
+      });
+      await t.ensureVisible(find.byKey(const Key('rekey-team')));
+      await t.tap(find.byKey(const Key('rekey-team')));
+      await t.pumpAndSettle();
+      expect(find.text('TEAM PAGE'), findsOneWidget);
+    });
+
+    testWidgets('#255: no team page given -> no such entry', (t) async {
+      rust.people = [person(me, '隊長', 'f0', self: true, nodes: [pnode('AA01', 'dA')])];
+      final w = leader(['9999aa01'], {'9999aa01': 'nn'})..dacs['9999aa01'] = 'dA';
+      await open(t, w, (a) => RekeyPage(app: a, netId: 'nn'));
+      expect(find.byKey(const Key('rekey-team')), findsNothing);
+    });
+
     testWidgets('review A m3 / X-m1: the first candidate out of range -> the next one is still tried', (t) async {
       rust.people = [
         person(me, '隊長', 'f0', self: true, nodes: [pnode('AA01', 'dA')]),
