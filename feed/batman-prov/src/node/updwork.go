@@ -218,7 +218,7 @@ func (n *Node) updatePrepare(signer []byte, body cbor.Map) (cbor.Map, *Error) {
 	}
 	// an orphan `batman-slot write` of the previous helper still running (§3.7.4 prepare row)
 	wd := u.fs.WorkDir()
-	if _, err := os.Lstat(filepath.Join(wd, "boot")); err == nil {
+	if _, err := os.Lstat(wd); err == nil { // #405: the work dir has no boot/ any more; only the worker creates wd
 		if u.fs.SlotBusy() {
 			return nil, fail(EBusy, "a previous helper's slot write is still running")
 		}
@@ -336,9 +336,6 @@ func (n *Node) work(r *release.Release, cancel chan struct{}) (uint64, string) {
 	}
 	wd := u.fs.WorkDir()
 	if err := os.Mkdir(wd, 0o700); err != nil {
-		return 21, "work dir: " + err.Error()
-	}
-	if err := os.Mkdir(filepath.Join(wd, "boot"), 0o700); err != nil {
 		return 21, "work dir: " + err.Error()
 	}
 	// §3.7.5-4: the rootfs may not exceed the target root partition; the whole stream is bounded by it
@@ -545,8 +542,6 @@ func (n *Node) scan(f io.Reader, r *release.Release, wd string, root io.Writer, 
 			return bad("too many members")
 		}
 		switch {
-		case h.Typeflag == tar.TypeDir && (h.Name == "boot/" || h.Name == "boot/overlays/"):
-			continue
 		case h.Typeflag != tar.TypeReg || paxSparse(h):
 			return bad("member " + h.Name + " is not a regular file")
 		case seen[h.Name]:
@@ -572,8 +567,15 @@ func (n *Node) scan(f io.Reader, r *release.Release, wd string, root io.Writer, 
 			}
 			break
 		}
-		if !listed || !bootClass(h.Name) {
-			return bad("member " + h.Name + " not listed or not a boot file the slot takes")
+		if !listed || (h.Name != "boot.img" && h.Name != "boot.sig") {
+			return bad("member " + h.Name + " not listed or not boot.img / boot.sig")
+		}
+		// #405 §2.3: boot.img is overwritten in place, so it is exactly the slot's image size; boot.sig is small
+		if h.Name == "boot.img" && h.Size != bootImgBytes {
+			return bad("boot.img is " + strconv.FormatInt(h.Size, 10) + " bytes, not 48 MiB")
+		}
+		if h.Name == "boot.sig" && (h.Size < 1 || h.Size > bootSigMax) {
+			return bad("boot.sig is " + strconv.FormatInt(h.Size, 10) + " bytes (1..4096)")
 		}
 		bootTotal += h.Size
 		if uint64(bootTotal) > r.BootTotal {
@@ -599,6 +601,10 @@ func (n *Node) scan(f io.Reader, r *release.Release, wd string, root io.Writer, 
 			return bad("member " + h.Name + " does not match SHA256SUMS")
 		}
 	}
+	// #405: both boot members came before root.squashfs (a listed name the tar does not carry is a refusal)
+	if !seen["boot.img"] || !seen["boot.sig"] {
+		return bad("boot.img / boot.sig missing before root.squashfs")
+	}
 	// nothing after root.squashfs: the tar's end, then nothing after the gzip stream
 	if _, err := tr.Next(); err != io.EOF {
 		return bad("members after root.squashfs")
@@ -612,71 +618,37 @@ func (n *Node) scan(f io.Reader, r *release.Release, wd string, root io.Writer, 
 	return nil
 }
 
-// parseSums: "<64 hex>  <name>" lines; the same name rules as batman-slot's sums_check (§3.7.3).
+// parseSums: "<64 hex>  <name>" lines. #405 §2.3: the new format is exactly boot.img, boot.sig and root.squashfs,
+// each once; anything else (the old boot/* names, a fourth name, a missing one, a case variant) is refused. The same
+// rule as batman-slot's precheck and platform-ab.sh's first stage.
 func parseSums(b []byte) (map[string]string, bool) {
-	out := map[string]string{}
-	seen := map[string]bool{}
+	out := make(map[string]string, 3)
 	for _, l := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
 		h, name, ok := strings.Cut(l, "  ")
-		if !ok || !isHex(h, 64) || !sumName(name) {
+		if !ok || !isHex(h, 64) {
 			return nil, false
 		}
-		lc := strings.ToLower(name)
-		if seen[lc] {
+		switch name {
+		case "boot.img", "boot.sig", "root.squashfs":
+		default:
 			return nil, false
 		}
-		seen[lc] = true
+		if _, dup := out[name]; dup {
+			return nil, false
+		}
 		out[name] = h
 	}
-	return out, len(out) > 0
+	if len(out) != 3 {
+		return nil, false
+	}
+	return out, true
 }
 
-func sumName(n string) bool {
-	if n == "root.squashfs" {
-		return true
-	}
-	rest, ok := strings.CutPrefix(n, "boot/")
-	if !ok {
-		return false
-	}
-	rest = strings.TrimPrefix(rest, "overlays/")
-	if rest == "" || rest[0] == '.' || strings.ContainsRune(rest, '/') {
-		return false
-	}
-	for _, c := range rest {
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') {
-			return false
-		}
-	}
-	b := strings.ToLower(rest)
-	switch b {
-	case "autoboot.txt", "config.txt", "distroconfig.txt", "cmdline.txt", "bootcode.bin":
-		return false
-	}
-	return !strings.HasPrefix(b, "batman-")
-}
-
-// bootClass: the class allow-list of batman-slot boot_class (§3.7.3)
-func bootClass(n string) bool {
-	if strings.HasPrefix(n, "boot/overlays/") {
-		return true
-	}
-	rest := strings.TrimPrefix(n, "boot/")
-	if strings.Contains(rest, "/") {
-		return false
-	}
-	switch {
-	case rest == "kernel8.img":
-		return true
-	case strings.HasPrefix(rest, "start") && strings.HasSuffix(rest, ".elf"):
-		return true
-	case strings.HasPrefix(rest, "fixup") && strings.HasSuffix(rest, ".dat"):
-		return true
-	case strings.HasSuffix(rest, ".dtb"):
-		return true
-	}
-	return false
-}
+// the new format's boot members (§2.1, §2.3)
+const (
+	bootImgBytes = 48 << 20
+	bootSigMax   = 4096
+)
 
 // ---- update.apply (owner-op; under n.mu; slotMu from arm to `rebooting`) ------------------------------------
 
@@ -966,6 +938,9 @@ func (n *Node) UpdateTick() {
 
 // BootConfigOK (§6.4 ble-ok, now from the bootinfo cache: the helper never mounts a FAT, §3.7.3): both slots'
 // distroconfig.txt [pi4] section has miniuart-bt and core_freq_min=500. A slot never read -> false.
+// #405 (design v3 §6a, §8): a new-format slot (bootcfg = the key-8 constant, sha256 of the outer config.txt) has no
+// distroconfig.txt to show: its [pi4] section is inside boot.img, guaranteed by the CI gate, so it passes; the running
+// firmware's core_freq_min is still checked by the caller (coreFreqMinOK). Old-format slots keep the section rule.
 func (n *Node) BootConfigSectionsOK() bool {
 	u := n.upd
 	if u == nil {
@@ -974,13 +949,18 @@ func (n *Node) BootConfigSectionsOK() bool {
 	if !u.slotMu.TryLock() {
 		a, okA := u.cachedSlot("A")
 		b, okB := u.cachedSlot("B")
-		return okA && okB && sectionOK(a.Distroconfig) && sectionOK(b.Distroconfig)
+		return okA && okB && slotCfgOK(a) && slotCfgOK(b)
 	}
 	defer u.slotMu.Unlock()
 	a, okA := u.slotInfoOf("A", false)
 	b, okB := u.slotInfoOf("B", false)
-	return okA && okB && sectionOK(a.Distroconfig) && sectionOK(b.Distroconfig)
+	return okA && okB && slotCfgOK(a) && slotCfgOK(b)
 }
+
+// key8Format405 is the key-8 constant of the new format: sha256 of the outer config.txt "boot_ramdisk=1\n" (§2.3).
+var key8Format405 = func() string { h := sha256.Sum256([]byte("boot_ramdisk=1\n")); return hex.EncodeToString(h[:]) }()
+
+func slotCfgOK(si slotInfo) bool { return si.BootCfg == key8Format405 || sectionOK(si.Distroconfig) }
 
 func sectionOK(s string) bool {
 	in, mb, cf := false, false, false

@@ -65,6 +65,8 @@ func slotReason(rc int) (reason uint64, busy bool) {
 		return 26, false
 	case 20: // #255 SL-3 §10: batman-slot power-ok
 		return 27, false
+	case 21: // #405 §6a: a refusal that lasts until a maintainer acts (bootloader not verified; the slot's outer cannot be written)
+		return 29, false
 	}
 	return 21, false // 17 / 18 / 124 / 127 / killed / anything else: the node cannot write a slot now
 }

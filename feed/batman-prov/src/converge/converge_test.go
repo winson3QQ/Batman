@@ -204,7 +204,7 @@ func TestBootBypass(t *testing.T) {
 		t.Errorf("stage 1 ran on a bypass boot")
 		return rstore.Verdict{Code: rstore.Valid}, nil
 	})
-	e.Bypass = func() bool { return true }
+	e.Bypass = func() (bool, error) { return true, nil }
 	v, err := Boot(e)
 	if err != nil || v.Code != rstore.F5 || v.Reason != ReasonBypass {
 		t.Fatalf("%+v %v", v, err)
@@ -221,7 +221,7 @@ func TestBootBypass(t *testing.T) {
 	// Bypass nil (not wired) or false: a normal boot
 	r2 := &rec{}
 	e2 := env(t, rundir(t), r2, fixed(rstore.Verdict{Code: rstore.FactoryPending}))
-	e2.Bypass = func() bool { return false }
+	e2.Bypass = func() (bool, error) { return false, nil }
 	if v, _ := Boot(e2); v.Code != rstore.FactoryPending {
 		t.Fatalf("bypass false: %+v", v)
 	}

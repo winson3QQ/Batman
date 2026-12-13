@@ -1,6 +1,6 @@
 //! #405 reason 29 on the app side (design 405-signed-boot-design-v3.md §6a, §8 "原因碼 29 的狀態"; trace
-//! docs/design/405-trace.md rows C10, D7). Written before the code: every test is `#[ignore]` so `cargo test` and the
-//! app-tests CI stay green until the code lands; tests/405/reason29-405.sh runs them with `--ignored`. Interface
+//! docs/design/405-trace.md rows C10, D7). Written before the code (the tests were `#[ignore]` until the code landed; they run in
+//! `cargo test` now). Interface
 //! shown to the #255 session (owner of the app) on 2026-12-13 (no objection). The harness is a copy of the few helpers
 //! of tests/swupd.rs this needs (that file is not edited); the node answers are the same captured ones.
 
@@ -94,7 +94,6 @@ fn screen(a: &Action) -> (String, String, Vec<Button>) {
 }
 
 #[test]
-#[ignore = "#405: reason 29 is not in the app yet; run by tests/405/reason29-405.sh"]
 fn r29_the_text_in_every_context() {
     for status in [false, true] {
         for written in [false, true] {
@@ -110,7 +109,6 @@ fn r29_the_text_in_every_context() {
 }
 
 #[test]
-#[ignore = "#405: reason 29 is not in the app yet; run by tests/405/reason29-405.sh"]
 fn r29_check_shows_it_and_does_not_retry_or_enter_maintenance() {
     let mut r = Run::new();
     r.to_check();
@@ -123,7 +121,6 @@ fn r29_check_shows_it_and_does_not_retry_or_enter_maintenance() {
 }
 
 #[test]
-#[ignore = "#405: reason 29 is not in the app yet; run by tests/405/reason29-405.sh"]
 fn r29_a_new_try_checks_again_and_shows_it_again() {
     let mut r = Run::new();
     r.to_check();
