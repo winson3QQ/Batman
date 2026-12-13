@@ -59,7 +59,8 @@ build(){ rm -f "$T/out.img" "$T/out.img.gz"; env -i PATH=/usr/sbin:/usr/bin:/sbi
 GOOD=0
 noimg='[ "$GOOD" = 1 ] && [ "$RC" != 0 ] && [ ! -s "$T/out.img" ]'
 # img checks
-att(){ local l; l=$(losetup -Pf --show "$1") || return 1; LOOPS="$LOOPS $l"; echo "$l"; }
+# att runs in $(...): it cannot add to LOOPS itself, so every caller does (a loop left attached broke later tests)
+att(){ losetup -Pf --show "$1"; }
 fat16_4k(){ [ "$(dd if="$1" bs=1 skip=13 count=1 status=none | od -An -tu1 | tr -d ' ')" = 8 ] && [ "$(dd if="$1" bs=1 skip=54 count=5 status=none)" = FAT16 ]; }
 names(){ local m=$T/m$$; mkdir -p "$m"; mount -o ro -t vfat "$1" "$m" || return 1; ls "$m" | LC_ALL=C sort | tr '\n' ' '; umount "$m"; }
 fsum(){ local m=$T/m$$; mkdir -p "$m"; mount -o ro -t vfat "$1" "$m" || return 1; sha256sum < "$m/$2" | cut -d' ' -f1; umount "$m"; }
@@ -72,6 +73,7 @@ PB_IMG=$(sha256sum < "$T/pb/boot.img" | cut -d' ' -f1)
 build PAYLOAD="$T/pb.tar.gz" MANIFEST="$T/sb/manifest.cbor" EEPROM="$EE_TS $EE_CFG"
 expect "X1 bench payload, S under T, EEPROM listed: image built" '[ "$RC" = 0 ] && [ -s "$T/out.img" ]'
 if [ "$RC" = 0 ] && [ -s "$T/out.img" ] && L=$(att "$T/out.img"); then
+	LOOPS="$LOOPS $L"
 	GOOD=1
 	expect "T1 six partitions, starts 4/132/1668/1796/3504/4016 MiB, boot partitions 128 MiB" \
 		'[ -b ${L}p6 ] && [ ! -b ${L}p7 ] && [ "$(start_mib ${L}p1) $(start_mib ${L}p2) $(start_mib ${L}p3) $(start_mib ${L}p4) $(start_mib ${L}p5) $(start_mib ${L}p6)" = "4 132 1668 1796 3504 4016" ] && [ "$(size_mib ${L}p1) $(size_mib ${L}p3)" = "128 128" ]'
@@ -117,7 +119,7 @@ expect "E6 EEPROM config not the listed one: refused" "$noimg"
 
 # ================= L15 / §2.8: repair p1 only =================
 if [ -s "$T/good.img" ]; then
-	cp "$T/good.img" "$T/card.img"; L=$(att "$T/card.img")
+	cp "$T/good.img" "$T/card.img"; L=$(att "$T/card.img"); LOOPS="$LOOPS $L"
 	mkdir -p "$T/m5"; mkfs.ext4 -q -F ${L}p5; mount ${L}p5 "$T/m5" && { echo identity > "$T/m5/R-marker"; umount "$T/m5"; }
 	sums(){ for p in 3 4 5 6; do sha256sum < ${L}p$p | cut -d' ' -f1; done | tr '\n' ' '; }
 	before=$(sums); dd if=/dev/zero of=${L}p1 bs=512 count=1 conv=fsync status=none
