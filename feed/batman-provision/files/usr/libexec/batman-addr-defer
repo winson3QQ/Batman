@@ -13,7 +13,7 @@
 #   batman-addr-defer            decision for the openmanetd init hook (board patch 0014), once per `start`:
 #                                rc 0 = defer (the init sets the env), rc 1 = run as stock
 #   batman-addr-defer status     "want=defer|stock env=present|absent|unknown openmanetd=up|down" (halow-status, tests)
-#   batman-addr-defer why        why it defers: trial | reserved | unreadable, or "-" when it does not (#439)
+#   batman-addr-defer why        why it defers: trial | reserved | unreadable | ours (#463: never "-" any more)
 #   batman-addr-defer reconcile  joinwatch, every tick: want=stock but env=present -> one detached `start`
 #                                (singleton; at most 3 per boot; a start still running after 60 s, or a 4th attempt,
 #                                = HUNG, rc 2, logged once per boot); rc 0 nothing to do / start sent
@@ -52,7 +52,9 @@ why(){
 	if dt_tryboot && [ ! -e "$FLAG" ]; then echo trial; return; fi
 	if [ ! -f "$OMCFG" ] || [ ! -r "$OMCFG" ]; then echo unreadable; return; fi
 	if [ "$(uci -q get openmanetd.config.dhcpconfigured 2>/dev/null)" = 1 ]; then echo reserved; return; fi
-	echo -
+	# #463 (docs/design/463-address-plan-design-v3.md §5.7): the node's address is decided by the helper (claim,
+	# addr/repick, back-fill), never by openmanetd's reservation — it is deferred in every state
+	echo ours
 }
 want(){ if [ "$(why)" = - ]; then echo stock; else echo defer; fi; }
 # the authoritative state is procd's own record of the running instance, not a flag (round-10 A10-M1)
@@ -68,6 +70,7 @@ case "${1:-}" in
 	case "$(why)" in
 	trial) log "uncommitted tryboot trial — deferring openmanetd's address reservation until the slot is committed (#254 B-M4)"; exit 0 ;;
 	reserved) exit 0 ;;   # the ordinary case on every boot of a node that has its address: not worth a log line
+	ours) exit 0 ;;       # #463: the address is ours to decide: not worth a log line either
 	unreadable) log "WARN: $OMCFG cannot be read — openmanetd's address reservation stays off (the node keeps its address)"; exit 0 ;;
 	esac
 	exit 1 ;;

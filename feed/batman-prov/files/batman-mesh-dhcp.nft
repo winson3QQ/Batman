@@ -1,0 +1,35 @@
+# batman-mesh-dhcp — DHCP, DHCPv6 and IPv6 router advertisements do not cross bat0 (#463,
+# docs/design/463-address-plan-design-v3.md §5.3; the Freifunk Gluon model, gluon-ebtables-filter-ra-dhcp).
+# Each node serves only the phones on its own access point (its dnsmasq is the one server they hear, so
+# dhcp-authoritative stays right); a server on another node, or a rogue one, never reaches them across the mesh.
+# Ping (ICMP) and everything else still cross bat0 (dnsmasq's ping check needs it). eth0 is not filtered (the bench).
+# Three paths, the bridge family's three hooks: forward (port to port), input (to this node's own dnsmasq), output
+# (this node's dnsmasq out through bat0). Frames with a VLAN tag are not matched (no VLANs on br-ahwlan; see the
+# trace). Loaded by fw4 with the whole ruleset (ruleset-post); delete-and-recreate: a reload never duplicates rules.
+# halow-status and batman-autocommit look for it by the rule comment (/usr/lib/batman/fwcheck.sh).
+
+add table bridge batman_mesh_dhcp
+delete table bridge batman_mesh_dhcp
+table bridge batman_mesh_dhcp {
+	chain forward {
+		type filter hook forward priority 0; policy accept;
+		iifname "bat0" ether type ip udp dport { 67, 68 } counter drop comment "batman-mesh-dhcp: no dhcp on bat0"
+		oifname "bat0" ether type ip udp dport { 67, 68 } counter drop
+		iifname "bat0" ether type ip6 udp dport { 546, 547 } counter drop
+		oifname "bat0" ether type ip6 udp dport { 546, 547 } counter drop
+		iifname "bat0" ether type ip6 icmpv6 type nd-router-advert counter drop
+		oifname "bat0" ether type ip6 icmpv6 type nd-router-advert counter drop
+	}
+	chain input {
+		type filter hook input priority 0; policy accept;
+		iifname "bat0" ether type ip udp dport { 67, 68 } counter drop
+		iifname "bat0" ether type ip6 udp dport { 546, 547 } counter drop
+		iifname "bat0" ether type ip6 icmpv6 type nd-router-advert counter drop
+	}
+	chain output {
+		type filter hook output priority 0; policy accept;
+		oifname "bat0" ether type ip udp dport { 67, 68 } counter drop
+		oifname "bat0" ether type ip6 udp dport { 546, 547 } counter drop
+		oifname "bat0" ether type ip6 icmpv6 type nd-router-advert counter drop
+	}
+}

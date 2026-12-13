@@ -68,7 +68,7 @@
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| O1 | `batman-addr-defer why` 回 `ours`，任何狀態都 defer | AD：`dhcpconfigured` 為 0、1、檔案不在、試用與否 → `want=defer` | 今天 `dhcpconfigured=0` 且不在試用 → `why=-`、`want=stock` | 已寫（紅：main 上 11 例失敗——提交後未保留時 `stock`／`why=-`、`why` 不是 `ours`、reconcile 會重啟 openmanetd；`tests/463/addr-defer-463.sh`） |
+| O1 | `batman-addr-defer why` 回 `ours`，任何狀態都 defer | AD：`dhcpconfigured` 為 0、1、檔案不在、試用與否 → `want=defer` | 今天 `dhcpconfigured=0` 且不在試用 → `why=-`、`want=stock` | 綠（`tests/463/addr-defer-463.sh` 24 例全過；舊的 `tests/prov-p1/addr-defer.sh` 改成新規則後全過，stock 的 reconcile 路徑已不可達，測試裡寫明） |
 | O2 | 映像少了 hook 時 worker 會跑 → 出貨映像上的負向測試 | DV T-S1：送假的鄰居資料 → 位址不變（負向對照在私有 repo） | 拿掉 hook → 位址被改（私有 repo 的既有實驗） | 真機 |
 | O3 | 精靈的 `SetupDnsmasqInstance`（`uci_dhcp.go:1052`）不可達 | 讀碼證明（呼叫處 `setup_phases.go:1042,1080` 只從精靈的 API 進）＋DV：openmanetd 只聽 loopback | — | 待寫 |
 
@@ -76,9 +76,9 @@
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 已寫（紅：main 上沒有這張表，7 個「該丟」的例子都收到；7 個對照都過；`tests/463/dhcp-filter-463.sh`，要 root：`wsl -u root`） |
+| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 表已寫（`batman-mesh-dhcp.nft`，bridge 家族，三條路）。**WSL 跑不了**：WSL 核心沒有 nft 的 bridge 家族（`add table bridge` → `Operation not supported`，2026-12-13 實測）→ 這個測試改在節點上跑（真機）。節點核心 `CONFIG_NF_TABLES_BRIDGE=m`，但模組不在映像裡：`batman-prov` 加 `DEPENDS +kmod-nft-bridge`（沒有模組時 fw4 整組防火牆會載入失敗）；韌體 repo 的 `batman-config.lock` 要跟著改（另一個 PR） |
 | P2 | ping（ICMP）經 `bat0` 照樣通 | DF 同上 | — | 已寫（綠：ping 經 `bat0` 通，表載入後要仍然通） |
-| P3 | 表不在時 `fwcheck.sh` 報 | DF：拿掉表 → 檢查失敗 | 今天沒有這一項 | 已寫（紅：main 上沒有這張表、`fwcheck` 不找它，3 例都失敗；`tests/463/fwcheck-463.sh`，要 root） |
+| P3 | 表不在時 `fwcheck.sh` 報 | DF：拿掉表 → 檢查失敗 | 今天沒有這一項 | `fwcheck.sh` 已加（綠：`tests/w439/fwcheck-439.sh` 15 例全過，含新的「mesh 表不在」）；`tests/463/fwcheck-463.sh`（真 nft）同 P1，在節點上跑 |
 | P4 | 真機：過濾前後的 DHCP 紀錄（L1 的 NAK 消失）、含開機那幾秒 | DV T-P1 | 2026-12-13 的紀錄（`DHCPNAK … address not available`） | 真機 |
 | P5 | 真機：47ee 送 RA，6c89 熱點上的手機收不到 | DV T-P4 | 今天收得到（推論） | 真機 |
 | P6 | 真機：手機拿 `10.41.128.0` 能上線（不行就 k 從 1 開始） | DV | — | 真機 |
