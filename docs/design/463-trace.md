@@ -13,7 +13,9 @@
 
 **測試放哪裡**：
 - Go 單元：`feed/batman-prov/src/ckeys/addr463_test.go`（下稱 **CK**）、`feed/batman-prov/src/cmd/batman-provhelper/addr463_test.go`（**HP**），都帶 `//go:build test463`：今天的 main 上故意是紅的（函式還不存在或行為不同），實作 PR 拿掉 build tag 併進一般測試。
-- 殼層：`tests/463/addr-defer-463.sh`（**AD**，`batman-addr-defer`）、`tests/463/dhcp-filter-463.sh`（**DF**，bridge 過濾表，nft 在 network namespace 裡跑）。
+- 殼層：`tests/463/addr-defer-463.sh`（**AD**，`batman-addr-defer`）、`tests/463/dhcp-filter-463.sh`（**DF**，bridge 過濾表 `feed/batman-prov/files/batman-mesh-dhcp.nft`，nft 在 network namespace 裡跑，要 root）。
+- provd：`feed/batman-prov/src/provd/addr463_test.go`（**PV**）。node：`feed/batman-prov/src/node/addr463_test.go`（**ND**）。
+- 這些測試定下的介面（實作照這個做）：`ckeys.DeriveAddr(mac)`、`ckeys.ZoneOK`、`ckeys.RandomAddr(io.Reader)`、`RSource.EthMAC`、helper 的 `bfDeps`／`backfillRound`、動詞 `addr.repick`（路徑 `addr/repick`，回覆鍵 1 = 新位址），provd 的 `knownTypes`／`allowed`／`forward` 加這個路徑、HTTP 路拒絕它。
 - App：`app/rust/batman-proto` 與 Flutter 的測試（**AP**），在動詞的實作 PR。
 - 真機（**DV**）：47ee、6c89 與一支 Android 手機；動到節點的項目先問擁有者。
 
@@ -27,7 +29,7 @@
 | Z4 | `ZoneOK`：節點第三段 1–127、第四段 1–254；`DHCPStart ≥ 32768`、`(DHCPStart−32768) mod 16 = 0`、範圍不碰 253/254、`DHCPStart+15 ≤ 65534` | CK `TestZoneOK`：合法、每一條各一個不合法值 | 今天沒有 `ZoneOK` | 已寫（紅：main `970a2e91` 上編譯失敗，`DeriveAddr`／`ZoneOK`／`RandomAddr` 不存在） |
 | Z5 | 每個 `ZoneOK` 的值都過舊映像的 `AddrOK`（降版安全） | CK `TestZoneImpliesAddrOK`：窮舉導出值＋亂數值 1e5 個 | 同上 | 已寫（紅：main `970a2e91` 上編譯失敗，`DeriveAddr`／`ZoneOK`／`RandomAddr` 不存在） |
 | Z6 | 重選的亂數值過 `ZoneOK`，且只用本機亂數（不看鄰居資料） | CK `TestRandomAddr`：注入亂數來源，1e5 次都過；來源讀不到 → 錯誤、不回傳值 | 今天沒有 `RandomAddr` | 已寫（紅：main `970a2e91` 上編譯失敗，`DeriveAddr`／`ZoneOK`／`RandomAddr` 不存在） |
-| Z7 | 讀不到 eth0 MAC → 認領時用亂數（唯一的 fail-open），並記錄 | HP `TestClaimAddrNoMAC` | 今天認領不寫位址 | 待寫 |
+| Z7 | 讀不到 eth0 MAC → 認領時用亂數（唯一的 fail-open），並記錄 | HP `TestClaimAddrNoMAC` | 今天認領不寫位址 | 已寫（紅：main 上編譯失敗，`RSource.EthMAC` 不存在；`node/addr463_test.go`） |
 
 ## 2. S11 的新契約（§5.4）
 
@@ -45,19 +47,19 @@
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
 | W1 | carried commit **不再抄位址**（只帶 hostname） | HP `TestCarriedCommitNoAddr`：overlay 有保留位址、R 沒有 → 600 s 後 R 的位址仍沒有 | 今天的 `TestS8CCRFollowsTheOverlay`（`carry_test.go:192`）把位址抄進 R | 已寫（紅：main 上 R 的位址被 overlay 的保留值換掉；`cmd/batman-provhelper/addr463_test.go`） |
-| W2 | 補導出：R 沒有、或不過 `ZoneOK` → 判定 valid、**已提交**、不在試用時，由 MAC 導出寫 R 一次 | HP `TestBackfillDerives`：四種起點（沒有、`10.41.200.5`、`DHCPStart=116`、`10.41.254.7`）→ R = 導出值 | 今天沒有這個寫入者 | 待寫 |
-| W3 | 補導出在試用中、判定非 valid、未提交時不寫 | HP `TestBackfillNotInTrial` 等三例 | 同上 | 待寫 |
-| W4 | 補導出不從 overlay 抄任何值 | HP `TestBackfillIgnoresOverlay`：overlay 放 `10.41.20.5`（過 `ZoneOK`）、R 沒有 → R = 導出值，不是 overlay 的 | 同上 | 待寫 |
-| W5 | 認領時位址隨認領那一次 R 寫入（同一個原子寫） | HP `TestClaimWritesDerivedAddr` | 今天認領不寫位址（等 openmanetd） | 待寫 |
+| W2 | 補導出：R 沒有、或不過 `ZoneOK` → 判定 valid、**已提交**、不在試用時，由 MAC 導出寫 R 一次 | HP `TestBackfillDerives`：四種起點（沒有、`10.41.200.5`、`DHCPStart=116`、`10.41.254.7`）→ R = 導出值 | 今天沒有這個寫入者 | 已寫（紅：main 上編譯失敗，`bfDeps`／`backfillRound` 不存在；`cmd/batman-provhelper/backfill463_test.go`） |
+| W3 | 補導出在試用中、判定非 valid、未提交時不寫 | HP `TestBackfillNotInTrial` 等三例 | 同上 | 已寫（同 W2） |
+| W4 | 補導出不從 overlay 抄任何值 | HP `TestBackfillIgnoresOverlay`：overlay 放 `10.41.20.5`（過 `ZoneOK`）、R 沒有 → R = 導出值，不是 overlay 的 | 同上 | 已寫（介面本身沒有 overlay 讀取；W2「none」那一例） |
+| W5 | 認領時位址隨認領那一次 R 寫入（同一個原子寫） | HP `TestClaimWritesDerivedAddr` | 今天認領不寫位址（等 openmanetd） | 已寫（紅：同 Z7；經 `claim.replay` 走認領的程式，不是直接寫 R） |
 
 ## 4. 重選位址（§5.5、§7、§4）
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| R1 | owner-op 簽章＋nonce；非擁有者拒絕、R 不變 | HP `TestRepickOwnerOnly`（同既有 owner-op 動詞的測法） | 今天沒有這個動詞 → 未知動詞 | 待寫 |
-| R2 | 成功：亂數值過 `ZoneOK`、原子寫 R、回覆新位址與套用方式 | HP `TestRepickWritesR` | 同上 | 待寫 |
-| R3 | 拒絕：試用中、靜默中、busy、F6 R1（恢復原廠已提交） → 不寫 | HP `TestRepickRefusals`（四例） | 同上 | 待寫 |
-| R4 | 經 HTTP 路的重選一律拒絕（只收 BLE） | HP／provd `TestRepickNotOverHTTP` | 同上 | 待寫 |
+| R1 | owner-op 簽章＋nonce；非擁有者拒絕、R 不變 | HP `TestRepickOwnerOnly`（同既有 owner-op 動詞的測法） | 今天沒有這個動詞 → 未知動詞 | 已寫（紅：同 Z7；`node/addr463_test.go`）＋provd `TestRepickRelayBLE`（紅：main 上 `addr/repick` 是未知型別，回 2） |
+| R2 | 成功：亂數值過 `ZoneOK`、原子寫 R、回覆新位址與套用方式 | HP `TestRepickWritesR` | 同上 | 已寫（紅：同 Z7） |
+| R3 | 拒絕：試用中、靜默中、busy、F6 R1（恢復原廠已提交） → 不寫 | HP `TestRepickRefusals`（四例） | 同上 | 已寫（紅：同 Z7；試用、靜默、恢復原廠已提交三例；busy 沿用既有機制） |
+| R4 | 經 HTTP 路的重選一律拒絕（只收 BLE） | HP／provd `TestRepickNotOverHTTP` | 同上 | 已寫（provd `TestRepickNotOverHTTP`：main 上通過——負向對照在實作時做突變：拿掉 HTTP 的拒絕 → 失敗） |
 | R5 | 套用：位址變更**會**觸發 network 與 dnsmasq reload（今天 `radiostep.go:134` 只看 wireless 檔的 hash） | HP `TestApplyReloadsOnAddrChange` | 今天的 `radioStep` 在只換位址時不 reload → 回「已套用」但舊位址還在（實作細節 A-M3） | 待寫 |
 | R6 | 套用的讀回看核心（`ip -4 addr show br-ahwlan`），不看 uci | HP `TestApplyJudgesKernelAddr`（`ip` 替身照真實輸出格式） | 今天的判定（`applynode.go:375-398`）不看位址 | 待寫 |
 | R7 | 就地套用失敗 → 退回重開一次；開機時 S11 照 R 寫（S1） | HP＋S1 | — | 待寫 |
@@ -74,8 +76,8 @@
 
 | 列 | 設計 | 測試 | 負向對照 | 狀態 |
 |---|---|---|---|---|
-| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 待寫 |
-| P2 | ping（ICMP）經 `bat0` 照樣通 | DF 同上 | — | 待寫 |
+| P1 | `bat0` 上擋 UDP 67/68、546/547、ICMPv6 RA；三條路（forward、input、output）都擋；`eth0` 不擋 | DF：namespace 裡的 bridge，`bat0`／`eth0`／AP 三個 veth，各送一個 DHCP、DHCPv6、RA → 期望丟或過 | 今天沒有這張表 → 全過 | 已寫（紅：main 上沒有這張表，7 個「該丟」的例子都收到；7 個對照都過；`tests/463/dhcp-filter-463.sh`，要 root：`wsl -u root`） |
+| P2 | ping（ICMP）經 `bat0` 照樣通 | DF 同上 | — | 已寫（綠：ping 經 `bat0` 通，表載入後要仍然通） |
 | P3 | 表不在時 `fwcheck.sh` 報 | DF：拿掉表 → 檢查失敗 | 今天沒有這一項 | 待寫 |
 | P4 | 真機：過濾前後的 DHCP 紀錄（L1 的 NAK 消失）、含開機那幾秒 | DV T-P1 | 2026-12-13 的紀錄（`DHCPNAK … address not available`） | 真機 |
 | P5 | 真機：47ee 送 RA，6c89 熱點上的手機收不到 | DV T-P4 | 今天收得到（推論） | 真機 |
