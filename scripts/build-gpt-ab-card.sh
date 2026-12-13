@@ -39,6 +39,11 @@ squashfs_bytes() {                         # $1 = file with a squashfs at offset
 SQUASH_BYTES=${SQUASH_BYTES:-$(squashfs_bytes "$SQUASH_SRC" \
   || unsquashfs -s "$SQUASH_SRC" 2>/dev/null | awk '/Filesystem size/{for(i=1;i<=NF;i++) if($i=="bytes") print $(i-1)}')}
 BOOTTAR="$SRC/p1-bootA/bootA.tar"
+# #405 the new boot format (Pi 4): $SRC/boot.img + $SRC/boot.sig — make-boot-img.sh's output, copied as it is (§2.5) —
+# instead of the loose boot files. Layout §2.1: p1 4 MiB +128, p2 132, p3 1668 +128, p4 1796, p5 3504, p6 4016; the outers
+# FAT16 with 4 KiB clusters holding CONFIG.TXT (boot_ramdisk=1), BOOT.IMG, BOOT.SIG (+ autoboot.txt, ab.good on p1).
+NEWFMT=0; [[ $SOC == bcm2711 && -f $SRC/boot.img ]] && NEWFMT=1
+ABL="$(dirname "$0")/../feed/batman-provision/files/usr/share/batman/ab-layout"
 DATA_SRC="$SRC/p3-batdata"                 # restored onto the new data partition
 
 # Deterministic PARTUUIDs, traceable to this card's old MBR id 3276af79.
@@ -57,7 +62,13 @@ say(){ echo; echo "=== $* ==="; }
 # a hard-coded "p" every reference below becomes /dev/sdap1 and the first failure lands AFTER
 # wipefs and sgdisk have already destroyed the partition table.
 [[ $DEV =~ [0-9]$ ]] && P=p || P=""
-[[ -f $SQUASH_SRC && -f $BOOTTAR ]] || { echo "backup missing"; exit 1; }
+if [[ $NEWFMT == 1 ]]; then
+  [[ -f $SQUASH_SRC && -f $SRC/boot.sig ]] || { echo "backup missing (rootfs dump, boot.sig)"; exit 1; }
+  IMGB=$(sed -n 's/^img_bytes=//p' "$ABL")
+  [[ $(stat -c %s "$SRC/boot.img") == "$IMGB" ]] || { echo "boot.img is not img_bytes=$IMGB (ab-layout) - refusing"; exit 1; }
+else
+  [[ -f $SQUASH_SRC && -f $BOOTTAR ]] || { echo "backup missing"; exit 1; }
+fi
 # #254 (code review B-M2): never a -wbox TEST image on a card (lenient: a v1.1 dump predates the build stamp)
 card_wbox_check "$SQUASH_SRC" lenient || exit 1
 [[ -d $DATA_SRC ]] || { echo "no data source dir $DATA_SRC - refusing (it is needed AFTER the repartition)"; exit 1; }
@@ -72,8 +83,10 @@ SZ=$(sudo blockdev --getsz "$DEV")
 # Check the boot files against SOC BEFORE the card is wiped: a wrong-SoC or non-allow-listed
 # firmware set is refused while the old card is still intact.
 BT=$(mktemp -d)
-tar -C "$BT" -xf "$BOOTTAR"
-if [[ $SOC == bcm2710 ]]; then
+[[ $NEWFMT == 1 ]] || tar -C "$BT" -xf "$BOOTTAR"
+if [[ $NEWFMT == 1 ]]; then
+  :   # boot.img: the gate checked its content when make-boot-img.sh built it (firmware check-boot-img-405.sh)
+elif [[ $SOC == bcm2710 ]]; then
   pi3_check_firmware "$BT" || { echo "bcm2710 firmware check failed - refusing (card untouched)"; exit 1; }
   ls "$BT"/bcm2710-*.dtb >/dev/null 2>&1 || { echo "SOC=bcm2710 but no bcm2710-*.dtb in $BOOTTAR - refusing (card untouched)"; exit 1; }
   BOOTCODE="$BT/bootcode.bin"
@@ -89,6 +102,16 @@ sudo wipefs -a "$DEV"
 sudo sgdisk --zap-all "$DEV"
 
 say "create GPT (bootA/rootA/bootB/rootB/[300M rescue gap]/config/data)"
+if [[ $NEWFMT == 1 ]]; then
+sudo sgdisk -a 2048 \
+  -n 1:4M:+128M     -t 1:0700 -c 1:bootA  -u 1:$G1 \
+  -n 2:132M:+1536M  -t 2:8300 -c 2:rootA  -u 2:$G2 \
+  -n 3:1668M:+128M  -t 3:0700 -c 3:bootB  -u 3:$G3 \
+  -n 4:1796M:+1536M -t 4:8300 -c 4:rootB  -u 4:$G4 \
+  -n 5:3504M:+512M  -t 5:8300 -c 5:config -u 5:$G5 \
+  -n 6:4016M:0      -t 6:8300 -c 6:data   -u 6:$G6 \
+  "$DEV"
+else
 sudo sgdisk -a 2048 \
   -n 1:4M:+64M      -t 1:0700 -c 1:bootA  -u 1:$G1 \
   -n 2:68M:+1536M   -t 2:8300 -c 2:rootA  -u 2:$G2 \
@@ -97,6 +120,7 @@ sudo sgdisk -a 2048 \
   -n 5:3504M:+512M  -t 5:8300 -c 5:config -u 5:$G5 \
   -n 6:4016M:0      -t 6:8300 -c 6:data   -u 6:$G6 \
   "$DEV"
+fi
 NPART=6
 if [[ $SOC == bcm2710 ]]; then
   say "Pi 3: firmware partition p7 (batfw) + hybrid MBR 1=p7 2=bootA 3=bootB 4=ee"
@@ -113,8 +137,11 @@ for i in $(seq 1 $NPART); do
 done
 
 say "boot slots: mkfs.vfat (NOT dd) with distinct labels + volume ids"
-sudo mkfs.vfat -F 16 -n BOOTA -i 0xBA710001 "${DEV}${P}1"
-sudo mkfs.vfat -F 16 -n BOOTB -i 0xBA710003 "${DEV}${P}3"
+if [[ $NEWFMT == 1 ]]; then CL="-S 512 -s 8"; else CL=""; fi   # #405: 4 KiB clusters (§2.1)
+# shellcheck disable=SC2086  # CL is two options on purpose
+sudo mkfs.vfat -F 16 $CL -n BOOTA -i 0xBA710001 "${DEV}${P}1"
+# shellcheck disable=SC2086
+sudo mkfs.vfat -F 16 $CL -n BOOTB -i 0xBA710003 "${DEV}${P}3"
 
 # Zero past the end of the new squashfs, not a fixed 96 MiB: fstools looks for the overlay
 # immediately behind the squashfs, so if a re-squashed rootfs grows past the zeroed window a
@@ -140,6 +167,23 @@ sudo mkfs.ext4 -q -F -b 4096 -L batdata   "${DEV}${P}6"
 say "populate boot slots"
 T=$(mktemp -d); sudo mkdir -p "$T/a" "$T/b"
 sudo mount "${DEV}${P}1" "$T/a"; sudo mount "${DEV}${P}3" "$T/b"
+if [[ $NEWFMT == 1 ]]; then
+  for d in a b; do
+    printf 'boot_ramdisk=1\n' | sudo tee "$T/$d/CONFIG.TXT" >/dev/null
+    sudo cp "$SRC/boot.img" "$T/$d/BOOT.IMG"; sudo cp "$SRC/boot.sig" "$T/$d/BOOT.SIG"
+  done
+  FW_A=$(sed -n 's/^fw_a=//p' "$ABL"); FW_B=$(sed -n 's/^fw_b=//p' "$ABL")
+  echo "firmware numbering: bootA(gpt1)=$FW_A  bootB(gpt3)=$FW_B"
+  printf '%s\n' '[all]' 'tryboot_a_b=1' "boot_partition=$FW_A" '' '[tryboot]' "boot_partition=$FW_B" | sudo tee "$T/a/autoboot.txt" >/dev/null
+  sudo cp "$T/a/autoboot.txt" "$T/a/ab.good"
+  sudo sync; sudo umount "$T/a" "$T/b"; sudo rmdir "$T/a" "$T/b" "$T"
+  rm -rf "$BT"
+  say "restore data partition"
+  D=$(mktemp -d); sudo mount "${DEV}${P}6" "$D"; sudo rsync -aHAX "$DATA_SRC/" "$D/"; sudo sync; sudo umount "$D"; rmdir "$D"
+  say "final layout"; sudo sgdisk -p "$DEV"
+  echo; echo "BUILD DONE"
+  exit 0
+fi
 # vfat has no ownership: --no-same-owner, else tar exits 2 on chown and set -e kills us
 sudo tar --no-same-owner -C "$T/a" -xf "$BOOTTAR"
 sudo tar --no-same-owner -C "$T/b" -xf "$BOOTTAR"

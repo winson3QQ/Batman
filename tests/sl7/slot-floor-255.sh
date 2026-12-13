@@ -20,7 +20,7 @@ cleanup(){ umount "$T/boot" "$T/p3m" "$T/opt" 2>/dev/null; [ -n "$LOOP" ] && los
 trap cleanup EXIT
 ok(){ echo "ok   $*"; }; no(){ echo "FAIL $*"; fails=$((fails + 1)); }
 BID=$(cat /proc/sys/kernel/random/boot_id); BID8=$(echo "$BID" | cut -c1-8)
-NONE=00000000-0000-0000-0000-000000000000
+# (NONE: the no-rootfs PARTUUID of the loose-file format; #405 cards switch a slot off by its image name instead)
 
 # ---- the helper's comparisons (S7-V1): the real binary, rc 0 / 1 / 2
 # the helper answers with an rc AND one word on stdout (ge / lt / undecided: <why>): an unknown flag on an older helper
@@ -42,7 +42,10 @@ mkdir -p "$T/src/p1-bootA" "$T/src/p3-batdata" "$T/r0/etc" "$T/bootsrc"
 echo "dummy rootfs" > "$T/r0/etc/openwrt_release"
 mksquashfs "$T/r0" "$T/src/p2-rootfs-squashfs.img" -comp xz -no-xattrs -all-root -noappend -quiet -no-progress >/dev/null 2>&1
 for f in start4.elf fixup4.dat kernel8.img config.txt bcm2711-rpi-4-b.dtb cmdline.txt; do echo "$f placeholder" > "$T/bootsrc/$f"; done
-tar -C "$T/bootsrc" -cf "$T/src/p1-bootA/bootA.tar" .
+# #405: a new-format card — boot.img (48 MiB FAT16, as make-boot-img.sh makes) + boot.sig, copied by the card builder
+mkfs.fat -C -F 16 -S 512 -s 4 "$T/src/boot.img" $((48 * 1024)) >/dev/null 2>&1 && MTOOLS_SKIP_CHECK=1 mcopy -i "$T/src/boot.img" "$T/bootsrc/kernel8.img" ::/ \
+	|| { echo "FAIL boot.img"; exit 1; }
+echo "placeholder boot.sig" > "$T/src/boot.sig"
 echo payload > "$T/src/p3-batdata/keepme"
 truncate -s 5G "$T/card.img"; LOOP=$(losetup -Pf --show "$T/card.img") || { echo "FAIL losetup"; exit 1; }
 DEV="$LOOP" SRC="$T/src" EXPECT_SECTORS="$(blockdev --getsz "$LOOP")" SOC=bcm2711 bash "$REPO/scripts/build-gpt-ab-card.sh" > "$T/build.log" 2>&1 \
@@ -50,8 +53,7 @@ DEV="$LOOP" SRC="$T/src" EXPECT_SECTORS="$(blockdev --getsz "$LOOP")" SOC=bcm271
 FW_A=$(sed -n 's/.*bootA[^=]*=\([0-9]\).*/\1/p' "$T/build.log" | tail -1); FW_B=$(sed -n 's/.*bootB[^=]*=\([0-9]\).*/\1/p' "$T/build.log" | tail -1)
 [ -n "$FW_A" ] && [ -n "$FW_B" ] || { echo "FAIL firmware numbering not in the build log"; exit 1; }
 mkdir -p "$T/boot" "$T/p3m" "$T/opt"; mount "${LOOP}p1" "$T/boot" || { echo "FAIL mount p1"; exit 1; }
-cp "$T/boot/cmdline.txt" "$T/cmdline.A.orig"
-mount "${LOOP}p3" "$T/p3m" && cp "$T/p3m/cmdline.txt" "$T/cmdline.B.orig" && umount "$T/p3m" || { echo "FAIL read p3"; exit 1; }
+[ -f "$T/boot/BOOT.IMG" ] || { echo "FAIL the card is not new-format (no BOOT.IMG on p1)"; exit 1; }
 
 # ---- the sandbox
 mkdir -p "$T/dt/chosen/bootloader" "$T/lib" "$T/rom/etc/init.d" "$T/rom/usr/share/batman" "$T/bin"; mkdir -m 755 "$T/run"
@@ -60,6 +62,8 @@ rw(){ sed -e "s#^DISK=/dev/mmcblk0\$#DISK=$LOOP#" -e "s#^BOOTMNT=/boot #BOOTMNT=
 	-e "s#/proc/device-tree#$T/dt#g" -e "s#/usr/lib/batman/#$T/lib/#g" -e "s#/opt/batdata#$T/opt#g" -e "s#/tmp/run/batman#$T/run/batman#g" \
 	-e "s#/rom/#$T/rom/#g" "$1"; }
 for l in "$LIBDIR"/*.sh; do rw "$l" > "$T/lib/${l##*/}"; done
+# #405: the rom files batman-slot reads (the layout, the verified bootloader list)
+cp "$REPO/feed/batman-provision/files/usr/share/batman/ab-layout" "$REPO/feed/batman-provision/files/usr/share/batman/eeprom-verified" "$T/rom/usr/share/batman/"
 rw "$BS" > "$T/batman-slot"; chmod 755 "$T/batman-slot"
 grep -q "^DISK=$LOOP\$" "$T/batman-slot" && grep -q "^BOOTMNT=$T/boot " "$T/batman-slot" || { echo "FAIL path rewrite did not apply (batman-slot layout changed?)"; exit 1; }
 cp "$HB" "$T/bin/batman-provhelper"
@@ -76,7 +80,11 @@ esac
 EOF
 cat > "$T/bin/vcgencmd" <<EOF
 #!/bin/sh
-case "\$1" in get_throttled) echo "throttled=0x\$(cat "$T/throttled" 2>/dev/null || echo 0)" ;; *) exit 1 ;; esac
+# #405 §2.6: the bootloader version and settings of the third bench Pi 4 (2026-12-12), on eeprom-verified
+case "\$1" in get_throttled) echo "throttled=0x\$(cat "$T/throttled" 2>/dev/null || echo 0)" ;;
+bootloader_version) printf '2026/09/23 12:02:14\nversion 456428dcbedc313131e5dc8be59a80f1f55cd9ba (release)\ntimestamp 1790164934\n' ;;
+bootloader_config) printf '[all]\nBOOT_UART=0\nWAKE_ON_GPIO=1\nPOWER_OFF_ON_HALT=0\n' ;;
+*) exit 1 ;; esac
 EOF
 printf '#!/bin/sh\necho "REBOOT $*" >> "%s/reboot.log"\nexit 0\n' "$T" > "$T/bin/reboot"
 chmod 755 "$T/bin/vcmailbox" "$T/bin/vcgencmd" "$T/bin/reboot"
@@ -101,8 +109,9 @@ verdict(){ printf 'v1 %s %s\n' "$BID" "$*" > "$T/run/batman/verdict"; printf '%s
 # reset <active A|B> <dt tryboot 0|1>: a clean committed (or trial) boot of slot A, nothing armed, p6 mounted rw
 reset(){
 	umount "$T/opt" 2>/dev/null; mount -t tmpfs -o size=8m,mode=755 tmpfs "$T/opt" && mkdir -p -m 700 "$T/opt/state" && mkdir -p "$T/opt/log"
-	mount -o remount,rw "$T/boot"; rm -f "$T/boot/BATMAN-TRYOTHER" "$T/boot/BATMAN-BAD"; cp "$T/cmdline.A.orig" "$T/boot/cmdline.txt"
-	mount "${LOOP}p3" "$T/p3m" && { rm -f "$T/p3m/BATMAN-BAD"; cp "$T/cmdline.B.orig" "$T/p3m/cmdline.txt"; umount "$T/p3m"; }
+	mount -o remount,rw "$T/boot"; rm -f "$T/boot/BATMAN-TRYOTHER" "$T/boot/BATMAN-BAD"
+	# #405: slot B switched back on (a disable renamed its image); the root is rewritten by slots()
+	mount "${LOOP}p3" "$T/p3m" && { rm -f "$T/p3m/BATMAN-BAD"; [ -f "$T/p3m/BOOTOFF.IMG" ] && mv "$T/p3m/BOOTOFF.IMG" "$T/p3m/BOOT.IMG"; umount "$T/p3m"; }
 	ab "$FW_A" "$FW_B"
 	echo "console=serial0 root=PARTUUID=3276af79-0000-4000-8000-000000000002 batman_slot=${1:-A}" > "$T/cmdline"
 	printf "\\000\\000\\000\\00${2:-0}" > "$T/dt/chosen/bootloader/tryboot"
@@ -111,9 +120,10 @@ reset(){
 	touch "$T/rom/etc/init.d/batconverge"; }
 run(){ env -i PATH="$T/bin:/usr/sbin:/usr/bin:/sbin:/bin" sh "$T/batman-slot" "$@" > "$T/out" 2> "$T/err"; RC=$?; }
 p3(){ mount -o ro "${LOOP}p3" "$T/p3m" || return 1; "$@"; r=$?; umount "$T/p3m"; return $r; }
-b_bad(){ p3 sh -c "[ -f '$T/p3m/BATMAN-BAD' ] && grep -q 'root=PARTUUID=$NONE batman_slot=B' '$T/p3m/cmdline.txt'"; }
+# #405 §2.2: disabled = the image renamed off (BOOTOFF.IMG, no BOOT.IMG) and BATMAN-BAD; clean = BOOT.IMG, no BATMAN-BAD
+b_bad(){ p3 sh -c "[ -f '$T/p3m/BATMAN-BAD' ] && [ ! -e '$T/p3m/BOOT.IMG' ] && [ -f '$T/p3m/BOOTOFF.IMG' ]"; }
 b_reason(){ p3 cat "$T/p3m/BATMAN-BAD" 2>/dev/null; }
-b_clean(){ p3 sh -c "[ ! -f '$T/p3m/BATMAN-BAD' ] && cmp -s '$T/p3m/cmdline.txt' '$T/cmdline.B.orig'"; }
+b_clean(){ p3 sh -c "[ ! -f '$T/p3m/BATMAN-BAD' ] && [ -f '$T/p3m/BOOT.IMG' ] && [ ! -e '$T/p3m/BOOTOFF.IMG' ]"; }
 expect(){ cases=$((cases + 1)); if eval "$2"; then ok "$1"; else no "$1 — rc=$RC out=[$(tail -2 "$T/out" | tr '\n' '|')] err=[$(tail -3 "$T/err" | tr '\n' '|')]"; fi; }
 # a refusal counts only when the subcommand exists and refused on purpose (not "usage" / unknown command): otherwise
 # every "nothing happened" case would pass on a batman-slot without the subcommand
@@ -175,15 +185,20 @@ expect "T6 marker cannot be written after the flag was set: flag disarmed (SET 1
 # ================= boot-tidy (§4.2 rule 3) =================
 slots "$A" "$FA" 1.5.19-wsl.9+b 1.5.19
 reset A 0; verdict valid; run boot-tidy
-expect "F3 committed slot, other release below the floor: other slot disabled (no-root cmdline + BATMAN-BAD below-floor); [all] and p1 untouched" \
-	'[ "$RC" = 0 ] && b_bad && b_reason | grep -q below-floor && [ "$(all_is)" = "$FW_A" ] && cmp -s "$T/boot/cmdline.txt" "$T/cmdline.A.orig"'
+expect "F3 committed slot, other release below the floor: other slot disabled (BOOTOFF.IMG + BATMAN-BAD below-floor); [all] and p1 untouched" \
+	'[ "$RC" = 0 ] && b_bad && b_reason | grep -q below-floor && [ "$(all_is)" = "$FW_A" ] && [ -f "$T/boot/BOOT.IMG" ] && [ ! -e "$T/boot/BATMAN-BAD" ]'
 run boot-tidy
 expect "F3 again: idempotent (rc 0, still disabled)" '[ "$RC" = 0 ] && b_bad'
-for b in "1.5.20-wsl.0+b 1.5.20 same release as the floor" "1.5.21-wsl.1+b 1.5.20 above" "garbage 1.5.20 unparsable (cannot tell)" "-none- - no stamp" "zeros - not a squashfs"; do
+for b in "1.5.20-wsl.0+b 1.5.20 same release as the floor" "1.5.21-wsl.1+b 1.5.20 above" "garbage 1.5.20 unparsable (cannot tell)" "-none- - no stamp"; do
 	set -- $b; v=$1; f=$2; shift 2
 	slots "$A" "$FA" "$v" "$f"; reset A 0; verdict valid; run boot-tidy
 	expect "F3 other slot $v ($*): left alone (rc 0)" '[ "$RC" = 0 ] && b_clean && [ "$(all_is)" = "$FW_A" ]'
 done
+# #405 §3.2 rule 4 (a stated exception to SL-7's "cannot read -> do not mark", design v3 §12): a root head READ and not a
+# squashfs, with BOOT.IMG and no BATMAN-BAD, is marked root-unusable; the image name stays (changed 2026-12-13)
+slots "$A" "$FA" zeros -; reset A 0; verdict valid; run boot-tidy
+expect "F3 other slot zeros (root head read, not a squashfs): marked BATMAN-BAD root-unusable, BOOT.IMG kept (#405 rule 4)" \
+	'[ "$RC" = 0 ] && b_reason | grep -q "^root-unusable" && p3 test -f "$T/p3m/BOOT.IMG" && [ "$(all_is)" = "$FW_A" ]'
 slots "$A" "$FA" 1.5.19-wsl.9+b 1.5.19
 reset A 1; ab "$FW_B" "$FW_A"; verdict valid; run boot-tidy
 expect "F3 a trial boot (DT tryboot=1, running is not [all]): nothing (rc 0)" '[ "$RC" = 0 ] && b_clean'
