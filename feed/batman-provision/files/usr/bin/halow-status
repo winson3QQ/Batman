@@ -200,12 +200,24 @@ if [ -f /boot/BATMAN-TRYOTHER ]; then
 		sl7s="the other slot was tried once because this slot could not use its state ($(head -c 120 /boot/BATMAN-TRYOTHER | tr -d '\r\n')) and did not help — no second try until this slot is healthy"
 	fi
 fi
-sl7l=$(grep -E " SLOT (ARM|TRYOTHER|BELOW-FLOOR-DISABLED) " /opt/batdata/log/ota-trace.log 2>/dev/null | tail -n 1)
+# #405 (design v3 §6a "halow-status 的槽狀態行"): batman-slot's slot events — the last one is the one shown
+sl7l=$(grep -E " SLOT (ARM|TRYOTHER|BELOW-FLOOR-DISABLED|DISABLED|DISABLE-FINISHED|WRITE-CUT|OUTER-UNWRITABLE|EEPROM-UNVERIFIED) " /opt/batdata/log/ota-trace.log 2>/dev/null | tail -n 1)
 sl7a=$(sed -n 's/.*batman_slot=\([AB]\).*/\1/p' /proc/cmdline)
+sl7f(){ echo "$sl7l" | sed -n "s/.* $1=\([^ ]*\).*/\1/p"; }
 case "$sl7l" in
 	*" SLOT TRYOTHER "*"to=$sl7a "*) sl7s="${sl7s:+$sl7s; }this slot ($sl7a) was started automatically because the other one could not use the node's state ($(echo "$sl7l" | sed -n 's/.* \(why=[^ ]*\).*/\1/p'))" ;;
 	*" SLOT BELOW-FLOOR-DISABLED "*) sl7s="${sl7s:+$sl7s; }the other slot runs a version below this image's floor and is disabled ($(echo "$sl7l" | sed -n 's/.* \(slot=[^ ]* version=[^ ]* floor=[^ ]*\).*/\1/p')); the next update rewrites it" ;;
+	*" SLOT DISABLED "*"how=kernel-only"*) sl7s="${sl7s:+$sl7s; }slot $(sl7f slot) is disabled at the kernel layer only (reason $(sl7f reason); the bootloader is not on the verified list, or the image has two names) — the next update rewrites it" ;;
+	*" SLOT DISABLED "*) sl7s="${sl7s:+$sl7s; }slot $(sl7f slot) is disabled (reason $(sl7f reason)) — the next update rewrites it" ;;
+	*" SLOT DISABLE-FINISHED "*) sl7s="${sl7s:+$sl7s; }slot $(sl7f slot): an interrupted disable was finished this boot — the next update rewrites it" ;;
+	*" SLOT WRITE-CUT "*) sl7s="${sl7s:+$sl7s; }slot $(sl7f slot): the last update stopped at its last step; the content is complete and checked, but the slot is not chosen — update again" ;;
+	*" SLOT OUTER-UNWRITABLE "*) sl7s="${sl7s:+$sl7s; }slot $(sl7f slot)'s boot partition cannot take an update ($(sl7f why)) — it needs a repair or a reflash by a maintainer" ;;
+	*" SLOT EEPROM-UNVERIFIED "*) sl7s="${sl7s:+$sl7s; }the bootloader (timestamp $(sl7f ts), settings $(sl7f cfg)) is not verified for this image — updates are refused until a maintainer reflashes a card that lists it or flashes a listed bootloader" ;;
 esac
+# #405 §2.8: the bypass marker on p1 (only its first 120 bytes, printable ASCII only — it is free text a person wrote)
+if [ -e /boot/BATMAN-BYPASS ]; then
+	sl7s="${sl7s:+$sl7s; }bypass marker on /boot: [$(head -c 120 /boot/BATMAN-BYPASS 2>/dev/null | tr -cd ' -~')] - this node does not read its state and stays locked until the marker is removed"   # ASCII only (B5)
+fi
 [ -f "$RUNDIR/autocommit.hold-discarded" ] && ohold="${ohold:+$ohold; }hold-commit $(head -c 160 "$RUNDIR/autocommit.hold-discarded" | tr -d '\r\n')"
 if [ "$mode" = json ]; then
 	j(){ printf '%s' "$1" | tr -d '\000-\010\013-\037' | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g'; }
