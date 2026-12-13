@@ -137,5 +137,34 @@ else
 	for d in fat16 kept files autoboot p2 refused; do cases=$((cases + 1)); no "L15 $d: no good image to repair"; done
 fi
 
+# ================= code review 2026-12-13: the fixes, each with its negative control =================
+# R1 the payload's squashfs is never mounted: a mount that refuses squashfs must not stop the build
+mkdir -p "$T/nomount"; printf '#!/bin/sh\ncase " $* " in *" squashfs "*|*"-t squashfs"*) echo "mount: squashfs refused (test)" >&2; exit 32 ;; esac\nexec /usr/bin/mount "$@"\n' > "$T/nomount/mount"
+chmod 755 "$T/nomount/mount"
+rm -f "$T/out.img"; env -i PATH="$T/nomount:/usr/sbin:/usr/bin:/sbin:/bin" OUT="$T/out.img" P6_MB=64 RELVERIFY="$RV" PAYLOAD="$T/pb.tar.gz" MANIFEST="$T/sb/manifest.cbor" EEPROM="$EE_TS $EE_CFG" bash "$TOOL" > "$T/out" 2>&1; RC=$?
+expect "R1 the payload squashfs is never mounted (a mount that refuses squashfs does not stop the build)" '[ "$RC" = 0 ] && [ -s "$T/out.img" ]'
+# R2 a non-rel, non-bench image that carries its own root: refused (it chooses its own root)
+mkpayload "$T/pwr" 1.5.22-wsl.1+n wsl
+r=$T/root.wr; mkdir -p "$r"; unsquashfs -q -f -d "$r" "$T/pwr/root.squashfs" >/dev/null 2>&1; cp "$REPO/tests/keys/T.pub" "$r/usr/share/batman/release-root.pub"; echo 1 > "$r/usr/share/batman/release-min-serial"
+mksquashfs "$r" "$T/pwr/root.squashfs" -comp xz -no-xattrs -all-root -noappend -quiet -no-progress >/dev/null 2>&1; rm -rf "$r"
+( cd "$T/pwr" && sha256sum boot.img boot.sig root.squashfs | sed 's/ \*/  /' > SHA256SUMS && printf 'board=ekh-bcm2711\nrelease=1.5.22-wsl.1+n\nsize=%s\nformat=2\n' "$(stat -c %s root.squashfs)" > metadata && tar -czf "$T/pwr.tar.gz" SHA256SUMS metadata boot.img boot.sig root.squashfs )
+sign "$T/pwr.tar.gz" "$T/swr"
+build PAYLOAD="$T/pwr.tar.gz" MANIFEST="$T/swr/manifest.cbor" EEPROM="$EE_TS $EE_CFG"
+expect "R2 a wsl image that carries a release root (signed by it): refused, no image" "$noimg"
+# R3 repair refuses while a partition of the card is mounted
+if [ -s "$T/good.img" ]; then
+	cp "$T/good.img" "$T/card3.img"; L3=$(att "$T/card3.img"); LOOPS="$LOOPS $L3"; mkdir -p "$T/m3"; mount ${L3}p3 "$T/m3"
+	s1=$(sha256sum < ${L3}p1 | cut -d' ' -f1)
+	env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin RELVERIFY="$RV" REPAIR_P1=1 DEV="$L3" PAYLOAD="$T/pb.tar.gz" MANIFEST="$T/sb/manifest.cbor" EEPROM="$EE_TS $EE_CFG" bash "$TOOL" > "$T/out" 2>&1; RC=$?
+	umount "$T/m3"
+	expect "R3 repair with p3 mounted: refused, p1 untouched" '[ "$RC" != 0 ] && grep -q mounted "$T/out" && [ "$(sha256sum < ${L3}p1 | cut -d" " -f1)" = "$s1" ]'
+else cases=$((cases + 1)); no "R3: no good image"; fi
+# R4 the old loose-file mode refuses a #405 Pi 4 rootfs (it would make a card the new batman-slot cannot update)
+mkdir -p "$T/oldboot"; for f in start4.elf fixup4.dat kernel8.img bcm2711-rpi-4-b.dtb config.txt; do echo "$f" > "$T/oldboot/$f"; done
+r=$T/root.r4; mkdir -p "$r/usr/share/batman" "$r/etc"; printf 'BATMAN_VERSION=1.5.22-wsl.1+n\n' > "$r/etc/batman-build"; echo x > "$r/usr/share/batman/ab-layout"
+mksquashfs "$r" "$T/r4.sq" -comp xz -no-xattrs -all-root -noappend -nopad -quiet -no-progress >/dev/null 2>&1; rm -rf "$r"
+rm -f "$T/out.img"; env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin OUT="$T/out.img" P6_MB=64 ROOTFS="$T/r4.sq" BOOTDIR="$T/oldboot" SOC=bcm2711 bash "$TOOL" > "$T/out" 2>&1; RC=$?
+expect "R4 old mode, a #405 rootfs on bcm2711: refused before any card is made" '[ "$RC" != 0 ] && grep -q "#405 image" "$T/out" && [ ! -s "$T/out.img" ]'
+
 echo "405-CARD cases=$cases fails=$fails"
 [ "$cases" -gt 0 ] && [ "$fails" = 0 ]

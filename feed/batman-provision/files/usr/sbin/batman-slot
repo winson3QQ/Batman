@@ -917,7 +917,8 @@ slot_selectable_405() {
 	tboot_close; return $_r
 }
 
-# root_head: the first 4 bytes of a root partition, read uncached; rc 1 when the read fails
+# root_head: the first 4 bytes of a root partition, read uncached. Empty output for a read error AND for a NUL head (ash
+# drops NULs): callers that must tell the two apart count the bytes dd reads (tidy_405 rule 4).
 root_head() { echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; dd if="$1" bs=4096 count=1 2>/dev/null | head -c 4; }
 root_head_clear() {
 	dd if=/dev/zero of="$1" bs=$HEADB count=1 conv=fsync 2>/dev/null || return 1
@@ -1196,13 +1197,16 @@ tidy_405() {
 		return 0
 	fi
 	# 4. BOOT.IMG, the root head READ and not a squashfs, no B, the supply good: mark it (a read failure: nothing)
-	_h=$(root_head "$TROOT") || { tboot_close; echo "batman-slot: boot-tidy: slot $T's root unreadable — left alone"; return 0; }
+	_h=$(root_head "$TROOT")
 	if [ "$_h" != hsqs ]; then
+		# read and not a squashfs (a NUL head comes back empty: the byte count tells it from a failed read)
 		if [ -n "$_h" ] || [ "$(dd if="$TROOT" bs=4 count=1 2>/dev/null | wc -c | tr -dc 0-9)" = 4 ]; then
 			power_ok tidy || { tboot_close; warn "boot-tidy: supply low — slot $T not marked this boot"; return 0; }
 			echo "root-unusable: $(date 2>/dev/null)" > "$BM/$BADMARK"; sync
 			otalog_k SLOT DISABLED slot="$T" how=kernel-only reason=root-unusable
 			echo "batman-slot: boot-tidy: slot $T's root is not a squashfs — marked $BADMARK"
+		else
+			echo "batman-slot: boot-tidy: slot $T's root unreadable — left alone"
 		fi
 		tboot_close; return 0
 	fi

@@ -123,6 +123,11 @@ fi
 [ -n "${SLO:-}" ] && { losetup -d "$SLO"; SLO=""; } || true
 # #254 (code review B-M2): never a -wbox TEST image on a card — slot A boots committed, past every node-side gate
 card_wbox_check "$TMP/root.squashfs" strict || exit 1
+# #405: a Pi 4 image that carries ab-layout is a new-format image; a loose-file card of it cannot be updated (batman-slot
+# expects BOOT.IMG / CONFIG.TXT) — use the new mode (PAYLOAD=, scripts/lib/card405.sh). Code review 2026-12-13.
+if [ "$SOC" = bcm2711 ] && unsquashfs -l "$TMP/root.squashfs" 2>/dev/null | grep -qx 'squashfs-root/usr/share/batman/ab-layout'; then
+	echo "refusing: this is a #405 image (it carries /usr/share/batman/ab-layout) — build its card with PAYLOAD=/MANIFEST=/EEPROM= (new format)"; exit 1
+fi
 
 # --- 2. create the output image file and GPT (small p6) ----------------------------------------
 TOTAL_MB=$(( 4016 + P6_MB + 2 ))

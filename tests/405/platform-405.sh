@@ -72,7 +72,9 @@ stage1 pi3 "$T/old.tar.gz"; r=$?
 cd_=$(sed -n "s/^RAMFS_COPY_DATA='\(.*\)'/\1/p" "$PA")
 case " $cd_ " in *" /rom/usr/share/batman/ab-layout "*) y4a=1 ;; *) y4a=0 ;; esac
 case " $cd_ " in *" /rom/usr/share/batman/eeprom-verified "*) y4b=1 ;; *) y4b=0 ;; esac
-[ "$y4a$y4b" = 11 ] && ok "Y4 RAMFS_COPY_DATA carries /rom ab-layout and eeprom-verified (lint)" || no "Y4 RAMFS_COPY_DATA lacks the /rom files: [$cd_]"
+# a presence check is not a test (global rule): info only, not counted; stage 2 itself is checked on a device (T5)
+[ "$y4a$y4b" = 11 ] && echo "info Y4 RAMFS_COPY_DATA lists /rom ab-layout and eeprom-verified (lint, not counted; T5 on a device)" \
+	|| echo "info Y4 RAMFS_COPY_DATA lacks the /rom files: [$cd_] (lint, not counted)"
 
 echo "405-PLATFORM cases=$cases fails=$fails"
 [ "$cases" -gt 0 ] && [ "$fails" = 0 ]

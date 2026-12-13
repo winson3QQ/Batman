@@ -71,6 +71,11 @@ else
 fi
 # #254 (code review B-M2): never a -wbox TEST image on a card (lenient: a v1.1 dump predates the build stamp)
 card_wbox_check "$SQUASH_SRC" lenient || exit 1
+# #405: a Pi 4 rootfs that carries ab-layout needs the new-format card ($SRC/boot.img + boot.sig); a loose-file card of it
+# could not be updated (code review 2026-12-13)
+if [[ $NEWFMT == 0 && $SOC == bcm2711 ]] && unsquashfs -l "$SQUASH_SRC" 2>/dev/null | grep -qx 'squashfs-root/usr/share/batman/ab-layout'; then
+  echo "refusing: a #405 rootfs (it carries ab-layout) needs \$SRC/boot.img and boot.sig (make-boot-img.sh's output)"; exit 1
+fi
 [[ -d $DATA_SRC ]] || { echo "no data source dir $DATA_SRC - refusing (it is needed AFTER the repartition)"; exit 1; }
 # An empty or non-numeric SQUASH_BYTES makes every `count=` below evaluate to 0, so dd writes
 # NOTHING into either root slot and the script still reports BUILD DONE — a card with no

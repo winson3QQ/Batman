@@ -54,7 +54,7 @@ for f in boot.img boot.sig root.squashfs metadata SHA256SUMS; do [ -f "$TMP/p/$f
 n=$(awk 'END{print NR}' "$TMP/p/SHA256SUMS")
 names=$(awk '{print $2}' "$TMP/p/SHA256SUMS" | LC_ALL=C sort | tr '\n' ' ')
 [ "$n" = 3 ] && [ "$names" = "boot.img boot.sig root.squashfs " ] || die "SHA256SUMS does not list exactly boot.img, boot.sig, root.squashfs"
-( cd "$TMP/p" && sha256sum -c --quiet SHA256SUMS ) >/dev/null 2>&1 || die "a payload file does not match SHA256SUMS"
+( cd "$TMP/p" && sha256sum -c --quiet --strict SHA256SUMS ) >/dev/null 2>&1 || die "a payload file does not match SHA256SUMS"
 [ "$(stat -c %s "$TMP/p/boot.img")" = "$IMGB" ] || die "boot.img is not $IMGB bytes"
 s=$(stat -c %s "$TMP/p/boot.sig"); [ "$s" -ge 1 ] && [ "$s" -le 4096 ] || die "boot.sig is $s bytes (1..4096)"
 [ "$(head -c 4 "$TMP/p/root.squashfs")" = hsqs ] || die "root.squashfs is not a squashfs"
@@ -63,17 +63,20 @@ s=$(stat -c %s "$TMP/p/boot.sig"); [ "$s" -ge 1 ] && [ "$s" -le 4096 ] || die "b
 card_wbox_check "$TMP/p/root.squashfs" strict || die "a -wbox test image never goes on a card"
 
 # ---- 2. the image's stamp, its root, and S ------------------------------------------------------
-# the image mounted read-only: release.LoadTrust takes key files only from a squashfs (fsCheck), as on the node
-RM=$TMP/rootfs; mkdir "$RM"
-mount -t squashfs -o ro,loop "$TMP/p/root.squashfs" "$RM" 2>/dev/null || die "root.squashfs does not mount"
-ucat(){ [ -f "$RM/$1" ] && [ ! -L "$RM/$1" ] && cat "$RM/$1"; }
+# The image is NEVER mounted here: before S is verified it is untrusted input, and the kernel's squashfs code is not
+# exposed to it (code review 2026-12-13). The few files needed are read in userspace with unsquashfs.
+command -v unsquashfs >/dev/null || die "unsquashfs missing"
+ucat(){ unsquashfs -cat "$TMP/p/root.squashfs" "$1" 2>/dev/null; }
 stamp=$(ucat etc/batman-build) || stamp=""
 ver=$(printf '%s\n' "$stamp" | sed -n 's/^BATMAN_VERSION=//p' | head -n 1)
 [ -n "$ver" ] || die "root.squashfs has no /etc/batman-build version"
 ch=$(printf '%s\n' "$stamp" | sed -n 's/^BATMAN_CHANNEL=//p' | head -n 1)
 [ -n "$ch" ] || ch=$(printf '%s' "$ver" | sed -n 's/^[0-9.]*-\([a-z]*\)\..*/\1/p')
 bench=0; printf '%s\n' "$stamp" | grep -qx 'BATMAN_BENCH_TRUST=T' && bench=1
-TD=$RM/usr/share/batman   # the image's own trust files (release-root.pub, release-min-serial)
+TD=$TMP/trust; mkdir "$TD"   # the image's own trust files, copied out (release-root.pub, release-min-serial)
+ucat usr/share/batman/release-root.pub > "$TD/release-root.pub" || rm -f "$TD/release-root.pub"
+ucat usr/share/batman/release-min-serial > "$TD/release-min-serial" || rm -f "$TD/release-min-serial"
+[ -s "$TD/release-root.pub" ] || rm -f "$TD/release-root.pub"
 relverify(){
 	if [ -z "${RELVERIFY:-}" ]; then
 		command -v go >/dev/null || die "no verifier: set RELVERIFY to a batman-relverify binary (or put go in PATH)"
@@ -98,8 +101,8 @@ elif [ "$bench" = 1 ]; then
 	relverify
 	TRUST="bench root T"
 elif [ -s "$TD/release-root.pub" ]; then
-	relverify
-	TRUST="image root $VERIFIED_FPR"
+	# a non-rel, non-bench image chooses its own root: an S "verified" under it would prove nothing (code review)
+	die "a $ch image that carries a release root (neither rel nor bench): no trusted root to check it against"
 else
 	TRUST="UNVERIFIED"
 	say "UNVERIFIED: the $ch image $ver trusts no release root — nothing to verify S against"
@@ -127,6 +130,8 @@ autoboot(){ printf '[all]\ntryboot_a_b=1\nboot_partition=%s\n\n[tryboot]\nboot_p
 if [ "$REPAIR" = 1 ]; then
 	DEV=${DEV:?DEV (the card) is required for REPAIR_P1}
 	[ -b "$DEV" ] && [ -b "${DEV}p1" ] && [ -b "${DEV}p2" ] || die "DEV $DEV has no p1 / p2"
+	# a partition of the card still mounted (desktop auto-mount) would write its cached FAT back over the rebuilt one
+	for pd in "${DEV}"p*; do grep -q "^$pd " /proc/mounts && die "$pd is mounted — unmount every partition of $DEV first"; done
 	[ "$(sgdisk -i 1 "$DEV" | sed -n 's/^Partition unique GUID: //p' | tr 'A-F' 'a-f')" = "${G}1" ] || die "$DEV p1 is not this card's bootA"
 	say "repair p1 of $DEV: slot B default, slot A off; p3-p6 untouched"
 	outer "${DEV}p1" BOOTA 0xBA710001 A BOOTOFF.IMG
