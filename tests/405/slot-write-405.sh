@@ -36,8 +36,10 @@ expect "S1 bootinfo B on a bootable new-format slot: verified=- bad=0 bootcfg=sh
 reset; b true; $FE "${LOOP}p3" dup BOOT.IMG BOOTOFF.IMG >/dev/null && $FE "${LOOP}p3" drop BOOT.IMG >/dev/null; run bootinfo B
 expect "S2 bootinfo B, image named BOOTOFF.IMG (no BATMAN-BAD): bad=1" '[ "$RC" = 0 ] && sed -n 2p "$T/out" | grep -qx bad=1'
 reset; mount -t vfat "${LOOP}p3" "$T/p3m" && printf 'boot_ramdisk=1\n# edited\n' > "$T/p3m/CONFIG.TXT" && umount "$T/p3m"; run bootinfo B
-expect "S12 bootinfo B with an edited CONFIG.TXT: bootcfg is its hash (not the key-8 constant), bad=0" \
-	'[ "$RC" = 0 ] && sed -n 3p "$T/out" | grep -qx "bootcfg=$(printf "boot_ramdisk=1\n# edited\n" | sha256sum | cut -d" " -f1)"'
+# bad=1: a slot whose CONFIG.TXT is not the one line cannot be chosen (§2.2, state row S12); corrected 2026-12-13 to agree
+# with tests/405/bootinfo-405.sh (this case named bad=0 in its title but never checked it)
+expect "S12 bootinfo B with an edited CONFIG.TXT: bootcfg is its hash (not the key-8 constant), bad=1" \
+	'[ "$RC" = 0 ] && sed -n 2p "$T/out" | grep -qx bad=1 && sed -n 3p "$T/out" | grep -qx "bootcfg=$(printf "boot_ramdisk=1\n# edited\n" | sha256sum | cut -d" " -f1)"'
 reset; dd if=/dev/zero of="${LOOP}p3" bs=512 count=1 conv=fsync status=none; run bootinfo B
 expect "S13 bootinfo B, outer not mountable: rc 0, bad=1, bootcfg = 64 zeros" \
 	'[ "$RC" = 0 ] && sed -n 2p "$T/out" | grep -qx bad=1 && sed -n 3p "$T/out" | grep -qx "bootcfg=$ZEROS"'
@@ -115,9 +117,11 @@ expect "X4 boot-tidy, below the floor, EEPROM read and off the list: only ②③
 	'[ "$RC" = 0 ] && bhas BOOT.IMG && rootB_head_clear && bcat BATMAN-BAD | grep -q "^below-floor"'
 reset "" "$T/old.sq"; touch "$T/ee.fail"; tidy
 expect "X4 boot-tidy, below the floor, EEPROM unreadable: nothing this boot" '[ "$RC" = 0 ] && eval "bhas BOOT.IMG && ! bhas BATMAN-BAD && rootB_is \"$T/old.sq\""'
-reset "" "$T/old.sq"; $FE "${LOOP}p3" dup BOOT.IMG BOOTOFF.IMG >/dev/null; R0=$($FE "${LOOP}p3" regions | cut -d' ' -f1); tidy
-expect "S9/X10 boot-tidy, two names and below the floor: only ②③, the FAT area unchanged (no rename on a shared chain)" \
-	'[ "$RC" = 0 ] && [ "$($FE "${LOOP}p3" regions | cut -d" " -f1)" = "$R0" ] && rootB_head_clear && bcat BATMAN-BAD | grep -q "^below-floor"'
+# The two image entries are compared (first cluster and size of each), not the whole FAT area: ③ writes BATMAN-BAD, which
+# must allocate a cluster, so a FAT-area hash changes in a correct run too (corrected 2026-12-13, trace §19i).
+reset "" "$T/old.sq"; $FE "${LOOP}p3" dup BOOT.IMG BOOTOFF.IMG >/dev/null; R0="$($FE "${LOOP}p3" info BOOT.IMG) / $($FE "${LOOP}p3" info BOOTOFF.IMG)"; tidy
+expect "S9/X10 boot-tidy, two names and below the floor: only ②③, both image entries unchanged (no rename on a shared chain: $R0)" \
+	'[ "$RC" = 0 ] && [ "$($FE "${LOOP}p3" info BOOT.IMG) / $($FE "${LOOP}p3" info BOOTOFF.IMG)" = "$R0" ] && rootB_head_clear && bcat BATMAN-BAD | grep -q "^below-floor"'
 reset; dd if=/dev/zero of="${LOOP}p3" bs=512 count=1 conv=fsync status=none; tidy
 expect "S13/X11 boot-tidy, other outer not mountable: nothing done (root intact)" 'rootB_is "$T/b.sq"'
 

@@ -80,6 +80,8 @@ feed/batman-provision/files/usr/sbin/batman-slot :: power_ok :: if [ -r "$RUNDIR
 feed/batman-provision/files/usr/sbin/batman-slot :: cmd_write :: exec 3<&-
 # THE detached start while the lock is held: env (an external program) runs with fd 9 closed — run by s5-lock-release.sh
 feed/batman-provision/files/usr/sbin/batman-slot :: addr_defer_release :: env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin setsid /etc/init.d/openmanetd start </dev/null >/dev/null 2>&1 9>&- &
+# #405 §2.6: vcgencmd under a time bound — env (an external program) runs it with fd 9 closed; killed after 10 s
+feed/batman-provision/files/usr/sbin/batman-slot :: bounded :: env "$@" > "$_bo" 2>/dev/null 9>&- &
 # cmd_reboot's 240 s safety net: cmd_reboot never takes the lock (checked below), so there is no fd 9 to inherit
 feed/batman-provision/files/usr/sbin/batman-slot :: cmd_reboot :: setsid sh -c "sleep 240; exec /usr/sbin/batman-reboot $n" </dev/null >/dev/null 2>&1 &
 # #255 SL-7: a file test on an init.d path (is this a #255 image), starts nothing. (The prov-lock.sh lines were

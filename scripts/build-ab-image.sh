@@ -24,6 +24,9 @@
 #             See scripts/lib/pi3-fwpart.sh.
 # Run as root (losetup/mount/mkfs). Designed for the WSL build host.
 set -euo pipefail
+# #405 the new boot format: a signed payload (PAYLOAD, MANIFEST, EEPROM) builds the §2.1 card, REPAIR_P1=1 rewrites
+# p1 only — scripts/lib/card405.sh. The variables below are the old loose-file mode (Pi 3, and Pi 4 until #405 ships).
+if [ -n "${PAYLOAD:-}" ] || [ "${REPAIR_P1:-}" = 1 ]; then exec bash "$(dirname "$0")/lib/card405.sh"; fi
 
 SRC_IMG=${SRC_IMG:-}   # optional when BOTH ROOTFS and BOOTDIR are supplied
 OUT=${OUT:?set OUT to the output .img path}

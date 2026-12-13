@@ -50,7 +50,10 @@ mkpayload "$T/pw" 1.5.22-wsl.1+n wsl
 sign "$T/pb.tar.gz" "$T/so" --key other; sign "$T/pb.tar.gz" "$T/sx" --bad-sig
 mkpayload "$T/pb2" 1.5.23-wsl.1+m bench; sign "$T/pb2.tar.gz" "$T/s2"   # S for ANOTHER payload
 
-build(){ rm -f "$T/out.img" "$T/out.img.gz"; env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin OUT="$T/out.img" P6_MB=64 "$@" bash "$TOOL" > "$T/out" 2>&1; RC=$?; }
+# RELVERIFY: the verifier the tool runs (feed/batman-prov/src/cmd/batman-relverify, the node's release.Verify); the
+# runner builds it. Added 2026-12-13 with the implementation (trace C11): env -i leaves the tool no go to build it.
+RV=${RELVERIFY:-}
+build(){ rm -f "$T/out.img" "$T/out.img.gz"; env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin OUT="$T/out.img" P6_MB=64 RELVERIFY="$RV" "$@" bash "$TOOL" > "$T/out" 2>&1; RC=$?; }
 # a refusal counts only when the same tool, in this run, did build from the valid inputs (GOOD=1): a tool that refuses
 # everything (or has no new-format mode at all, as on main) must not pass the refusal cases
 GOOD=0
@@ -118,7 +121,7 @@ if [ -s "$T/good.img" ]; then
 	mkdir -p "$T/m5"; mkfs.ext4 -q -F ${L}p5; mount ${L}p5 "$T/m5" && { echo identity > "$T/m5/R-marker"; umount "$T/m5"; }
 	sums(){ for p in 3 4 5 6; do sha256sum < ${L}p$p | cut -d' ' -f1; done | tr '\n' ' '; }
 	before=$(sums); dd if=/dev/zero of=${L}p1 bs=512 count=1 conv=fsync status=none
-	env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin REPAIR_P1=1 DEV="$L" PAYLOAD="$T/pb.tar.gz" MANIFEST="$T/sb/manifest.cbor" EEPROM="$EE_TS $EE_CFG" bash "$TOOL" > "$T/out" 2>&1; RC=$?
+	env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin RELVERIFY="$RV" REPAIR_P1=1 DEV="$L" PAYLOAD="$T/pb.tar.gz" MANIFEST="$T/sb/manifest.cbor" EEPROM="$EE_TS $EE_CFG" bash "$TOOL" > "$T/out" 2>&1; RC=$?
 	expect "L15 repair p1: rc 0, p1 is FAT16 again" '[ "$RC" = 0 ] && fat16_4k ${L}p1'
 	expect "L15 repair p1: p3, p4, p5, p6 byte-identical (identity and data kept)" '[ "$(sums)" = "$before" ]'
 	expect "L15 repair p1: BOOTOFF.IMG (= payload boot.img), BOOT.SIG, CONFIG.TXT, BATMAN-BAD repaired, no BOOT.IMG" \
@@ -126,7 +129,7 @@ if [ -s "$T/good.img" ]; then
 	expect "L15 repair p1: autoboot.txt [all] = 2 (slot B is the default)" 'fcat ${L}p1 autoboot.txt | tr -d "\r" | sed -n "/^\[all\]/,/^\[/p" | grep -qx boot_partition=2'
 	expect "L15 repair p1: p2's head is cleared (64 KiB)" '[ "$(head -c 65536 ${L}p2 | tr -d "\000" | wc -c)" = 0 ]'
 	dd if=/dev/zero of=${L}p1 bs=512 count=1 conv=fsync status=none
-	env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin REPAIR_P1=1 DEV="$L" PAYLOAD="$T/pb.tar.gz" MANIFEST="$T/so/manifest.cbor" EEPROM="$EE_TS $EE_CFG" bash "$TOOL" > "$T/out" 2>&1; RC=$?
+	env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin RELVERIFY="$RV" REPAIR_P1=1 DEV="$L" PAYLOAD="$T/pb.tar.gz" MANIFEST="$T/so/manifest.cbor" EEPROM="$EE_TS $EE_CFG" bash "$TOOL" > "$T/out" 2>&1; RC=$?
 	expect "L15 repair p1 with an S from an unendorsed key: refused, p1 left as it was" '[ "$RC" != 0 ] && [ "$(head -c 512 ${L}p1 | tr -d "\000" | wc -c)" = 0 ]'
 else
 	for d in fat16 kept files autoboot p2 refused; do cases=$((cases + 1)); no "L15 $d: no good image to repair"; done
