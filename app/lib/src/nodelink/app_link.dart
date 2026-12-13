@@ -99,7 +99,7 @@ class AppLink {
 
   /// #255 radio owner design v3 §10b: a node took a key switch this phone sent (`SendDeps.switched`). Set once by
   /// the app's start to `UiState.keySwitched`; null: no page follows it (tests).
-  void Function(String deviceId, int awayS)? keySwitched;
+  void Function(String deviceId, int awayS, String netId)? keySwitched;
 
   /// The team status page, for a page that has no UiState of its own to build it (8.4's 「看全隊狀態」). Set by the
   /// app's start; null: that entry is not shown.

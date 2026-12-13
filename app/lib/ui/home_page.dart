@@ -49,7 +49,8 @@ NodeInfo nodeInfo(AppLink a, String id, [UiState? ui]) {
     downLeft: ui?.downLeft(id) ?? 0,
     busyLeft: ui?.busyLeft(id) ?? 0,
     overdue: ui?.overdue(id) ?? false,
-    settling: when != null && (ui?.settling(id, readAt: when) ?? false),
+    // owner 2026-12-13: every node of a network whose key is changing, not only the one switched
+    settling: when != null && s.extra is StatusView && (ui?.settling((s.extra as StatusView).netId, readAt: when) ?? false),
   );
 }
 

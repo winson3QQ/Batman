@@ -33,7 +33,7 @@ class FlowDeps {
   });
 
   /// #255 §10b: the node took the key switch sent after its join (as `SendDeps.switched`); null: nobody is told.
-  final void Function(String deviceId, int awayS)? switched;
+  final void Function(String deviceId, int awayS, String netId)? switched;
 
   /// NodeLink.loginFor under the page's lease.
   final Future<LoginForResult> Function(String id, {bool clearNotY}) login;
@@ -329,7 +329,7 @@ class NetRun extends ChangeNotifier {
       final e = rekeyEnd(u.text, u.kind, r.id);
       // #255 §10b: the node took the switch — the pages follow (the settle line, the countdown of a reboot)
       if (e == RekeyEnd.current && u.kind == ReplyKind.answer && isTaken(u.text)) {
-        deps.switched?.call(r.id, u.value is int ? u.value as int : -1);
+        deps.switched?.call(r.id, u.value is int ? u.value as int : -1, rel.substring(rel.indexOf('/') + 1)); // net/<id> | mnet/<id>
       }
       r.sendLine = u.text;
       r.sendEnd = e;

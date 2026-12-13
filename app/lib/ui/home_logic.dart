@@ -43,12 +43,14 @@ class NodeInfo {
   /// #255 §8: that time passed and the node was not read again (`UiState.overdue`).
   final bool overdue;
 
-  /// #255 §10b: this phone sent the node a key switch a short while ago (`UiState.settling`).
+  /// #255 §10b (owner 2026-12-13): the node's network is changing its key — this phone switched one of its nodes
+  /// (`UiState.settling`), and this read was taken after that.
   final bool settling;
 
   /// The node's verdict rows that only say "no other node is linked" (statuspage.rs Row::label: heard none / heard
-  /// but not linked / linking / lost / not linked). Right after a key switch that is what is expected — the others
-  /// have not changed yet — so for that while the row says [settleLine] in yellow, not 「請找維修人員」 in red.
+  /// but not linked / linking / lost / not linked). While the network's key is changing that is what is expected — the
+  /// nodes on the old and the new key cannot link — so for that while the row says [settleLine] in yellow, not
+  /// 「請找維修人員」 in red.
   /// Every other verdict (the radio is off, no key, a fault, silence…) is said as it is.
   static const _aloneRows = {'6', '7', '8a', '8', '9a', '9c'};
   bool get settled => fresh && settling && view != null && _aloneRows.contains(view!.row) && view!.op != 'stuck';
@@ -295,9 +297,10 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   return (Look.busy, '正在找節點…', meta);
 }
 
-/// #255 (255-app-switch-design-v3.md §19, known shortcoming 1): the row of a node that took a key switch from this
-/// phone a short while ago and has no link yet — expected until the other nodes have changed too.
-const settleLine = '剛換新密碼 — 其他節點也換好之後才會連上';
+/// #255 (255-app-switch-design-v3.md §19, known shortcoming 1; owner 2026-12-13): the row of a node with no link while
+/// its network's key is changing (`UiState.settling`) — expected until every node has changed, whether this one has
+/// changed already or not yet.
+const settleLine = '正在換新密碼 — 全部節點都換好之後才會連上';
 
 /// #255 radio owner design v3 §8 (S5′) / §10b: the node cannot recover by itself.
 const needsPowerCycle = '請將節點斷電重開';

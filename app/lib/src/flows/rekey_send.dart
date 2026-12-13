@@ -85,7 +85,7 @@ class SendDeps {
   /// #255 radio owner design v3 §10b: the node took the switch (「已收下新密碼」). [awayS] > 0: it said it reboots to
   /// change over and is back within that many seconds; else it changes over in place. The app's pages follow from
   /// here (`UiState.keySwitched`); null: nobody is told (tests of the flow alone).
-  final void Function(String deviceId, int awayS)? switched;
+  final void Function(String deviceId, int awayS, String netId)? switched;
   final OpDeps op;
   final Future<(BigInt, Object?)> Function(String rel) readRecord;
 
@@ -163,7 +163,7 @@ Future<RekeySent> sendNewKey(SendDeps d, String deviceId,
   final s = sent!;
   // step 4
   if (s.kind == ReplyKind.answer && isTaken(s.text) && rekeyEnd(s.text, s.kind, deviceId) == RekeyEnd.current) {
-    d.switched?.call(deviceId, s.value is int ? s.value as int : -1);
+    d.switched?.call(deviceId, s.value is int ? s.value as int : -1, netId);
   }
   return RekeySent(rekeyEnd(s.text, s.kind, deviceId), s.text, member: member, netId: netId, version: version);
 }
