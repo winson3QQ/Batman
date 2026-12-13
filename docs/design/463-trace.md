@@ -101,7 +101,7 @@
 |---|---|---|---|---|
 | X1 | 位址的決定不讀 alfred | 讀碼＋CK／HP：導出與亂數的輸入只有 MAC 與本機亂數（函式簽章沒有鄰居資料） | — | 由 X5（導出與亂數的程式不碰網路）＋介面（`DeriveAddr` 只吃 MAC、`RandomAddr` 只吃亂數來源）涵蓋 |
 | X2 | 被攻破的 provd 偽造不了重選 | R1 | — | 待寫 |
-| X3 | 別台在 mesh 上的假 DHCP、假 RA 到不了這台熱點的手機 | P1、P5 | — | 待寫／真機 |
+| X3 | 別台在 mesh 上的假 DHCP、假 RA 到不了這台熱點的手機 | P1、P5 | — | P1、P5；開 PR 前的程式安全審查（2026-12-13，無 HIGH／MEDIUM）的 LOW-1：分片的 DHCPv6／RA 可以避開埠號規則 → 表裡加「經 bat0 往 fe80::/10、ff02::/16 的 IPv6 分片一律丟」（語法在 WSL 用 inet 替身驗過；bridge 版要在節點上載入驗） |
 | X4 | 殘留照實寫：L2 鄰居用靜態 IP 佔位址；全網 ping 耗盡；卡片換板；重選讓 ATAK 存的伺服器位址失效 | App 的確認句（AP `TestRepickConfirmText`）；不另測 | — | 待寫 |
 | X5 | 永久限制：認領、重選、導出不探測（不 ping、不 ARP） | CK／HP：導出與亂數函式不碰網路（沒有 socket 依賴；用 `go vet` 的 import 檢查） | — | 已寫（守門：main 上通過；突變（加一個 `net.Dial`）→ 失敗，已驗；`ckeys/noprobe463_test.go`） |
 
