@@ -110,7 +110,7 @@
 | C7 | `bootinfo` stdout → DV 的 `prov-update-254.sh`、`prov-p9-254.sh`、`fw-boot-254.sh` | 各自的離線測試更新預期輸出 | — | 待寫 |
 | C8 | otalog 的槽事件行 → `halow-status`：不掛載、不拿槽鎖 | ST：每一種事件行 → 印出的文字（T14）；`halow-status` 執行時沒有 mount、沒有 flock | 掛 p3 的寫法讓同時的 `batman-slot` rc 14 | 待寫 |
 | C9 | `RUNDIR/eeprom-ok` → 第二階段：root 擁有、不是連結、600 秒內 | EE：缺、過期、是連結 → 第二階段拒絕（`sysupgrade -F` 也一樣） | — | 待寫 |
-| C10 | rc 21 → helper 原因碼 29 → App | Go（`tests/405/reason29-405.sh` 的 H：`node/reason405_test.go`）：rc 21 對到 29，其他 rc 不變、預設仍是 21；`update.check` 遇 `precheck-node` rc 21 回 29。App 單元：29 → 那一句、不重試、不進維護模式（A，`app/rust/batman-proto/tests/swupd405.rs`，全部 `#[ignore]`） | Go：main 上 rc 21 → 21 → FAIL；突變「沒列到的 rc 都對到 29」→ 7 個 rc FAIL（§19h）。App 走預設句的版本顯示「更新沒有成功 — 請再試一次」 | Go 已寫（§19h）；App 測試已寫但還沒編譯驗過，未提交（本機沒有可用的 Rust 工具鏈，§19h） |
+| C10 | rc 21 → helper 原因碼 29 → App | Go（`tests/405/reason29-405.sh` 的 H：`node/reason405_test.go`）：rc 21 對到 29，其他 rc 不變、預設仍是 21；`update.check` 遇 `precheck-node` rc 21 回 29。App 單元：29 → 那一句、不重試、不進維護模式（A，`app/rust/batman-proto/tests/swupd405.rs`，全部 `#[ignore]`） | Go：main 上 rc 21 → 21 → FAIL；突變「沒列到的 rc 都對到 29」→ 7 個 rc FAIL。App：main 走預設句 → 3 例 FAIL；突變「29 照 26 處理」「只在非狀態情境給那一句」各被抓到（§19h） | 已寫（§19h）：Go 與 App |
 | C11 | 燒卡工具的輸入：`rel` 一定驗 S、bench 驗 T、沒有根的不驗並印「未驗證」；EEPROM 清單用更新包裡的；`--eeprom` 沒給或不在清單 → 拒絕 | CD | 沒簽的 `rel` 包燒得出來 | 待寫 |
 | C12 | `BootConfigSectionsOK` 新格式只看 `coreFreqMinOK()`。測試定下的判法（給 #255 session 看過）：一個槽的 `bootcfg` 等於 key 8 常數 → 新格式，不要 `[pi4]` 段；其他槽照今天的規則（舊卡、Pi 3 不變）；`bootcfg` 64 個 0（外層掛不起來）→ 不過。只從 `bootinfo` 來，沒有新欄位、不讀新檔 | Go G3 `TestBootConfigSectionsOK405` | main 上新格式那一對 → FAIL；突變「沒有內文就算新格式」→ 64 個 0 那例 FAIL（§19f） | 已寫（§19f） |
 | C13 | `SHA256SUMS` 恰好三行 → worker、`batman-slot`、`platform-ab.sh` | 見 P1 | — | 待寫 |
@@ -171,7 +171,7 @@
 | D4 | 同上 × `BootConfigSectionsOK` → `ConfigOK` 不受影響 | Go G3：另一槽停用（`bad=1`、`bootcfg` 不變）→ 仍通過 | 已寫（§19f） |
 | D5 | 另一槽 I H B × `halow-status`、App：顯示不可用並說明內容完整 | ST | 待寫 |
 | D6 | 另一槽 I – B / I – – × 開機程式、核心：落到它 → 核心重開 → 回預設槽 | SW + T12 | 待寫 |
-| D7 | 原因碼 29 的狀態 × App 更新頁：那一句、不重試、不進維護模式 | App 單元（C10） | 待寫 |
+| D7 | 原因碼 29 的狀態 × App 更新頁：那一句、不重試、不進維護模式 | App 單元（C10）：`r29_check_shows_it_and_does_not_retry_or_enter_maintenance`、`r29_a_new_try_checks_again_and_shows_it_again` | 已寫（§19h） |
 | D8 | 同上 × App 首頁、節點頁：不變（看不到，§16 記為不在本單） | 無改動 | 不在本版（要新的讀取路徑） |
 | D9 | EEPROM 不在清單上 × `batman-slot`、helper、App、燒卡工具 | EE；CD | 待寫 |
 | D10 | 旁路 × helper、服務、autocommit、joinwatch | BY 的 U（converge：`Env.Bypass` 回錯 → `f5 internal`、不讀 R、不掛載）；`f5 bypass` / `f5 internal` 之後服務、autocommit、joinwatch 的做法不因原因而變（今天的測試：`tests/sl2/joinwatch-sl2-255.sh`、converge 的 `TestBootBypass`） | 已寫（§19e） |
@@ -436,6 +436,8 @@ joinwatch：**main `946e784` 的 joinwatch 上 `405-JW cases=6 fails=0`**（今�
 
 **helper 端，main `946e784` 上：** `TestSlotReason405`、`TestUpdateCheckReason29_405` 都 FAIL，原因都只是 rc 21 → 21（不是 29）；表中其他 15 個 rc 的對應都照舊，是守住。scratch 的參考實作（`case 21: return 29`）兩個都過；突變「沒列到的 rc 都對到 29」在 rc 17、18、1、22、124、127、−1 與 `precheck-node` rc 18 都被抓到。
 
-**App 端：還沒跑。** 測試檔寫好了（字句、`update.check` 回 29 → 那一句、技術資訊「原因 29」、之後不送任何東西、不進維護模式、重新選檔會再查一次），但這台電腦的 Rust 是 Windows gnu 工具鏈，`ring` 要 gcc 而沒有；WSL 裡沒有 Rust。裝工具鏈要下載，等擁有者決定。沒有編譯過的檔不推，避免把 app-tests 弄紅。
+**App 端（擁有者 2026-12-13 同意下載：WSL 以 rustup 裝 stable Rust 1.100.1，只裝在 WSL 的 root 下；CI 用 1.99.1）：** `tests/swupd405.rs` 全部 `#[ignore]`，由 runner 以 `--include-ignored` 跑。main 上 3 例 FAIL（畫面是通用句「更新沒有成功…」），退回通用句那一例通過（守住）。scratch 參考實作（`29 => 那一句`，一行）4/4；突變「29 照 26 處理（進維護模式）」→ 2 例 FAIL，「只在非狀態情境給那一句」→ 1 例 FAIL。照 CI 的跑法（不加 `--ignored`），一般與 `dev-trust` 兩種都是 1 過、3 個 ignored，不會讓 app-tests 變紅。
 
-原始輸出：`tests/405/reason29-405.main-946e784.txt`（App 那一項記為「cargo missing」的 FAIL）。
+**main `946e784` 上合計：`405-REASON29 cases=6 fails=5`。**
+
+原始輸出：`tests/405/reason29-405.main-946e784.txt`（含兩端的參考實作與突變）。
