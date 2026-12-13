@@ -105,8 +105,8 @@
 | C2 | 同上 → `batman-slot` 各指令 | SW、SI、T8（`rollback`）、T11（不認識的格式） | — | 待寫 |
 | C3 | root 開頭 → 核心、`batman-slot` 讀版本 | SW 規則 4、6 | — | 待寫 |
 | C4 | `BATMAN-BAD` 的原因集合 → `halow-status`、boot-tidy 規則 5；第一個字不在集合 → 當成有、原因未知；外層掛不起來 → 當成有 | SW；ST | — | 待寫 |
-| C5 | 外層 `CONFIG.TXT` → `bootinfo` 的 `bootcfg` | T15 | — | 待寫 |
-| C6 | `bootinfo` stdout → helper `parseBootinfo`（`node/update.go:100-120`）：欄位不變，`bad=1` 變寬，外層掛不起來印 64 個 0，`--` 之後空 | **T15**：真的 `batman-slot` 在每一種槽況（S1–S13）下的輸出餵給 Go 的解析 | `bootcfg=-` 要 FAIL（§11） | 待寫 |
+| C5 | 外層 `CONFIG.TXT` → `bootinfo` 的 `bootcfg` | T15（`tests/405/bootinfo-405.sh`）：可開的槽 = key 8 常數；`CONFIG.TXT` 多一行 → 那個檔的雜湊；外層掛不起來 → 64 個 0 | main：rc 18（要 `distroconfig.txt`）→ FAIL（§19g） | 已寫（§19g） |
+| C6 | `bootinfo` stdout → helper `parseBootinfo`（`node/update.go:100-120`）：欄位不變，`bad=1` 變寬，外層掛不起來印 64 個 0，`--` 之後空 | **T15**：真的 `batman-slot` 在 12 種離線做得出的槽況下的輸出（執行中的 A；B 的 S1、S1 有 `BATMAN-VERIFIED`、S2、S4、S5、S7、S9、S10、S11、S12、S13）餵給 Go 的 `parseBootinfo`。測試定下的讀法：`bad=1` 也涵蓋 S11（映像大小不對）與 S12（`CONFIG.TXT` 不是那一行），因為這兩列都是「不能被選」；S7（root 不可用、沒有標記）是 `bad=0`，契約的列舉不含 root | main：12 種全 rc 18、Go 全拒 → 24/24 FAIL；Go 端另用手做的輸出驗過：`bootcfg=-`、`--` 之後有內容、`bad` 錯、該是 64 個 0 卻不是，各自 FAIL；目錄空 → FAIL（§19g） | 已寫（§19g） |
 | C7 | `bootinfo` stdout → DV 的 `prov-update-254.sh`、`prov-p9-254.sh`、`fw-boot-254.sh` | 各自的離線測試更新預期輸出 | — | 待寫 |
 | C8 | otalog 的槽事件行 → `halow-status`：不掛載、不拿槽鎖 | ST：每一種事件行 → 印出的文字（T14）；`halow-status` 執行時沒有 mount、沒有 flock | 掛 p3 的寫法讓同時的 `batman-slot` rc 14 | 待寫 |
 | C9 | `RUNDIR/eeprom-ok` → 第二階段：root 擁有、不是連結、600 秒內 | EE：缺、過期、是連結 → 第二階段拒絕（`sysupgrade -F` 也一樣） | — | 待寫 |
@@ -167,7 +167,7 @@
 |---|---|---|---|
 | D1 | 另一槽沒有 I × 開機程式 | 已做（E4a、E4b）；T12 | 部分已做 |
 | D2 | 同上 × `arm`、`rollback`、`tryboot-other` → 拒絕，App reason 22 | T8、T11 | 待寫 |
-| D3 | 同上 × helper worker：`bootinfo` 四欄齊全，`update.apply` 照常開始寫入 | T15 | 待寫 |
+| D3 | 同上 × helper worker：`bootinfo` 四欄齊全，`update.apply` 照常開始寫入 | T15（四欄齊全：S2、S5 已寫）；`update.apply` 照常寫入：Go G2 `TestUpdateWorker405Accepts`（worker 不看目標槽的 `bad`）——兩者合起來，沒有一個測試在 `bad=1` 的目標槽上跑完整的 apply | 四欄已寫（§19g）；合起來的那一例待寫 |
 | D4 | 同上 × `BootConfigSectionsOK` → `ConfigOK` 不受影響 | Go G3：另一槽停用（`bad=1`、`bootcfg` 不變）→ 仍通過 | 已寫（§19f） |
 | D5 | 另一槽 I H B × `halow-status`、App：顯示不可用並說明內容完整 | ST | 待寫 |
 | D6 | 另一槽 I – B / I – – × 開機程式、核心：落到它 → 核心重開 → 回預設槽 | SW + T12 | 待寫 |
@@ -417,3 +417,15 @@ joinwatch：**main `946e784` 的 joinwatch 上 `405-JW cases=6 fails=0`**（今�
 寫參考實作時，G2 先抓到參考實作還建了工作目錄裡的 `boot/`（介面說不建）——由此找到一個實作細節：`node/updwork.go:221` 的孤兒判斷看 `boot/`，新格式要改。已加進第 15 節。
 
 原始輸出：`tests/405/go-units-405.main-946e784.txt`。
+
+### 19g. 第八批：T15，真的 `bootinfo` 輸出給 Go 的解析（`tests/405/bootinfo-405.sh` + `node/bootinfo405_test.go`），2026-12-13
+
+`lib-card.sh` 做出新格式的卡，真的 `batman-slot bootinfo` 在 12 種槽況下各跑一次，把 stdout 和預期存進一個目錄，再由加了 `test405` 標籤的 Go 測試逐一餵給 `parseBootinfo`。Shell 端查 rc 0、`--` 之後沒有東西；Go 端查解析得過、`bad`、`bootcfg`、`verified` 對、`Distroconfig` 是空的。Go 檔在 `node/`（#255 的目錄），上一批的訊息裡先講過會有這一個檔。
+
+**main `946e784` 上：`405-BOOTINFO cases=24 fails=24`。** 12 種槽況都是 rc 18（`slot B has no distroconfig.txt`；S13 是外層掛不起來），Go 端 12 例都解析不過。
+
+這個負對照只證明「今天的 `bootinfo` 不符新契約」。Go 端的檢查另外用手做的輸出驗過（scratch，不進 PR）：正確的三個輸出都通過；`bootcfg=-`、`--` 之後有 `[pi4]`、`bad` 印錯、外層掛不起來卻沒印 64 個 0，各自只讓對應的那一例 FAIL；目錄是空的 → FAIL。⚠️ `batman-slot` 那一端還沒有參考實作，所以「每一個槽況會不會因為它自己那一項 FAIL」要等 `batman-slot` 寫好才看得到。
+
+❓ 第一次跑在建卡那一步失敗（`/dev/loop0p1 missing`，`partprobe` 之後分割區節點沒出現），重跑一次就正常，之後沒有再出現。原因沒有查到，沒有歸因。
+
+原始輸出：`tests/405/bootinfo-405.main-946e784.txt`。
