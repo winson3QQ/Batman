@@ -88,6 +88,9 @@ type radioSys struct {
 	// #463: dnsmasq reload; the IPv4 addresses on br-ahwlan (`ip -4 -o addr show dev br-ahwlan`). nil = not wired.
 	dhcpReload func() error
 	kernAddr   func() ([]string, error)
+	// #463 trace L2: ask every client of the node's hotspots to reconnect (count asked, first error). nil = not wired.
+	apKick func() (int, error)
+	log    func(format string, a ...any) // nil = silent
 	sleep     func(time.Duration)
 	now       func() time.Time
 }
@@ -166,7 +169,19 @@ func radioStep(s radioSys, p radioPlan, limit time.Duration) error {
 	if err := radioOff(s, p); err != nil {
 		return err
 	}
-	return addrCheck(s, p, end)
+	if err := addrCheck(s, p, end); err != nil {
+		return err
+	}
+	// #463 trace L2: the address is on the kernel now; the hotspot's phones still hold a lease from the old range and
+	// would renew to the old address. A failed kick does not fail the step (fail-open): the address IS applied, and
+	// the cost of a missed kick is the slow path the phones take by themselves.
+	if p.NetChanged && s.apKick != nil {
+		n, err := s.apKick()
+		if s.log != nil {
+			s.log("apply: address changed: %d hotspot client(s) asked to reconnect (%v)", n, err)
+		}
+	}
+	return nil
 }
 
 // addrCheck (#463 design v3 §5.5, trace R6): the address R holds is on the kernel's br-ahwlan — read from the kernel,

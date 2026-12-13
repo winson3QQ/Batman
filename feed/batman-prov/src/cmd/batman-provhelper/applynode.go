@@ -164,6 +164,8 @@ func nodeRadioSys() radioSys {
 			}
 			return parseKernAddr(out)
 		},
+		apKick: nodeAPKick, // #463 trace L2
+		log:    logf,
 		ifSSID: func(dev string) (string, error) {
 			out, err := runT(applyExecFor, "/usr/sbin/iw", "dev", dev, "info")
 			return iwSSID(out), err
