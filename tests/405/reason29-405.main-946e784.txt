@@ -1,0 +1,27 @@
+# tests/405/reason29-405.sh on main 946e784's node/, WSL root, 2026-12-13; cargo not installed in WSL (App half not run)
+FAIL H TestSlotReason405: reason405_test.go:25: slotReason(21) = 21 busy=false, want 29 
+FAIL H TestUpdateCheckReason29_405: reason405_test.go:44: precheck-node rc 21: ok=false reason=21 err=<nil>, want reason 29 
+FAIL A cargo missing
+405-REASON29 cases=3 fails=3
+rc=1
+
+# scratch: reference (rc 21 -> 29) and a mutant (every unlisted rc -> 29)
+1
+== ref
+--- PASS: TestSlotReason405 (0.00s)
+--- PASS: TestUpdateCheckReason29_405 (0.00s)
+ok  	batman-prov/node	0.004s
+1
+== default29
+    reason405_test.go:25: slotReason(17) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(18) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(1) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(22) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(124) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(127) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(-1) = 29 busy=false, want 21
+--- FAIL: TestSlotReason405 (0.00s)
+    reason405_test.go:44: precheck-node rc 18: ok=false reason=29 err=<nil>, want reason 21
+--- FAIL: TestUpdateCheckReason29_405 (0.00s)
+FAIL
+FAIL	batman-prov/node	0.004s
