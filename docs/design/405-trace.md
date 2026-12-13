@@ -15,6 +15,7 @@
 - `tests/405/card-405.sh`：燒卡工具、卡片不變式、「只修 p1」（下稱 **CD**；擴充 `tests/ab-card-invariants.sh`）。
 - `tests/405/bootimg-gate-405.sh`：firmware 的 `make-boot-img.sh` 與 CI gate（下稱 **GT**；在 firmware repo 也有一份呼叫它的 CI 步驟）。
 - `tests/405/bypass-405.sh`：旁路與 `/boot` 掛載判斷（下稱 **BY**）。
+- `tests/405/jw-lasting-405.sh`：p1 讀不到、節點停在 `f5 internal` 時 joinwatch 做什麼（下稱 **JW**，D12）。
 - `tests/405/status-405.sh`：`halow-status` 的事件行文字（下稱 **ST**）。
 - Go：`node/update_test.go`、`node/updwork_test.go`、`release/*_test.go`、`cmd/batman-provhelper/*_test.go`（後兩個目錄是 #255 session 的檔，改之前先給它看）。
 - `release-sign.sh` 的測試：`tests/405/release-sign-405.sh`（下稱 **RS**），在 #405 的第二個實作 PR。
@@ -130,7 +131,7 @@
 | O3 | `boot.img` 的唯一產生者是 `make-boot-img.sh`；其他五處只複製它的產物 | GT：五處的腳本不含組開機內容的指令（lint）；同一個 commit 跑兩次雜湊相同（可重現） | 待寫 |
 | O4 | `92-batman-ramoops-fix` 從映像拿掉；`fix-ramoops-dtbo.sh` 只對舊格式的卡有效 | SW：新格式的卡 → 它拒絕 | 待寫 |
 | O5 | `ab-selftest --destructive` 與 DV 改經 `test-invalidate`（bench rom 才有；拒絕執行中的槽、已提交的預設槽、第二階段 ramfs；遵守 EEPROM 規則） | SW 四例 | 待寫 |
-| O6 | `/boot/BATMAN-BYPASS`：產品裡沒有寫入者 | lint：產品程式不建立、不刪它 | 待寫 |
+| O6 | `/boot/BATMAN-BYPASS`：產品裡沒有寫入者 | BY 的 L：helper 讀它，產品程式沒有建立、搬、刪它的行 | 已寫（§19e） |
 | O7 | 簽章日誌只有 `release-sign.sh` 寫、只附加 | RS | 待寫 |
 | O8 | `ab-layout`、`eeprom-verified` 進 `scripts/lib/protected-set.txt`（決定預設槽的 rom 檔；-wbox 變體不得碰）——§17 #14 查出 | `scripts/lint-wbox.sh` 的既有測試加這兩行的案例 | 待寫 |
 
@@ -173,21 +174,21 @@
 | D7 | 原因碼 29 的狀態 × App 更新頁：那一句、不重試、不進維護模式 | App 單元（C10） | 待寫 |
 | D8 | 同上 × App 首頁、節點頁：不變（看不到，§16 記為不在本單） | 無改動 | 不在本版（要新的讀取路徑） |
 | D9 | EEPROM 不在清單上 × `batman-slot`、helper、App、燒卡工具 | EE；CD | 待寫 |
-| D10 | 旁路 × helper、服務、autocommit、joinwatch | BY（第 9 節） | 待寫 |
+| D10 | 旁路 × helper、服務、autocommit、joinwatch | BY 的 U（converge：`Env.Bypass` 回錯 → `f5 internal`、不讀 R、不掛載）；`f5 bypass` / `f5 internal` 之後服務、autocommit、joinwatch 的做法不因原因而變（今天的測試：`tests/sl2/joinwatch-sl2-255.sh`、converge 的 `TestBootBypass`） | 已寫（§19e） |
 | D11 | 另一槽不能再寫 × worker（`precheck-node` 拒絕）、`halow-status`（「B 槽的外層要修，請重燒」）、boot-tidy / 選槽（不選） | P8；ST；SI | 待寫 |
-| D12 | p1 讀不到 × converge、joinwatch：`f5 internal`，最多重開 3 次 | T-B4 真機 | 待寫 |
+| D12 | p1 讀不到 × converge、joinwatch：`f5 internal` 是**會一直停著的狀態**（直到有人修卡）。joinwatch 在第一次檢查（`t_short` 60 秒）就判定，**只自動重開一次**（第 1 次開機）；之後每次開機寫 `NOREBOOT`、不再重開（`reboot_gap_boots` 5、`unjoined_boots_max` 3，`joinwatch:37,236-244`）。修好卡、讀到 R 而加入 mesh → 寫 `JOINED`，未加入的開機數歸 0。App 看到的是 `f5 internal`（App 的文字在 App 那一批，reason 29 一併看）。（更正：先前這列與設計 §2.8 寫「最多重開 3 次」，與 joinwatch 的程式不符，2026-12-13 照程式改） | 離線：`tests/405/jw-lasting-405.sh`（J1–J3，真的 `joinwatch run` 跑 10 次模擬開機）；真機：T-B4 | 已寫（§19e）；T-B4 待寫 |
 
 ## 9. 旁路（§2.8）
 
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| B1 | `/boot/BATMAN-BYPASS` 存在 → `f5 bypass` | BY（T-B1） | 今天只看 cmdline → 不進旁路 | 待寫 |
-| B2 | `/boot` 不是掛載點（空目錄）→ `f5 internal`，不是「沒有旁路」 | BY（T-B2） | 只查目錄的版本判成「沒有標記」 | 待寫 |
-| B3 | `stat` 回「不存在」以外的錯 → `f5 internal` | BY（T-B3） | — | 待寫 |
+| B1 | `/boot/BATMAN-BYPASS` 存在 → `f5 bypass` | BY 的 U：`bootBypassAt`（檔案、目錄、空檔都算；別的名字不算）；converge 收到 → `f5 bypass` | 實測：main 上不能編譯（`bootBypassAt` 不存在）→ FAIL | 已寫（§19e） |
+| B2 | `/boot` 不是掛載點（空目錄）→ `f5 internal`，不是「沒有旁路」 | BY 的 U（假的 mountinfo：沒掛、ext4、被 tmpfs 蓋過、只掛了子路徑或同前綴的兄弟、mountinfo 讀不到）與 R（`unshare -m` 裡真的 vfat / ext4 / 空目錄，讀真的 `/proc/self/mountinfo`） | 實測：main 上 FAIL；突變「只查目錄」→ 6 個子案例 + R FAIL | 已寫（§19e） |
+| B3 | `stat` 回「不存在」以外的錯 → `f5 internal` | BY 的 U（ELOOP）與 N（EACCES，以 nobody 跑） | 實測：突變「任何錯都當沒有」→ 2 例 FAIL | 已寫（§19e） |
 | B4 | 真機：p1 開機磁區清成 0 → `f5 internal`、joinwatch 最多 3 次、`halow-status` 一行；修卡後恢復、不用重新認領 | T-B4 真機（第三塊 Pi 4） | E5b（今天）：節點照常可用 | 待寫 |
-| B5 | 標記內容最多讀 120 bytes、不解析；`halow-status` 與診斷包只印可列印 ASCII | BY（T-B5）；ST | — | 待寫 |
-| B6 | cmdline 的 `batman_bypass=1` 仍有效（保留的條件）；而 GT 讓 `rel` 的 cmdline 不可能帶它 | BY（T-B6）；GT | — | 待寫 |
-| B7 | 非 root 建立 `/boot/BATMAN-BYPASS` → 失敗 | BY：以 nobody 執行 | — | 待寫 |
+| B5 | 標記內容最多讀 120 bytes、不解析；`halow-status` 與診斷包只印可列印 ASCII | BY 的 U（內容 `0`、`batman_bypass=0` 仍是旁路；10 KiB 二進位 → 留下的說明 1–120 bytes）；ST（印出） | 實測：突變「解析內容」→ FAIL | 已寫（§19e） |
+| B6 | cmdline 的 `batman_bypass=1` 仍有效（保留的條件）；而 GT 讓 `rel` 的 cmdline 不可能帶它。cmdline 先看：有這個字就是旁路，`/boot` 讀不讀得到都一樣（測試定下的順序：人要的是旁路） | BY 的 U（`=0`、`x…=1`、`=1x` 都不算）；GT | main 上不能編譯 → FAIL | 已寫（§19e） |
+| B7 | 非 root 建立 `/boot/BATMAN-BYPASS` → 失敗 | BY 的 P：照 preinit 的掛法（`-t vfat -o rw,noatime`）掛 vfat，nobody 建檔、建目錄、刪或清空都失敗；root 可以（正對照） | 今天就成立：main 上通過（是守住，不是新性質） | 已寫（§19e） |
 | B8 | 寫入（§3.1）不碰這個檔 | SW：寫入前後 p1 的這個檔不變 | — | 待寫 |
 
 ## 10. EEPROM（§2.6）
@@ -373,3 +374,27 @@
 
 **firmware main `30c5aec` 上：`0 passed, 31 failed`。** ⚠️ 這個負對照比較弱：每一例失敗的原因都是兩支腳本還不存在。每一例會不會「因為它自己那一項」失敗，要等 gate 寫好、合格的映像先通過之後才看得出來。rc 2 那一例只在合格映像通過時才算數，所以腳本不存在時它也過不了。
 
+### 19e. 第六批：旁路（`tests/405/bypass-405.sh`）與 joinwatch 在 `f5 internal` 停著時（`tests/405/jw-lasting-405.sh`），2026-12-13
+
+介面先給 #255 session 看過（它的回覆：不反對寫測試；兩件事帶到實作 PR：一是 D12 這種會停著的狀態要有一列、一個驅動 joinwatch 過了重開上限的測試——已寫，即 `jw-lasting-405.sh`；二是它在 App 那邊，不碰 Go 檔）。定下的介面：
+- helper：`bootBypassAt(cmdline, mountinfo, boot string) (on bool, note string, err error)`；`bootBypass()` 用真的路徑包它，取代 `cmdlineBypass()`。
+- converge：`Env.Bypass` 由 `func() bool` 改成 `func() (bool, error)`；有錯 → `f5 internal`，不掛 p5、不跑第一階段、刪掉 RUNDIR 的工作副本。沒有新的判定原因、沒有新檔。兩個呼叫處（S11 的 `converge.go:249`、`s89.go:112`）一起改；未加 tag 的 `TestBootBypass` 隨程式改成新簽名。
+- 兩個 Go 測試檔用 `//go:build test405`，平常的 CI 不受影響；只由 `bypass-405.sh` 跑。
+- 查過：Batman 與 firmware 的 main 上讀 `batman_bypass` 的只有 `cmdlineBypass`；它的註解提到的 96 與 `batman-config-save` 已在 SL-3 S7 拿掉（註解過時，實作 PR 一起改）。
+
+**main `946e784` 的產品碼上：`405-BYPASS cases=10 fails=7`。** 失敗的是 U（3 例）、N、R、L（2 例）：Go 檔不能編譯（`bootBypassAt` 不存在、`Env.Bypass` 型別不對），L 找不到讀者。通過的 3 例是 B7（今天就成立）。⚠️ 和 firmware 那批一樣，「不能編譯」是弱的負對照，所以另外在 scratch 寫了一份參考實作（不進 PR）與 7 個突變，驗證每個案例會因為它自己那一項失敗：
+
+| 版本 | 結果 | 抓到它的案例 |
+|---|---|---|
+| 參考實作 | `cases=10 fails=0` | — |
+| 只查目錄、不看 mountinfo | fails=2 | U 的 6 個 B2 子案例、R |
+| `stat` 任何錯都當「沒有」 | fails=2 | U 的 B3 ELOOP、N（EACCES） |
+| 掛載點用前綴比 | fails=1 | U 的子路徑與同前綴兄弟 |
+| mountinfo 取第一筆（不是最後一筆） | fails=1 | U 的「被 tmpfs 蓋過」 |
+| 解析標記內容 | fails=1 | U 的 B5 兩例 |
+| 讀完就刪標記 | fails=1 | R（⚠️ L 沒抓到：刪的那行用變數，沒有字面的檔名；L 只是補充，不是這一項的證明） |
+| converge 把錯當成「沒有旁路」 | fails=1 | converge 的 2 個錯誤子案例 |
+
+joinwatch：**main `946e784` 的 joinwatch 上 `405-JW cases=6 fails=0`**（今天就成立，是守住）；突變「拿掉兩個上限」→ `fails=2`（10 次開機重開 10 次）。
+
+原始輸出：`tests/405/bypass-405.main-946e784.txt`、`tests/405/jw-lasting-405.main-946e784.txt`。

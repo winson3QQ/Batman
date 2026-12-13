@@ -1,0 +1,18 @@
+# tests/405/jw-lasting-405.sh on main 946e784's joinwatch, then a copy with the caps removed, 2026-12-13
+== main joinwatch
+ok   J1 ten boots of f5 internal: one automatic reboot, on boot 1
+ok   J1 boots 2–10: each decided NOREBOOT (stays up, locked)
+ok   J2 every decision at the first check (≤120 s up), not after t_reboot
+ok   J1 the one reboot is recorded in join.log and goes through batman-slot reboot committed
+ok   J3 repaired: boot 11 writes JOINED (the episode closes)
+ok   J3 unjoined boots back to 0 after JOINED
+405-JW cases=6 fails=0
+1
+== mutant: caps removed
+FAIL J1 ten boots of f5 internal: want one reboot on boot 1, got 10: REBOOT 405b0001 at 72;REBOOT 405b0002 at 72;REBOOT 405b0003 at 72;REBOOT 405b0004 at 72;REBOOT 405b0005 at 72;REBOOT 405b0006 at 72;REBOOT 405b0007 at 72;REBOOT 405b0008 at 72;REBOOT 405b0009 at 72;REBOOT 405b000a at 72;
+FAIL J1 boots without a NOREBOOT decision: 405b0002 405b0003 405b0004 405b0005 405b0006 405b0007 405b0008 405b0009 405b000a
+ok   J2 every decision at the first check (≤120 s up), not after t_reboot
+ok   J1 the one reboot is recorded in join.log and goes through batman-slot reboot committed
+ok   J3 repaired: boot 11 writes JOINED (the episode closes)
+ok   J3 unjoined boots back to 0 after JOINED
+405-JW cases=6 fails=2
