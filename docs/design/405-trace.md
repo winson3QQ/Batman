@@ -441,3 +441,22 @@ joinwatch：**main `946e784` 的 joinwatch 上 `405-JW cases=6 fails=0`**（今�
 **main `946e784` 上合計：`405-REASON29 cases=6 fails=5`。**
 
 原始輸出：`tests/405/reason29-405.main-946e784.txt`（含兩端的參考實作與突變）。
+
+### 19i. 實作（2026-12-13）：全部轉綠，與過程中改正的測試
+
+實作照依賴順序做完：firmware 的 `make-boot-img.sh`、`sign-boot-img.sh`、`check-boot-img-405.sh`（firmware#48）；helper 與 App（旁路、新包格式、`BootConfigSectionsOK`、原因碼 29）；`batman-slot` 的新格式（Pi 4；Pi 3 照舊）；燒卡工具（`build-ab-image.sh` 的 `PAYLOAD` 與 `REPAIR_P1` 模式，S 由新的 `cmd/batman-relverify` 用節點同一份 `release.Verify` 驗）；`halow-status`；`build-ab-payload.sh` 與 `platform-ab.sh` 第一階段；`build-gpt-ab-card.sh` 的新格式分支。
+
+WSL（root）上：SW 45/45、SI 46/46、T15 24/24、ST 18/18、CD 25/25、BY 10/10、JW 6/6、GO 5/5、原因碼 29 6/6、`platform-405.sh` 9/9（main 上 8 FAIL）、firmware gate 31/31；既有的 `stage-root` 24/24、`slot-floor` 69/69（搬到新格式卡）、`ab-card` Pi 4 40/40 與 Pi 3 67/67、s5 各項、`tryboot-ack`、`wbox-gate`、`ota-gate`、`halow-status` 各項全過。CI 新增 `signed-boot-405` job。
+
+過程中改正的測試（每一項都有證據）：
+- SW 的 S12：標題寫 `bad=0` 卻沒有檢查這一欄；改成檢查 `bad=1`，與 T15 一致（「不能被選」）。
+- SW 的 S9/X10：比整個 FAT 區的雜湊，但 ③ 寫 `BATMAN-BAD` 必然配置一個叢集；改比兩個映像的目錄項（第一個叢集與大小）。原本要抓的「不加條件的改名」照樣被抓到。
+- 故障注入 `corrupt-after-write`：改第 4096 個位元組，而測試的 rootfs 恰好 4096 bytes（實測），在比對範圍之外；新格式路徑改成 rootfs 的中間。
+- `card-405.sh` 不卸 loop 裝置（`att` 在 `$(...)` 裡）；改正並卸掉留下的兩個。
+- `card-405.sh` 多傳 `RELVERIFY`（工具在 `env -i` 下沒有 go 可建驗證器）。
+- `slot-floor-255.sh`：「root 全零 → 不動」改成 #405 §3.2 規則 4 的「標 `root-unusable`」（設計 §12 明列的例外）。
+- firmware 測試：G8 沿用了 G7 改壞的 kconfig。
+
+`ab-card` 的歸因：接在 #405 的測試之後在同一台主機上跑，Pi 4 與 Pi 3 各 4 例 FAIL（p6 被判成「卡回報 I/O 錯誤」）。`p6.sh` 的 `_p6_ioerr` 讀 `dmesg` 裡該裝置的 I/O 錯誤；#405 的測試故意弄壞 loop0 的外層，核心記下 `I/O error, dev loop0`（實測 3 行）。翻轉：只讓一個空的 loop 佔住 loop0，其他不變 → 36/4 變成 40/0。CI 每個 job 是新機器，所以 #405 的測試放在自己的 job。
+
+還沒做：`release-sign.sh` 與 RS（第二個實作 PR）；`make-boot-img.sh` 接進映像建置與開發鑰匙、`dev-boot-key.fpr`；`ab-card-invariants.sh` 對 `build-gpt-ab-card.sh` 新分支的檢查；真機 T2、T3、T5、T7、T12、T-B4。Pi 3 節點因為 helper 只認新格式，經 App 更新一律被拒（原因碼 11），ssh sysupgrade 照舊——設計沒寫這一點，已向擁有者提出。
