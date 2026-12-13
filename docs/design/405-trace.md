@@ -17,7 +17,7 @@
 - `tests/405/bypass-405.sh`：旁路與 `/boot` 掛載判斷（下稱 **BY**）。
 - `tests/405/jw-lasting-405.sh`：p1 讀不到、節點停在 `f5 internal` 時 joinwatch 做什麼（下稱 **JW**，D12）。
 - `tests/405/status-405.sh`：`halow-status` 的事件行文字（下稱 **ST**）。
-- Go：`node/update_test.go`、`node/updwork_test.go`、`release/*_test.go`、`cmd/batman-provhelper/*_test.go`（後兩個目錄是 #255 session 的檔，改之前先給它看）。
+- Go：`node/update405_test.go`（下稱 **GO**，由 `tests/405/go-units-405.sh` 跑）、`node/update_test.go`、`node/updwork_test.go`、`release/*_test.go`、`cmd/batman-provhelper/*_test.go`（後兩個目錄是 #255 session 的檔，改之前先給它看）。
 - `release-sign.sh` 的測試：`tests/405/release-sign-405.sh`（下稱 **RS**），在 #405 的第二個實作 PR。
 - App：`app/rust/batman-proto` 的單元測試（#255 session 的檔）。
 - 真機：第三塊 Pi 4（T2、T3、T5、T7、T12、T-B4），結果寫進 `405-bootloader-experiments.md` 或實作 PR。
@@ -86,8 +86,8 @@
 
 | 列 | 條件 | 結果 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|---|
-| P1 | 更新包不是恰好三個名字 | rc 13；worker `parseSums` 拒絕；`platform-ab.sh` 第一階段拒絕 | SW；Go `updwork_test.go`；`tests/prov-p1/batman-slot-stage-root.sh` 改寫 | 今天第一階段只查三個成員名，要到第二階段才拒絕 | 待寫 |
-| P2 | `boot.img` 不是 48 MiB；`boot.sig` 超過 4 KiB | rc 13 | SW | — | 待寫 |
+| P1 | 更新包不是恰好三個名字 | rc 13；worker `parseSums` 拒絕；`platform-ab.sh` 第一階段拒絕 | SW；Go `node/update405_test.go`（G1 `TestParseSums405`：三個名字以外、舊的 `boot/` 名字、少一個、大小寫變體、重複都拒絕）；`tests/prov-p1/batman-slot-stage-root.sh` 改寫 | 今天第一階段只查三個成員名，要到第二階段才拒絕；Go：main 上合格的三個名字被拒 → FAIL（§19f） | Go 已寫（§19f）；`platform-ab.sh` 那一條待寫 |
+| P2 | `boot.img` 不是 48 MiB；`boot.sig` 超過 4 KiB | rc 13；worker 在 `begin_write` 之前拒絕（reason 11） | SW；Go G2 `TestUpdateWorker405Refusals`（48 MiB ±1、`boot.sig` 0 與 4097 bytes、舊成員、symlink、key 9 少一個 byte、少 `boot.img`；只在合格的包同一輪寫入成功時才算數） | 突變「不查大小」「簽章上限 8192」「不查 key 9」各被抓到（§19f） | SW、Go 已寫 |
 | P3 | 外層掛不起來 | rc 18 | SW | — | 待寫 |
 | P4 | 外層 `config.txt` 不是那一行 | rc 13 / reason 5 | SW；Go `release` | — | 待寫 |
 | P5 | 外層兩個名字 / 大小不對 / 沒有空間 | rc 21 → 原因碼 29 | SI | — | 待寫 |
@@ -112,10 +112,10 @@
 | C9 | `RUNDIR/eeprom-ok` → 第二階段：root 擁有、不是連結、600 秒內 | EE：缺、過期、是連結 → 第二階段拒絕（`sysupgrade -F` 也一樣） | — | 待寫 |
 | C10 | rc 21 → helper 原因碼 29 → App | Go：rc 21 對到 29；App 單元：29 → 那一句、不重試、不進維護模式 | App 走預設句的版本顯示「更新沒有成功 — 請再試一次」 | 待寫（App 是 #255 session 的檔） |
 | C11 | 燒卡工具的輸入：`rel` 一定驗 S、bench 驗 T、沒有根的不驗並印「未驗證」；EEPROM 清單用更新包裡的；`--eeprom` 沒給或不在清單 → 拒絕 | CD | 沒簽的 `rel` 包燒得出來 | 待寫 |
-| C12 | `BootConfigSectionsOK` 新格式只看 `coreFreqMinOK()` | Go 單元 | — | 待寫 |
+| C12 | `BootConfigSectionsOK` 新格式只看 `coreFreqMinOK()`。測試定下的判法（給 #255 session 看過）：一個槽的 `bootcfg` 等於 key 8 常數 → 新格式，不要 `[pi4]` 段；其他槽照今天的規則（舊卡、Pi 3 不變）；`bootcfg` 64 個 0（外層掛不起來）→ 不過。只從 `bootinfo` 來，沒有新欄位、不讀新檔 | Go G3 `TestBootConfigSectionsOK405` | main 上新格式那一對 → FAIL；突變「沒有內文就算新格式」→ 64 個 0 那例 FAIL（§19f） | 已寫（§19f） |
 | C13 | `SHA256SUMS` 恰好三行 → worker、`batman-slot`、`platform-ab.sh` | 見 P1 | — | 待寫 |
 | C14 | `metadata` 的 `format=` 只用於訊息，不用來判定 | SW：`format=2` 而名字不對 → 照名字拒絕；`format=1` 而名字對 → 照名字通過 | — | 待寫 |
-| C15 | 更新清單 key 8 常數、key 9 = `boot.img` + `boot.sig` 的大小 → `release.Decide`、`update.check` | Go `release` 單元 | key 8 對不上 → reason 5（既有）；新格式清單沒有 key 8 常數 → 拒簽（RS） | 待寫 |
+| C15 | 更新清單 key 8 常數、key 9 = `boot.img` + `boot.sig` 的大小 → `release.Decide`、`update.check` | Go G4 `TestUpdateCheckKey8_405`（目標槽回常數 → 通過；舊格式、64 個 0 → reason 5）；key 9 見 P2 | key 8 的比對今天就有：main 上通過（守住）；新格式清單沒有 key 8 常數 → 拒簽（RS） | Go 已寫（§19f）；RS 待寫 |
 | C16 | `/boot/BATMAN-BYPASS` → helper、`halow-status` | 見第 9 節 | — | 待寫 |
 | C17 | `vcgencmd bootloader_version` / `bootloader_config` → `batman-slot`、燒卡工具：解析第三台的實際輸出 | EE（樣本取自實驗紀錄檔首，A10） | — | 待寫 |
 | C18 | `ab-layout`、`eeprom-verified` 只從 `/rom` 讀；第二階段讀 `RAMFS_COPY_DATA` 那一份；缺或格式錯 → 每個讀者拒絕 | SW（可寫層放同名檔 → 不採用）；T5 的 ssh sysupgrade（§17 #2） | 沒有 `RAMFS_COPY_DATA` 那一行 → 第二階段 rc 18 | 待寫 |
@@ -168,7 +168,7 @@
 | D1 | 另一槽沒有 I × 開機程式 | 已做（E4a、E4b）；T12 | 部分已做 |
 | D2 | 同上 × `arm`、`rollback`、`tryboot-other` → 拒絕，App reason 22 | T8、T11 | 待寫 |
 | D3 | 同上 × helper worker：`bootinfo` 四欄齊全，`update.apply` 照常開始寫入 | T15 | 待寫 |
-| D4 | 同上 × `BootConfigSectionsOK` → `ConfigOK` 不受影響 | Go 單元（C12） | 待寫 |
+| D4 | 同上 × `BootConfigSectionsOK` → `ConfigOK` 不受影響 | Go G3：另一槽停用（`bad=1`、`bootcfg` 不變）→ 仍通過 | 已寫（§19f） |
 | D5 | 另一槽 I H B × `halow-status`、App：顯示不可用並說明內容完整 | ST | 待寫 |
 | D6 | 另一槽 I – B / I – – × 開機程式、核心：落到它 → 核心重開 → 回預設槽 | SW + T12 | 待寫 |
 | D7 | 原因碼 29 的狀態 × App 更新頁：那一句、不重試、不進維護模式 | App 單元（C10） | 待寫 |
@@ -298,6 +298,7 @@
 | 13 | R15 |
 | 14 | 本表第 16 節 |
 | 15 | S11 |
+| 實作（§19f 找到） | worker 的「前一個 helper 的寫入還在跑」判斷看工作目錄裡的 `boot/`（`node/updwork.go:221`）；新格式的工作目錄沒有 `boot/`，這個判斷要改看別的（參考實作改看工作目錄本身）。測試：既有的 prepare 孤兒列在新格式下重跑，負對照是照舊看 `boot/` 的版本放行一個還在跑的寫入 |
 
 ## 16. §8 列出、要逐一查的九個檔（§17 #14，2026-12-12 查）
 
@@ -398,3 +399,21 @@
 joinwatch：**main `946e784` 的 joinwatch 上 `405-JW cases=6 fails=0`**（今天就成立，是守住）；突變「拿掉兩個上限」→ `fails=2`（10 次開機重開 10 次）。
 
 原始輸出：`tests/405/bypass-405.main-946e784.txt`、`tests/405/jw-lasting-405.main-946e784.txt`。
+
+### 19f. 第七批：Go 單元（`node/update405_test.go`，由 `tests/405/go-units-405.sh` 跑），2026-12-13
+
+介面先給 #255 session 看過（回覆：不反對；它這段時間不改 `node/`，開著的 PR #552 只動 App）。G1 `parseSums` 的新格式、G2 worker 走過新格式的包、G3 `BootConfigSectionsOK` 的判法、G4 `update.check` 的 key 8。用 `//go:build test405`，平常的 CI 不受影響。拒絕類的案例都綁在「合格的輸入同一輪通過」上，否則整個測試 FAIL，避免 main 拒絕所有新東西而假通過。
+
+**main `946e784` 的 `node/` 上：`405-GO cases=5 fails=4`。** G1–G3 的失敗原因都是合格的新格式輸入被拒（前提不成立），G4 通過（key 8 的比對今天就有，是守住）。scratch 的參考實作（不進 PR）5/5 通過；5 個突變各自被抓到：
+
+| 突變 | 抓到它的案例 |
+|---|---|
+| `parseSums` 容許多的名字 | G1「舊名字加在新的旁邊」「第四個名字」 |
+| 不查 `boot.img` 的大小 | G2 48 MiB −1、+1 |
+| `boot.sig` 上限 8192 | G2 4097 bytes |
+| 不查 key 9 | G2 key 9 少一個 byte |
+| 「`--` 後面沒有內容」就當新格式 | G3 64 個 0、舊 `bootcfg` 沒有內文 |
+
+寫參考實作時，G2 先抓到參考實作還建了工作目錄裡的 `boot/`（介面說不建）——由此找到一個實作細節：`node/updwork.go:221` 的孤兒判斷看 `boot/`，新格式要改。已加進第 15 節。
+
+原始輸出：`tests/405/go-units-405.main-946e784.txt`。
