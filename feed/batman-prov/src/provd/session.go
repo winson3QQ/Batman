@@ -63,7 +63,11 @@ var knownTypes = map[string]bool{"id/prove": true, "info": true, "claim/begin": 
 	"diag/bundle": true, "update/check": true, "update/prepare": true, "update/apply": true, "update/status": true,
 	"bulk/open": true, "bulk/close": true, "reset": true, "claim/replay": true, "op/nonce": true, "ssh_keys/set": true,
 	"root_password/reset": true, "silence/enter": true, "silence/exit": true, "network/switch": true,
-	"maint/enter": true, "maint/exit": true, "time/set": true}
+	"maint/enter": true, "maint/exit": true, "time/set": true, "addr/repick": true}
+
+// bleOnly (#463 design v3 §4): owner verbs refused on the HTTP path — the re-pick moves the very address the HTTP
+// session runs on; the owner sends it over BLE.
+var bleOnly = map[string]bool{"addr/repick": true}
 
 // P3 types: E_UNSUPPORTED{capability: <type>} (254-p2-impl §4.3)
 var p3Types = map[string]bool{"owner/add": true, "owner/remove": true,
@@ -84,7 +88,9 @@ var allowed = map[Role]map[string]bool{
 		// #255 owner reset (docs/design/255-owner-reset.md §5): the owner only
 		"reset": true,
 		// #174 the phone's time (docs/design/174-rtc-boot-design-v5.md D5): the owner only
-		"time/set": true},
+		"time/set": true,
+		// #463 re-pick the node's address (docs/design/463-address-plan-design-v3.md §5.5): the owner only, BLE only
+		"addr/repick": true},
 	RoleMember:    {"id/prove": true, "info": true, "network/update": true, "network/switch": true, "status": true},
 	RoleReacquire: {"id/prove": true, "info": true, "claim/begin": true, "op/nonce": true, "claim/replay": true},
 }
@@ -105,7 +111,9 @@ var forward = map[string]string{"network/join": "net.apply", "network/update": "
 	// #255 owner reset: the helper verifies the owner's signature and answers {5 reboot_in_s, 6 expected_down_s}
 	"reset": "reset",
 	// #174: the helper verifies the owner-op and answers {1..7} (174-rtc-boot-design-v5.md D5)
-	"time/set": "time.set"}
+	"time/set": "time.set",
+	// #463: the helper verifies the owner-op, writes R and answers {1 new address, 4.. as an open}
+	"addr/repick": "addr.repick"}
 
 // MaxChunks / MaxReassembled: stage 1 limits of a chunked request (helper MaxRequest 65536 minus its wrapping).
 const (
@@ -664,6 +672,9 @@ func (ss *Session) route(id uint64, typ string, body cbor.Map, idem, raw []byte)
 	if !allowed[role][typ] {
 		return errEnv(id, EForbidden, nil)
 	}
+	if bleOnly[typ] && ss.t.Kind() == "http" {
+		return errEnv(id, EForbidden, nil)
+	}
 	switch typ {
 	case "id/prove":
 		return ss.idProve(id, h, body)
@@ -727,6 +738,14 @@ func (ss *Session) route(id uint64, typ string, body cbor.Map, idem, raw []byte)
 		return okEnv(id, r.Body) // update-progress / bulk-open-resp (§3.1-3)
 	case "time/set":
 		return okEnv(id, r.Body) // #174 D5: {1 applied, 2 source, 3 delta_ms, 4 rtc, 5 floor_saved, 6 logged, 7 ntp}
+	case "addr/repick":
+		var base cbor.Map // #463: key 1 = the new address (text only), then the open's SL-3 keys
+		if v, ok := r.Body.Get(1); ok {
+			if a, ok := v.(string); ok {
+				base = cbor.M(1, a)
+			}
+		}
+		return okEnv(id, withSL3(base, r.Body))
 	}
 	return okEnv(id, withSL3(nil, r.Body))
 }

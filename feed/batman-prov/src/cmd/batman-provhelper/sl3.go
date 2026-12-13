@@ -386,6 +386,9 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 			return converge.CloseRadioGate(rundir, bootID(), why)
 		},
 		OnAir:     func() bool { return silenceOnAir("/") },
+		// #463: the claim's address input; status key 17 (the kernel's br-ahwlan addresses, the applier's reader)
+		EthMAC:   ethMAC,
+		KernAddr: nodeRadioSys().kernAddr,
 		LinksDown: func() error { return silenceLinksDown(nodeRadioSys().linkDown, "/", silenceRadios(ckeys.NodeUCI.Get)) },
 		PowerOK:         powerOK, // S6 §10: batman-slot power-ok
 		Uptime:          func() uint64 { return uint64(uptime()) },

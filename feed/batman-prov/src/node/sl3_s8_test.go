@@ -33,8 +33,10 @@ func TestS8ClaimMakesHostKeys(t *testing.T) {
 		!bytes.Equal(a.HostKeys[0].Data, []byte("PRIVATE-ed25519-1")) {
 		t.Fatalf("host keys in R: %+v", a.HostKeys)
 	}
-	if a.Cont != nil {
-		t.Fatal("the claim's commit carries a cont (it is the carried commit's, §9-2)")
+	// #463 design v3 §5.1: the claim's commit carries the node's address (derived, or random without a MAC); the
+	// hostname is still the carried commit's (§9-2)
+	if a.Cont == nil || a.Cont.Hostname != "" || a.Cont.Addr == nil {
+		t.Fatalf("the claim's commit: cont %+v (want an address group and no hostname)", a.Cont)
 	}
 	// one commit: the keys are in the claim's own generation, with its last_op
 	if a.LastOp == nil || a.LastOp.Kind != "claim" || a.LastOp.Result != "pending" {

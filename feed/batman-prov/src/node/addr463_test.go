@@ -81,8 +81,8 @@ func TestRepickRefusals(t *testing.T) {
 		t.Fatal("a refused re-pick (silence) changed R")
 	}
 
-	if c, _ := r.reset(); c != OK {
-		t.Fatalf("setup: reset %d", c)
+	if c, _ := r.factoryReset(r.owner); c != OK { // the owner's factory reset (r.reset() is root_password.reset)
+		t.Fatalf("setup: factory reset %d", c)
 	}
 	if c, _ := r.op("addr.repick", "addr/repick", cbor.M(), r.owner); c == OK {
 		t.Fatal("re-pick after a committed factory reset (F6 R1)")
@@ -90,32 +90,32 @@ func TestRepickRefusals(t *testing.T) {
 	_ = s
 }
 
-// W5: the claim writes the derived address in its own R write (claim.replay rewrites the claim's R generation through
-// the claim code; rRigClaimed alone writes R directly and proves nothing here).
+// W5: the claim (claim.verify on an unclaimed node on R) writes the derived address in the claim's own R write.
+// (An earlier draft went through claim.replay, which only resets the root password and writes no claim generation —
+// it proved nothing; corrected before the code.)
 func TestClaimWritesDerivedAddr(t *testing.T) {
-	r, s := rRigClaimed(t)
+	r, rs := rRig(t)
 	withMAC(r, mac47ee, nil)
-	if c, _ := r.replay(); c != OK {
-		t.Fatalf("claim.replay: %d", c)
+	if c, _ := r.claim(); c != OK {
+		t.Fatalf("claim: %d", c)
 	}
-	_, a, _, _ := s.head(t)
+	_, a, _ := rs.head(t)
 	want, _ := ckeys.DeriveAddr(mac47ee)
-	if a.Cont == nil || a.Cont.Addr == nil || a.Cont.Addr.IPAddr != want.IPAddr || a.Cont.Addr.DHCPStart != want.DHCPStart {
-		t.Fatalf("after the claim R holds %+v, want the derived %+v", a.Cont, want)
+	if a == nil || a.Cont == nil || a.Cont.Addr == nil || a.Cont.Addr.IPAddr != want.IPAddr || a.Cont.Addr.DHCPStart != want.DHCPStart {
+		t.Fatalf("after the claim R holds %+v, want the derived %+v", a, want)
 	}
 }
 
 // Z7: no eth0 MAC at the claim -> a random value (the one fail-open), still ZoneOK, and the claim does not fail.
 func TestClaimAddrNoMAC(t *testing.T) {
-	r, s := rRigClaimed(t)
+	r, rs := rRig(t)
 	withMAC(r, nil, errors.New("no eth0"))
-	c, _ := r.replay() // claim.replay rewrites the claim's R generation
-	if c != OK {
+	if c, _ := r.claim(); c != OK {
 		t.Fatalf("a claim failed because the MAC could not be read: %d", c)
 	}
-	_, a, _, _ := s.head(t)
-	if a.Cont == nil || a.Cont.Addr == nil || !ckeys.ZoneOK(a.Cont.Addr) {
-		t.Fatalf("no address, or not ZoneOK, after a claim without a MAC: %+v", a.Cont)
+	_, a, _ := rs.head(t)
+	if a == nil || a.Cont == nil || a.Cont.Addr == nil || !ckeys.ZoneOK(a.Cont.Addr) {
+		t.Fatalf("no address, or not ZoneOK, after a claim without a MAC: %+v", a)
 	}
 }
 
