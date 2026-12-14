@@ -454,3 +454,15 @@ claim committed to R generation 49; rebooting in 5s
 - F1 之後到重開前那約 12 秒，存取檔是否真的上鎖（只看到沒有「上鎖失敗」的紀錄）。
 - 晶片節點（6c89）沒有注入。
 - 「套用中」的 `time/set` 忙碌（換位址頁在套用時鎖住整個畫面，同一支手機送不進去）；App 對 code 7 的靜默重送用 `time.lock` 造成的 code 7 在 6c89 驗過。
+
+## E2／E4、T2、位址重複與 code 21 的真機（2026-12-14，6c89 晶片節點與 47ee，手機 S20 上的 App 經 adb 操作）
+
+**E2（換主機金鑰）**：6c89 離網 → 恢復出廠（82 s，f1）→ 同一次開機認領：`carried keys … files [etc/dropbear/dropbear_ed25519_host…`、`apply claim: published without a reboot`、`apply: start dropbear`、`reported ok`。PC 的 `ssh-keyscan` 指紋換成新的一把，ssh 照常。dropbear 的監聽行程**沒有重啟**（同一個 PID，`start` 對已在跑的服務不重起）：這版 dropbear 每條連線讀一次金鑰檔，新金鑰立刻生效。
+
+**T2（執行中重設電台）**：App「加入網路」（就地套用）後立刻「離開網路」×3，同一次開機；節點每秒取樣：提交後約 5 s 有 mesh 介面與 batman 介面、約 9 s 有鄰居，離網後 1–2 s 內 mesh 介面消失；三次 `reported ok`。（v1.6 的單元 `prov-leave-after-join-254` 會把 1.5 版映像寫進 B 槽、走 `halow-setkey`，在 #255 映像上不適用，沒有跑。）
+
+**E4（熱點運作中套用）**：47ee 熱點上連著手機（BSSID 是 47ee 的 AP），47ee 離網再就地入網：hostapd 行程不變、熱點連著的一台一直在、手機全程連著（BSSID、IP 不變，COMPLETED）。這次的電台步驟是 `reload false`：入網只動 mesh 電台。**沒量到**：radio0（熱點）本身在執行中重設時正好有手機連著——只有改熱點名稱／密碼或國碼會這樣，要改擁有者設的熱點密碼，沒做。
+
+**位址重複的顯示**：6c89 上用一支會自己還原的腳本把 47ee 的位址暫時放在 br-ahwlan 的第一個（120 s，原本的位址留作第二個）。App：6c89 的節點頁「位址 10.41.60.115 / 這台的位址和『節點 A1E1』重複 — 到「更多」按「換一個位址」」，47ee 的節點頁「…和『節點 5B63』重複…」；還原後兩頁讀到新狀態時這一行消失。全隊狀態頁真機沒看到：兩台的讀取都沒有帶回可顯示的全隊資料，首頁沒有那個入口（畫面測試有）。
+
+**code 21 → reason 29**：6c89 恢復出廠後，暫存（不 commit）`wireless.@wifi-iface[1].mode=sta`，讓認領讀不到 HaLow 的 mesh 介面：節點 `verb claim.verify refused: code 21 (ckeys: no mesh interface on a HaLow radio)`。新的 helper＋新的 provd：App「有問題 / 沒有新增節點 …5B63 / 認領沒有完成：這台節點的 HaLow 無線電沒有啟動，再試也不會好 — 請找維修人員」，下面沒有「再試一次」的提示。只換 helper、provd 還是映像裡的舊版時：App 照舊顯示「節點還沒準備好，約一分鐘後再試」（新 App 配舊 provd 的相容路徑）。之後撤銷暫存、真的認領、再入網；helper 與 provd 換回映像裡的版本。

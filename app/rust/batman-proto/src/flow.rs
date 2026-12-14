@@ -74,7 +74,13 @@ pub enum ClaimFinish {
     /// 11 (#255 owner reset §5, state R1): the node committed a reset and waits for its reboot; nothing was
     /// committed for this claim -> as Unknown for everything except the words (keep the pending)
     NotReady,
+    /// 11 with reason 29 (219-protocol.cddl; #255, a board without a HaLow module, 2026-12-14): the node has no mesh
+    /// interface on a HaLow radio; nothing was committed and waiting will not help -> as NotReady except the words
+    NoHalow,
 }
+
+/// reason 29 (219-protocol.cddl): claim refused — no mesh interface on a HaLow radio
+pub const REASON_NO_HALOW: u64 = 29;
 
 pub fn claim_finish(o: &Outcome) -> ClaimFinish {
     match o {
@@ -89,6 +95,9 @@ pub fn claim_finish(o: &Outcome) -> ClaimFinish {
         Outcome::Err { code: E_FORBIDDEN, .. } => ClaimFinish::BeginAgain,
         Outcome::Err { code: E_BAD_OBJECT, .. } => ClaimFinish::AppBug,
         Outcome::Err { code: E_CLAIM_FAILED, .. } => ClaimFinish::TryReplay,
+        Outcome::Err { code: E_REJECTED, detail } if detail.get(2).and_then(Value::as_uint) == Some(REASON_NO_HALOW) => {
+            ClaimFinish::NoHalow
+        }
         Outcome::Err { code: E_REJECTED, .. } => ClaimFinish::NotReady,
         Outcome::Err { .. } => ClaimFinish::Unknown,
     }

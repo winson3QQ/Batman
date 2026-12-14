@@ -911,7 +911,8 @@ func (ss *Session) claimFinish(id uint64, h []byte, body cbor.Map) cbor.Map {
 		}
 		return errEnv(id, EUnsupported, cbor.M(1, "claim"))
 	}
-	return ss.mapHelper(id, "claim/finish", r.Code)
+	// #255: EApply with a reason (29: no HaLow mesh interface) -> E_REJECTED{2: reason}; without one, mapHelper as before
+	return ss.mapHelperR(id, "claim/finish", r)
 }
 
 // auth/owner: ES256_owner("batman-owner-auth-v1" ‖ h ‖ owner_key_id) against the info.owners keys (provd's own

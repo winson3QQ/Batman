@@ -179,6 +179,9 @@ func rErr(err error) *Error {
 		return fail(EStorage, "%v", err)
 	case errors.Is(err, rwrite.ErrPlan):
 		return fail(EState, "plan: %v", err)
+	case errors.Is(err, ckeys.ErrNoMeshRadio):
+		// #255 (45d7, 2026-12-14): the claim's seed found no HaLow mesh interface; the app says it will not help to wait
+		return failR(EApply, ReasonNoMeshRadio, "%v", err)
 	}
 	return fail(EApply, "%v", err)
 }

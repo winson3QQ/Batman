@@ -161,3 +161,15 @@ fn op_state_rows() {
     assert_eq!(op_state(&st("done")), OpState::Unknown);
     assert_eq!([OpState::Unknown, OpState::Pending, OpState::Ok, OpState::Isolated, OpState::Failed, OpState::Stuck].map(OpState::name), ["", "pending", "ok", "isolated", "failed", "stuck"]);
 }
+
+/// #255 (45d7, 2026-12-14: a board without a HaLow module; the App said 「約一分鐘後再試」): claim/finish refused with
+/// E_REJECTED{2: 29} (219-protocol.cddl: no mesh interface on a HaLow radio) is its own end; E_REJECTED without a
+/// reason, or with another, stays NotReady. Negative control: the 29 arm removed -> the first assert FAILS.
+#[test]
+fn claim_finish_no_halow() {
+    let rej = |d: Vec<(u64, V)>| Outcome::Err { code: 11, detail: m(d) };
+    assert_eq!(claim_finish(&rej(vec![(2, V::Uint(29))])), ClaimFinish::NoHalow);
+    assert_eq!(claim_finish(&rej(vec![])), ClaimFinish::NotReady);
+    assert_eq!(claim_finish(&rej(vec![(2, V::Uint(13))])), ClaimFinish::NotReady);
+    assert_eq!(claim_finish(&rej(vec![(2, V::Text("29".into()))])), ClaimFinish::NotReady, "not a uint: no reason");
+}
