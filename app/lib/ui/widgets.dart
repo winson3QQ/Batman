@@ -512,6 +512,6 @@ abstract final class Btn {
     excludeThis, goOn, claim, seeRequest, joinTeam, openAppSettings, next, skipIntro, start, finishIt,
     nextNode, stopHere, retryNode, checkAgain, otherNode, forgetJoin, done, oldConsole,
     scanQr, pasteQr, stopRecovery, fromPending, addAnother, memberJoin,
-    copyText, clearClip, pasteText, showList, recoverCut,
+    copyText, clearClip, pasteText, showList, recoverCut, repick,
   };
 }

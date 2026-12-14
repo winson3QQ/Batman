@@ -207,7 +207,7 @@ void main() {
     }
   });
 
-  // #255 §10b (the same finding as the re-pick, 2026-12-15): ending the silence in place closes the node for the
+  // #255 §10b (the same finding as the re-pick, 2026-12-14): ending the silence in place closes the node for the
   // other pages; the link going meanwhile is the fallback reboot — the countdown, and no 「結果不明」 under the switch.
   // Negative control: on main e7410705 this FAILS (downLeft 0, the unclear line).
   testWidgets('ending the silence in place, the link goes: the countdown of the fallback reboot', (t) async {
@@ -243,7 +243,7 @@ void main() {
     expect((pageUi.busyLeft(id), pageUi.downLeft(id), pageUi.overdue(id)), (0, 0, false));
   });
 
-  // security review (2026-12-15) LOW 3: the node reported the end of the silence, then the read after it failed: the
+  // security review (2026-12-14) LOW 3: the node reported the end of the silence, then the read after it failed: the
   // node is open again all the same (it reported). Negative control: clearDown only on `known` -> FAILS.
   testWidgets('ending the silence in place, reported, the last read fails: the node is open again', (t) async {
     SSession.results = [res(applyS: 200)];

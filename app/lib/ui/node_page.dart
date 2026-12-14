@@ -344,6 +344,7 @@ class _NodePageState extends State<NodePage> {
       return const BatPage(title: '節點', body: [Text('這台節點已經不在這支手機上。')]);
     }
     final n = nodeInfo(a, widget.id, widget.ui);
+    final clash = addrClash(n, [for (final o in a.link.core.states.keys) o == widget.id ? n : nodeInfo(a, o, widget.ui)]);
     final (look, line, meta) = nodeRowWords(n, firstRounds: a.link.core.firstRounds(widget.id));
     final v = n.view;
     if (n.fresh && !_timeSending && _timeAuto.due(widget.id, v)) {
@@ -361,6 +362,8 @@ class _NodePageState extends State<NodePage> {
       if (n.fresh && v != null) ...v.timeLines,
       // #463 (design v3 §4): the address the node itself reports (status key 17); nothing when it did not say
       if (n.fresh && v != null && v.addr.isNotEmpty) '位址 ${v.addr}',
+      // #255 ⑦: another node of this phone reports the same address
+      if (clash.isNotEmpty) addrClashLine(clash),
       if (_timeLine.isNotEmpty) _timeLine,
       if (_silLine.isNotEmpty) _silLine,
       // #255 §10b / §8: while the node reboots for a change this app sent, and when it did not come back, the page

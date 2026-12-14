@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"batman-prov/cbor"
+	"batman-prov/ckeys"
 	"batman-prov/provstore"
 	"batman-prov/rstore"
 	"batman-prov/rwrite"
@@ -220,6 +221,27 @@ func TestSL3ClaimSeedFailure(t *testing.T) {
 	}
 	if b, _, _ := rs.head(t); b != "factory 0" {
 		t.Fatalf("R changed: %q", b)
+	}
+}
+
+// #255 (45d7, 2026-12-14: a board without a HaLow module refused the claim with code 21 and the App said 「約一分鐘後再
+// 試」): the seed fails because the node has no mesh interface on a HaLow radio — a state that does not go away by
+// itself. The reply carries reason 29 (219-protocol.cddl), which provd passes on as E_REJECTED{2: 29}; any other seed
+// failure stays without a reason. Negative control: on main 290a333f the body has no reason.
+func TestSL3ClaimNoMeshRadioReason(t *testing.T) {
+	r, rs := rRig(t)
+	rs.seedErr = fmt.Errorf("seed: %w", ckeys.ErrNoMeshRadio)
+	c, body := r.claim()
+	if why, _ := body.Get(1); c != EApply || why != uint64(ReasonNoMeshRadio) {
+		t.Fatalf("code %d body %v (want EApply {1: %d})", c, body, ReasonNoMeshRadio)
+	}
+	if b, _, _ := rs.head(t); b != "factory 0" {
+		t.Fatalf("R changed: %q", b)
+	}
+	r2, rs2 := rRig(t)
+	rs2.seedErr = errors.New("uci: no morse radio")
+	if c, body := r2.claim(); c == OK || len(body) != 0 {
+		t.Fatalf("another seed failure: code %d body %v (want a failure without a reason)", c, body)
 	}
 }
 

@@ -117,7 +117,7 @@ void main() {
     expect(find.textContaining('新位址'), findsNothing);
   });
 
-  // #255 §10b (real-device finding 2026-12-15, 47ee): while the node applies the address in place it is closed for the
+  // #255 §10b (real-device finding 2026-12-14, 47ee): while the node applies the address in place it is closed for the
   // other pages (reset, removal) with no countdown; when the link goes meanwhile it is on its fallback reboot — the
   // countdown (at most downDefaultS) and still closed for the apply's own limit, and the page says where it is going,
   // not 「結果不明」. Negative control: on main e7410705 both FAIL (busyLeft 0; the unclear line, downLeft 0).

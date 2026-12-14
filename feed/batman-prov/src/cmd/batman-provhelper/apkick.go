@@ -16,12 +16,23 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"batman-prov/provstore"
 )
 
 var (
 	reHostapdObj = regexp.MustCompile(`^hostapd\.[A-Za-z0-9_.-]{1,15}$`)
 	reMAC        = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
 )
+
+// ubusNotFound is ubus's UBUS_STATUS_NOT_FOUND exit status: `ubus list <pattern>` that matches no object.
+const ubusNotFound = 4
+
+// apKickExec runs one ubus command (exit status, output) with the helper's time limit and clean environment; a test
+// replaces it.
+var apKickExec = func(name string, args ...string) (int, string) {
+	return provstore.Exec(applyExecFor, cleanEnv, nil, name, args...)
+}
 
 // deauthLeaving is IEEE 802.11 reason 3 (the AP is leaving), what hostapd itself sends when an AP goes down.
 const deauthLeaving = 3
@@ -48,9 +59,13 @@ func parseHostapdClients(out string) ([]string, error) {
 // nodeAPKick deauthenticates every client of every hostapd AP of the node, without a ban. It returns how many were
 // asked and the first error; one AP that fails does not stop the others.
 func nodeAPKick() (int, error) {
-	out, err := runT(applyExecFor, "/bin/ubus", "list", "hostapd.*")
-	if err != nil {
-		return 0, fmt.Errorf("ubus list: %v", err)
+	rc, out := apKickExec("/bin/ubus", "list", "hostapd.*")
+	switch {
+	case rc == ubusNotFound:
+		// no hostapd object: the node runs no hotspot (seen on 6c89 2026-12-14: "Command failed: Not found", rc 4)
+		return 0, nil
+	case rc != 0:
+		return 0, fmt.Errorf("ubus list: rc %d", rc)
 	}
 	n := 0
 	var first error
@@ -63,9 +78,9 @@ func nodeAPKick() (int, error) {
 		if !reHostapdObj.MatchString(obj) {
 			continue
 		}
-		c, err := runT(applyExecFor, "/bin/ubus", "call", obj, "get_clients")
-		if err != nil {
-			keep(fmt.Errorf("%s get_clients: %v", obj, err))
+		rc, c := apKickExec("/bin/ubus", "call", obj, "get_clients")
+		if rc != 0 {
+			keep(fmt.Errorf("%s get_clients: rc %d", obj, rc))
 			continue
 		}
 		macs, err := parseHostapdClients(c)
@@ -75,8 +90,8 @@ func nodeAPKick() (int, error) {
 		}
 		for _, m := range macs {
 			arg := fmt.Sprintf(`{"addr":"%s","reason":%d,"deauth":true,"ban_time":0}`, m, deauthLeaving)
-			if _, err := runT(applyExecFor, "/bin/ubus", "call", obj, "del_client", arg); err != nil {
-				keep(fmt.Errorf("%s del_client: %v", obj, err))
+			if rc, _ := apKickExec("/bin/ubus", "call", obj, "del_client", arg); rc != 0 {
+				keep(fmt.Errorf("%s del_client: rc %d", obj, rc))
 				continue
 			}
 			n++

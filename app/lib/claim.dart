@@ -690,14 +690,8 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
   }
 
   /// #329 PR 7 (p1p2-check 3.4_refused): what to do after a failed run — only buttons this page shows (§3.4 rule 3).
-  String? _failNext(String line) {
-    if (line.contains('[KEY_LEVEL]')) return '這支手機的金鑰現在不能用來新增節點，請找維修人員。';
-    if (_qr != null && !_failFromPending) {
-      return line.contains('[NOT_FOUND]') ? '確認之後再按「認領」。' : '可以再按「認領」試一次；仍然如此，把節點重新開機後再試。';
-    }
-    if (_pending.isNotEmpty) return '可以再按「從認領暫存恢復」試一次，或按「掃描 QR」重新認領。';
-    return '請按「掃描 QR」，重新掃這台節點的 QR 碼。';
-  }
+  String? _failNext(String line) =>
+      claimFailNext(line, qr: _qr != null, fromPending: _failFromPending, pending: _pending.isNotEmpty);
 
   /// #329 PR 3 §2.7 (D1): the new screens' look; the claim, its search and its recovery are unchanged.
   @override
@@ -778,3 +772,17 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
 
 /// A device id's last four as the screens show them (upper case).
 String _tail4(String id) => (id.length > 4 ? id.substring(id.length - 4) : id).toUpperCase();
+
+/// What to do after a failed claim run ([_ClaimPageState._failNext]): only buttons the page shows (#329 PR 7 §3.4
+/// rule 3). [qr]: a QR is at hand; [fromPending]: the run came from a pending claim; [pending]: pending claims exist.
+/// #255 (reason 29): a node without a HaLow mesh interface gets no retry hint — its line says trying again will not help.
+String? claimFailNext(String line, {required bool qr, required bool fromPending, required bool pending}) {
+  if (line.contains('\u001eNoHalow')) return null;
+  if (line.contains('[KEY_LEVEL]')) return '這支手機的金鑰現在不能用來新增節點，請找維修人員。';
+  if (qr && !fromPending) {
+    return line.contains('[NOT_FOUND]') ? '確認之後再按「認領」。' : '可以再按「認領」試一次；仍然如此，把節點重新開機後再試。';
+  }
+  if (pending) return '可以再按「從認領暫存恢復」試一次，或按「掃描 QR」重新認領。';
+  return '請按「掃描 QR」，重新掃這台節點的 QR 碼。';
+}
+

@@ -159,7 +159,7 @@ void main() {
     expect(f.logins, 0);
   });
 
-  // #255 §10b / design v3 §8 (the same real-device finding as the re-pick, 2026-12-15): silence/exit answered and
+  // #255 §10b / design v3 §8 (the same real-device finding as the re-pick, 2026-12-14): silence/exit answered and
   // applied in place, then the link goes — the node is on its fallback reboot. Not 「結果不明」: the seconds left of the
   // node's limit are passed on and the page counts down. Negative control: on main e7410705 this FAILS.
   test('exit: the link goes while the node applies -> its fallback reboot, the seconds left', () async {

@@ -186,6 +186,8 @@ reason-code  = 1 ; update: trial slot active
                   ; precheck) need it (255-sl3-write-side §10)
              / 27 ; #255: the supply is not good enough (batman-slot power-ok): maint/enter, an OTA
              / 28 ; #255: silenced (radios off): no maintenance mode / OTA — the trial could not join the mesh
+             / 29 ; #255: claim refused — the node has no mesh interface on a HaLow radio (no HaLow module, or its
+                  ; radio not configured); nothing committed, and it does not get better by waiting (claim/finish)
 
 msg-type = "info" / "claim/begin" / "claim/finish" / "auth/owner"
          / "owner/add" / "owner/remove" / "settings/get" / "settings/set"

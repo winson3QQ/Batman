@@ -384,3 +384,17 @@ String? heroTime(List<NodeInfo> ns, {String? about, required DateTime now}) {
   }
   return o == null ? null : older(o, tail: false);
 }
+
+/// #255 ⑦ (#463 design v3 §5.5, the way out of an address clash is 「換一個位址」): the other nodes of THIS phone that,
+/// in a fresh read, report the same address (status key 17) as [n], by name. Only this phone's own reads count: it
+/// cannot see another phone's nodes; an old read may be from before a re-pick. Nothing is probed (#463's limit).
+List<String> addrClash(NodeInfo n, Iterable<NodeInfo> all) {
+  final a = n.view?.addr ?? '', net = n.view?.netId ?? '';
+  // an address clashes only inside one network: this phone may own nodes of two meshes (security review 2026-12-14 M1)
+  if (!n.fresh || a.isEmpty || net.isEmpty) return const [];
+  return [for (final o in all) if (o.id != n.id && o.fresh && o.view?.addr == a && o.view?.netId == net) o.name];
+}
+
+/// The line for [addrClash]'s names.
+String addrClashLine(List<String> others) => '這台的位址和${others.map((n) => '『$n』').join('、')}重複 — 到「更多」按「換一個位址」'; // both in Btn (T-C4b)
+
