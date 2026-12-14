@@ -287,6 +287,76 @@ void main() {
       expect((n.busyLeft, n.overdue), (0, false));
     });
 
+    // #255 §10b (real-device finding 2026-12-15, 47ee): the home row and the node page count down while the node
+    // reboots — also when the phone read it just before the change. That read says how the node WAS (「已連上隊伍網
+    // 路」); it is not how it is while it reboots. A read from before the countdown began is not fresh for the pages;
+    // UiState.seen is unchanged (it never ended a wait with such a read). Negative control: on main e7410705 the
+    // first two FAIL (the row says 「已連上隊伍網路」).
+    test('a fresh read from before a fallback reboot does not hide the countdown', () {
+      final c = Clock();
+      final u = uiAt(c);
+      final a = app();
+      readNow(a, view(op: 'ok'), c.t);
+      c.add(5);
+      u.markApply(id, 200);
+      c.add(8);
+      u.markFallback(id, 150);
+      final n = nodeInfo(a, id, u);
+      expect((n.fresh, n.rebooting), (false, true));
+      expect(nodeRowWords(n, firstRounds: false).$2, '重開中，約 150 秒後回來');
+    });
+
+    test('a fresh read from before an announced reboot does not hide the countdown', () {
+      final c = Clock();
+      final u = uiAt(c);
+      final a = app();
+      readNow(a, view(op: 'ok'), c.t);
+      c.add(3);
+      u.markDown(id, 150);
+      final n = nodeInfo(a, id, u);
+      expect((n.fresh, n.rebooting), (false, true));
+    });
+
+    test('negative control: an apply in place has no countdown; the read stays what the pages show', () {
+      final c = Clock();
+      final u = uiAt(c);
+      final a = app();
+      readNow(a, view(op: 'ok'), c.t);
+      c.add(5);
+      u.markApply(id, 200);
+      final n = nodeInfo(a, id, u);
+      expect((n.fresh, n.rebooting), (true, false));
+    });
+
+    test('a read from after the node came back is fresh again and ends the wait', () {
+      final c = Clock();
+      final u = uiAt(c);
+      final a = app();
+      u.markApply(id, 200);
+      c.add(8);
+      u.markFallback(id, 150);
+      c.add(60);
+      readNow(a, view(op: 'ok'), c.t);
+      final n = nodeInfo(a, id, u);
+      expect((n.fresh, n.rebooting, n.downLeft, n.busyLeft), (true, false, 0, 0));
+    });
+
+    // security review (2026-12-15) LOW 4: a read the phone took while the node applied (it said pending), before the
+    // link went, is not a read of the rebooting node: it does not end the fallback countdown. Negative control:
+    // markFallback keeping the apply's start -> FAILS (downLeft 0).
+    test('a pending read from during the apply does not cancel the fallback countdown', () {
+      final c = Clock();
+      final u = uiAt(c);
+      final a = app();
+      u.markApply(id, 200);
+      c.add(2);
+      readNow(a, view(op: 'pending'), c.t);
+      c.add(4);
+      u.markFallback(id, 150);
+      final n = nodeInfo(a, id, u);
+      expect((n.downLeft, n.rebooting), (150, true));
+    });
+
     test('downLeft, busyLeft and overdue come from UiState', () {
       final c = Clock();
       final u = uiAt(c);

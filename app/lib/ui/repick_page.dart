@@ -38,13 +38,21 @@ class _RepickPageState extends State<RepickPage> {
       _phase = '';
     });
     final e = await repickFlow(_d, widget.id,
-        gone: () => !mounted, progress: (p) => mounted ? setState(() => _phase = p) : null);
+        gone: () => !mounted,
+        progress: (p) => mounted ? setState(() => _phase = p) : null,
+        // #255 §10b: applied in place -> the node is closed for the other pages (reset, removal), no countdown
+        applying: (s) => widget.ui.markApply(widget.id, s));
     widget.app.link.refresh(); // the read the node page follows from here on
-    // #255 §10b: a reboot to apply it counts down and closes the node's reset; a stuck apply says power-cycle
+    // #255 §10b: a reboot to apply it counts down and closes the node's reset; a stuck apply says power-cycle; the
+    // link going while it applied in place is its fallback reboot: the countdown, at most the down window
     if (e.stuck) {
       widget.ui.markStuck(widget.id);
     } else if (e.rebootS >= 0) {
       widget.ui.markDown(widget.id, e.rebootS > 0 ? e.rebootS : downDefaultS);
+    } else if (e.fallbackS > 0) {
+      widget.ui.markFallback(widget.id, e.fallbackS < downDefaultS ? e.fallbackS : downDefaultS);
+    } else if (e.addr.isNotEmpty) {
+      widget.ui.clearDown(widget.id); // applied in place and reported: open again at once (as setAndReadBack)
     }
     if (!mounted) return;
     setState(() {

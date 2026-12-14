@@ -37,11 +37,13 @@ NodeInfo nodeInfo(AppLink a, String id, [UiState? ui]) {
   final fresh = c.fresh(id, now);
   // #255 §10b: a fresh read ends what the app waited for from this node (a reboot, an apply)
   if (ui != null && fresh && when != null && s.extra is StatusView) ui.seen(id, when, op: (s.extra as StatusView).op);
+  // a read from before the reboot counted down for is how the node was, not how it is now: the countdown shows
+  final shown = fresh && !(ui != null && when != null && ui.readBeforeDown(id, when));
   return NodeInfo(
     id: id,
     name: ui?.nodes[id]?.nick ?? '節點 ${last4(id)}',
     state: s,
-    fresh: fresh,
+    fresh: shown,
     shownWhy: c.shownWhy(id),
     view: s.extra is StatusView ? s.extra as StatusView : null,
     readWall: when,

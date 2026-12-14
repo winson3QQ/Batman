@@ -37,6 +37,7 @@ void main() {
   setUpAll(() => RustLib.initMock(api: rust));
   setUp(() {
     SSession.answer = 'ok';
+    SSession.dropAfterPages = -1;
     SSession.results = [res()];
     silencePollEvery = const Duration(milliseconds: 5);
   });
@@ -204,6 +205,59 @@ void main() {
       }
       await t.pumpWidget(const SizedBox());
     }
+  });
+
+  // #255 §10b (the same finding as the re-pick, 2026-12-15): ending the silence in place closes the node for the
+  // other pages; the link going meanwhile is the fallback reboot — the countdown, and no 「結果不明」 under the switch.
+  // Negative control: on main e7410705 this FAILS (downLeft 0, the unclear line).
+  testWidgets('ending the silence in place, the link goes: the countdown of the fallback reboot', (t) async {
+    SSession.results = [res(applyS: 200)];
+    SSession.dropAfterPages = 2;
+    final (f, _) = await open(t, view(silent: true, color: 'yellow'));
+    for (final r in f.rigs) {
+      (r.session as SSession).applyStates = ['pending'];
+    }
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pump();
+    await settle(t, f);
+    expect(asked(f).first, 'silence/exit');
+    expect(pageUi.downLeft(id), inInclusiveRange(130, 150));
+    expect(pageUi.busyLeft(id), inInclusiveRange(160, 200));
+    expect(find.textContaining('結果不明'), findsNothing);
+  });
+
+  // ending the silence in place and the node reported it: the wait ends at once. Negative control: the clearDown
+  // removed -> FAILS.
+  testWidgets('ending the silence in place, reported: the node is open again at once', (t) async {
+    SSession.results = [res(applyS: 200), res()];
+    final (f, _) = await open(t, view(silent: true, color: 'yellow'));
+    for (final r in f.rigs) {
+      (r.session as SSession).applyStates = ['pending', 'ok'];
+    }
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pump();
+    await settle(t, f);
+    expect(asked(f).first, 'silence/exit');
+    expect((pageUi.busyLeft(id), pageUi.downLeft(id), pageUi.overdue(id)), (0, 0, false));
+  });
+
+  // security review (2026-12-15) LOW 3: the node reported the end of the silence, then the read after it failed: the
+  // node is open again all the same (it reported). Negative control: clearDown only on `known` -> FAILS.
+  testWidgets('ending the silence in place, reported, the last read fails: the node is open again', (t) async {
+    SSession.results = [res(applyS: 200)];
+    SSession.dropAfterPages = 3; // the read after the answer, pending, ok — then the link goes
+    final (f, _) = await open(t, view(silent: true, color: 'yellow'));
+    for (final r in f.rigs) {
+      (r.session as SSession).applyStates = ['pending', 'ok'];
+    }
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pump();
+    await settle(t, f);
+    expect(asked(f).first, 'silence/exit');
+    expect((pageUi.busyLeft(id), pageUi.downLeft(id)), (0, 0));
   });
 
   testWidgets('not silent: the update entry is as before', (t) async {

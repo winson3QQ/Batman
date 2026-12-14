@@ -107,11 +107,23 @@ class UiState {
     if (w == null || w.graceMs != 0 || _ms >= w.until) return markDown(id, s);
     if (s <= 0 || w.downUntil != 0) return; // said once: the countdown does not start over
     final d = _ms + _bounded(s) * 1000;
-    _wait[id] = _Wait(w.since, w.until, d < w.until ? d : w.until, 0);
+    // from now: a read taken while the node applied (before the link went) is not a read of the rebooting node
+    // (security review 2026-12-15 L4); `until` stays the apply's own limit
+    _wait[id] = _Wait(_ms, w.until, d < w.until ? d : w.until, 0);
   }
 
   /// The node did not finish and cannot recover by itself: [overdue] from now, until it is read again.
   void markStuck(String id) => _wait[id] = _Wait(_ms, _ms, 0, 0);
+
+  /// A read of the node taken at [at] is from before the reboot this app counts down for (a reboot the answer
+  /// announced: within its grace; a fallback reboot: before the apply began). It says how the node was, not how it is
+  /// while it reboots: the pages do not show it as fresh (#255 §10b; real-device finding 2026-12-15). Ending the wait
+  /// is [seen]'s, unchanged.
+  bool readBeforeDown(String id, DateTime at) {
+    final w = _wait[id];
+    if (w == null || w.downUntil == 0 || _ms >= w.downUntil) return false;
+    return at.toUtc().millisecondsSinceEpoch < w.since + w.graceMs;
+  }
 
   /// Seconds until the node is expected back from a reboot, 0 when none is expected or the window has passed.
   int downLeft(String id) => _left(_wait[id]?.downUntil ?? 0);
