@@ -135,7 +135,8 @@ type sl3ReportDeps struct {
 }
 
 // sl3Report watches up to 120 s for the ok condition, then commits the result once. A p5 that cannot be written
-// leaves last_op pending (the next boot reports again) and records storage-ro in RUNDIR.
+// leaves last_op as it was (pending, or an earlier boot's failed(reboot); the next boot reports again) and records
+// storage-ro in RUNDIR.
 func sl3Report(d sl3ReportDeps) {
 	lo, ok := d.rep.Awaiting()
 	if !ok {

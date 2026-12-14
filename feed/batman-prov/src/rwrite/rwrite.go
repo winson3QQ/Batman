@@ -650,7 +650,7 @@ func (s *Store) Audit(m *rstore.LastMaint) error {
 }
 
 // Facts is the root channel's read of R (ota-gate, SL-3 §9): a change waiting for its report (last_op pending, any
-// boot) and emcon, of the effective state, under the store's lock (never under the node's mutex, I7).
+// boot; or failed(reboot) written in an earlier boot: owed) and emcon, of the effective state, under the store's lock (never under the node's mutex, I7).
 func (s *Store) Facts() (pending, emcon bool, err error) {
 	unlock, err := s.env.Lock()
 	if err != nil {
@@ -661,7 +661,7 @@ func (s *Store) Facts() (pending, emcon bool, err error) {
 	if a == nil {
 		return false, false, errors.New("rwrite: R holds no claimed generation")
 	}
-	return a.LastOp != nil && a.LastOp.Result == "pending", a.EMCON, nil
+	return owed(a.LastOp, s.env.BootID()), a.EMCON, nil
 }
 
 // SilenceFacts is status key 16's read (#255 silence design v3 §3.1): want = the effective EMCON (a degraded boot

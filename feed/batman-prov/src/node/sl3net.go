@@ -291,13 +291,14 @@ func (n *Node) sl3Status(full bool) cbor.Map {
 	}
 	var out cbor.Map
 	if lo := a.LastOp; lo != nil {
-		v := cbor.M(1, lo.Result)
+		res := n.r.Store.ShownResult(lo) // a failed(reboot) of an earlier boot is being reported: pending
+		v := cbor.M(1, res)
 		if full {
 			sh := lo.SignerHash
 			if sh == nil {
 				sh = []byte{}
 			}
-			v = cbor.M(1, lo.Result, 2, lo.Kind, 3, lo.Gen, 4, sh)
+			v = cbor.M(1, res, 2, lo.Kind, 3, lo.Gen, 4, sh)
 		}
 		out = append(out, cbor.Entry{K: uint64(10), V: v})
 	}

@@ -58,8 +58,22 @@ func owed(lo *rstore.LastOp, boot string) bool {
 	return lo != nil && (lo.Result == "pending" || (lo.Result == "failed(reboot)" && lo.CommitBootID != boot))
 }
 
-// Report commits result as last_op's result, if last_op is still the pending op named. A p5 that cannot be written
-// leaves it pending (ErrStorage; the caller records storage-ro in RUNDIR and the next boot reports again).
+// ShownResult: last_op's result as status key 10 says it in this boot. A failed(reboot) written in an earlier boot is
+// being reported (the S89 judge may take 120 s): it reads "pending", not S5′ — otherwise the App tells the owner to
+// cut the power of a node that has just been restarted (review of the fix above, finding 1).
+func (s *Store) ShownResult(lo *rstore.LastOp) string {
+	if lo == nil {
+		return ""
+	}
+	if lo.Result == "failed(reboot)" && owed(lo, s.env.BootID()) {
+		return "pending"
+	}
+	return lo.Result
+}
+
+// Report commits result as last_op's result, if last_op is still the op named and owed its report. A p5 that cannot
+// be written leaves it as it was — pending, or an earlier boot's failed(reboot) — and the next boot reports again
+// (ErrStorage; the caller records storage-ro in RUNDIR).
 // In the boot that committed the change (#255 runtime apply, A12) a report that is written disarms the reboot armed at
 // the commit; once that reboot is ordered the report is refused (ErrFired). The dead-man cannot fire while the report
 // is being written: it is held from the check to the disarm.

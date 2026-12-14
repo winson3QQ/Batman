@@ -320,7 +320,7 @@ HEAD 的 `last_op` 是 pending 而且 `commit_boot_id` 是這次開機 → `Rebo
 - S5（既有）：重開排不成、`converged` 在、服務照舊、`last_op = failed(reboot)`。任何一次開機都會套用。
 - **S5′（新）**：從 S3 來而重開排不成 → `converged` 不在：受閘服務不接受新的啟動、狀態變更動詞（含「關」）被拒，直到有人重開（拔電；reset 長按重開，`255-state-layout.md:84` ⚠️ A17）。
   承載鍵是 F0／F1／F2 留下的那一種，電台留在原樣。重開後 S11 套用已提交的一代。App：`failed(reboot)`，或（§5.5 分支）一直 pending／連不上 → 鍵 8 的秒數過後顯示「請將節點斷電重開」。
-  **（2026-12-14 補，真機發現）**S5／S5′ 之後的那一次開機，S89 把前一次開機寫的 `failed(reboot)` 跟 `pending` 一樣判定、寫回結果（`rwrite/report.go` `owed`）；寫的那一次開機不回報。之前沒有寫回，`last_op` 一直是 `failed(reboot)`，App 在節點已重開後仍寫「請將節點斷電重開」（追溯表 E6b）。
+  **（2026-12-14 補，真機發現）**S5／S5′ 之後的那一次開機，S89 把前一次開機寫的 `failed(reboot)` 跟 `pending` 一樣判定、寫回結果（`rwrite/report.go` `owed`）；寫的那一次開機不回報；回報寫回之前，狀態鍵 10 把它說成 `pending`（套用中），`Facts` 也算成等回報（否則剛斷電重開的節點在判定的 120 秒內仍叫人斷電）。之前沒有寫回，`last_op` 一直是 `failed(reboot)`，App 在節點已重開後仍寫「請將節點斷電重開」（追溯表 E6b）。
   進入條件都是雙重故障：套用失敗或 helper 死掉，**而且**下列之一——`batman-slot reboot` 連續失敗兩次；重開指令本身卡住不返回（今天沒有期限；執行中給它 30 s）；helper 重啟後讀不到 R（`Open` 每 60 s 重試、不排重開，`helper/sl3.go:386-392`；§5.5 的分支掛不上 p5）。
   這段期間節點留在失敗當時的電台設定上（可能是舊金鑰），不能靜默、離開、撤銷。擁有者要知道有這個狀態（§19 D5）。
   `RebootNow` 在 op 已不是 pending 時不重開（`rebootFailed` 的同一個條件）；`Extend` 每個 op 只接受一次，只由 A9 在重驗通過之後、寫 verdict 之前呼叫。

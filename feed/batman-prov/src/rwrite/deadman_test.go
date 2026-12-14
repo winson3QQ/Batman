@@ -349,6 +349,14 @@ func TestFailedRebootIsReportedAtTheNextBoot(t *testing.T) {
 		t.Fatalf("a report in the boot whose reboot failed: %v", err)
 	}
 	s.Stop()
+	sr := r.open() // a helper restart in that same boot: no arm, still nothing owed (review finding 3)
+	if _, ok := sr.Awaiting(); ok {
+		t.Fatal("awaiting after a helper restart in the boot whose reboot failed")
+	}
+	if err := sr.Report(op, "ok"); !errors.Is(err, ErrNoReport) {
+		t.Fatalf("a report after a helper restart in the boot whose reboot failed: %v", err)
+	}
+	sr.Stop()
 	r.boot = bootB // the owner cut the power
 	s2 := r.open()
 	defer s2.Stop()

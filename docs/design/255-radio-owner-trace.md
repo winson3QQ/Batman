@@ -68,7 +68,7 @@
 | E4 | 重開後不再嘗試執行中套用（`commit_boot_id` 不是這次開機） | T2 的每一項確認只重開一次 | 節點 |
 | E5 | S4→S5／S5′（重開失敗兩次；Store 不在的分支只記 log） | T13 — **單元已有**：`TestRebootNowFailsTwice`（Store 在的分支）；Store 不在的分支：`TestPendingStartupGivesUp` | 單元（`RebootOrFail` 的假重開） |
 | E6 | S5′ 的出路：拔電；reset 長按（A17） | T13-真機 — **真機 47ee 2026-12-14**（`batman-slot reboot` 暫時換成回 1 的包裝 → `failed(reboot)`、App 三處「請將節點斷電重開」→ 包裝移除後重開；另一次插座斷電 420 秒 → 節點頁「重開後還沒回來」→ 回來後「正常」；`255-radio-owner-probes.md` 第 1 批） | 節點 |
-| E6b | S5／S5′ 之後的那一次開機回報結果：`failed(reboot)` 是前一次開機寫的 → 跟 `pending` 一樣由 S89 判定、寫回（ok／isolated／failed(…)）；寫的那一次開機不回報（2026-12-14 真機發現：之前一直留著 `failed(reboot)`，App 在節點已重開後仍寫「請將節點斷電重開」） | **單元已有**：`TestFailedRebootIsReportedAtTheNextBoot`（負對照：`report.go` 的 `owed` 只認 pending → 失敗）；真機 47ee 2026-12-14：修好的 helper 一啟動就 `settings generation 239 reported ok`，App 由「請將節點斷電重開」變「已連上隊伍網路」 | 單元＋節點＋手機 |
+| E6b | S5／S5′ 之後的那一次開機回報結果：`failed(reboot)` 是前一次開機寫的 → 跟 `pending` 一樣由 S89 判定、寫回（ok／isolated／failed(…)）；寫的那一次開機不回報（2026-12-14 真機發現：之前一直留著 `failed(reboot)`，App 在節點已重開後仍寫「請將節點斷電重開」） | **單元已有**：`TestFailedRebootIsReportedAtTheNextBoot`（負對照：`report.go` 的 `owed` 只認 pending → 失敗；同一次開機 helper 重啟後也不回報）；`TestFailedRebootAsSeenAcrossTheReboot`：回報寫回之前（S89 最多判 120 秒）狀態鍵 10 說 `pending`、`Facts` 算成等回報（不進維護模式／OTA），寫的那一次開機仍是 `failed(reboot)`（負對照：鍵 10 照存的值 → `key 10 "failed(reboot)" (want pending)`；`Facts` 只認 pending → 失敗；審查發現 1、2）；真機 47ee 2026-12-14：修好的 helper 一啟動就 `settings generation 239 reported ok`，App 由「請將節點斷電重開」變「已連上隊伍網路」 | 單元＋節點＋手機 |
 | E7 | 每一步斷電 → S11 套用已提交的一代 | T14 | 節點（47ee 的 Shelly） |
 
 ## F. 生命週期（§6）與依賴元件（§9）
