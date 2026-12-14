@@ -48,7 +48,7 @@ rows(){
 		n=$((n + 1))
 		c=$(caseof "$name") || { echo "FAIL $name: $c"; bad=$((bad + 1)); continue; }
 		o=$(derive_misc "$base" "$pd/$name.patch" "$T/out/$name") || { echo "FAIL $name: $o"; bad=$((bad + 1)); continue; }
-		# prov-misc-254 checks SHA256SUMS with sha256sum -c: exactly one line "<sha>  batman-autocommit"; provenance apart
+		# SHA256SUMS is checked with sha256sum -c (as the v1.6 misc unit did): exactly one line "<sha>  batman-autocommit"; provenance apart
 		[ "$(cat "$T/out/$name/SHA256SUMS")" = "$(sha256sum < "$T/out/$name/batman-autocommit" | cut -c1-64)  batman-autocommit" ] \
 			&& grep -qx "base_sha256=$(sha256sum < "$base" | cut -c1-64)" "$T/out/$name/PROVENANCE" \
 			&& grep -qx "patch_blob=$(cd "$T" && env -u GIT_DIR -u GIT_WORK_TREE git hash-object --no-filters "$pd/$name.patch")" "$T/out/$name/PROVENANCE" \

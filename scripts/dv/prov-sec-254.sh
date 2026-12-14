@@ -15,16 +15,33 @@ PS=$REPO/scripts/node/prov-sec-254.sh
 judge(){ timeout 120 ssh $SSHO root@$NODE sh -s < "$PS" 2>&1 | tr -d '\r'; }
 o=$(judge); echo "$o" | sed 's/^/    /'
 grep -qx 'PROV-SEC fails=0' <<< "$o" && ok "helper uid / socket dir / key perms as specified" || no "prov-sec judge on the untouched node: $(grep ^FAIL <<< "$o" | tr '\n' '|')"
+# a chip image: key-perms is not judged here (the chip judge is H1), so the unit is INVALID, never PASS — the DV table
+# shows only the UNIT word (review 2026-12-14 round 2, MAJOR 1). DV_CHIP_NODES, when the run sets it, must agree with
+# what the node's /rom stamp says (round 2 MINOR 6: two readers of one key).
+CHIP=0; grep -q '^NOTJUDGED key-perms' <<< "$o" && { CHIP=1; inv "$(grep '^NOTJUDGED' <<< "$o" | head -1 | sed 's/^NOTJUDGED //')"; }
+if [ -n "${DV_CHIP_NODES:-}" ]; then
+	case " $DV_CHIP_NODES " in *" $NODE "*) want=1 ;; *) want=0 ;; esac
+	[ "$CHIP" = "$want" ] && ok "backend agrees with DV_CHIP_NODES (chip=$CHIP)" || no "the node's /rom stamp says chip=$CHIP, DV_CHIP_NODES says chip=$want"
+fi
 pr_lock; trap 'pr_on_exit' EXIT	# PR_BEGUN only once the lease is ours (round-2 review A, as A-M1)
 PR_DEADLINE=$(( $(mono) + 900 )); o=$(pr_acquire 900) || { echo "$o"; no "lease"; pr_result; exit 1; }; PR_BEGUN=1
-# ---- key-perms: a 0644 dummy over node.key (bind; the helper keeps its loaded key, nothing restarts)
+# ---- key-perms: a 0644 dummy over node.key (bind; the helper keeps its loaded key, nothing restarts). Not on a chip
+# image: there is no node.key to bind over (the judge said NOTJUDGED above), and a bind that did not happen must never
+# read as the judge catching it (review 2026-12-14 M2: `pw bind` refused, the judge's "not a regular file" was counted)
 pw prep >/dev/null
+if [ "$CHIP" = 0 ]; then
 q "W=/tmp/run/batman-dv/wbox/$RUN; printf 'not a key\n' > \$W/dummy.key && chmod 644 \$W/dummy.key"
 h=$(qr "sha256sum < /tmp/run/batman-dv/wbox/$RUN/dummy.key | cut -c1-64")
 o=$(pw bind dummy.key "$h" /etc/batman-prov/identity/node.key); say "$o"
-o=$(judge); u=$(pw unbind-all); say "unbind: $(echo $u)"
-grep -q '^FAIL .*node.key' <<< "$o" && ok "negative control: a 0644 thing at identity/node.key -> the judge FAILs ($(grep '^FAIL .*node.key' <<< "$o" | head -1))" || no "negative control (key-perms): the judge did not FAIL: $o"
+if grep -q '^BOUND ' <<< "$o"; then
+	o=$(judge); u=$(pw unbind-all); say "unbind: $(echo $u)"
+	grep -q '^FAIL .*node.key' <<< "$o" && ok "negative control: a 0644 thing at identity/node.key -> the judge FAILs ($(grep '^FAIL .*node.key' <<< "$o" | head -1))" || no "negative control (key-perms): the judge did not FAIL: $o"
+else
+	u=$(pw unbind-all); say "unbind: $(echo $u)"
+	no "negative control (key-perms): the dummy was not bound over node.key ($o) — nothing was judged"
+fi
 [ "$(qr "grep -c ' /etc/batman-prov/identity/node.key ' /proc/self/mountinfo")" = 0 ] && ok "dummy unbound" || no "node.key still bind-mounted"
+fi
 # ---- dvpc: the placement refuses a pre-existing dir / symlink
 q "mkdir -m 0711 $PCD"; o=$(pr_pc_place 2>&1); q "rm -rf $PCD"
 grep -q 'FAIL .*provclient placement' <<< "$o" && ok "negative control: a pre-created $PCD -> the placement refuses" || no "dvpc pre-created dir accepted: $o"

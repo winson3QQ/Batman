@@ -8,7 +8,7 @@ import (
 	"batman-prov/provd"
 )
 
-// prov-gatt-254 (#254, design v3.1 §10 #8): the node's outbound frame limit is min(OutFrame, ATT MTU - 3), the MTU being
+// The v1.6 GATT unit (#254, design v3.1 §10 #8): the node's outbound frame limit is min(OutFrame, ATT MTU - 3), the MTU being
 // the one BlueZ passes with AcquireNotify (bluez.go mtuOf / setTX / FrameLimit). On the air the harness's Windows
 // central always negotiates a large MTU (L = 244), so the low-MTU branch is judged here only. Driven through the real
 // AcquireNotify export (option parsing, socketpair, setTX), not by setting the field.

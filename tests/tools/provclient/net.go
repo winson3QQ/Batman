@@ -42,7 +42,7 @@ type netInput struct {
 	channel uint64
 	bw      uint64
 	sae     string
-	country string // net_config key 5; "TW" unless fd 3 has a country= line (prov-country-join-254: a mismatch)
+	country string // net_config key 5; "TW" unless fd 3 has a country= line (a mismatch: the refused country change)
 }
 
 func readFd3() *netInput {
@@ -236,7 +236,7 @@ func netOp(cl *client, op string, args []string, in *netInput, hexArg func(int) 
 			sl3Line("net.apply", r)
 			printNetcfg(cfg) // not secret: the signed config (no keys); withheld under PROVCLIENT_NET_QUIET
 		case "--first-noop": // the same join WITHOUT the owner-op (key 31): a release helper must refuse it (E_FORBIDDEN);
-			// helper-nojoinop accepts it (the prov-netjoin-254 negative control)
+			// helper-nojoinop accepts it (the v1.6 join unit's negative control)
 			netID := make([]byte, 16)
 			rand.Read(netID)
 			cfg, sec := cl.netObjects(in, ownerPub, netID, 1, nil)

@@ -16,9 +16,6 @@ Subcommands so far:
   eh9 --device-id <hex18>      read-only probe on a legacy / unclaimed node (E-H9): connect, NX with the device_id
                                prologue, first_contact (dev DAC rule), `info`, a ~9 KiB `info` (unknown body key,
                                ignored by the node: multi-frame both ways), idle --hold seconds, `info` again
-  gatt <case> --device-id <hex18> [--addr <a>] [--n N] [--deadline S]
-                               prov-gatt-254: one framing / MTU / pipeline case on one connection, observations only
-                               (gatt.py; the verdict is scripts/dv/prov-gatt-254.sh's, via gattjudge.py)
   --selftest                   the BLE transport against a fake bridge (no Bluetooth)
 """
 import argparse
@@ -439,13 +436,6 @@ def main():
     e = sub.add_parser("eh9")
     e.add_argument("--device-id", required=True)
     e.add_argument("--hold", type=int, default=230)
-    g = sub.add_parser("gatt", help="prov-gatt-254: one GATT framing case on one connection (gatt.py)")
-    g.add_argument("case")
-    g.add_argument("--device-id", required=True)
-    g.add_argument("--addr", default="-", help="the node's address found by an earlier case (pinned), or -")
-    g.add_argument("--last4", default="-", help="the node's STATUS key 5 (last 4 of its serial): the only node a case may use")
-    g.add_argument("--n", type=int, default=0, help="B1 / B1x: pipelined requests")
-    g.add_argument("--deadline", type=int, default=0, help="hard limit in s (default per case)")
     a = ap.parse_args()
     if a.selftest:
         # the vectors layer (selftest.py: peer_core / owner byte for byte against gen.py) first — it had no caller
@@ -456,9 +446,6 @@ def main():
         return 1 if (r1 or r2) else 0
     if a.cmd == "eh9":
         return cmd_eh9(a)
-    if a.cmd == "gatt":
-        import gatt
-        return gatt.main(a, BleTransport)
     ap.print_help()
     return 2
 

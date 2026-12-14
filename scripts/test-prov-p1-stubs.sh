@@ -31,7 +31,6 @@ if [ -f "$F/etc/init.d/batman-prov-lock" ] || [ -f "$F/etc/init.d/batconverge" ]
 	[ -f "$F/etc/init.d/batman-prov-lock" ] && stub ' 0 failed$' prov-lock-init "$F/etc/init.d/batman-prov-lock" "$F/usr/lib/batman/prov-lock.sh"
 	stub 'fails=0$' claim-lock-lints .
 else echo "FAIL prov-p1-stubs: product in this checkout predates the claim-lock fix (no etc/init.d/batman-prov-lock) — KNOWN until fix/254-claim-lock lands (#254)"; r=1; fi
-stub 'fails=0$' prov-base-names scripts/node/prov-base-254.sh   # no root needed (review A-m10)
 # #320: every `< file 2>/dev/null` read in feed/*/files is braced (busybox prints "can't open" before 2> applies); harness-first,
 # so on a pre-#320 product this prints 3 FAIL lines (2 from the test: lint count + first hit, A3 stderr; plus the stub
 # summary) — KNOWN #320 until fix/320-cfgsave-stderr lands; the full hit list is in CI's direct run
@@ -59,9 +58,6 @@ fi
 if [ "$(id -u)" = 0 ] && command -v losetup >/dev/null 2>&1; then
 	# (cfgsave-ssid / -txn-save / -identity-freeze / -frozen-nomount / -provget-rc10 / -stage-enospc: batman-config-save and
 	# these tests were removed by #255 SL-3, 17bf5389 — p5 is written through R)
-	stub 'fails=0$' prov-base-statecmp scripts/node/prov-base-254.sh
-	stub 'fails=0$' prov-base-mask scripts/node/prov-base-254.sh
-	stub 'fails=0$' prov-base-stateset scripts/node/prov-base-254.sh
 	stub 'fails=0$' batman-slot-stage-root "$F/usr/sbin/batman-slot" "$F/usr/lib/batman/prov-lock.sh"
-else echo "note: loop-device tests (prov-base compare, stage-root) skipped here — need root + losetup (CI prov-p1 / ab-card run them)"; fi
+else echo "note: loop-device test (stage-root) skipped here — need root + losetup (CI prov-p1 / ab-card run them)"; fi
 echo "PROV-P1-STUBS stubs=$n fails=$([ $r = 0 ] && echo 0 || echo some)"; [ "$n" -gt 0 ] && [ $r = 0 ]

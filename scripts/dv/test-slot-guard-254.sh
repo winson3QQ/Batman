@@ -104,9 +104,9 @@ node 1201bf8a B 0 0; o=$(nsh "$(release_guarded 1201bf8a B nowait)"); case "$o" 
 node aaaaaaaa B 0 0; o=$(nsh "$(release_guarded 1201bf8a B)"); case "$o" in WRONG-STATE*) ! released && ok "release_guarded: another boot: nothing" || no "released in another boot";; *) no "release other boot: [$o]";; esac
 node 1201bf8a B 1 0; o=$(nsh "$(release_guarded 1201bf8a B)"); case "$o" in WRONG-STATE*) ! released && ok "release_guarded: already committed: nothing" || no "released a committed slot";; *) no "release committed: [$o]";; esac
 node 1201bf8a A 0 0; o=$(nsh "$(release_guarded 1201bf8a B)"); case "$o" in WRONG-STATE*) ! released && ok "release_guarded: a trial on the other slot: nothing" || no "released the other slot's trial";; *) no "release other slot: [$o]";; esac
-# ---- DISARMED (slot-guard-254.sh; fresh-254.sh before round 7): a reboot that would boot an armed tryboot is not sent
+# ---- DISARMED (slot-guard-254.sh): a reboot that would boot an armed tryboot is not sent
 # (round 6 A-MAJOR-1), read in the real vcmailbox format (round 7 B-BLOCKER-1: a decimal stub hid a parse that never held)
-unset DISARM DISARMED; eval "$(grep -hE '^(DISARM|DISARMED)=' "$ROOT/scripts/dv/slot-guard-254.sh" "$ROOT/scripts/dv/fresh-254.sh")"
+unset DISARM DISARMED; eval "$(grep -hE '^(DISARM|DISARMED)=' "$ROOT/scripts/dv/slot-guard-254.sh")"
 if [ -n "${DISARMED:-}" ]; then
 	echo 1 > "$T/flag"; node 1201bf8a A 1 0; o=$(nsh "$(reboot_guarded 1201bf8a A 1 ch1-restore "$DISARMED")"); [ "$o" = SENT ] && grep -q '^disarm$' "$T/log" && [ "$(cat "$T/flag")" = 0 ] && ok "armed tryboot: disarmed, then the reboot is sent" || no "armed + disarm works: [$o] $(tr '\n' ' ' < "$T/log")"
 	echo 1 > "$T/flag"; node 1201bf8a A 1 0; o=$(STUB_DISARM_FAIL=y; export STUB_DISARM_FAIL; nsh "$(reboot_guarded 1201bf8a A 1 ch1-restore "$DISARMED")"); case "$o" in *" extra=0") ! rebooted && ok "armed tryboot that will not disarm: WRONG-STATE extra=0, no reboot" || no "rebooted with the tryboot still armed";; *) no "armed, disarm fails: [$o]";; esac
@@ -114,7 +114,7 @@ if [ -n "${DISARMED:-}" ]; then
 	echo 0 > "$T/flag"; node 1201bf8a A 1 0; o=$(STUB_RESP=0x80000001; export STUB_RESP; nsh "$(reboot_guarded 1201bf8a A 1 ch1-restore "$DISARMED")"); case "$o" in *" extra=0") ! rebooted && ok "an error response (word 2 not 0x80000000) with value 0: not 'disarmed', no reboot" || no "rebooted on an error response";; *) no "error response: [$o]";; esac
 	echo 0 > "$T/flag"; node 1201bf8a A 1 0; o=$(STUB_W5=0x00000004; export STUB_W5; nsh "$(reboot_guarded 1201bf8a A 1 ch1-restore "$DISARMED")"); case "$o" in *" extra=0") ! rebooted && ok "a firmware that did not answer the tag (word 5 0x00000004, value 0): not 'disarmed' (round 8 B-1)" || no "rebooted on an unanswered tag";; *) no "unanswered tag: [$o]";; esac
 	echo 0 > "$T/flag"
-else no "DISARMED not found in $ROOT/scripts/dv/fresh-254.sh"; fi
+else no "DISARMED not found in $ROOT/scripts/dv/slot-guard-254.sh"; fi
 . "$H/scripts/dv/slot-guard-254.sh"   # back to the guard under test (the eval above may have taken ROOT's DISARM)
 # every guarded rollback / reboot disarms first, with no extra condition from the caller (round 7 A-MINOR-4)
 echo 1 > "$T/flag"; node 1201bf8a B 1 0; o=$(STUB_DISARM_FAIL=y; export STUB_DISARM_FAIL; nsh "$(rb_guarded 1201bf8a B 1 x)"); case "$o" in *" extra=0") ! rolled && ! rebooted && ok "rb_guarded: a tryboot that will not disarm -> no rollback, no reboot" || no "rb_guarded acted with the tryboot armed";; *) no "rb_guarded armed: [$o]";; esac
@@ -123,29 +123,6 @@ echo 0 > "$T/flag"
 
 # ---- the real call sites, extracted from ROOT and run against the stub node
 fq(){ nsh "$1"; }
-# prov-bench-s0 "back to B" (round 5 MAJOR-1: the old one rolled back on is-trial rc 2 and answered SENT after a refusal)
-s0=$(grep -E '^[[:space:]]*(r=|\[ "\$r")' "$ROOT/scripts/dv/prov-bench-s0-254.sh" | grep 's0-slota')
-BA=1201bf8a
-s0run(){ node "$@"; r=""; eval "$s0"; }
-if [ -n "$s0" ]; then
-	s0run 1201bf8a A 1 0; [ "$r" = SENT ] && rolled && rebooted && ok "s0 back to B, A committed: rollback + reboot" || no "s0 A committed: [$r] $(tr '\n' ' ' < "$T/log")"
-	s0run 1201bf8a A 0 0; [ "$r" = SENT ] && ! rolled && rebooted && ok "s0 back to B, A trial: reboot only" || no "s0 A trial: [$r] $(tr '\n' ' ' < "$T/log")"
-	s0run 1201bf8a A 2 0; ! rolled && ! rebooted && ok "s0 back to B, is-trial rc 2: nothing sent (the deadline returns it)" || no "s0 rc 2: [$r] $(tr '\n' ' ' < "$T/log")"
-	s0run 1201bf8a A 1 1; [ "$r" != SENT ] && ! rebooted && ok "s0 back to B, rollback refused: not SENT, no reboot [$r]" || no "s0 refused rollback: [$r] $(tr '\n' ' ' < "$T/log")"
-	s0run aaaaaaaa A 1 0; ! rolled && ! rebooted && ok "s0 back to B, another boot: nothing" || no "s0 other boot: [$r]"
-else no "s0 back-to-B lines not found in $ROOT/scripts/dv/prov-bench-s0-254.sh"; fi
-# prov-chain0: only REFUSED gets a (guarded) reboot; anything else is a person and nothing more is sent (round 5 A-MINOR-4)
-c0=$(sed -n '/r=$(fq "$(rb_guarded "$b0" B any prov-dv-254)")/,/pr_find 900/p' "$ROOT/scripts/dv/prov-chain0-254.sh" | sed '$d')
-if [ -n "$c0" ]; then
-	eval "c0f(){ $c0
-	return 0; }"
-	pr_needs_person(){ echo person >> "$T/log"; return 1; }; say(){ :; }
-	b0=1201bf8a
-	node 1201bf8a B 0 0; c0f; [ $? = 0 ] && rolled && rebooted && ok "chain0: SENT goes on" || no "chain0 SENT: $(tr '\n' ' ' < "$T/log")"
-	node 1201bf8a B 0 1; c0f; [ $? = 0 ] && rebooted && ! grep -q person "$T/log" && ok "chain0: REFUSED -> guarded reboot" || no "chain0 REFUSED: $(tr '\n' ' ' < "$T/log")"
-	node 1201bf8a A 1 0; c0f; [ $? = 1 ] && ! rebooted && grep -q person "$T/log" && ok "chain0: WRONG-STATE -> NEEDS-PERSON, no reboot" || no "chain0 WRONG-STATE: $(tr '\n' ' ' < "$T/log")"
-	unset -f c0f pr_needs_person say
-else no "chain0 rollback block not found in $ROOT/scripts/dv/prov-chain0-254.sh"; fi
 # brewrite back_to_a: non-SENT is a failure (round 5 A-MINOR-4 / B-MINOR-1)
 eval "$(grep '^back_to_a(){' "$ROOT/scripts/dv/brewrite-254.sh")"
 if type back_to_a >/dev/null 2>&1; then
@@ -165,56 +142,6 @@ if [ -n "$macl" ]; then
 	o=$(MAC=88:a2:9e:b5:6c:89; NODE=10.0.0.9; q(){ echo 11:22:33:44:55:66; }; eval "$macl"; echo went-on); case "$o" in *"FAIL at it=0"*"not 88:a2:9e:b5:6c:89"*) case "$o" in *went-on*) no "brewrite went on after a MAC mismatch";; *) ok "brewrite: another board at NODE stops before anything is written";; esac;; *) no "brewrite MAC mismatch: [$o]";; esac
 	o=$(MAC=88:a2:9e:b5:6c:89; NODE=10.0.0.9; q(){ echo 88:a2:9e:b5:6c:89; }; eval "$macl"; echo went-on); [ "$o" = went-on ] && ok "brewrite: the right board goes on" || no "brewrite right MAC: [$o]"
 else no "brewrite's MAC= precondition not found in $ROOT/scripts/dv/brewrite-254.sh"; fi
-# prov-254.sh back_to_a: no answer is not "already on A" (round 6 A-MINOR-4)
-eval "$(sed -n '/^field(){/p; /^back_to_a(){/,/^}/p' "$ROOT/scripts/dv/prov-254.sh")"
-if type back_to_a >/dev/null 2>&1; then
-	qr(){ :; }; say(){ :; }; ST=x
-	back_to_a; [ $? != 0 ] && ok "prov back_to_a: an unreadable state returns non-zero" || no "prov back_to_a: an unreadable state counted as 'already on A'"
-	qr(){ echo "mac=x slot=A ver=v trial_rc=1 boot=1201bf8a"; }; back_to_a && ok "prov back_to_a: on A returns 0" || no "prov back_to_a on A"
-	unset -f back_to_a qr say field
-else no "back_to_a not found in $ROOT/scripts/dv/prov-254.sh"; fi
-# restore_all's extra condition (fresh-254.sh): the dead-man's sleeping timer (its cmdline names ch1-deadman.sh) is
-# not "acting"; its ch1.running marker is (round 5 A-MINOR-3)
-cond=$(grep 'ch1-restore "' "$ROOT/scripts/dv/fresh-254.sh" | grep 'rb_guarded' | sed -n 's/.*ch1-restore "\(.*\)")")$/\1/p')
-if [ -n "$cond" ]; then
-	BASE=$T/base; mkdir -p "$BASE"; eval "cx=\"$cond\""
-	setsid sh -c "sleep 20; : $BASE/ch1-deadman.sh" </dev/null >/dev/null 2>&1 & tp=$!
-	sleep 0.5
-	o=$(run 1201bf8a B 1 0 -- 1201bf8a B 1 ch1-restore "$cx"); [ "$o" = SENT ] && ok "restore rollback: the dead-man's sleeping timer does not block it" || no "restore rollback blocked by the dead-man's timer [$o]"
-	kill "$tp" 2>/dev/null; pkill -f "sleep 20; : $BASE/ch1-deadman.sh" 2>/dev/null
-	mkdir "$BASE/ch1.running"; o=$(run 1201bf8a B 1 0 -- 1201bf8a B 1 ch1-restore "$cx"); case "$o" in WRONG-STATE*) ! rolled && ok "restore rollback: refused while the dead-man acts (ch1.running)" || no "rolled back while ch1.running";; *) no "ch1.running: [$o]";; esac
-	rmdir "$BASE/ch1.running"; : > "$BASE/ch1.fired"; o=$(run 1201bf8a B 1 0 -- 1201bf8a B 1 ch1-restore "$cx"); case "$o" in WRONG-STATE*) ok "restore rollback: refused after the dead-man fired";; *) no "ch1.fired: [$o]";; esac
-	rm -f "$BASE/ch1.fired"
-else no "restore_all's guarded rollback not found in $ROOT/scripts/dv/fresh-254.sh"; fi
-# chain1's dead-man script (extracted as the host writes it): marker first, then the cancel check, one-shot
-dmraw=$(sed -n "/<<'DM'\$/,/^DM\$/p" "$ROOT/scripts/dv/chain1-254.sh" | sed '1d;$d')
-if [ -n "$dmraw" ]; then
-	BASE=$T/dm; RUN=ch1t; D=$BASE/$RUN; DIRTY=$T/dirty; mkdir -p "$D"; : > "$D/p5.img"; echo "$RUN x" > "$DIRTY"
-	echo 'echo "P5-RESTORED $2"' > "$BASE/prov-base-254.sh"; printf '#!/bin/sh\n:\n' > "$T/bin/logger"; chmod +x "$T/bin/logger"
-	eval "dm=\"$dmraw\""; dm=${dm//\/usr\/lib\/batman\/bootfacts.sh/$H/feed/batman-provision/files/usr/lib/batman/bootfacts.sh}; printf '%s\n' "$dm" > "$BASE/ch1-deadman.sh"
-	dmrun(){ rm -rf "$BASE/ch1.running" "$BASE/ch1.fired" "$BASE/ch1.cancel"; node 1201bf8a B 1 0; for f; do case "$f" in run) mkdir "$BASE/ch1.running";; *) : > "$BASE/ch1.$f";; esac; done; nsh "sh $BASE/ch1-deadman.sh" >/dev/null 2>&1; }
-	dmrun; rolled && [ ! -e "$BASE/ch1.running" ] && [ -e "$BASE/ch1.fired" ] && ok "dead-man acts: rollback, ch1.fired, its marker removed when done" || no "dead-man normal run: running=$([ -d "$BASE/ch1.running" ] && echo y) $(tr '\n' ' ' < "$T/log")"
-	echo 'echo "P5-RESTORE FAILED"; exit 3' > "$BASE/prov-base-254.sh"
-	dmrun; ! rolled && [ -d "$BASE/ch1.running" ] && [ ! -e "$BASE/ch1.fired" ] && ok "dead-man: a failed p5-restore -> no rollback, ch1.running kept for a person (round 7 B-MINOR-2)" || no "dead-man after a failed p5-restore: $(tr '\n' ' ' < "$T/log") running=$([ -d "$BASE/ch1.running" ] && echo y)"
-	echo 'echo "P5-RESTORED $2"' > "$BASE/prov-base-254.sh"
-	(dmrun_a(){ rm -rf "$BASE"/ch1.*; node 1201bf8a A 1 0; nsh "sh $BASE/ch1-deadman.sh" >/dev/null 2>&1; }; dmrun_a); ! rolled && [ ! -e "$BASE/ch1.running" ] && ok "dead-man: the node on A -> nothing (it acts on slot B only)" || no "dead-man acted on A: $(tr '\n' ' ' < "$T/log")"
-	echo 1 > "$T/flag"; (STUB_DISARM_FAIL=y; export STUB_DISARM_FAIL; dmrun); ! rolled && [ -d "$BASE/ch1.running" ] && ok "dead-man: a tryboot that will not disarm -> no rollback, ch1.running kept (round 8 A-m1)" || no "dead-man rolled back with the tryboot armed: $(tr '\n' ' ' < "$T/log")"; echo 0 > "$T/flag"
-	dmrun cancel; ! rolled && [ ! -e "$BASE/ch1.running" ] && ok "dead-man cancelled: nothing, no marker left" || no "dead-man ignored ch1.cancel / left a marker"
-	dmrun run; ! rolled && ok "dead-man: a second instance (ch1.running exists) does nothing" || no "dead-man ran twice"
-	(STUB_MKDIR_CANCEL=y; export STUB_MKDIR_CANCEL; dmrun); ! rolled && [ ! -e "$BASE/ch1.running" ] && ok "dead-man: ch1.cancel landing between its first check and its marker -> stands down, marker removed (round 6)" || no "dead-man acted after a cancel that landed before its marker: $(tr '\n' ' ' < "$T/log")"
-else no "dead-man script not found in $ROOT/scripts/dv/chain1-254.sh"; fi
-# restore_all's side of the handshake (fresh-254.sh), BEFORE its p5-restore: cancel, then the dead-man must be neither
-# acting nor done (round 6 A-MINOR-2 / B-MINOR-2)
-hc=$(grep 'echo CANCELLED")' "$ROOT/scripts/dv/fresh-254.sh" | sed -n 's/.*o=$(fq "\(.*\)")$/\1/p')
-if [ -n "$hc" ]; then
-	BASE=$T/hs; mkdir -p "$BASE"; eval "hcx=\"$hc\""; hcx=${hcx//\/opt\/batdata/$T}
-	hs(){ rm -rf "$BASE"/ch1.*; for f; do case "$f" in run) mkdir "$BASE/ch1.running";; *) : > "$BASE/ch1.$f";; esac; done; node 1201bf8a B 1 0; nsh "$hcx"; }
-	o=$(hs); [ "$o" = CANCELLED ] && [ -e "$BASE/ch1.cancel" ] && ok "restore handshake: ch1.cancel written, dead-man idle -> CANCELLED" || no "restore handshake idle: [$o] cancel=$([ -e "$BASE/ch1.cancel" ] && echo y)"
-	o=$(hs run); [ "$o" != CANCELLED ] && ok "restore handshake: the dead-man acting (ch1.running) -> stop before the p5-restore" || no "restore went on while the dead-man acts"
-	o=$(hs fired); [ "$o" != CANCELLED ] && ok "restore handshake: the dead-man done (ch1.fired) -> stop" || no "restore went on after the dead-man fired"
-	ra=$(sed -n '/^restore_all(){/,/^}/p' "$ROOT/scripts/dv/fresh-254.sh"); lc=$(echo "$ra" | grep -n 'echo CANCELLED' | head -1 | cut -d: -f1); lp=$(echo "$ra" | grep -n 'p5-restore \$RUN' | head -1 | cut -d: -f1)
-	[ -n "$lc" ] && [ -n "$lp" ] && [ "$lc" -lt "$lp" ] && ok "restore_all: the handshake (line $lc) comes before its first p5-restore (line $lp)" || no "restore_all: handshake at [$lc], first p5-restore at [$lp]"
-else no "restore_all's cancel step not found in $ROOT/scripts/dv/fresh-254.sh"; fi
 # ---- the node's shell is busybox ash: the guard commands parse there, and DISARM reads the captured 04 line
 if command -v busybox >/dev/null 2>&1; then
 	for c in "$(rb_guarded 1201bf8a B 1 x "[ -e /x ]")" "$(reboot_guarded 1201bf8a A 0 x)" "$(release_guarded 1201bf8a B nowait)"; do
@@ -274,8 +201,8 @@ stubs(){
 	timeout(){ shift; "$@"; }; ssh(){ local a; for a; do :; done; nodecmd "$a"; }
 	bid(){ [ -n "${BID_EMPTY:-}" ] || NBF; }; bootid(){ NBF; }; slot(){ nsh 'batman-slot active'; }
 	no(){ echo "FAIL $*"; }; ok(){ :; }; say(){ :; }; inv(){ echo "FAIL $*"; }
-	pr_needs_person(){ echo "FAIL person $*"; return 1; }; pr_abort(){ echo "FAIL abort $*"; }; pr_result(){ :; }
-	p5_person(){ echo "FAIL person $*"; }; pr_find(){ return 0; }; waitboot(){ return 0; }; settle(){ return 0; }
+	pr_needs_person(){ echo "FAIL person $*"; return 1; }; pr_result(){ :; }
+	waitboot(){ return 0; }; settle(){ return 0; }
 	ledger_has(){ return 0; }
 }
 reb(){ sleep 0.2; grep -qE '^(reboot committed|plain-reboot)' "$T/log"; }   # a guarded or a plain reboot reached the node
@@ -296,67 +223,11 @@ node 1201bf8a A 1 0; o=$(BID_EMPTY=1; stubs; eval "$(xr scripts/dv/addr-defer-re
 ! reb && grep -q '^FAIL' <<< "$o" && ok "site 1 addr-defer: boot id unreadable on the host -> refused, no reboot (was: no reboot proof)" || no "site 1 empty boot: [$o] $(tr '\n' ' ' < "$T/log")"
 site "2 ble_reboot_committed" "$(xr scripts/dv/ble-254.sh '^ble_reboot_committed\(\) \{' 'sleep 20$'; echo 'return 0; }')" 'sleep(){ [ "$1" = 20 ] || command sleep "$1"; }; ble_reboot_committed 10.0.0.9' reboot
 site "3 bt305_reboot" "$(xr scripts/dv/bt-uart-305.sh '^bt305_reboot\(\) \{' 't0=\$SECONDS'; echo 'return 0; }')" 'bt305_reboot 10.0.0.9 bt305-restore' reboot
-site "4 pr_restore_cycle" "sitef(){ s='slot=A trial_rc=1 boot=1201bf8a'; $(xf scripts/dv/prov-254.sh '^pr_restore_cycle\(\)\{' | xr - 'b0=\$\(field "\$s" boot\)' 'pr_find 900')
-return 0; }" sitef reboot
-site "5 pr_member" "sitef(){ $(xf scripts/dv/prov-254.sh '^pr_member\(\)\{' | xr - 'b0=\$\(field "\$s" boot\)' 'pr_find 900')
-return 0; }" "s='slot=A trial_rc=1 boot=1201bf8a'; qr(){ echo \"\$s\"; }; sitef" reboot
-site "6 leave-ota" "sitef(){ $(xr scripts/dv/prov-leave-ota-254.sh 's=\$\(qr "\$ST"\); b0=\$\(field "\$s" boot\)$' 'pr_find 900')
-return 0; }" "qr(){ echo 'slot=A trial_rc=1 boot=1201bf8a'; }; sitef" reboot
-site "7 pl_restore" "sitef(){ $(xr scripts/dv/prov-lib-254.sh '^b0=\$\(bid\)' 'no "reboot after restore')
-return 0; }" sitef reboot
-site "8 misc L3" "sitef(){ $(xr scripts/dv/prov-misc-254.sh 'b0=\$\(field "\$o" boot\)' 'pr_find 900')
-return 0; }" "qr(){ echo 'slot=A trial_rc=1 boot=1201bf8a'; }; sitef" reboot
-site "9 overlay-corrupt" "sitef(){ ( $(xr scripts/dv/prov-overlay-corrupt-254.sh '^s=\$\(qr "\$ST"\); b0=\$\(field "\$s" boot\)' 'pr_find 900')
-); }" "qr(){ echo 'slot=A trial_rc=1 boot=1201bf8a'; }; sitef" reboot
-WIPE=$(xr scripts/dv/prov-overlay-wipe-254.sh '^s=\$\(qr "\$ST"\); b0=\$\(field "\$s" boot\)$' '^pr_find 900')
-site "10 overlay-wipe" "sitef(){ ( $WIPE
-); }" "qr(){ echo 'slot=A trial_rc=1 boot=1201bf8a'; }; sitef" reboot
-if [ -n "$WIPE" ]; then
-	wipef(){ stubs; eval "sitef(){ ( $WIPE
-); }"; qr(){ echo 'slot=A trial_rc=1 boot=1201bf8a'; }; sitef; }
-	node aaaaaaaa A 1 0; o=$(wipef 2>&1); ! fb && ! reb && ok "site 10 overlay-wipe: another boot -> no firstboot, no reboot (the upper is not wiped)" || no "site 10: wiped / rebooted on WRONG-STATE: $(tr '\n' ' ' < "$T/log")"
-	node 1201bf8a A 1 0; o=$(wipef 2>&1); fb && reb && [ "$(grep -n '^firstboot' "$T/log" | cut -d: -f1)" -lt "$(grep -n '^reboot committed' "$T/log" | cut -d: -f1)" ] && ok "site 10 overlay-wipe: firstboot -y runs after the checks, before the reboot" || no "site 10 order: $(tr '\n' ' ' < "$T/log")"
-	node 1201bf8a A 1 0; o=$(STUB_FB_RC=1; export STUB_FB_RC; wipef 2>&1); reb && grep -q '^FAIL abort firstboot -y failed' <<< "$o" && ok "site 10 overlay-wipe: firstboot fails -> PRE-FAILED SENT: rebooted, the unit FAILs" || no "site 10 pre fails: [$o]"
-	unset -f wipef
-fi
-STR=0; site "11 FI p5 out of the trial" "sitef(){ $(xr scripts/fault-injection.sh 'b2=\$\(bootid\); \[ -n "\$b2" \] \|\| \{ p5_person "P5: AP restore: boot id' 'waitboot "\$b2" 300')
-return 0; }" "s=A; sitef" reboot; unset STR
-site "12 FI p5 placeholder" "sitef(){ set -- x y A; $(xr scripts/fault-injection.sh 'b2=\$\(bootid\); \[ -n "\$b2" \] \|\| \{ p5_person "P5: boot id unreadable before the placeholder' 'waitboot "\$b2" 300')
-return 0; }" sitef reboot
 SA=B STR=0; site "15 FI C2 commit" "sitef(){ $(xr scripts/fault-injection.sh 'ledger_has "crash \$EUDC" \|\| \{ no "C2' 'lim=\$\(\(dl' excl)
 return 0; }" "b0=1201bf8a-1111-4222-8333-444455556666; tr=B; EUDC=x; sitef" commit; unset SA STR
 site "19 FI F1" "sitef(){ local r=1; $(xr scripts/fault-injection.sh 'b=\$\(bootid\); \[ -n "\$b" \] \|\| \{ no "F1 boot_id' 'waitboot "\$b" 400')
 return 0; }" sitef reboot
 unset STUB_NOSLEEP
-
-# ---- pty-commit stop_commit (row 13; §13.2, §15): commits only the held trial of V on TGT in a boot after b0, through
-# commit_guarded, read back; every other outcome a FAIL line + NEEDS-PERSON in $DV_DIR/needs-person.txt
-pc=$(xf scripts/dv/pty-commit-254.sh '^stop_person\(\)\{'; xf scripts/dv/pty-commit-254.sh '^stop_commit\(\)\{')
-pcst=$(sed -n "s/^ST='\(.*\)'$/\1/p" "$ROOT/scripts/dv/pty-commit-254.sh")
-if [ -n "$pc" ] && type commit_guarded >/dev/null 2>&1; then
-	eval "$pc"; mkdir -p "$T/dv"
-	# the state line the node gives (in order: STS1, then STS2 after a commit); the guard command runs on the stub node
-	q(){ if [ "$*" = "$ST" ]; then if [ -e "$T/st2" ]; then printf '%s\n' "$STS2"; else : > "$T/st2"; printf '%s\n' "$STS1"; fi; else nsh "$*"; fi; }
-	say(){ :; }
-	pcrun(){ rm -f "$T/st2" "$T/dv/needs-person.txt"; node "$1" B "$2" 0; ( DV_DIR=$T/dv; NODE=10.0.0.9; V=9.9; TGT=B; b0=c5faffaa-0000-4000-8000-000000000000; ST=x; stop_commit ); }
-	held="slot=B ver=9.9 trial_rc=0 dt_try=00000001 held=1 badslot=[] up=200 boot=1201bf8a"
-	np(){ grep -q '^NEEDS-PERSON pty-commit-254 (10.0.0.9): ' "$T/dv/needs-person.txt" 2>/dev/null; }
-	STS1=$held STS2="slot=B ver=9.9 trial_rc=1 dt_try=00000000 held=0 badslot=[] up=210 boot=1201bf8a"
-	o=$(pcrun 1201bf8a 0); r=$?; [ $r = 0 ] && committed_log && ! np && ok "pty-commit stop: the held trial of V on TGT, landing boot -> commit_guarded SENT, read back, no NEEDS-PERSON" || no "pty-commit stop commit: rc=$r [$o] $(tr '\n' ' ' < "$T/log")"
-	o=$(pcrun aaaaaaaa 0); r=$?; [ $r != 0 ] && ! committed_log && np && grep -q 'FAIL pty-commit: trial not committed (WRONG-STATE)' <<< "$o" && ok "pty-commit stop: the boot changed after the read -> WRONG-STATE: FAIL + NEEDS-PERSON, no commit" || no "pty-commit WRONG-STATE: rc=$r [$o]"
-	STS1=""; o=$(pcrun 1201bf8a 0); r=$?; [ $r != 0 ] && ! committed_log && np && grep -q 'node unreachable' <<< "$o" && ok "pty-commit stop: node unreachable (the settle-failed path) -> FAIL + NEEDS-PERSON" || no "pty-commit unreachable: rc=$r [$o]"
-	STS1="slot=A ver=9.9 trial_rc=1 dt_try=00000000 held=0 badslot=[slot=B version=9.9] up=50 boot=99999999"; o=$(pcrun 99999999 1); r=$?; [ $r != 0 ] && ! committed_log && np && ok "pty-commit stop: already reverted (bad-slot) -> FAIL + NEEDS-PERSON" || no "pty-commit reverted: rc=$r [$o]"
-	STS1="slot=A ver=9.9 trial_rc=0 dt_try=00000001 held=1 badslot=[] up=50 boot=1201bf8a"; o=$(pcrun 1201bf8a 0); r=$?; [ $r != 0 ] && ! committed_log && np && ok "pty-commit stop: a trial on the other slot (not TGT) -> no commit, NEEDS-PERSON" || no "pty-commit wrong slot: rc=$r [$o]"
-	STS1="slot=B ver=9.9 trial_rc=0 dt_try=00000001 held=0 badslot=[] up=50 boot=1201bf8a"; o=$(pcrun 1201bf8a 0); r=$?; [ $r != 0 ] && ! committed_log && np && ok "pty-commit stop: not held -> no commit, NEEDS-PERSON" || no "pty-commit not held: rc=$r [$o]"
-	STS1="slot=B ver=9.8 trial_rc=0 dt_try=00000001 held=1 badslot=[] up=50 boot=1201bf8a"; o=$(pcrun 1201bf8a 0); r=$?; [ $r != 0 ] && ! committed_log && np && ok "pty-commit stop: another version -> no commit, NEEDS-PERSON" || no "pty-commit other version: rc=$r [$o]"
-	STS1="slot=B ver=9.9 trial_rc=0 dt_try=00000001 held=1 badslot=[] up=50 boot=c5faffaa"; o=$(pcrun c5faffaa 0); r=$?; [ $r != 0 ] && ! committed_log && np && ok "pty-commit stop: the boot before the OTA (b0) -> no commit, NEEDS-PERSON" || no "pty-commit b0: rc=$r [$o]"
-	STS1=$held STS2=$held; o=$(pcrun 1201bf8a 0); r=$?; [ $r != 0 ] && np && grep -q 'no read-back' <<< "$o" && ok "pty-commit stop: SENT but not read back as committed -> FAIL + NEEDS-PERSON" || no "pty-commit no read-back: rc=$r [$o]"
-	STS1="slot=B ver=9.9 trial_rc=1 dt_try=00000000 held=0 badslot=[] up=50 boot=1201bf8a"; o=$(pcrun 1201bf8a 1); r=$?; [ $r = 0 ] && ! committed_log && ! np && ok "pty-commit stop: TGT already committed (a stop after step 3) -> nothing to do, no NEEDS-PERSON" || no "pty-commit already committed: rc=$r [$o]"
-	case "$pcst" in *' boot=$(cut -c1-8 /proc/sys/kernel/random/boot_id)"') ok "pty-commit: its state line ends with boot= (what stop_commit binds to)";; *) no "pty-commit ST has no trailing boot=: [${pcst: -60}]";; esac
-	unset -f q say stop_commit stop_person pcrun np
-else no "pty-commit stop_commit / stop_person not found in $ROOT/scripts/dv/pty-commit-254.sh"; fi
-grep -q '^	DV_DIR=$DIR V=$v PAY=$DV_OTA_PAYLOAD PSH16=.* bash "$REPO/scripts/dv/pty-commit-254.sh"' "$ROOT/scripts/dv/claim-lock-254.sh" \
-	&& ok "claim-lock passes DV_DIR to pty-commit (its NEEDS-PERSON reaches needs-person.txt)" || no "claim-lock-254.sh does not pass DV_DIR=\$DIR to pty-commit-254.sh"
 
 # ---- reboot_and_wait (daily-validation.sh; §4.2 rows 24-31, §13.7, §15): the trigger runs only when the tryboot GET
 # answers and the flag reads 0, in the same ssh command; else a FAIL naming the case + needs-person.txt, no trigger.
@@ -386,57 +257,17 @@ if [ -n "$raw" ]; then
 else no "reboot_and_wait not found in $ROOT/scripts/daily-validation.sh"; fi
 unset -f fq
 
-# ---- find_base (fresh-254.sh): a restore finds the node on the base version V, or on VB when bench-s0 unclaimed put
-# another version into B (2026-11-09); without VB only V. find04 is a stub: the node "is on" $ON, the asked patterns logged
-fb=$(sed -n '/^find_base(){/,/; }$/p' "$ROOT/scripts/dv/fresh-254.sh")
-if [ -n "$fb" ]; then
-	fbt(){ ( [ -n "${VBT:-}" ] && VB=$VBT || unset VB; [ -n "${VBOFF:-}" ] && VB_ON= || VB_ON=1; eval "$fb"; ASKED=""; find04(){ ASKED="${ASKED}[$1]"; [ "$1" = "ver=$ON " ]; }; sleep(){ :; }
-		if find_base 1; then echo "found $ASKED" | cut -c1-80; else echo "none $(printf '%s' "$ASKED" | tr ']' '
-' | sort -u | tr '
-' ' ')"; fi ); }
-	o=$(V=1.0 ON=1.0 fbt); [ "$o" = "found [ver=1.0 ]" ] && ok "find_base: no VB, node on V -> found by V" || no "find_base no VB on V: [$o]"
-	o=$(V=1.0 ON=2.0 fbt); [ "$o" = "none [ver=1.0  " ] && ok "find_base: no VB, node on another version -> not found, only V asked" || no "find_base no VB other: [$o]"
-	o=$(V=1.0 VBT=2.0 ON=2.0 fbt); [ "$o" = "found [ver=1.0 ][ver=2.0 ]" ] && ok "find_base: VB set, node on VB -> found (V asked first)" || no "find_base VB on VB: [$o]"
-	o=$(V=1.0 VBT=1.0 ON=2.0 fbt); [ "$o" = "none [ver=1.0  " ] && ok "find_base: VB = V -> only V asked" || no "find_base VB=V: [$o]"
-	o=$(V=1.0 VBT=2.0 ON=1.0 fbt); [ "$o" = "found [ver=1.0 ]" ] && ok "find_base: VB set, node on V -> found by V before VB is asked" || no "find_base VB on V: [$o]"
-	o=$(V=1.0 VBT=2.0 ON=3.0 fbt); [ "$o" = "none [ver=1.0  [ver=2.0  " ] && ok "find_base: VB set, node on a third version -> not found" || no "find_base third: [$o]"
-	# review m3: both first finds of a restore go through find_base
-	c1=$(sed -n '/^restore_all(){/,/^}/p' "$ROOT/scripts/dv/fresh-254.sh" | grep -c 'find_base 900'); c2=$(sed -n '/^if \[ "\$MODE" = restore \]; then/,/^fi/p' "$ROOT/scripts/dv/prov-bench-s0-254.sh" | grep -c 'find_base 300')
-	[ "$c1" = 1 ] && [ "$c2" = 1 ] && ok "find_base: restore_all and bench-s0 restore both find the node through it" || no "find_base call sites: restore_all=[$c1] restore=[$c2]"
-	c3=$(sed -n '/^restore_all(){/,/^}/p' "$ROOT/scripts/dv/fresh-254.sh" | grep -c "PROTB_FROM='\$V' PROTB_TO='\$VB' \")sh \$BASE/prov-base-254.sh compare")
-	[ "$c3" = 1 ] && ok "restore_all: its compare names protB V -> VB (with VB_ON)" || no "restore_all compare without PROTB_FROM/TO [$c3]"
-	o=$(V=1.0 VBT=2.0 ON=2.0 VBOFF=1 fbt); [ "$o" = "none [ver=1.0  " ] && ok "find_base: VB in the env without VB_ON (chain1) -> only V asked" || no "find_base VB without VB_ON: [$o]"
-else no "find_base not found in $ROOT/scripts/dv/fresh-254.sh"; fi
-
 # ---- the field boundary on the real incident line
 s='mac=88:a2:9e:b5:6c:89 slot=A ver=1.5.14-wsl.22+2ecf1cb.fwce20a68 trial_rc=1 dt_try=00000000 hold=[] held=0 badslot=[slot=B version=1.5.14-wsl.22+2ecf1cb.fwce20a68] up=40 boot=c5faffaa'
 case "$s" in *"slot=B "*) ok "control: the old pattern *\"slot=B \"* does match the A line (the bug)";; *) no "control: old pattern did not match";; esac
 case "$s" in *" slot=B "*) no "anchored pattern matches the A line";; *) ok "anchored pattern \" slot=B \" does not match the A line";; esac
 case "$s" in *" slot=A "*) ok "anchored pattern finds slot=A";; *) no "anchored pattern misses slot=A";; esac
 
-# the real is_on / find04 from fresh-254.sh (extracted, network stubbed): a state line whose bracket fields carry the
-# searched text must not match. The old `*$2*` matched these (ROOT=<HEAD before the fix> FAILs here).
-MAC=88:a2:9e:b5:6c:89; V=1.5.14-wsl.22; ST=x; FRESHO=""; NODE=10.0.0.9; SEEN=""; MDNS=none
-ping(){ return 0; }; timeout(){ shift; "$@"; }; ssh(){ printf '%s\n' "$STATE"; }; sweep(){ :; }; macips(){ :; }
-eval "$(sed -n '/^is_on(){/p; /^find04(){/,/^}/p' "$ROOT/scripts/dv/fresh-254.sh")"
-type is_on >/dev/null 2>&1 && type find04 >/dev/null 2>&1 && ok "is_on / find04 extracted from $ROOT" || no "is_on / find04 not found in $ROOT/scripts/dv/fresh-254.sh"
-m(){ STATE=$1; is_on 10.0.0.9 "$2" >/dev/null && echo match || echo nomatch; }
-A="mac=$MAC slot=A ver=$V trial_rc=1 dt_try=00000000 hold=[] held=0"
-[ "$(m "$A badslot=[slot=B ver=$V trial_rc=1 ] up=1 boot=c5faffaa" "slot=B ver=$V trial_rc=1 ")" = nomatch ] && ok "is_on: A committed with badslot=[slot=B ver=… trial_rc=1 ] is not 'slot=B …'" || no "is_on matched slot=B inside badslot=[]"
-[ "$(m "mac=$MAC slot=A ver=$V trial_rc=1 dt_try=0 hold=[slot=B ver=$V trial_rc=1 ] held=1 badslot=[] up=1 boot=c5faffaa" "slot=B ver=$V trial_rc=1 ")" = nomatch ] && ok "is_on: hold=[slot=B …] is not 'slot=B …'" || no "is_on matched slot=B inside hold=[]"
-[ "$(m "mac=$MAC slot=B ver=$V trial_rc=0 dt_try=1 hold=[] held=0 badslot=[slot=A ver=$V trial_rc=1 ] up=1 boot=1" "slot=A ver=$V trial_rc=1 ")" = nomatch ] && ok "is_on: B trial with badslot=[slot=A …] is not 'slot=A …'" || no "is_on matched slot=A inside badslot=[]"
-[ "$(m "$A badslot=[] up=1 boot=c5faffaa" "slot=A ver=$V trial_rc=1 ")" = match ] && ok "is_on: the real A committed line matches 'slot=A ver=… trial_rc=1 '" || no "is_on missed a real A line"
-[ "$(m "$A badslot=[] up=1 boot=c5faffaa" "trial_rc=1 ")" = match ] && ok "is_on: a mid-line field pattern still matches" || no "is_on missed trial_rc=1"
-[ "$(m "mac=11:22:33:44:55:66 slot=A ver=$V trial_rc=1 boot=1" "slot=A ")" = nomatch ] && ok "is_on: another MAC never matches" || no "is_on matched another MAC"
-STATE="$A badslot=[] up=1 boot=c5faffaa"; FIP=""; find04 "slot=A " c5faffaa && no "find04: excluded boot was returned" || ok "find04: the excluded boot is skipped"
-STATE="$A badslot=[] up=1 boot=c5faffaa"; find04 "slot=A " faffaa && [ "$FIP" = 10.0.0.9 ] && ok "find04: a boot id that only ends the same is not excluded" || no "find04: suffix boot id excluded [$FIP]"
-unset -f ping timeout ssh sweep macips
-
 # ---- lints (#254 v1.6 group 4 §4.3, §13.8, §15). Scope: scripts/dv, scripts/node, fault-injection.sh, ab-selftest.sh,
 # negctl-old-slot-254.sh, daily-validation.sh; *.sh only; not test-*.sh, slot-guard-254.sh (the guard) nor
 # gen-slot-sites.sh (the inventory's generator). A missing or empty scope is a FAIL, never a clean lint.
 # Every line a lint names is also printed as "NAMED <lint> <file><TAB><text>" (text trimmed, tabs as \t): the negative
-# control (test-slot-lint-negctl-254.sh) compares those with scripts/dv/data/slot-sites-converted.txt, which this test
+# control (a one-off PR tool, gone with #255 together with its data file) compared those with a list this test
 # does not read. The allowlists below and the inventory are this checkout's ($H); the scanned tree is ROOT.
 LS=(scripts/dv scripts/node scripts/fault-injection.sh scripts/ab-selftest.sh scripts/negctl-old-slot-254.sh scripts/daily-validation.sh)
 for p in "${LS[@]}"; do [ -e "$ROOT/$p" ] || no "lint: scope $p missing"; done
@@ -455,25 +286,13 @@ L1RE=$(cat <<'RE'
 RE
 )
 ALLOW="$T/allow"; cat > "$ALLOW" <<'AL'
-scripts/dv/chain1-254.sh|batman-slot rollback >> |the dead-man's own node script: slot B only, one-shot, marker + cancel check first, disarm + flag 0 required before it
-scripts/dv/chain1-254.sh|batman-slot reboot committed ch1-deadman >> |the same dead-man script, after its disarm check (group 4 §4.2 row 35)
-scripts/dv/prov-bench-s0-254.sh|RESULT="FAIL ($fails) — $NN is on A committed|text for a person (RESULT line)
-scripts/dv/prov-wbox-nocommit-254.sh|pr_needs_person "wbox slot B committed|text for a person (NEEDS-PERSON line)
-scripts/dv/prov-254.sh|pr_needs_person "the $tgt slot was committed|text for a person (NEEDS-PERSON line)
 scripts/fault-injection.sh|echo "    NOTE: R1 broke runc|text for a person (NOTE line)
 scripts/fault-injection.sh|HELDWHY="held for operator acceptance (batman-autocommit release)"|the product's log text the R-tests match
-scripts/dv/pty-commit-254.sh|'batman-slot commit' < <(sleep 90)|the command under test (#305: a commit from a PTY; group 4 row 14)
-scripts/dv/pty-commit-254.sh|say "sleep 90 | ssh -tt root@$NODE batman-slot commit"|text (the step printed)
 scripts/fault-injection.sh|c2(){ echo "== C2 trial-crash-274: a manual 'batman-slot commit'|text (the test's title)
 scripts/ab-selftest.sh|sshn 'batman-slot rollback' >/dev/null|the A/B self-test owns its node and its tryboot (group 4 row 16)
 scripts/negctl-old-slot-254.sh|then v=\$(sed -n 's/^BATMAN_VERSION=//p' /etc/batman-build)|one-off PR evidence tool, slot checked node-side in the same command (group 4 row 17)
 scripts/negctl-old-slot-254.sh|say "FAIL batman-slot rollback refused on B|text for a person
-scripts/daily-validation.sh|suite pty-commit-254 "\`ssh -tt node batman-slot commit\`|text (suite description)
 scripts/daily-validation.sh|c2) echo "trial-crash-274: a manual batman-slot commit|text (suite description)
-scripts/node/prov-rbarm-254.sh|o=$("$BS" rollback 2>&1); rc=$?|the command under test: the rollback must be refused (group 4 row 39)
-scripts/node/prov-rbarm-254.sh|do "$R/usr/sbin/batman-slot" commit >/dev/null 2>&1 && break|recovery on the running committed slot, same process, no reboot (row 40)
-scripts/node/prov-rbarm-254.sh|r "FAIL-NEEDS-PERSON rc=$rc|text for a person
-scripts/node/prov-rbfix-254.sh|do "$R/usr/sbin/batman-slot" commit >/dev/null 2>&1 && break|boot-bound on the node (row 41)
 scripts/node/prov-p9-254.sh|on the release slot run: batman-slot commit"|text for a person
 scripts/node/ble-central-254.sh|dm_disarmed || { dm_log "$1" "$DM_NOCLEAR"; mark_set dm-refused "$1"; echo "RECOVER-REFUSED $DM_NOCLEAR"; exit 3; }; rm -f "$BT/lease" "$ST/dm" "$ST/dm.new"; batman-slot reboot committed ble-dm-254; exit 0|role deadman: the disarm check first on the line, exit 3 before any rm (group 4 §15; pinned in lint 2)
 scripts/node/ble-periph-254.sh|dm_disarmed || { dm_log "$1" "$DM_NOCLEAR"; mark_set dm-refused "$1"; echo "RECOVER-REFUSED $DM_NOCLEAR"; exit 3; }; rm -f "$BT/lease" "$ST/dm" "$ST/dm.new"; batman-slot reboot committed ble-dm-254; exit 0|role deadman (as ble-central)
@@ -493,11 +312,10 @@ done < "$ALLOW"
 left=$(printf '%s\n' "$left" | grep . || true)
 if [ -z "$left" ]; then ok "lint (1): every slot command in scope is the guard or allowlisted ($(grep -c . <<< "$raw") allowlisted lines)"
 else no "lint (1): slot command outside the guard: $(cut -c1-160 <<< "$left" | tr '\t\n' ': ')"; while IFS=$'\t' read -r f t; do named 1 "$f" "$t"; done <<< "$left"; fi
-# (1u) #254 v1.6 g4 PR B (254-v16-ud §2): every provclient update-prepare / update-apply goes through pr_pc GUARD=: a
+# (1u) #254 v1.6 g4 PR B (254-v16-ud §2): every provclient update-prepare / update-apply carries GUARD=: a
 # non-comment line naming either op without "GUARD=" on it is a FAIL unless allowlisted below (file | text | reason);
-# pr_pc refuses one at run time as well (test-prov-update-254.sh)
+# (the v1.6 host wrapper that refused one at run time went with #255; the lint stays for any new one)
 cat > "$T/allow1u" <<'AL'
-scripts/dv/prov-254.sh|update-prepare|update-apply)|pr_pc's run-time refusal itself: the case that requires GUARD=
 AL
 raw=$(hits 'update-(prepare|apply)'); left=$raw
 while IFS= read -r line; do
@@ -511,7 +329,7 @@ left=$(printf '%s\n' "$left" | grep -v 'GUARD=' | grep . || true)
 if [ -z "$left" ]; then ok "lint (1u): every update-prepare / update-apply in scope carries GUARD= ($(grep -c . <<< "$raw") lines)"
 else no "lint (1u): update-prepare / update-apply without GUARD=: $(cut -c1-160 <<< "$left" | tr '\t\n' ': ')"; while IFS=$'\t' read -r f t; do named 1 "$f" "$t"; done <<< "$left"; fi
 # (2c) the GUARD= sites themselves, pinned with their form
-printf '%s\n' 'scripts/dv/prov-update-254.sh:GUARD=apply:"$(boot8)"' 'scripts/dv/prov-update-254.sh:GUARD=prepare:"$(boot8)"' | LC_ALL=C sort > "$T/guard.want"
+: > "$T/guard.want"   # none since the v1.6 update unit went with #255: a new GUARD= site is pinned here
 hits 'GUARD=(prepare|apply):' | while IFS=$'\t' read -r f c; do printf '%s\n' "$c" | grep -oE 'GUARD=(prepare|apply):[^ ]*' | sed "s#^#$f:#"; done | LC_ALL=C sort > "$T/guard.got"
 d=$(diff "$T/guard.want" "$T/guard.got")
 [ -z "$d" ] && ok "lint (2c): $(wc -l < "$T/guard.got") GUARD= sites, forms as pinned" || { no "lint (2c): GUARD= sites differ: $(echo "$d" | grep '^[<>]' | tr '\n' ' ')"; echo "$d" | sed -n 's/^[<>] //p' | while IFS= read -r l; do named 2 "${l%%:*}" "${l#*:}"; done; }
@@ -523,44 +341,11 @@ scripts/dv/ble-254.sh:reboot_guarded "${b0:0:8}" "$sl" 1 ble-254
 scripts/dv/brewrite-254.sh:rb_guarded "${b0:0:8}" B any e3-254
 scripts/dv/bt-uart-305.sh:reboot_guarded "${b0:0:8}" "$sl" 1 "$2"
 scripts/dv/timeset-kill-174.sh:reboot_guarded "${b0:0:8}" "$sl" 1 dv-174-t7
-scripts/dv/chain1-254.sh:rb_guarded "$BA" A 0 ch1-b
-scripts/dv/chain1-254.sh:rb_guarded "$BA" A 0 ch1-b
-scripts/dv/chain1-254.sh:release_guarded "$BT" B
-scripts/dv/fresh-254.sh:rb_guarded "$b" B 1 ch1-restore "[ ! -e $BASE/ch1.fired ] && [ ! -e $BASE/ch1.running ]"
-scripts/dv/fresh-254.sh:reboot_guarded "$b" "$sl" 0 ch1-restore
-scripts/dv/fresh-254.sh:reboot_guarded "$b" A 1 ch1-restore
-scripts/dv/prov-254.sh:rb_guarded "$b0" B any prov-dv-254
-scripts/dv/prov-254.sh:reboot_guarded "$b0" A 1 prov-dv-254
-scripts/dv/prov-254.sh:reboot_guarded "$b0" A 1 prov-dv-254
-scripts/dv/prov-254.sh:release_guarded "$rb0" A
-scripts/dv/prov-254.sh:prepare_guarded "$gb" "$cmd"
-scripts/dv/prov-254.sh:apply_guarded "$gb" "$cmd"
-scripts/dv/prov-update-254.sh:reboot_guarded "$b" A 1 prov-update-254
-scripts/dv/prov-update-254.sh:release_guarded "$PR_LAND_BOOT" B
-scripts/dv/prov-ac-fleetchan-254.sh:rb_guarded "$b0" B any prov-dv-254
-scripts/dv/prov-bench-s0-254.sh:rb_guarded "$BA" A 1 s0-slota
-scripts/dv/prov-bench-s0-254.sh:reboot_guarded "$BA" A 0 s0-slota
-scripts/dv/prov-bench-s0-254.sh:reboot_guarded "$BA" A 1 s0-toa2
-scripts/dv/prov-bench-s0-254.sh:release_guarded "$BA" A
-scripts/dv/prov-bench-s0-254.sh:release_guarded "$BT" B
-scripts/dv/prov-chain0-254.sh:rb_guarded "$b0" B any prov-dv-254
-scripts/dv/prov-chain0-254.sh:reboot_guarded "$b0" B any prov-dv-254
-scripts/dv/prov-legacy-upgrade-254.sh:release_guarded "$rb0" "$1" nowait
-scripts/dv/prov-leave-ota-254.sh:reboot_guarded "$b0" A 1 prov-dv-254
-scripts/dv/prov-lib-254.sh:reboot_guarded "${b0:0:8}" "$sl" 1 "$PL_NAME"
-scripts/dv/prov-misc-254.sh:reboot_guarded "$b0" A 1 prov-dv-254
-scripts/dv/prov-overlay-corrupt-254.sh:reboot_guarded "$b0" A 1 prov-dv-254
-scripts/dv/prov-overlay-wipe-254.sh:reboot_guarded "$b0" A 1 prov-dv-254 - 'firstboot -y'
-scripts/dv/prov-wbox-nocommit-254.sh:rb_guarded "$b0" B any prov-dv-254
-scripts/dv/pty-commit-254.sh:commit_guarded "$b" "$TGT"
 scripts/fault-injection.sh:commit_guarded "${b0:0:8}" "$tr"
-scripts/fault-injection.sh:reboot_guarded "${b2:0:8}" "$3" 1 p5-ap-placeholder
-scripts/fault-injection.sh:reboot_guarded "${b2:0:8}" "$s" 0 p5-ap-restore
 scripts/fault-injection.sh:reboot_guarded "${b:0:8}" "$sl" 1 fi-f1
 scripts/fault-injection.sh:release_guarded "${HB:0:8}" "$tr"
 scripts/fault-injection.sh:release_guarded "${HB:0:8}" "$tr" nowait
 scripts/fault-injection.sh:release_guarded "${HB:0:8}" "$tr" nowait
-scripts/fault-injection.sh:rb_guarded "${b1:0:8}" B 1 p5-back-to-A
 SITES
 GW='((rb|reboot|release|commit|prepare|apply)_guarded|_sg_cmd)'
 hits "${GW}[[:space:]]" | while IFS=$'\t' read -r f c; do printf '%s\n' "$c" | grep -oE "${GW}[[:space:]]+[^)]*" | sed -E 's/[[:space:]]+$//; s#^#'"$f"':#'; done | LC_ALL=C sort > "$T/sites.got"

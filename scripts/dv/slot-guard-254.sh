@@ -35,8 +35,8 @@
 #   WRONG-STATE (nothing sent to the helper).
 # apply_guarded <boot8> <cmd>     the same for `update-apply` (it arms the tryboot and reboots), plus DISARMED first: an
 #   armed tryboot left by anything else is cleared and must read 0, else WRONG-STATE extra=0.
-#   Both are reached only through pr_pc GUARD=prepare:<boot8> / GUARD=apply:<boot8> (prov-254.sh), which refuses an
-#   update-prepare / update-apply without one.
+#   Their one caller (the v1.6 update unit's GUARD= path) went with #255: no caller now; test-slot-guard-254.sh's
+#   lint (1u) FAILs an update-prepare / update-apply without GUARD=.
 # Callers: anything but SENT is a failure (abort / NEEDS-PERSON), never "go on as if it had been sent". No answer at all
 # (ssh dropped) is not SENT either: the action may or may not have run, so the caller does not guess — it stops and says
 # so (a lost SENT costs a person a look; a guessed one can strand the node).

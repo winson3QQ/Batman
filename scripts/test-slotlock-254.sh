@@ -178,8 +178,8 @@ mkdir -p "$T/x/scripts/lib"; cp "$REPO/scripts/lib/slotlock-254.sh" "$T/x/script
 o=$(bash -c '. "$1/scripts/lib/slotlock-254.sh"; echo "rc=$? $SLOTLK"' _ "$T/x" 2>/dev/null); has "host: a missing node lib is an error (rc != 0)" "$o" "^rc=[1-9]"
 has "host: a missing node lib gives a prefix that refuses, never an empty one" "$o" "SLOTLK-BUSY the harness lacks"
 # host: the lib never travels in ssh's argv (device run 2026-11-23: the nodes' dropbear resets a command over ~8 KB,
-# "9000: Connection reset by peer"; the lib is ~12 KB, so pr_slot_ticks / pr_slot_free / ab-selftest's sshl / eh13-pre /
-# prov-chain0 got no output at all). A stub ssh with that limit runs the remote side here.
+# "9000: Connection reset by peer"; the lib is ~12 KB, so the v1.6 prov helpers / ab-selftest's sshl / two v1.6
+# units got no output at all). A stub ssh with that limit runs the remote side here.
 mkdir -p "$T/db" "$T/dbrun"; : > "$T/dbrun/batman-slot.flock"
 cat > "$T/db/ssh" <<'X'
 #!/bin/bash

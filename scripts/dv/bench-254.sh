@@ -1,11 +1,11 @@
 # shellcheck shell=bash
 # scripts/dv/bench-254.sh — the ONE reader of the bench store's membership log (WSL ~/.batman-dv/bench/nodes.txt,
-# written only by prov-bench-s0-254.sh: keep -> "node=<n> run=keep-<id> ... ip=<a> mac=<m> ...", restore ->
+# written only by the v1.6 bench-S0 tool, gone with #255: no writer now, so bench_ip prints nothing; keep -> "node=<n> run=keep-<id> ... ip=<a> mac=<m> ...", restore ->
 # "node=<n> restored=<run> ..."). The LAST line of a node says where it is: run=keep-... = on N0 at that address;
 # restored=... = it left N0 (back to its snapshot: its old address is not known here).
 #   bench_ip <04|02>   prints the address when the node's last line is a keep line; nothing otherwise (no store, no
 #                      line, a restored= last line, an unreadable store). Callers decide what "nothing" means.
-# Sourced by chain1-254.sh and prov-dv-254.sh (and prov-254.sh once it switches over).
+# Sourced by prov-254.sh (DUT / NODE / PEER defaults).
 #   dut <mac|mdns|addr>  the cabled node under test, chosen by DUT (default 04; 47 = the board that took 04's place,
 #                      02 still the mesh-only peer behind it): its eth0 MAC (every unit's identity check), its mDNS
 #                      name, and the address its legacy A answers at when the store has no keep line for it. An

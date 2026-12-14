@@ -44,10 +44,7 @@
 #   adv-data     judge `adv-data` alone, by hand (boot-provd runs the same judge): what 04 registers after a provd
 #                restart, 31 B with the identifier or 21 B without, as its own `adv field` line says, and the
 #                advertising interval the controller is given (#329: 100 / 150 ms).
-# By hand, design §10 step 3 (never set by a suite): ADVID_PUSH=<dir> binds the prov_test batman-provhelper /
-# batman-provd / batman-provd-test.init of <dir> (checked against <dir>/SHA256SUMS) over 04's right after the lease, on
-# a listed image only; ADVID_OFF=1 then sets provd's ADV_ID_OFF=1; ADVID_HOLD=<s> (adv-data) keeps the pushed binaries
-# up for <s> seconds after the judge. pr_release unbinds and restarts both; the lease deadman does the same.
+# "04" below = the node under test (NODE, the suite's DNODE); "02" = the BLE central (PEER, the suite's BLE_CENTRAL).
 # Prints "UNIT prov-<unit>-254 PASS|FAIL|INVALID".
 set -u
 U=${1:-}; case "$U" in boot-provd|respawn|dep-restart|sec-dbus|rpa|adv-data) ;; *) echo "usage: prov-provd-254.sh boot-provd|respawn|dep-restart|sec-dbus|rpa|adv-data"; exit 2 ;; esac
@@ -73,17 +70,30 @@ c02(){ timeout 300 ssh $SSHO root@$PEER sh -s -- "$@" < "$P2C" 2>&1 | tr -d '\r'
 hmark(){ HM="h-$RUN-$(date +%s%N)"; q "logger -t batman-dv-p2 mark $HM"; }
 plog(){ qr "logread | sed -n '/batman-dv-p2: mark $HM\$/,\$p' | grep -c 'batman-provd\[[0-9]*\]: provd: $1'"; }
 ninst(){ qr "bluetoothctl mgmt.advinfo 2>/dev/null | sed -n 's/^Instances list with \([0-9]*\) item.*/\1/p' | head -1"; }
-# 04's STATUS key 5: the last 4 hex digits of its serial (provd server.go Status: deviceID = hex(sn), sn = 9 bytes)
-LAST4=""
+# 04's STATUS key 5: the last 4 hex digits of its device id (provd server.go Status: deviceID = hex(sn), key 5 only in
+# state 0 unclaimed / 3 legacy)
+LAST4=""; SN4=""
 # A claimed node (the bench base: an N0 member) sends no key 5 (server.go Status: only state 0 / 3), so 02 aims with "-":
 # the UUID must then have exactly one advertiser in range (the central's AMBIGUOUS otherwise), and 04's own log is the
 # witness that the link was 04's. Before this (#329 N1) the unit could not find a member 04 at all (INVALID).
+# The serial and the state come from the helper itself (`provclient node info`: info.cert sn= and info.state state=),
+# the same values provd reads for STATUS. Not from files: a v2.0 node writes no /etc/batman-prov/prov.meta, and a chip
+# node has no identity/sn (its serial is in the 608B) — #255.
+# pc_ready: this run's provclient on 04, placed once (pr_pc_place refuses a $PCD that already exists, so a second
+# place in the same run would FAIL; $PCD is this run's own name under root-only /tmp/run)
+pc_ready(){ [ "$(qr "[ -x $PCD/provclient ] && echo y")" = y ] || pr_pc_place; }
+PSTATE=""
 last4(){
-	local st; SN4=$(qr 'tr -d "\n" < /etc/batman-prov/identity/sn | tail -c 4'); LAST4=""
-	case "$SN4" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) no "04's serial last4 unreadable [$SN4]"; return 1 ;; esac
-	st=$(qr "sed -n 's/.*state=\([a-z]*\).*/\1/p' /etc/batman-prov/prov.meta")
-	case "$st" in legacy|unclaimed) LAST4=$SN4 ;; member|claimed) LAST4=- ;; *) no "04's prov state unreadable [$st]"; return 1 ;; esac
-	say "04 is $st: 02 aims by $([ "$LAST4" = - ] && echo 'the UUID alone (a claimed node sends no key 5)' || echo "key 5 = $LAST4")"
+	local o sn
+	LAST4=""; SN4=""; PSTATE=""
+	pc_ready || { no "provclient not placed on 04: its serial / state cannot be read"; return 1; }
+	o=$(timeout 60 ssh $SSHO root@$NODE "$PCD/provclient node info" 2>&1 </dev/null | tr -d '\r')
+	sn=$(sed -n 's/^RESULT info.cert code=0 .* sn=\([0-9a-f]*\)$/\1/p' <<< "$o" | head -1)
+	PSTATE=$(sed -n 's/^RESULT info.state code=0 state=\([a-z]*\) .*/\1/p' <<< "$o" | head -1)
+	SN4=${sn: -4}
+	case "$SN4" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) no "04's serial last4 unreadable [sn=$sn] from provclient info: $(tr '\n' '|' <<< "$o")"; return 1 ;; esac
+	case "$PSTATE" in legacy|unclaimed) LAST4=$SN4 ;; member|claimed) LAST4=- ;; *) no "04's prov state unreadable [$PSTATE] from provclient info"; return 1 ;; esac
+	say "04 is $PSTATE: 02 aims by $([ "$LAST4" = - ] && echo 'the UUID alone (a claimed node sends no key 5)' || echo "key 5 = $LAST4")"
 }
 k5(){ printf '0564%s' "$(printf '%s' "$1" | od -An -tx1 | tr -d ' \n')"; }   # CBOR key 5 = text(4) <last4>
 # hold02: 02 connects to 04 and keeps the link up (the central retries its own connects); prints the address;
@@ -93,34 +103,7 @@ hold02(){ local o a i; for i in 1 2; do o=$(c02 hold "$LAST4"); say "02 hold: $o
 # the jailed provd only (its ujail parent has the same comm)
 KILLPROVD='for x in $(pidof batman-provd); do [ "$(readlink /proc/$x/exe)" = /usr/bin/batman-provd ] && kill -9 $x; done'
 # PR_BEGUN only once the lease is ours: a failed acquire (another lease live) must not run pr_release (review A-M1)
-lease(){ pr_lock; trap 'pr_on_exit' EXIT; PR_DEADLINE=$(( $(mono) + $1 )); local o; o=$(pr_acquire "$1") || { echo "$o"; no "lease"; pr_result; exit 1; }; PR_BEGUN=1; advid_push; }
-# the images the ADVID_PUSH binaries may be bound over (the helper / provd of the node branch are built against the
-# record and socket layout of these)
-ADVID_IMAGES='1.5.14-wsl.31+5c718d8.fwd4f5dc8.bench
-1.5.14-wsl.32+4c0078c.fw45def04.bench'
-advid_bail(){ no "ADVID_PUSH: $1"; pr_release; pr_result; exit 1; }
-advid_push(){
-	[ -n "${ADVID_PUSH:-}" ] || return 0
-	local d=$ADVID_PUSH f s o hs="" ps="" is="" w=/tmp/run/batman-dv/wbox/$RUN
-	grep -qxF "$ver" <<< "$ADVID_IMAGES" || advid_bail "04 runs $ver, not a listed image — nothing pushed"
-	for f in batman-provhelper batman-provd batman-provd-test.init; do
-		s=$(awk -v f="$f" '{sub(/^\*/, "", $2)} $2 == f {print $1}' "$d/SHA256SUMS" 2>/dev/null)
-		[ -f "$d/$f" ] && [ -n "$s" ] && [ "$(sha256sum < "$d/$f" | cut -c1-64)" = "$s" ] || advid_bail "$d/$f is missing or is not the file of SHA256SUMS — nothing pushed"
-		case $f in batman-provhelper) hs=$s ;; batman-provd) ps=$s ;; *) is=$s ;; esac
-	done
-	o=$(pw prep) || advid_bail "W dir: $o"
-	for f in batman-provhelper batman-provd batman-provd-test.init; do scp -q $SSHO "$d/$f" "root@$NODE:$w/$f" || advid_bail "scp of $f"; done
-	q "chmod 700 $w/batman-provhelper $w/batman-provd $w/batman-provd-test.init"
-	o=$(pw push-helper batman-provhelper "$hs"); grep -q '^PUSHED ' <<< "$o" || advid_bail "push-helper: $o"
-	say "ADVID_PUSH: $o"
-	o=$(pw push-provd batman-provd "$ps" batman-provd-test.init "$is"); grep -q '^PUSHED-PROVD ' <<< "$o" || advid_bail "push-provd: $o"
-	say "ADVID_PUSH: $o"
-	if [ "${ADVID_OFF:-}" = 1 ]; then
-		o=$(pw set-provd-env ADV_ID_OFF=1); grep -q '^PROVD-ENV .*\[ADV_ID_OFF=1\]$' <<< "$o" || advid_bail "set-provd-env: $o"
-		say "ADVID_PUSH: $o"
-	fi
-	say "ADVID_PUSH: 04 runs the helper ${hs:0:16} and provd ${ps:0:16} of $d until the release"
-}
+lease(){ pr_lock; trap 'pr_on_exit' EXIT; PR_DEADLINE=$(( $(mono) + $1 )); local o; o=$(pr_acquire "$1") || { echo "$o"; no "lease"; pr_result; exit 1; }; PR_BEGUN=1; }
 ver=$(qr 'sed -n "s/^BATMAN_VERSION=//p" /etc/batman-build'); say "04 runs $ver"
 [ -n "$ver" ] || { no "04 unreachable (no BATMAN_VERSION)"; pr_result; exit 1; }
 [ "$(qr '[ -x /etc/init.d/batman-provd ] && echo yes || echo no')" = yes ] || { no "no batman-provd on 04 ($ver): a pre-P2 image"; pr_result; exit 1; }
@@ -180,7 +163,7 @@ boot-provd)
 	else inv "02 could not hold a link to 04 — the link-without-session arm did not run"; fi
 	n=$(ninst); [ "$n" = 1 ] && ok "one advertising instance on 04 after the link-without-session arm" || no "$n advertising instance(s) on 04 after the link-without-session arm"
 	# what provd advertises, from 04's own HCI traffic (btmon, the harness's copy)
-	if [ -f "$BTT/btmon" ] && pr_pc_place; then
+	if [ -f "$BTT/btmon" ] && pc_ready; then
 		scp -q $SSHO "$BTT/btmon" root@$NODE:$PCD/btmon.up && q "mv $PCD/btmon.up $PCD/btmon && chmod 0700 $PCD/btmon"
 		if [ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ]; then j adv-data "$PCD/btmon" 120
 		else no "btmon sha on 04"; fi
@@ -191,7 +174,7 @@ boot-provd)
 respawn)
 	lease 1500
 	last4 || { pr_release; pr_result; exit 1; }
-	pr_pc_place || { pr_release; pr_result; exit 1; }
+	pc_ready || { pr_release; pr_result; exit 1; }
 	i0=$(timeout 60 ssh $SSHO root@$NODE "$PCD/provclient node info" 2>&1 | tr -d '\r' | grep '^RESULT info.state')
 	j respawn
 	i1=$(timeout 60 ssh $SSHO root@$NODE "$PCD/provclient node info" 2>&1 | tr -d '\r' | grep '^RESULT info.state')
@@ -219,7 +202,7 @@ respawn)
 dep-restart)
 	lease 900
 	[ -f "$BTT/btmon" ] && (cd "$BTT" && sha256sum -c --quiet --ignore-missing SHA256SUMS) >/dev/null 2>&1 || { no "no verified btmon in $BTT (scripts/dv-bt-tools.sh)"; pr_release; pr_result; exit 1; }
-	pr_pc_place || { pr_release; pr_result; exit 1; }
+	pc_ready || { pr_release; pr_result; exit 1; }
 	scp -q $SSHO "$BTT/btmon" root@$NODE:$PCD/btmon.up && q "mv $PCD/btmon.up $PCD/btmon && chmod 0700 $PCD/btmon" || { no "btmon upload"; pr_release; pr_result; exit 1; }
 	[ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ] || { no "btmon sha on 04"; pr_release; pr_result; exit 1; }
 	# arm | arg | its worst case (s): the lease is renewed to that + 120 before each arm, the ssh limit is that + 60
@@ -242,7 +225,7 @@ power-provdkill|$PCD/btmon|120"
 sec-dbus)
 	[ -f "$DBT/dbus-send" ] && (cd "$DBT" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { no "no verified dbus-send in $DBT (run scripts/dv-dbus-tools.sh in WSL)"; pr_result; exit 1; }
 	lease 1500
-	pr_pc_place || { pr_release; pr_result; exit 1; }
+	pc_ready || { pr_release; pr_result; exit 1; }
 	scp -q $SSHO "$DBT/dbus-send" root@$NODE:$PCD/dbus-send.up && q "mv $PCD/dbus-send.up $PCD/dbus-send && chmod 0755 $PCD/dbus-send" || { no "dbus-send upload"; pr_release; pr_result; exit 1; }
 	[ "$(qr "sha256sum < $PCD/dbus-send | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "dbus-send" {print $1}' "$DBT/SHA256SUMS")" ] || { no "dbus-send sha on 04"; pr_release; pr_result; exit 1; }
 	DS="$PCD/dbus-send --system --print-reply --reply-timeout=5000"
@@ -293,7 +276,7 @@ rpa)
 	[ -f "$BTT/btmon" ] && (cd "$BTT" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { inv "no verified btmon in $BTT"; pr_result; exit 1; }
 	lease 3300
 	last4 || { pr_release; pr_result; exit 1; }
-	pr_pc_place || { pr_release; pr_result; exit 1; }
+	pc_ready || { pr_release; pr_result; exit 1; }
 	scp -q $SSHO "$BTT/btmon" root@$NODE:$PCD/btmon.up && q "mv $PCD/btmon.up $PCD/btmon && chmod 0700 $PCD/btmon" || { no "btmon upload"; pr_release; pr_result; exit 1; }
 	[ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ] || { no "btmon sha on 04"; pr_release; pr_result; exit 1; }
 	pub=$(qr 'bluetoothctl show 2>/dev/null' | sed 's/\x1b\[[0-9;]*m//g' | sed -n 's/^Controller \([0-9A-F:]\{17\}\).*/\1/p' | head -1)
@@ -326,7 +309,6 @@ rpa)
 	say "registrations (node time, reason): $(echo $regs)"; say "btmon random-address sets (node time): $(echo $ras)"
 	# #329 D1: the lines the identifier judge reads, kept before the capture goes
 	d1=$(qr "logread | sed -n '/batman-dv-p2: mark $HM\$/,\$p' | grep 'batman-provd\[[0-9]*\]: provd: adv \(field\|registered\) '; awk '$AJ_KEEP' $PCD/rpa.btmon")
-	d1st=$(qr "sed -n 's/.*state=\([a-z]*\).*/\1/p' /etc/batman-prov/prov.meta")
 	q "rm -f $PCD/rpa.btmon $PCD/rpa.snoop $PCD/rpa.btmon.pid"
 	[ -n "$r2" ] || no "fewer than two rpa_timeout re-registrations within $(( $(mono) - t0 )) s (first at ${r1:-none})"
 	sec(){ awk -F: '{print $1 * 3600 + $2 * 60 + $3}' <<< "$1"; }
@@ -362,17 +344,15 @@ rpa)
 	printf '%s\n' "${rows[@]}" | grep -qi "$pub" && no "02 saw 04's public address $pub" || ok "02 never saw 04's public address $pub"
 	# #329 D1 (advid-judge-329.sh); the lines it read go into the log (a capture is where the offline fixtures come from)
 	while IFS= read -r l; do say "D1| $l"; done <<< "$d1"
-	while IFS= read -r l; do case "$l" in PASS\ *) ok "${l#PASS }" ;; FAIL\ *) no "${l#FAIL }" ;; esac; done <<< "$(aj_judge "$ver" "$d1st" <<< "$d1")"
+	while IFS= read -r l; do case "$l" in PASS\ *) ok "${l#PASS }" ;; FAIL\ *) no "${l#FAIL }" ;; esac; done <<< "$(aj_judge "$ver" "$PSTATE" <<< "$d1")"
 	pr_release ;;
 adv-data)
 	[ -f "$BTT/btmon" ] && (cd "$BTT" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { inv "no verified btmon in $BTT"; pr_result; exit 1; }
-	case "${ADVID_HOLD:-0}" in *[!0-9]*) echo "ADVID_HOLD is not a number of seconds"; exit 2 ;; esac
-	lease $(( 900 + ${ADVID_HOLD:-0} ))
-	pr_pc_place || { pr_release; pr_result; exit 1; }
+	lease 900
+	pc_ready || { pr_release; pr_result; exit 1; }
 	scp -q $SSHO "$BTT/btmon" root@$NODE:$PCD/btmon.up && q "mv $PCD/btmon.up $PCD/btmon && chmod 0700 $PCD/btmon" || { no "btmon upload"; pr_release; pr_result; exit 1; }
 	[ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ] || { no "btmon sha on 04"; pr_release; pr_result; exit 1; }
 	j adv-data "$PCD/btmon" 120
-	if [ "${ADVID_HOLD:-0}" -gt 0 ]; then say "HOLD: 04 stays as it is for $ADVID_HOLD s (until $(date -d "+$ADVID_HOLD sec" +%H:%M:%S) host time)"; sleep "$ADVID_HOLD"; fi
 	pr_release ;;
 esac
 pr_result
