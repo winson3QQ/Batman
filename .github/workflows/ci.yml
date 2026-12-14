@@ -381,6 +381,7 @@ jobs:
         run: |
           rc=0
           sudo env "PATH=$PATH" RELVERIFY="$RUNNER_TEMP/relverify" bash tests/405/card-405.sh || rc=1
+          sudo env "PATH=$PATH" bash tests/405/gpt-card-405.sh || rc=1
           sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/bypass-405.sh "$(command -v go)" || rc=1
           exit $rc
       - name: "#405 halow-status, joinwatch while f5 internal lasts, node Go units, reason 29 (helper + app), payload builder + stage 1"

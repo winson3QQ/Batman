@@ -515,3 +515,12 @@ RS：**66 passed, 0 failed**（WSL；2026-12-14 第二版：加 R11l、R13a、R1
 說明：
 - I – B 的 `BATMAN-BAD` 原因是手寫的 bench 文字，不是 `below-floor`，所以規則 5 不補 ①，B 在下一次更新前一直是 I – B。這符合設計：只有 `below-floor` 會補 ①。
 - 測完 A 的 overlay 上的 `batman-slot` 與 rom 相同（`cmp`）。板子現在的預設槽是 B，兩槽都是 wsl.19。
+
+## §19m `build-gpt-ab-card.sh` 新格式分支的卡片不變式（T1 的一部分，2026-12-14）
+
+`tests/405/gpt-card-405.sh`（root，loop 卡；CI `signed-boot-405`）：**4 passed, 0 failed**（WSL）。
+- N1–N6：分割區起點 4 132 1668 1796 3504 4016 MiB、兩個外層各 `boot_mib`；p2／p4 的 PARTUUID 是 `ab-layout` 的 guid_a／guid_b；外層 FAT16、4 KiB 叢集；`CONFIG.TXT` 逐位元組是 `boot_ramdisk=1\n`；`BOOT.IMG`／`BOOT.SIG` 是給的那兩個；沒有散檔；p1 的 `autoboot.txt` 號碼等於 `fw_a`／`fw_b`、p3 沒有；兩個 root 是同一份 squashfs。
+- N7：`boot.img` 不是 `img_bytes`、帶 `ab-layout` 的 rootfs 卻沒有 `boot.img` → 在動卡之前拒絕（哨兵分割區還在）。
+- 負對照：同一棵來源樹做成散檔卡，同一組斷言 16 條失敗（包含 N3 叢集、N4 `CONFIG.TXT`）。
+N7 的兩個拒絕在 #547 就已存在，這裡沒有對它們做「拿掉就通過」的負對照。
+
