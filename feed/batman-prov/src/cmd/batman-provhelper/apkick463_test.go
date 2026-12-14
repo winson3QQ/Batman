@@ -19,6 +19,7 @@ package main
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -112,5 +113,49 @@ func TestApplyKickFailureDoesNotFailTheStep(t *testing.T) {
 	p := radioPlan{NetChanged: true, WantAddr: "10.41.24.213", All: []string{"radio0", "radio1"}}
 	if err := radioStep(s, p, 30*time.Second); err != nil {
 		t.Fatalf("a failed kick failed the step (the address is applied; fail-open by design): %v", err)
+	}
+}
+
+// #255 (seen on 6c89 2026-12-14, a claim on a node whose hotspot is off): `ubus list hostapd.*` with no hostapd object
+// exits 4 ("Command failed: Not found", captured the same day on 6c89; 47ee with its AP up: rc 0, one object). That is
+// "no hotspot", not a failure: 0 clients and no error, so the log line does not read like a fault. Any other non-zero
+// exit stays an error. Negative control: on main 290a333f nodeAPKick has no exec seam and logs "ubus list: ubus: rc 4".
+func TestAPKickNoHostapdIsNotAnError(t *testing.T) {
+	defer func(o func(string, ...string) (int, string)) { apKickExec = o }(apKickExec)
+	var calls []string
+	apKickExec = func(name string, args ...string) (int, string) {
+		calls = append(calls, strings.Join(args, " "))
+		return 4, "Command failed: Not found\n"
+	}
+	if n, err := nodeAPKick(); n != 0 || err != nil {
+		t.Fatalf("no hostapd: %d, %v; want 0, nil", n, err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("calls %v, want only the list", calls)
+	}
+	apKickExec = func(name string, args ...string) (int, string) { return 1, "" }
+	if _, err := nodeAPKick(); err == nil {
+		t.Fatal("ubus list rc 1: want an error (only rc 4 means none)")
+	}
+}
+
+func TestAPKickAsksEachClientOnce(t *testing.T) {
+	defer func(o func(string, ...string) (int, string)) { apKickExec = o }(apKickExec)
+	var dels []string
+	apKickExec = func(name string, args ...string) (int, string) {
+		switch {
+		case len(args) == 2 && args[0] == "list":
+			return 0, "hostapd.phy1-ap0\n"
+		case len(args) == 3 && args[2] == "get_clients":
+			return 0, `{"freq":5180,"clients":{"da:45:8e:f9:25:5e":{"auth":true}}}`
+		case len(args) == 4 && args[2] == "del_client":
+			dels = append(dels, args[3])
+			return 0, ""
+		}
+		return 1, ""
+	}
+	n, err := nodeAPKick()
+	if n != 1 || err != nil || len(dels) != 1 || !strings.Contains(dels[0], `"addr":"da:45:8e:f9:25:5e"`) || !strings.Contains(dels[0], `"ban_time":0`) {
+		t.Fatalf("got %d, %v, %v", n, err, dels)
 	}
 }
