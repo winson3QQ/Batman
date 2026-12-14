@@ -503,3 +503,15 @@ RS：**66 passed, 0 failed**（WSL；2026-12-14 第二版：加 R11l、R13a、R1
 
 **第二版（同日）**：工作流檢查抽成 `lint_workflows`，release-sign 第 11 列與 firmware CI（`release_sign.py --lint-workflows <樹>`）共用一份。規則：`release-build.yml` 只有 `workflow_dispatch`、沒有輸入、檢查 `refs/heads/main`、以 `release: true` 呼叫建置；發行路徑上每個 `uses:` 釘 40 hex；快取步驟只在帶 `if: ${{ !inputs.checks_only && !inputs.release }}` 時允許；沒有 `continue-on-error`；註解不算、apt 的 `wget` 套件名不算，`curl`／`wget` 當指令才算。負對照：firmware main 1 項（沒有 `release-build.yml`）；main 加上新的 `release-build.yml` 8 項（6 個沒釘的 action、快取、curl）；firmware#49 分支加新 `release-build.yml` 7 項；新分支 0 項。`scripts/dev-boot-key.fpr`（開發鑰匙的禁用名單）加在這個 PR。
 
+
+## §19l 真機補做：I – B 落槽與 W13 的負對照（第三塊 Pi 4，2026-12-14）
+
+| 測項 | 做法 | 結果 | 證據 |
+|---|---|---|---|
+| T12（I – B，S8／D6） | B 槽：root 開頭 64 KiB 清 0、外層寫 `BATMAN-BAD`、**不改檔名**（照 `invalidate_405` 的 kernel-only），設 tryboot 指向 B 重開 | 通過 | pstore 存下的 B 核心 dmesg：cmdline `root=PARTUUID=…0004 batman_slot=B`，`Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(179,4)`；`panic=10` 後重開，回到 A（`partition=1 tryboot=0`），開機紀錄 `prev=PANIC (1 pstore record(s))`；從下 reboot 到 ssh 回來 64 秒（平常約 45 秒） |
+| W13 負對照 | overlay 上放一份 `begin_write_405` 改成每次都停用的 `batman-slot`（只改一行），跑 ssh sysupgrade 寫 B | 如預期失敗 | `S2 STAGE-ROOT rc=0` → `APPLY-BEGIN … streamed=yes` → `VERIFY slot=B result=rootfs` → `DIE cmd=apply rc=13 … slot stays off, tryboot NOT armed, default slot untouched`；節點回到 A |
+| W13 正式版（再一次） | 放回 rom 的 `batman-slot`（`cmp` 相同）後再跑一次，從 I – B 狀態寫 B | 通過 | 寫入、開進 B 的 trial、autocommit `up=121` commit B（`[all]=2`） |
+
+說明：
+- I – B 的 `BATMAN-BAD` 原因是手寫的 bench 文字，不是 `below-floor`，所以規則 5 不補 ①，B 在下一次更新前一直是 I – B。這符合設計：只有 `below-floor` 會補 ①。
+- 測完 A 的 overlay 上的 `batman-slot` 與 rom 相同（`cmp`）。板子現在的預設槽是 B，兩槽都是 wsl.19。
