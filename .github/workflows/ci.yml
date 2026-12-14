@@ -393,6 +393,19 @@ jobs:
           bash tests/405/reason29-405.sh "$(command -v go)" || rc=1
           bash tests/405/platform-405.sh || rc=1
           exit $rc
+      - name: "#405 the firmware gates release-sign re-runs (firmware#48, its gate commit; public repo)"
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v4
+        with:
+          repository: winson3QQ/firmware
+          ref: d21788185deb426360ef3fb6c2aa52bed03d94bf
+          path: fwsrc
+          sparse-checkout: scripts
+      - name: "#405 release-sign (RS): the 12 rows before the owner signs, each with its negative control"
+        if: ${{ !cancelled() }}
+        run: |
+          command -v xxd >/dev/null || sudo apt-get install -y -qq xxd
+          FW_SRC="$PWD/fwsrc" PYTHON=python bash tests/405/release-sign-405.sh
 
   dv-sbx:
     # 254-h23 §4.4 / p1-impl §4.10, §5.1: the provisioning sandbox — root on a native arm64 runner (unshare + capsh +
