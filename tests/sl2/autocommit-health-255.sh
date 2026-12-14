@@ -60,11 +60,11 @@ b(){ # <health line|-> <ble-ok 0|1>: prints "why=<why> log=<lines>"
 	rm -f "$T/acd"/* "$T/rd/batman-prov.health" "$T/st/ble-ok"; [ "$2" = 1 ] && : > "$T/st/ble-ok"
 	[ "$1" = - ] || echo "$1" > "$T/rd/batman-prov.health"
 	RUNDIR=$T/rd ACD=$T/acd ST=$T/st bash -c "
-up(){ cut -d. -f1 /proc/uptime; }; log(){ echo \"LOG \$*\"; }; why=''
+up(){ echo 1000; }; log(){ echo \"LOG \$*\"; }; why=''
 $blk
 echo \"why=[\$why]\"" 2>&1 | tr '\n' ' ' | sed 's/ $//'
 }
-U=$(cut -d. -f1 /proc/uptime)
+U=1000   # a fixed uptime: on a host up < 120 s a real one made the "120 s old" line negative (review round 2 MINOR 3)
 GOOD="boot_id=$BID ts=$U bluetoothd=1 hci0_powered=1 adv_registered_once=1"
 ck "ble-ok, good health this boot"   "$(b "$GOOD" 1)" "why=[]"
 ck "ble-ok, bluetoothd down"         "$(b "boot_id=$BID ts=$U bluetoothd=0 hci0_powered=1 adv_registered_once=1" 1)" "LOG WARN ble: * why=[]"
@@ -74,7 +74,7 @@ ck "no ble-ok: not looked at"        "$(b - 0)" "why=[]"
 ck "ble-ok, good line but 120 s old" "$(b "boot_id=$BID ts=$((U - 120)) bluetoothd=1 hci0_powered=1 adv_registered_once=1" 1)" "LOG WARN ble: *stale or another boot*why=[]"
 # once per boot: the latch file (ACD/autocommit.ble-warned) from the first WARN keeps the second poll quiet
 b2(){ RUNDIR=$T/rd ACD=$T/acd ST=$T/st bash -c "
-up(){ cut -d. -f1 /proc/uptime; }; log(){ echo \"LOG \$*\"; }; why=''
+up(){ echo 1000; }; log(){ echo \"LOG \$*\"; }; why=''
 $blk
 echo \"why=[\$why]\"" 2>&1 | tr '\n' ' ' | sed 's/ $//'; }
 b - 1 >/dev/null   # the first poll warns and leaves the latch

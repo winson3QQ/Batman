@@ -15,7 +15,14 @@ PS=$REPO/scripts/node/prov-sec-254.sh
 judge(){ timeout 120 ssh $SSHO root@$NODE sh -s < "$PS" 2>&1 | tr -d '\r'; }
 o=$(judge); echo "$o" | sed 's/^/    /'
 grep -qx 'PROV-SEC fails=0' <<< "$o" && ok "helper uid / socket dir / key perms as specified" || no "prov-sec judge on the untouched node: $(grep ^FAIL <<< "$o" | tr '\n' '|')"
-CHIP=0; grep -q '^NOTJUDGED key-perms' <<< "$o" && { CHIP=1; notjudged=$((notjudged + 1)); say "$(grep '^NOTJUDGED' <<< "$o")"; }
+# a chip image: key-perms is not judged here (the chip judge is H1), so the unit is INVALID, never PASS — the DV table
+# shows only the UNIT word (review 2026-12-14 round 2, MAJOR 1). DV_CHIP_NODES, when the run sets it, must agree with
+# what the node's /rom stamp says (round 2 MINOR 6: two readers of one key).
+CHIP=0; grep -q '^NOTJUDGED key-perms' <<< "$o" && { CHIP=1; inv "$(grep '^NOTJUDGED' <<< "$o" | head -1 | sed 's/^NOTJUDGED //')"; }
+if [ -n "${DV_CHIP_NODES:-}" ]; then
+	case " $DV_CHIP_NODES " in *" $NODE "*) want=1 ;; *) want=0 ;; esac
+	[ "$CHIP" = "$want" ] && ok "backend agrees with DV_CHIP_NODES (chip=$CHIP)" || no "the node's /rom stamp says chip=$CHIP, DV_CHIP_NODES says chip=$want"
+fi
 pr_lock; trap 'pr_on_exit' EXIT	# PR_BEGUN only once the lease is ours (round-2 review A, as A-M1)
 PR_DEADLINE=$(( $(mono) + 900 )); o=$(pr_acquire 900) || { echo "$o"; no "lease"; pr_result; exit 1; }; PR_BEGUN=1
 # ---- key-perms: a 0644 dummy over node.key (bind; the helper keeps its loaded key, nothing restarts). Not on a chip

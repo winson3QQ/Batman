@@ -44,6 +44,9 @@ v2.0 拿掉了 v1.6 的佈建機制：`batman-config-save`、v1 的 `.txn` 交�
 
 - `seam` 套件：`Dir`（晶片 `se-fail` 縫）、`Marker`（`--version` 第 2 行，韌體建置靠它認 prov_test 映像）、`Enabled`、`SafeForTests`。只拿掉 7 個斷點與 `seam.Arm`。
 - `-wbox` 的建置、lint、產品裡的 `wbox_gate_*` 與卡片 stamp：H1 晶片 DV 要用。
+- **跨 repo 的讀取者（對照表漏列，2026-12-14 審查 B1 才找到）**：韌體的 `scripts/check-prov-test-gate.sh:97,138` 與它的自我測試 `scripts/test-prov-test-gate.sh`，要求 prov_test 版的 helper 帶有 `killpoint …: armed` 字串。這個字串隨斷點一起沒了，所以下一次 `-wbox` 建置會被閘門擋下（是擋下，不是放過）。
+  - 一般建置不受影響：release helper 的 killpoint 字串 0 次。
+  - 修法跟第 3 批的韌體 repin 同一個 PR：閘門改成要求標記（晶片變體再加 `se-fail seam`），自我測試用新的 feed 重建，再做一次 `--wbox test` 建置。在那之前不做任何 `-wbox` 建置。
 - 三支仍有效的單元：`prov-sock-254`（helper socket 的權限與 PEERCRED，補 ROT G8 的測項欄）、`prov-sec-254`（helper uid、socket 目錄、金鑰檔權限）、`prov-provd-254`（provd 開機、重生、依賴重啟、dbus 權限、RPA、廣播內容）。它們需要的 `prov-254.sh` 函式與節點端函式庫也留下。
 
 ## 留下的單元在真機上（2026-12-14）
@@ -54,15 +57,16 @@ v2.0 拿掉了 v1.6 的佈建機制：`batman-config-save`、v1 的 `.txn` 交�
 |---|---|---|---|---|---|---|
 | 47ee（檔案）→ 6c89，手機 App 開著 | 4／1 FAIL ⚠️ | 11 PASS | 25／2 FAIL／2 INV | 12／1 INV | 50／8 FAIL／1 INV | 14／2 FAIL |
 | 47ee → 6c89，App 停掉（`am force-stop`），其他不變 | 5 PASS | 11 PASS | **38 PASS** | **16 PASS** | **57 PASS** | **17 PASS** |
-| 6c89（晶片）→ 47ee，App 停掉 | 5 PASS | 9／2 FAIL → 修正後 9 PASS＋1 NOTJUDGED | 31／2 INV ❓ | 12／1 INV ❓ | 57 PASS | 17 PASS |
+| 6c89（晶片）→ 47ee，App 停掉 | 5 PASS | 9／2 FAIL → 修正後 10 PASS＋1 INVALID（key-perms 交給 H1） | 31／2 INV ❓ | 12／1 INV ❓ | 57 PASS | 17 PASS |
 
 - **手機 App 的 BLE 連線**：App 開著時，provd 一廣播，4 秒內就有中央連上（`adv withdrawn reason=connect`），廣播的檢查因此 FAIL。翻轉測試：只把 App 停掉 → 全部 PASS。我試過兩種開頭的自動偵測，都抓不到 App 的間歇連線，所以沒有放進單元；daily-validation 那一段的說明寫明，跑之前要先停掉附近的 App。
 - **prov-sock 的 1 個 FAIL**：用錯的 uid 連進來時，helper 有拒絕（log「refused: peer uid 65534」）。但 provclient 在重試連線時寫入失敗（`write: broken pipe`），直接結束，沒有印出 `CONN-CLOSED`。之後兩次（App 停掉，47ee 和 6c89 各一次）都 PASS；App 只影響 BLE，不碰 helper socket，所以判斷是時序競爭。provclient 已改成「寫入時發現連線已被關」也算 `CONN-CLOSED`。新的 `tests/tools/provclient/closed_test.go` 用一個 accept 後立刻關閉的 socket 穩定重現這個情況：舊寫法下測試程式以「write: broken pipe」結束（就是真機上那一行），新寫法 PASS。
 - **prov-sec 在晶片節點**：原本的判定只看檔案後端的身分檔，晶片節點沒有 `identity/`，所以 2 個 FAIL。修正後，判定先讀 `/rom/etc/batman-build` 的 `BATMAN_PROV_BACKEND`：
-  - 晶片映像改查「沒有 `node.key`／`ecdh.key` 私鑰檔」，key-perms 那段印 NOTJUDGED，指向 H1；`/dev/i2c-1` 權限的晶片版判定排在 H1。
+  - 晶片映像改查「沒有 `node.key`／`ecdh.key` 私鑰檔」。key-perms 那段在晶片上沒有判，單元因此是 INVALID、不是 PASS（第二輪審查 MAJOR 1：DV 總表只看 UNIT 那個字）；`/dev/i2c-1` 權限的晶片版判定排在 H1。
+  - 跑的時候若有設 `DV_CHIP_NODES`，主機端會核對它和節點 `/rom` 戳記說的後端是否一致，不一致就 FAIL（負對照：把 47ee 列成晶片節點 → FAIL）。
   - 負對照的綁定若沒有回 `BOUND`，判 FAIL，不再把判定的 FAIL 當成負對照通過。
   - 這是 2026-12-14 審查的 M1、M2：原本的做法是登記已知失敗，但那條在 log 裡比對不到，而且若生效，也會蓋掉檔案節點上真的身分檔 FAIL。已撤回。
-  - 修正後：6c89 為 9 PASS、notjudged=1；47ee 為 11 PASS，負對照確實綁上、判定 FAIL。
+  - 修正後：6c89 為 10 PASS＋1 INVALID；47ee 為 12 PASS，負對照確實綁上、判定 FAIL。
   - 47ee 第一次重跑多了一個「provd 收尾 15 秒內沒有廣播」：App 那時又開著，停掉後再跑 → 11 PASS。
 - ❓ **6c89 受測時 boot-provd／respawn 的 INVALID**：47ee 當中央時報「AMBIGUOUS 2 advertisers」，可以重現（2 次）。但同一段時間從兩邊單獨掃描，都只看到 1 個帶 UUID 的廣播者。試過「掃描前清掉 bluez 快取」，沒有改善，已撤回。原因未查明，留在 #255 的待辦。
 - prov-sec 每次會在 `/tmp/run/batman-dv/wbox/` 留下一個空的暫存目錄（tmpfs，重開就沒了），也記在 #255 的待辦。
