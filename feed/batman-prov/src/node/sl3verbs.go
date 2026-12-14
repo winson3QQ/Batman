@@ -185,6 +185,8 @@ func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Ma
 		return n.resetR(rec, body)
 	case "time.set":
 		return n.timeSetR(body, sh[:])
+	case "addr.repick":
+		return n.repickR(body, sh[:])
 	case "diag.bundle":
 		b, err := n.Sys.DiagBundle()
 		if err != nil {

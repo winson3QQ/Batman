@@ -19,6 +19,7 @@ import 'add_pages.dart' show NickPage;
 import 'home_logic.dart';
 import 'home_page.dart' show nodeInfo;
 import 'join_pages.dart' show UpdateImportPage;
+import 'repick_page.dart';
 import 'reset_page.dart';
 import 'send_key.dart';
 import 'settings_pages.dart' show CountryPage, opDeps, opLine;
@@ -115,6 +116,15 @@ class _MorePageState extends State<MorePage> {
             icon: Icons.public,
             title: '國家',
             onTap: () => _push(CountryPage(app: a, ui: widget.ui, id: widget.id, deps: widget.deps))),
+        // #463 (owner 2026-12-13: first card, under 國家): the way out of an address clash; closed like the reset
+        // while the node applies a change or keeps silence
+        BatRow(
+            key: const Key('more-repick'),
+            icon: Icons.swap_horiz,
+            title: Btn.repick,
+            sub: away ? awayLocked : (_silent(a) ? silenceWords().locked : (v != null && v.addr.isNotEmpty ? '現在 ${v.addr}' : null)),
+            enabled: !_silent(a) && !away,
+            onTap: () => _push(RepickPage(app: a, ui: widget.ui, id: widget.id, deps: widget.deps))),
         if (canLeave)
           BatRow(
               key: const Key('more-leave'),

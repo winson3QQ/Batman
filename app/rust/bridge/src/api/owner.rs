@@ -470,6 +470,8 @@ pub struct OwnerSession {
     page_status: Option<Result<Value, u64>>,
     /// #255 silence: what became of this session's last silence/enter or silence/exit (`silence_result`)
     silence: Option<SilenceLast>,
+    /// #463: what the node said to the last `addr/repick`
+    repick: Option<RepickResult>,
     /// the last send of new secrets ended with a switch the node answered with a reboot: seconds until it is back
     update_away: Option<u64>,
     page_info: Option<Value>,
@@ -578,6 +580,35 @@ pub struct StatusView {
     /// being applied), "stuck" (S5′: it failed and so did the reboot that should have recovered it — the node needs a
     /// power cycle), "ok" | "isolated" | "failed", or "" (no such record, or not a fresh status answer).
     pub op: String,
+    /// #463 (docs/design/463-address-plan-design-v3.md §4): status key 17, the node's address as its kernel has it
+    /// (`statuspage::addr_of`); "" when the node did not say — the page then shows no address line, never a guess.
+    pub addr: String,
+}
+
+/// What the node said to `addr/repick` (#463, `OwnerSession::repick_result`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepickResult {
+    /// the new node address (a node-zone address); "" = none taken
+    pub addr: String,
+    /// applied in this boot: the longest to wait for the node's own report, seconds (reply key 8); else -1
+    pub apply_s: i64,
+    /// applied by a reboot: the node's down window, seconds (`flow::reboot_away_s`); else -1
+    pub reboot_s: i64,
+}
+
+/// `addr/repick`'s reply -> what the page needs.
+fn repick_of(o: &Outcome) -> RepickResult {
+    let Outcome::Ok(b) = o else { return RepickResult { addr: String::new(), apply_s: -1, reboot_s: -1 } };
+    let addr = batman_proto::addr::repick_answer(b).unwrap_or_default();
+    let apply_s = b.get(8).and_then(Value::as_uint).and_then(|v| i64::try_from(v.min(900)).ok()).unwrap_or(-1);
+    let reboot_s = if apply_s < 0 { flow::reboot_away_s(b).and_then(|v| i64::try_from(v).ok()).unwrap_or(-1) } else { -1 };
+    RepickResult { addr, apply_s, reboot_s }
+}
+
+/// The confirm sentence of 「換一個位址」 (#463 design v3 §4).
+#[flutter_rust_bridge::frb(sync)]
+pub fn repick_confirm() -> String {
+    batman_proto::addr::REPICK_CONFIRM.to_string()
 }
 
 /// What became of the last `silence/enter` / `silence/exit` of this session (`OwnerSession::silence_result`).
@@ -669,6 +700,8 @@ const RESET: &str = "reset";
 const TIME_SET: &str = "time/set";
 const SILENCE_ENTER: &str = "silence/enter";
 const SILENCE_EXIT: &str = "silence/exit";
+/// #463 (docs/design/463-address-plan-design-v3.md §5.5): the owner re-picks the node's address (BLE only).
+const ADDR_REPICK: &str = "addr/repick";
 
 /// The Answer to a `reset`: the line, and how long to search for the node (0 = not at all).
 fn reset_step(r: flow::Reset) -> OwnerStep {
@@ -899,6 +932,7 @@ fn verb_text(verb: &str) -> String {
         "op/nonce" => "準備操作".into(),
         "time/set" => "校正時間".into(),
         "silence/enter" | "silence/exit" => "無線電靜默".into(),
+        "addr/repick" => "換位址".into(),
         v => format!("操作\u{1E}{v}\u{1F}"),
     }
 }
@@ -1042,6 +1076,7 @@ impl OwnerSession {
             joinreq: None,
             page_status: None,
             silence: None,
+            repick: None,
             update_away: None,
             page_info: None,
             page_fresh: false,
@@ -1111,7 +1146,7 @@ impl OwnerSession {
                     *asked = verb;
                     // #329 PR 4 §2.1 (a): a settings/set write may change the node too: a lost link after it is "outcome unknown"
                     // owner reset §3.6: after this write a lost link is "no reply" — the node may have committed
-                    OwnerStep { frames: f, sent: verb == LEAVE || verb == SETTINGS_SET || verb == RESET || verb == TIME_SET || verb == SILENCE_ENTER || verb == SILENCE_EXIT, ..OwnerStep::new(OwnerKind::Write) }
+                    OwnerStep { frames: f, sent: verb == LEAVE || verb == SETTINGS_SET || verb == RESET || verb == TIME_SET || verb == SILENCE_ENTER || verb == SILENCE_EXIT || verb == ADDR_REPICK, ..OwnerStep::new(OwnerKind::Write) }
                 }
                 Err(e) => OwnerStep::text(OwnerKind::Answer, format!("[REQ_FAIL] {}沒有成功：送不出去\u{1E}{e}\u{1F}", verb_text(verb))),
             });
@@ -1175,6 +1210,21 @@ impl OwnerSession {
     #[flutter_rust_bridge::frb(sync)]
     pub fn update_away_s(&self) -> i64 {
         self.update_away.and_then(|s| i64::try_from(s).ok()).unwrap_or(-1)
+    }
+
+    /// #463 「換一個位址」 (design v3 §5.5): the owner-op `addr/repick`, no arguments, never re-sent. The answer's text
+    /// is the line to show; `repick_result` says which address the node took and how long to wait for it. The result
+    /// is the status read-back (`StatusView.addr`), never the reply.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn request_repick(&mut self) -> Result<OwnerStep, String> {
+        self.repick = None;
+        self.owner_op(ADDR_REPICK, Value::Map(vec![]))
+    }
+
+    /// What the node said to the last `request_repick` (empty address = no address taken).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn repick_result(&self) -> RepickResult {
+        self.repick.clone().unwrap_or(RepickResult { addr: String::new(), apply_s: -1, reboot_s: -1 })
     }
 
     /// What became of the last `request_silence`, read against the last status-page read (ask for the page first).
@@ -1267,6 +1317,17 @@ impl OwnerSession {
                         Outcome::Err { code, .. } => Some(*code),
                     };
                     Some(reset_step(flow::reset_outcome(true, code, Some(&o))))
+                }
+                Ok(Some(o)) if *asked == ADDR_REPICK => {
+                    *asked = "";
+                    let r = repick_of(&o);
+                    let t = match &o {
+                        Outcome::Ok(_) if !r.addr.is_empty() => format!("[OK] 節點正在換到新位址 {}", r.addr),
+                        Outcome::Ok(_) => "[REQ_FAIL] 節點沒有說換到哪個位址".to_string(),
+                        Outcome::Err { code, detail } => error_text(ADDR_REPICK, *code, detail),
+                    };
+                    self.repick = Some(r);
+                    Some(OwnerStep::text(OwnerKind::Answer, t))
                 }
                 Ok(Some(o)) if *asked == TIME_SET => {
                     *asked = "";
@@ -2809,6 +2870,7 @@ mod tests {
             joinreq: None,
             page_status: None,
             silence: None,
+            repick: None,
             update_away: None,
             page_info: None,
             page_fresh: false,
@@ -3042,6 +3104,7 @@ pub(crate) fn status_view_of(st: Option<&Result<Value, u64>>, info: Option<&Valu
         silent_unsaved: statuspage::silence_of(a).is_some_and(|s| s.unsaved),
         silent_on_air: statuspage::silence_of(a).is_some_and(|s| s.on_air),
         op: apply_state_of(fresh, st).into(),
+        addr: statuspage::addr_of(a).unwrap_or_default(),
     }
 }
 
@@ -5169,6 +5232,24 @@ mod silence_tests {
         let r = silence_result_of(Some(SilenceLast::Exit(Exit::Accepted(Applied::Reboot { down_s: 150 }))), true, Some(&off));
         assert_eq!((r.apply_s, r.reboot_s), (-1, 150));
         assert_eq!(silence_result_of(Some(SilenceLast::Exit(Exit::NoReply)), false, None).line, sl::UNSURE);
+    }
+
+    // #463 trace A3: what addr/repick's reply gives the page — the new address (node zone only), and how long to wait:
+    // apply_max_s when applied in this boot, else the reboot window; a refusal gives nothing
+    #[test]
+    fn repick_reply_gives_the_address_and_the_wait() {
+        let u = Value::Uint;
+        let t = |s: &str| Value::Text(s.into());
+        let ok = |e: Vec<(Value, Value)>| Outcome::Ok(Value::Map(e));
+        let r = repick_of(&ok(vec![(u(1), t("10.41.72.239")), (u(4), Value::Bytes(vec![1; 32])), (u(6), u(150)), (u(8), u(330))]));
+        assert_eq!(r, RepickResult { addr: "10.41.72.239".into(), apply_s: 330, reboot_s: -1 });
+        let r = repick_of(&ok(vec![(u(1), t("10.41.72.239")), (u(4), Value::Bytes(vec![1; 32])), (u(5), u(5)), (u(6), u(150))]));
+        assert_eq!((r.addr.as_str(), r.apply_s), ("10.41.72.239", -1));
+        assert!(r.reboot_s > 0, "a reboot announced: its window counts down");
+        assert_eq!(repick_of(&ok(vec![(u(1), t("10.41.200.5"))])).addr, "", "not a node-zone address");
+        assert_eq!(repick_of(&ok(vec![(u(1), u(5))])).addr, "", "not text");
+        assert_eq!(repick_of(&Outcome::Err { code: 9, detail: Value::Map(vec![]) }), RepickResult { addr: String::new(), apply_s: -1, reboot_s: -1 });
+        assert!(repick_confirm().contains("TAK"));
     }
 
     // which verb was asked decides which outcome is kept: an exit must never be read as an enter (its line and its

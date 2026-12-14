@@ -312,5 +312,12 @@ func (n *Node) sl3Status(full bool) cbor.Map {
 		out = append(out, n.maintStatus(a)...) // S6: keys 12, 13 (§8, owner only)
 		out = append(out, n.silenceStatus()...)
 	}
+	// #463 (design v3 §4, trace A1): key 17 = the first IPv4 address the kernel has on br-ahwlan — what is on the
+	// node, not what R or uci say. Owner and member (an address is not a secret); none when it cannot be read.
+	if n.r.KernAddr != nil {
+		if addrs, err := n.r.KernAddr(); err == nil && len(addrs) > 0 {
+			out = append(out, cbor.Entry{K: uint64(17), V: addrs[0]})
+		}
+	}
 	return out
 }

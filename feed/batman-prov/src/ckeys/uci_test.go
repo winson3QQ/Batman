@@ -307,14 +307,16 @@ func TestUCIContinuity(t *testing.T) {
 	if len(r.ContDrift) != 0 {
 		t.Fatalf("drift on a bootstrap overlay: %v", r.ContDrift)
 	}
-	// openmanetd moved the IP after a conflict (dhcpconfigured=1): kept, reported
+	// #463 design v3 §5.4: R is the only source of the address — a different IP on a reserved overlay is written back
+	// to R's value on the next boot (no drift for the address); the hostname keeps the S8 rule (reported, not written)
 	u.m["network.ahwlan.ipaddr"] = "10.41.99.1"
+	u.m["system.@system[0].hostname"] = "renamed"
 	r = apply(t, u, member())
-	if u.m["network.ahwlan.ipaddr"] != "10.41.99.1" {
-		t.Fatal("a reserved IP was overwritten by R (merge loop)")
+	if u.m["network.ahwlan.ipaddr"] != "10.41.12.1" {
+		t.Fatal("R's address was not written over a reserved overlay")
 	}
-	if strings.Join(r.ContDrift, ",") != "network.ahwlan.ipaddr" {
-		t.Fatalf("drift %v", r.ContDrift)
+	if strings.Join(r.ContDrift, ",") != "system.@system[0].hostname" || u.m["system.@system[0].hostname"] != "renamed" {
+		t.Fatalf("drift %v hostname %q", r.ContDrift, u.m["system.@system[0].hostname"])
 	}
 }
 

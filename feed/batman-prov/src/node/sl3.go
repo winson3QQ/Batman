@@ -6,11 +6,14 @@ package node
 // on R is refused on an R helper (a v1 write would be undone by the next S11 — a change the owner was told happened).
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"net"
 	"time"
 
 	"batman-prov/cbor"
+	"batman-prov/ckeys"
 	"batman-prov/provstore"
 	"batman-prov/rstore"
 	"batman-prov/rwrite"
@@ -40,6 +43,10 @@ type RSource struct {
 	// every wireless interface that is up down (the read-back's second try).
 	RadioClosed func(on bool, why string) error
 	OnAir       func() bool
+	// #463 (docs/design/463-address-plan-design-v3.md): eth0's MAC (the claim derives the node's address from it);
+	// the IPv4 addresses the kernel has on br-ahwlan (status key 17). nil = not wired.
+	EthMAC   func() (net.HardwareAddr, error)
+	KernAddr func() ([]string, error)
 	LinksDown   func() error
 	// #255 runtime apply (docs/design/255-radio-owner-design-v3.md §5.1): Runtime is H2 — the helper can apply a change
 	// in this boot (its uci save directory is its own and holds no staged delta, this is not a degraded boot); Applier
@@ -94,7 +101,7 @@ const expectedDown = 150 * time.Second
 var rVerbs = map[string]bool{"claim.verify": true, "claim.replay": true, "net.apply": true, "network.leave": true,
 	"owner.add": true, "owner.remove": true, "settings.set": true, "root_password.reset": true, "ssh_keys.set": true,
 	"silence.enter": true, "silence.exit": true, "maint.enter": true, "maint.exit": true, "reset": true,
-	"time.set": true}
+	"time.set": true, "addr.repick": true}
 
 // rRecord: the record of R's effective state; a factory HEAD is an unclaimed node.
 func (n *Node) rRecord() (*provstore.Record, *Error) {
@@ -157,7 +164,7 @@ func (n *Node) dispatchR(verb string, a cbor.Map) (cbor.Map, *Error) {
 		return n.claimReplayR(rec, a)
 	case "net.apply", "network.leave", "owner.add", "owner.remove", "settings.set", "root_password.reset",
 		"ssh_keys.set", "silence.enter", "silence.exit", "maint.enter", "maint.exit", "reset", "time.set",
-		"diag.bundle", "update.prepare", "update.apply", "bulk.open", "bulk.close":
+		"diag.bundle", "update.prepare", "update.apply", "bulk.open", "bulk.close", "addr.repick":
 		return n.ownerOpR(verb, rec, a)
 	}
 	return nil, fail(ESchema, "unknown verb %q", verb)
@@ -223,7 +230,7 @@ func (n *Node) claimVerifyR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error
 			if err != nil {
 				return nil, nil, err
 			}
-			return &rstore.Auth{Record: enc, Root: hash, SSHKeys: keys, HostKeys: hk}, c, nil
+			return &rstore.Auth{Record: enc, Root: hash, SSHKeys: keys, HostKeys: hk, Cont: n.claimCont()}, c, nil
 		},
 	})
 	if err != nil {
@@ -236,4 +243,29 @@ func (n *Node) claimVerifyR(rec *provstore.Record, a cbor.Map) (cbor.Map, *Error
 	n.Log("claim committed to R generation %d; rebooting in %s", rep.Gen, rep.RebootIn)
 	return cbor.M(1, tag, 2, adv, 3, pw, 4, op[:], 5, uint64(rep.RebootIn/time.Second), 6,
 		uint64(expectedDown/time.Second)), nil
+}
+
+// claimCont: the address group a claim writes (#463 design v3 §5.1, trace W5, Z7): derived from eth0's MAC; when the
+// MAC cannot be read, a random one (the design's one fail-open: an address is not a security boundary, and a claim
+// must not fail over it), and the reason is logged.
+func (n *Node) claimCont() *rstore.Cont {
+	var mac net.HardwareAddr
+	err := errors.New("no reader wired")
+	if n.r.EthMAC != nil {
+		mac, err = n.r.EthMAC()
+	}
+	if err == nil {
+		if a, derr := ckeys.DeriveAddr(mac); derr == nil {
+			return &rstore.Cont{Addr: a}
+		} else {
+			err = derr
+		}
+	}
+	a, rerr := ckeys.RandomAddr(rand.Reader)
+	if rerr != nil {
+		n.Log("claim: no address (eth0: %v; random: %v): the back-fill derives one", err, rerr)
+		return nil
+	}
+	n.Log("claim: eth0's MAC not read (%v): a random address", err)
+	return &rstore.Cont{Addr: a}
 }

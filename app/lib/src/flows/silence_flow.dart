@@ -56,7 +56,7 @@ Future<SilenceEnd> silenceFlow(OpDeps d, String id, bool on,
       }
       if (!on && x.applyS >= 0) {
         progress('applying');
-        final end = await _applied(c, g, since, x.applyS.toInt());
+        final end = await appliedWait(c, g, since, x.applyS.toInt());
         if (end == null) return const ConsoleReply(ReplyKind.notSent, '');
         if (end == 'stuck') {
           stuck = true;
@@ -81,12 +81,12 @@ Future<SilenceEnd> silenceFlow(OpDeps d, String id, bool on,
       onAir: on && x.closing);
 }
 
-/// Waits for the node's report of the change it is applying: 'done' (ok / isolated / failed — the status page says
+/// Waits for the node's report of the change it is applying (also #463's re-pick, repick_flow.dart): 'done' (ok / isolated / failed — the status page says
 /// which), 'stuck' (the node says so, or nothing within [applyS]), or null when the link went.
-Future<String?> _applied(OwnerConsole c, bool Function() gone, Stopwatch since, int applyS) async {
+Future<String?> appliedWait(OwnerConsole c, bool Function() gone, Stopwatch since, int applyS, {Duration? every}) async {
   while (true) {
     if (since.elapsed.inSeconds >= applyS) return 'stuck';
-    await Future<void>.delayed(silencePollEvery);
+    await Future<void>.delayed(every ?? silencePollEvery);
     if (gone()) return null;
     final r = await c.applyState();
     if (r.kind != ReplyKind.answer) return null;

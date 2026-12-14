@@ -117,7 +117,7 @@ class FakeSession implements OwnerSession {
       rateNote: '',
       unfinished: '',
       unfinishedUnderVerdict: false,
-      maintNote: '', canLeave: false, timeAuto: false, timeLines: const [], silentUnsaved: false, silentOnAir: false, op: '');
+      maintNote: '', canLeave: false, timeAuto: false, timeLines: const [], silentUnsaved: false, silentOnAir: false, op: '', addr: '');
   @override
   UpdateHint updateHint({required List<int> recordPlain, required bool member}) => const UpdateHint(line: 'hint', button: true);
   // 254-app-team-status §6: the status page also asks for the team section (hidden, as in version N)
@@ -231,6 +231,9 @@ class FakeRust implements RustLibApi {
       const ['t', 'b'];
   @override
   String crateApiOwnerStatusMembershipLine({required int nodeState, required String netId, String? name}) => 'm';
+  // #463: the re-pick's confirm sentence (Rust batman-proto `addr::REPICK_CONFIRM`; pinned in tests/addr463.rs)
+  @override
+  String crateApiOwnerRepickConfirm() => '這台節點會換一個新的位址，連著它的手機會短暫斷線。如果這台跑著 TAK 伺服器，隊員的 TAK 要改成新的位址。';
   // #255 radio silence: the words of the switch (Rust batman-proto `silence`; pinned there in tests/silence.rs)
   @override
   SilenceWords crateApiOwnerSilenceWords() => const SilenceWords(

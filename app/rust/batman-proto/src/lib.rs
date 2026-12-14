@@ -4,6 +4,7 @@
 //! Modules are added in the order of the design's test plan (§8), each checked byte-for-byte against
 //! `tests/vectors/219-protocol/vectors.json`.
 
+pub mod addr;
 pub mod cbor;
 pub mod conn;
 pub mod approve;

@@ -42,6 +42,9 @@ define Package/batman-prov
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=Batman provisioning helper and BLE protocol process (issue 254)
+  # batman-mesh-dhcp.nft (#463) is a bridge-family table: in kernel 6.6 that family is part of nf_tables itself
+  # (nft_chain_filter.c, CONFIG_NF_TABLES_BRIDGE) — no kmod-nft-bridge needed (its modules are meta/reject/conntrack,
+  # which the table does not use). Checked 2026-12-13 on 47ee: `nft -c -f batman-mesh-dhcp.nft` rc 0.
   DEPENDS:=$(GO_ARCH_DEPENDS) +batman-provision
   USERID:=provd=471:provd=471
 endef
@@ -67,6 +70,7 @@ define Package/batman-prov/install
 	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
 	$(INSTALL_DATA) ./files/batman-http.nft $(1)/usr/share/nftables.d/ruleset-post/batman-http.nft
 	$(INSTALL_DATA) ./files/batman-input.nft $(1)/usr/share/nftables.d/ruleset-post/batman-input.nft
+	$(INSTALL_DATA) ./files/batman-mesh-dhcp.nft $(1)/usr/share/nftables.d/ruleset-post/batman-mesh-dhcp.nft
 endef
 
 $(eval $(call GoBinPackage,batman-prov))

@@ -20,7 +20,7 @@ mkdir -p "$T/bin" "$T/run" "$T/bat" "$T/tables"
 # the stub: one file per loaded table, holding that table's listing
 cat > "$T/bin/nft" <<EOF
 #!/bin/sh
-[ "\$1 \$2 \$3" = "list table inet" ] || exit 1
+[ "\$1 \$2" = "list table" ] && { [ "\$3" = inet ] || [ "\$3" = bridge ]; } || exit 1   # #463: the bridge table too
 [ -f "$T/tables/\$4" ] || { echo "Error: No such file or directory" >&2; exit 1; }
 cat "$T/tables/\$4"
 EOF
@@ -42,12 +42,20 @@ OUT='table inet batman_alfred_out {
 		udp dport 16962 meta skuid != 0 counter packets 0 bytes 0 drop comment "batman-alfred: non-root"
 	}
 }'
-both(){ printf '%s\n' "$IN" > "$T/tables/batman_input"; printf '%s\n' "$OUT" > "$T/tables/batman_alfred_out"; }
+# #463: the bridge table of batman-mesh-dhcp.nft, as nft lists it (the comment is what fwcheck looks for)
+MESH='table bridge batman_mesh_dhcp {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "bat0" ether type ip udp dport { 67, 68 } counter packets 0 bytes 0 drop comment "batman-mesh-dhcp: no dhcp on bat0"
+	}
+}'
+both(){ printf '%s\n' "$IN" > "$T/tables/batman_input"; printf '%s\n' "$OUT" > "$T/tables/batman_alfred_out"; printf '%s\n' "$MESH" > "$T/tables/batman_mesh_dhcp"; }
 L=$P/usr/lib/batman/fwcheck.sh
 if [ -f "$L" ]; then
 	fw(){ PATH="$T/bin:$PATH" busybox sh -c ". '$L'; batman_fw_ok; echo rc=\$?" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 	both; ck "H1 both tables loaded: ok, nothing said" "$(fw)" "rc=0"
 	both; rm "$T/tables/batman_input"; ck "H1 no input table" "$(fw)" "firewall: the input filter (batman_input) is not loaded rc=1"
+	both; rm "$T/tables/batman_mesh_dhcp"; ck "463 no mesh DHCP table" "$(fw)" "firewall: the mesh DHCP filter (batman_mesh_dhcp) is not loaded rc=1"
 	both; rm "$T/tables/batman_alfred_out"; ck "H1 no output table" "$(fw)" "firewall: the output filter (batman_alfred_out) is not loaded rc=1"
 	both; grep -v default-deny "$T/tables/batman_input" > "$T/x"; mv "$T/x" "$T/tables/batman_input"
 	ck "H1 the input table without its drop rule is not loaded" "$(fw | grep -c 'batman_input) is not loaded rc=1')" 1

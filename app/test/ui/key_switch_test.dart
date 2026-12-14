@@ -53,7 +53,7 @@ StatusView view(String row, {String color = 'red', String sentence = heavy, Stri
     timeLines: const [],
     silentUnsaved: false,
     silentOnAir: false,
-    op: op);
+    op: op, addr: '');
 
 NodeInfo info(StatusView v, {bool settling = true, bool fresh = true}) {
   final s = NodeState()

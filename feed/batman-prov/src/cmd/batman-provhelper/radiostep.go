@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"sort"
 	"strconv"
@@ -65,6 +66,11 @@ type radioPlan struct {
 	MeshRadio   string            // the radio of the mesh interface the file names ("" = none)
 	KeyChanged  map[string]bool   // radios whose secret options this apply changed
 	ConfBefore  map[string]string // their generated config's hash before the window
+	// #463 (design v3 §5.5): this apply changed the node's address or phone range (network.ahwlan.* / dhcp.ahwlan.*):
+	// netifd and dnsmasq are reloaded even when the wireless file is unchanged, and the step passes only when the
+	// kernel's br-ahwlan has WantAddr ("" = not checked).
+	NetChanged bool
+	WantAddr   string
 }
 
 // radioSys is the node (tests give fakes).
@@ -79,6 +85,12 @@ type radioSys struct {
 	kernPhys  func() ([]kernPhy, error)          // every wireless phy of the kernel, with its devices that are UP
 	radioDown func(radio string) error           // ubus call network.wireless down
 	linkDown  func(radio, dev string) error      // ip link set down (and iw del on the HaLow radio)
+	// #463: dnsmasq reload; the IPv4 addresses on br-ahwlan (`ip -4 -o addr show dev br-ahwlan`). nil = not wired.
+	dhcpReload func() error
+	kernAddr   func() ([]string, error)
+	// #463 trace L2: ask every client of the node's hotspots to reconnect (count asked, first error). nil = not wired.
+	apKick func() (int, error)
+	log    func(format string, a ...any) // nil = silent
 	sleep     func(time.Duration)
 	now       func() time.Time
 }
@@ -131,9 +143,14 @@ func radioSettle(s radioSys, limit time.Duration) error {
 // radioStep is A8.
 func radioStep(s radioSys, p radioPlan, limit time.Duration) error {
 	end := s.now().Add(limit)
-	if p.FileChanged {
+	if p.FileChanged || p.NetChanged {
 		if err := s.reload(); err != nil {
 			return rfail("network reload: %v", err)
+		}
+	}
+	if p.NetChanged && s.dhcpReload != nil {
+		if err := s.dhcpReload(); err != nil {
+			return rfail("dnsmasq reload: %v", err)
 		}
 	}
 	kicked := map[string]bool{}   // one `wifi up` per radio that is down
@@ -149,7 +166,77 @@ func radioStep(s radioSys, p radioPlan, limit time.Duration) error {
 		}
 		s.sleep(radioPoll)
 	}
-	return radioOff(s, p)
+	if err := radioOff(s, p); err != nil {
+		return err
+	}
+	if err := addrCheck(s, p, end); err != nil {
+		return err
+	}
+	// #463 trace L2: the address is on the kernel now; the hotspot's phones still hold a lease from the old range and
+	// would renew to the old address. A failed kick does not fail the step (fail-open): the address IS applied, and
+	// the cost of a missed kick is the slow path the phones take by themselves.
+	if p.NetChanged && s.apKick != nil {
+		n, err := s.apKick()
+		if s.log != nil {
+			s.log("apply: address changed: %d hotspot client(s) asked to reconnect (%v)", n, err)
+		}
+	}
+	return nil
+}
+
+// addrCheck (#463 design v3 §5.5, trace R6): the address R holds is on the kernel's br-ahwlan — read from the kernel,
+// never from uci (a uci value that netifd never took would otherwise count as applied). Polled until the step's end.
+func addrCheck(s radioSys, p radioPlan, end time.Time) error {
+	if p.WantAddr == "" {
+		return nil
+	}
+	if s.kernAddr == nil {
+		return rfail("address %s not checked: no kernel reader", "R's")
+	}
+	var last error
+	for {
+		got, err := s.kernAddr()
+		if err == nil {
+			for _, a := range got {
+				if a == p.WantAddr {
+					return nil
+				}
+			}
+			last = fmt.Errorf("br-ahwlan has %d other address(es)", len(got))
+		} else {
+			last = err
+		}
+		if !s.now().Before(end) {
+			return rfail("the address R holds is not on br-ahwlan: %v", last)
+		}
+		s.sleep(radioPoll)
+	}
+}
+
+// parseKernAddr reads `ip -4 -o addr show dev <dev>` (iproute2 6.11, captured on 47ee 2026-12-13): one line per
+// address, "<n>: <dev>    inet <addr>/<len> ...". No line = no address (not an error); a line without an inet field
+// is an error (an output we do not know).
+func parseKernAddr(out string) ([]string, error) {
+	var addrs []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		f := strings.Fields(l)
+		i := 0
+		for i < len(f) && f[i] != "inet" {
+			i++
+		}
+		if i+1 >= len(f) {
+			return nil, errors.New("ip addr: a line without an inet field")
+		}
+		a, _, ok := strings.Cut(f[i+1], "/")
+		if ip, err := netip.ParseAddr(a); !ok || err != nil || !ip.Is4() {
+			return nil, errors.New("ip addr: not an IPv4 address/prefix")
+		}
+		addrs = append(addrs, a)
+	}
+	return addrs, nil
 }
 
 // radioCheck is one round of points 2–4: nil = every enabled radio is where the file wants it.
@@ -305,6 +392,11 @@ const maxIfaces = 64
 func buildRadioPlan(in radioPlanIn) (radioPlan, error) {
 	p := radioPlan{FileChanged: in.ShaBefore != in.ShaNow || in.ShaNow == "", KeyChanged: map[string]bool{},
 		ConfBefore: in.ConfBefore}
+	for _, k := range in.Changed {
+		if strings.HasPrefix(k, "network.ahwlan.") || strings.HasPrefix(k, "dhcp.ahwlan.") {
+			p.NetChanged = true // #463: the address or the phone range changed
+		}
+	}
 	for name := range in.Status {
 		if !reRadioName.MatchString(name) {
 			return radioPlan{}, errors.New("radio: a radio name that is not a plain name")

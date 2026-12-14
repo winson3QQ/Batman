@@ -263,6 +263,9 @@ jobs:
             sudo bash tests/sl4/p6-255.sh                            # SL-4 T1-T19 (N36): p6 mount options, 0700 dirs, repair, crit every boot, never mkfs (loop devices)
             bash tests/w439/fwcheck-439.sh                           # #439 H1: who notices that the input filter is not loaded
             sudo bash tests/w439/fw-439.sh                           # #439 N1: batman-input.nft loaded for real, probed from a second namespace
+            bash tests/463/addr-defer-463.sh $F/usr/libexec/batman-addr-defer   # #463 O1: openmanetd's address reservation never runs
+            sudo bash tests/463/dhcp-filter-463.sh .                 # #463 P1-P2: no DHCP / DHCPv6 / RA through bat0 (bridge table, three paths); WSL has no nft bridge family
+            sudo bash tests/463/fwcheck-463.sh .                     # #463 P3: fwcheck names the missing bat0 DHCP table
           else
             echo "product predates the #255 service gate (no $F/usr/lib/batman/gate.sh): not applicable until PR 2"
           fi

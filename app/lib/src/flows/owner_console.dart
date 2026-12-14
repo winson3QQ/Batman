@@ -73,6 +73,9 @@ const resetUnclearLine = '[RESET_UNSURE] 不確定有沒有完成，請靠近節
 /// #174: time/set was written, no answer — the next status read shows what the node has (a re-send is harmless)
 /// #255 radio silence: the request was written and no answer came — the node may have changed (Rust silence::UNSURE)
 const silenceUnclearLine = '[REQ_FAIL] 結果不明 — 重新連上後會顯示這台現在的狀態';
+
+/// #463: an `addr/repick` that was written and got no answer.
+const repickUnclearLine = '[REQ_FAIL] 換位址的結果不明（沒有收到節點的回覆）— 請重新整理看節點的位址';
 const timeUnclearLine = '[TIME] 校正時間送出了，但沒有收到回應；下次讀取狀態時會再確認';
 const resetDownDefault = Duration(seconds: 150);
 
@@ -645,6 +648,15 @@ class OwnerConsole {
     _keyError = false;
     return _ask((s) => s.requestSilence(silent: on),
         wait: const Duration(seconds: 20), unclear: silenceUnclearLine, endedAfterSent: true);
+  }
+
+  /// 「換一個位址」 (#463 design v3 §5.5): the owner-op `addr/repick`, never re-sent. [ConsoleReply.value] is Rust's
+  /// `repick_result` (a [RepickResult]: the address the node took and how long to wait). A write that got no answer is
+  /// 「結果不明」. The result is the status read-back ([statusPage]'s `StatusView.addr`), never this reply.
+  Future<ConsoleReply> repick() {
+    _keyError = false;
+    return _ask((s) => s.requestRepick(),
+        wait: const Duration(seconds: 20), unclear: repickUnclearLine, endedAfterSent: true, derive: (s, st) => s.repickResult());
   }
 
   /// One status-page read; [ConsoleReply.value] is Rust's `silence_result` against that read (a [SilenceResult]).

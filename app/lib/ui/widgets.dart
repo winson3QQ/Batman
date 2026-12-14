@@ -467,6 +467,7 @@ abstract final class Btn {
   static const about = '關於';
   // named by Rust / older-page sentences (S7: kept, the later PRs' screens carry them)
   static const leaveNetwork = '離開網路';
+  static const repick = '換一個位址'; // #463: the node's 「更多」 row and its page's button
   static const requestJoin = '申請加入';
   static const showRequestAgain = '再顯示申請';
   static const sendNewKey = '把新密碼送給節點';
