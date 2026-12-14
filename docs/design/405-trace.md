@@ -106,7 +106,7 @@
 | C4 | `BATMAN-BAD` 的原因集合 → `halow-status`、boot-tidy 規則 5；第一個字不在集合 → 當成有、原因未知；外層掛不起來 → 當成有 | SW；ST | — | 待寫 |
 | C5 | 外層 `CONFIG.TXT` → `bootinfo` 的 `bootcfg` | T15 | — | 待寫 |
 | C6 | `bootinfo` stdout → helper `parseBootinfo`（`node/update.go:100-120`）：欄位不變，`bad=1` 變寬，外層掛不起來印 64 個 0，`--` 之後空 | **T15**：真的 `batman-slot` 在每一種槽況（S1–S13）下的輸出餵給 Go 的解析 | `bootcfg=-` 要 FAIL（§11） | 待寫 |
-| C7 | `bootinfo` stdout → DV 的 `prov-update-254.sh`、`prov-p9-254.sh`、`fw-boot-254.sh` | 各自的離線測試更新預期輸出 | — | 待寫 |
+| C7 | `bootinfo` stdout → DV 的 `prov-p9-254.sh`、`fw-boot-254.sh`（`prov-update-254.sh` 2026-12-14 隨 v1.6 單元退役，`255-v16-retire.md`） | 各自的離線測試更新預期輸出 | — | 待寫 |
 | C8 | otalog 的槽事件行 → `halow-status`：不掛載、不拿槽鎖 | ST：每一種事件行 → 印出的文字（T14）；`halow-status` 執行時沒有 mount、沒有 flock | 掛 p3 的寫法讓同時的 `batman-slot` rc 14 | 待寫 |
 | C9 | `RUNDIR/eeprom-ok` → 第二階段：root 擁有、不是連結、600 秒內 | EE：缺、過期、是連結 → 第二階段拒絕（`sysupgrade -F` 也一樣） | — | 待寫 |
 | C10 | rc 21 → helper 原因碼 29 → App | Go：rc 21 對到 29；App 單元：29 → 那一句、不重試、不進維護模式 | App 走預設句的版本顯示「更新沒有成功 — 請再試一次」 | 待寫（App 是 #255 session 的檔） |
@@ -302,11 +302,11 @@
 
 | 檔 | 讀外層嗎 | 新格式下要改嗎 |
 |---|---|---|
-| `scripts/node/prov-rbarm-254.sh` | 只讀 p1 的 `autoboot.txt`（`:27`） | 不用（`autoboot.txt` 不變） |
-| `scripts/node/prov-rbfix-254.sh` | 不讀 | 不用 |
+| ~~`scripts/node/prov-rbarm-254.sh`~~ | 只讀 p1 的 `autoboot.txt`（`:27`） | 不用；2026-12-14 退役（`255-v16-retire.md`） |
+| ~~`scripts/node/prov-rbfix-254.sh`~~ | 不讀 | 不用；2026-12-14 退役 |
 | `scripts/dv/slot-guard-254.sh` | 只有註解提到 `autoboot.txt` | 不用 |
-| `scripts/dv/fresh-254.sh` | **列出 p1 上每個檔的雜湊**（`:51`）並逐檔比對 | **要改**：p1 的檔名集合變了（`CONFIG.TXT`、`BOOT.IMG` 或 `BOOTOFF.IMG`、`BOOT.SIG`）；預期改照新佈局，`BOOT.IMG` 的比對改成和更新包的 `boot.img` 比 |
-| `scripts/dv/eh13-pre-254.sh` | 讀 p3 的 `BATMAN-BAD`（`:59,68`，新格式下照舊）；**用舊更新包格式**（`bad/boot` 目錄、`p3-payloads.sh badpayload`） | **要改**：壞包改成新格式的三個名字之外加一個（P1 的案例），`p3-payloads.sh` 的 `boot/overlays` 變形不再適用 |
+| ~~`scripts/dv/fresh-254.sh`~~（2026-12-14 退役，不用改） | **列出 p1 上每個檔的雜湊**（`:51`）並逐檔比對 | **要改**：p1 的檔名集合變了（`CONFIG.TXT`、`BOOT.IMG` 或 `BOOTOFF.IMG`、`BOOT.SIG`）；預期改照新佈局，`BOOT.IMG` 的比對改成和更新包的 `boot.img` 比 |
+| ~~`scripts/dv/eh13-pre-254.sh`~~（2026-12-14 退役，不用改） | 讀 p3 的 `BATMAN-BAD`（`:59,68`，新格式下照舊）；**用舊更新包格式**（`bad/boot` 目錄、`p3-payloads.sh badpayload`） | **要改**：壞包改成新格式的三個名字之外加一個（P1 的案例），`p3-payloads.sh` 的 `boot/overlays` 變形不再適用 |
 | `scripts/test-dv-preflight.sh` | 不讀 | 不用 |
 | `tests/prov-p1/tryboot-ack.sh` | 不讀 | 不用 |
 | `tests/prov-p1/lib-host.sh` | 只看 `autoboot.txt`（`:64`） | 不用 |

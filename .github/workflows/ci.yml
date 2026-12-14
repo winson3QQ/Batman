@@ -43,7 +43,6 @@ jobs:
         run: |
           rc=0
           bash scripts/test-slotlock-254.sh || rc=1
-          bash scripts/test-s5-dv-254.sh || rc=1
           bash scripts/test-s5-node-254.sh || rc=1
           bash scripts/test-ab-selftest-254.sh || rc=1
           exit $rc
@@ -55,19 +54,8 @@ jobs:
           [ "$rc" != 0 ] || { echo "::error::SLK_TEST_HOLD=1 passed: the holder checks are blind"; exit 1; }
           n=$(grep -c 'the case judged nothing' "$RUNNER_TEMP/slneg.log")
           [ "$n" -ge 10 ] || { echo "::error::$n 'the case judged nothing' lines, want >= 10 (5 hold cases x 2 shells)"; exit 1; }
-      - name: "#254 preflight P9 node judge on fixtures ([all] / wbox slots / prov leftovers, the UD-RECOVER block) under busybox ash"
+      - name: "#254 preflight P9 node judge on fixtures ([all] / wbox slots / prov leftovers) under busybox ash"
         run: bash tests/prov-p1/p9-judge.sh scripts/node/prov-p9-254.sh
-      - name: "#254 v1.6 g4 PR B — the UD9 watcher on a stub /proc, the manual recovery block's dry run (stub node, real prov-254.sh)"
-        if: ${{ !cancelled() }}
-        run: |
-          rc=0
-          bash scripts/dv/test-ud9-watch-254.sh || rc=1
-          bash scripts/dv/test-ud-recover-254.sh || rc=1
-          exit $rc
-      - name: "#254 rollback arm / launcher / rbfix offline — every §22.1 precondition, FAIL-RECOVERED (+ openmanetd), FAIL-NEEDS-PERSON, rbfix preconditions, pty drop + plain-& negative control"
-        run: bash tests/prov-p1/rbarm.sh
-      - name: "#254 prov-misc dry-run arm offline — atomic pid + presence, judge (order / hold / cap / lingering member), node-side INLOOP, session scan under /proc churn"
-        run: bash tests/prov-p1/misc-dry.sh
       - name: "#254 -wbox variants well formed (scope, protected set, witness, sh -n, nohold, helpers.list) — lint-wbox + its negative self-test"
         run: bash scripts/lint-wbox.sh && bash tests/wbox/test-lint-wbox.sh
       - name: "#254 lint-install — every feed/batman-provision file has exactly one Makefile install line (+ its negative self-test)"
@@ -84,7 +72,7 @@ jobs:
         run: bash tests/known-failures.sh
       - name: "#254 NEEDS-PERSON blocks every later D suite on DNODE (dnode_blocked + its call in suite())"
         run: bash tests/dnode-block.sh
-      - name: "#254 prov-254 host helpers offline — pr_wait_held bounded by the host clock, the host lock owner / stale message"
+      - name: "#254 prov-254 host helpers offline — the host lock owner / stale message"
         run: bash tests/prov-p1/lib-host.sh
       - name: line-endings must be LF
         run: |
@@ -108,27 +96,18 @@ jobs:
         run: PY=python MIN_CHECKS=271 MIN_V2=68 bash tests/vectors/219-protocol/ci-check.sh
       - name: squashfs-tools for signrel's image check (a real squashfs with and without T, #254 S5)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
-      - name: "#254 H4 host tools selftests (254-h4 §1.2) — peer (vectors + fake bridge), netobj, nodecert, blebridge, gatt (prov-gatt-254 cases vs lax Reassemblers), gattjudge, httprelay, benchstore, signrel (the test release signer)"
+      - name: "#254 H4 host tools selftests (254-h4 §1.2) — peer (vectors + fake bridge), netobj, nodecert, blebridge, httprelay, benchstore, signrel (the test release signer)"
         run: |
           cd tests/tools/peer
           python peer.py --selftest
           python netobj.py --selftest
           python nodecert.py --selftest
           python blebridge.py --selftest
-          python gatt.py --selftest
-          python gattjudge.py --selftest
           python httprelay.py --selftest
           python benchstore.py --selftest
           python signrel.py --selftest
       - name: "#254 H4 offline judges (254-h4 §16) — cap / hs / secrets, each with its bad-log cases"
         run: python tests/judges/h4/test-judges.py
-      - name: "#254 v1.6 g4 PR B — UD payload generators (acceptance + negative controls), prov-update-254 judges and host flows"
-        if: ${{ !cancelled() }}
-        run: |
-          rc=0
-          bash scripts/dv/test-p3-payloads-254.sh || rc=1
-          H4_PY=python bash scripts/dv/test-prov-update-254.sh || rc=1
-          exit $rc
 
   prov-p1:
     runs-on: ubuntu-latest
@@ -160,13 +139,6 @@ jobs:
           bash tests/rtc174/batclock-174.sh $F
           bash tests/rtc174/timesrc-174.sh $F
           bash tests/rtc174/faketime-174.sh $F
-      - name: "#254 P1 loop-device tests (root): prov-base compare rules (#255 SL-3 S7: the batman-config-save tests went with it)"
-        run: |
-          F=feed/batman-provision/files
-          sudo bash tests/prov-p1/prov-base-statecmp.sh scripts/node/prov-base-254.sh
-          sudo bash tests/prov-p1/prov-base-mask.sh scripts/node/prov-base-254.sh
-          sudo bash tests/prov-p1/prov-base-stateset.sh scripts/node/prov-base-254.sh
-          bash tests/prov-p1/prov-base-names.sh scripts/node/prov-base-254.sh
       - name: "#254 P1 Go unit tests (batman-prov helper)"
         uses: actions/setup-go@v5
         with:
@@ -196,7 +168,8 @@ jobs:
           (cd tests/tools/provclient-helpercheck && GOFLAGS=-mod=mod GOTOOLCHAIN=local go vet ./... && GOFLAGS=-mod=mod GOTOOLCHAIN=local go test -count=1 -v ./...)
       - name: "#254 v1.6 g4 PR B — provclient black-box (root): exec / proxy stdout byte-identical, the caps line on stderr only"
         run: sudo env PATH="$PATH" HOME="$HOME" GOCACHE=/tmp/gocache-root GO="$(command -v go)" bash tests/tools/provclient/blackbox.sh
-      # the prov_test seams (killpoints, version marker) and the root-only sock tests (SO_PEERCRED, socket-dir chown):
+      # the prov_test seams (version marker, seam dir, unit-test safety switch; the v1.6 killpoints are gone, #255) and the
+      # root-only sock tests (SO_PEERCRED, socket-dir chown):
       # without the tag and root they never ran in CI (they t.Skip). Any SKIP here is a FAIL (254-h23 §23.9 gap review).
       - name: "#254 P1 Go unit tests as root with -tags prov_test (seams, sock)"
         run: |
@@ -249,6 +222,7 @@ jobs:
             bash tests/sl2/wireless-gate-255.sh           # N40: the wireless gate (SL-2 §6.1)
             bash tests/sl2/joinwatch-sl2-255.sh           # SL-2 §6.1: bounded reboot for f5 internal / a refused radio
             bash tests/sl2/autocommit-sl2-255.sh          # SL-2 §6.1: no commit without this boot's verified wireless
+            bash tests/sl2/autocommit-health-255.sh       # #255 v1.6 retirement V5: helper / provd / fw4 / BLE trial health
             bash tests/sl2/chanfix-255.sh                 # SL-2 §6.1: chanfix idle on a #255 image (S11 writes the channel)
             bash tests/sl2/dpp-off-255.sh                 # SL-2 §6.1: dpp-handler never starts
             bash tests/sl2/meshled-sl2-255.sh             # SL-2 §6.1: LOCKED vs needs-a-reboot on the red LED
@@ -307,15 +281,12 @@ jobs:
           exit $rc
       # #254 P3 settings / status shell tests (moved from feat/254-p3 to the harness, #290). Red on purpose on a product
       # before P3 (each test says "predates P3 … expected red until feat/254-p3 lands"); `!cancelled()`, rc accumulated.
-      - name: "#254 P3 settings + status offline (harness lands first, #290: red until feat/254-p3 lands, KNOWN #254) — halow-setkey --country / --ap, joinwatch verdict_code, config-save keeps the AP ssid (loop device), the network/update shape text the harness keys on"
+      - name: "#254 P3 settings + status offline (harness lands first, #290: red until feat/254-p3 lands, KNOWN #254) — halow-setkey --country / --ap, joinwatch verdict_code, config-save keeps the AP ssid (loop device)"
         if: ${{ !cancelled() }}
         run: |
           F=feed/batman-provision/files
           rc=0
           bash tests/prov-p3/joinwatch-code.sh $F/usr/bin/joinwatch || rc=1
-          # scripts/dv/prov-254.sh pr_cddl_nu keys on the helper's "update shape" text: a product rename fails here, not silently
-          # as three network/update units INVALID on every image (harness review r2 A m5 / B m8)
-          bash tests/prov-p1/p3-update-shape-string.sh . || rc=1
           exit $rc
       # #320 lands harness-first (#290): on a product that still has `cmd < file 2>/dev/null` reads this step is RED on
       # purpose (KNOWN #320). Its own LAST step with !cancelled(), so the expected red never skips the steps above.

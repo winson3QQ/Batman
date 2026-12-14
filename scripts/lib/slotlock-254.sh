@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2034  # a library: SLOTLK / SLK_LIB are read by the scripts that source it
 # scripts/lib/slotlock-254.sh — host side of the #254 S5 slot flock (254-p3-impl §3.7.3) for harness scripts that
-# mount a boot FAT on a node (ab-selftest, eh13-pre-254, prov-chain0-254) or check that the lock was released:
+# mount a boot FAT on a node (ab-selftest; formerly two v1.6 prov units) or check that the lock was released:
 #   SLOTLK   the head of a remote command: scripts/node/slotlock-lib-254.sh + `slk_take || exit 1` — the FAT work after
 #            it runs only with the slot flock held (fd 9, until the remote shell exits). When the lock cannot be had
 #            (held for SLK_TRIES s, run dir unusable, open fails) the output holds a "SLOTLK-BUSY <why>" line and

@@ -235,14 +235,14 @@ chk_addr_defer_254() {     # tier A, read-only: scripts/node/addr-defer-254.sh o
 suite harness-negctl-254 "N3 held-trial script vs a simulated node: only guarded rollbacks, flag kept once the OTA is sent (#254 PR-H1)" "self_test test-negctl-old-slot-254.sh"
 # #254 S5 harness self-tests (busybox ash + dash, stub ssh / fixture trees): the slot-flock helpers (bounded take, no shell
 # exit, SLOTLK-BUSY, leak / contention), the host judges (UD-T1 trust, the CDDL capability, the lock-release check), and
-# the node checks prov-fw-boot-254 / release-key-254 with every FAIL / INVALID case
+# the node checks prov-fw-boot-254 / release-key-254 with every FAIL / INVALID case (the S5 host judges of the v1.6 prov
+# units went with them in #255)
 suite harness-slotlock-254 "#254 S5 slot-flock helpers offline: bounded take, a failed open never ends the remote shell, SLOTLK-BUSY, lock-release leak / contention, one copy" "self_test test-slotlock-254.sh"
-suite harness-s5-dv-254 "#254 S5 host judges offline: T fingerprint, UD-T1 trust -> 24 / 11 / INVALID bench / FAIL bad, pre-CDDL -> INVALID, slot lock free / leak / contention" "self_test test-s5-dv-254.sh"
 suite harness-s5-node-254 "#254 S5 node checks offline: prov-fw-boot-254 (fw4 + both include tables, fw4 print | nft -c, each rule once, upload tmpfs options on both boards, lock released by bootinfo A/B + precheck-node whatever they answer, leftover FAT mounts of our own; pre-S5 = FAIL KNOWN until its expiry) and release-key-254 (LoadTrust's rule, T <=> bench stamp, status trust cross-check), good + bad fixtures" "self_test test-s5-node-254.sh"
 suite harness-ab-selftest-254 "#254 S5 ab-selftest under a busy slot lock (stub node): busy reads SKIP (rc 3), a real FAIL stays FAIL (rc 1), restore steps retried, a restore that cannot run FAILs" "self_test test-ab-selftest-254.sh"
 # 2e. No hardware needed: #254 P1 product stubs (the decider / init hook of the address-reservation deferral, autocommit's
 #     prov-state case, 99zz mesh_expect, batman-slot's release). Each takes the product file from THIS checkout, so a
-#     product change that breaks them fails here, not on a node. The loop-device ones (config-save, prov-base) need
+#     product change that breaks them fails here, not on a node. The loop-device one (stage-root) needs
 #     root: CI runs them (prov-p1 job); here they run only as root under WSL/Linux. Body: scripts/test-prov-p1-stubs.sh,
 #     through self_test (Git Bash -> the WSL distro: the claim-lock stubs need busybox ash).
 suite prov-p1-stubs "#254 P1 stubs: addr-defer decider/reconcile/init hook (22+), autocommit prov case, 99zz mesh_expect, batman-slot release; claim-lock fix: prov_apply_lock (37), prov_root_hash_ok (46), S13 (18), rollback gate (19), lints (6); #320 cfgsave-stderr-quiet (redirect-read lint + A3 block under busybox ash); root-only loop-device ones when possible" "self_test test-prov-p1-stubs.sh"
@@ -274,8 +274,8 @@ elif ! fssh "$DNODE0" 8 '[ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = 1 
 else
   suite ble-rpa-254 "RPA air test, $BLE_PERIPH advertises / $BLE_CENTRAL scans: same RPA before rpa_timeout and over 30 min, new RPA after a re-registration past it, every address resolves with $BLE_PERIPH's IRK, public address never seen (#254 PR-F F28)" "bchk_ble_rpa_254 $BLE_PERIPH $BLE_CENTRAL"
   suite ble-pair-sc-only-254 "pairing sandwich: legacy pairing BLOCKED by SC-only (04 sends reason 0x03), LEAKS when SC-only is flipped off (discrimination), BLOCKED after a bluetoothd restart, bonding request = other reason; IRK voided + kernel-verified, 02 rebooted (#254 PR-F B1)" "bchk_ble_pair_sc_only_254 $BLE_PERIPH $BLE_CENTRAL" D
-  # provd stopped by the BLE lease; 04 agent on / off (h23 §6.3). Runs before prov-provd-wbox-254 (prov-gatt), not after as
-  # h23 §4.3 orders it: the gatt arm's preconditions (no bluetoothctl on 04, no paired device on 02) hold after this suite
+  # provd stopped by the BLE lease; 04 agent on / off (h23 §6.3). It ran before the v1.6 GATT units (gone with #255), not
+  # after as h23 §4.3 orders it: the gatt arm's preconditions (no bluetoothctl on 04, no paired device on 02) hold after this suite
   # (agent-off, release kills the run's groups, both nodes rebooted) and are checked there
   suite prov-sec-bond-254 "SC Just Works from 02 with provd stopped: refused with no agent on 04, paired with one (the flip: the method sees a pairing), refused again once it is gone; IRK voided + kernel-verified, 04 and 02 rebooted (#254 H3)" "bchk_prov_sec_bond_254 $BLE_PERIPH $BLE_CENTRAL" D
   suite ble-privacy-reboot-254 "bluetoothd restart keeps the IRK (new pid, batman-sc mode 2); a reboot generates a new one via getrandom (#254 PR-F F26)" "bchk_ble_reboot_254 $BLE_PERIPH" D
@@ -315,45 +315,33 @@ fi
 
 suite known-failures-file "every scripts/validation-known-failures.txt entry has suite / ERE / issue / expires=YYYY-MM-DD (254-h23 §4)" "kf_check \"$REPO/scripts/validation-known-failures.txt\""
 
-# 2f2. #254 H2 prov units (docs/design/254-h23-harness.md §4.4, §6.2; scripts/dv/prov-dv-254.sh). 04-specific, like
-#     chain1. Tier A (prov-sock, prov-sec: under the prov lease, the node left as it was) on DNODE every run. Tier B
-#     (--destructive) on DNODE (04, ethernet): normalise first, then PROV_B_UNITS in order; a NEEDS-PERSON blocks every
-#     later prov unit ("FAIL blocked: DNODE"). A unit not written yet FAILs with that reason, never SKIPs (#254 checklist).
-#     Needs the prov test tools of the running version: bash scripts/dv-prov-tools.sh <V>.
-if is_node04 "$DNODE0"; then
-  suite prov-sock-254 "who may talk to the helper socket: root / provd uid allowed, others refused, provclient placement (#254 tier A)" "bchk_prov_254 $DNODE0 prov-sock-254"
-  suite prov-sec-254 "helper uid, socket dir root:471 0750, helper.sock 0660, node.key 0600; negative controls — STATE-CHANGING: stops / restarts the helper, plants a socket dir (under the prov lease; review B-m9) (#254)" "bchk_prov_254 $DNODE0 prov-sec-254"
-  # H3 (254-h23 §6.3): batman-provd on the committed image; STATE-CHANGING but self-restoring, under the prov lease
-  suite prov-boot-provd-254 "provd uid 471 in ujail, no caps, no test switch, adv latch, one instance; 02 finds it by UUID with no name, reads CTRL / STATUS unpaired, a link withdraws / re-registers; a link with no session is logged and cut after 30 s and 04 advertises again (#329 N1); stop keeps the latch (L2); bondable withdraws <= 9.5 s (L67) (#254 H3)" "bchk_prov_254 $DNODE0 prov-provd-254 boot-provd"
-  suite prov-respawn-254 "kill -9 provd x5: procd respawn <= 15 s, instance back, info.state unchanged; a held 02 link is dropped <= 15 s by the new provd (L8, L80) (#254 H3)" "bchk_prov_254 $DNODE0 prov-provd-254 respawn"
-  suite prov-dep-restart-254 "helper / bluetoothd restart / bluetoothd kill -9 / dbus restart / hci0 power: provd advertises again <= 15 s; SIGSTOPped helper -> withdrawn <= 65 s; helper down -> provd backoff 1, 2, 4, 8, 10 s (L9-L11, L65, L71, L73) (#254 H3)" "bchk_prov_254 $DNODE0 prov-provd-254 dep-restart"
-  suite prov-sec-dbus-254 "dbus policy of user provd: Properties.Get allowed, RegisterAgent / Pair / Set Pairable / StartDiscovery / RemoveDevice / Introspect / UpdateActivationEnvironment AccessDenied; with 02 connected: bluetoothd -> provd callback answers, 471 Device1.Disconnect drops the link, root RegisterAgent works and goes with its connection (needs scripts/dv-dbus-tools.sh) (#254 H3)" "bchk_prov_254 $DNODE0 prov-provd-254 sec-dbus"
-else
-  na prov-sock-254 "the prov units are 04-specific and DNODE is $DNODE0"; na prov-sec-254 "the prov units are 04-specific and DNODE is $DNODE0"
-  for s in prov-boot-provd-254 prov-respawn-254 prov-dep-restart-254 prov-sec-dbus-254; do na "$s" "the prov units are 04-specific and DNODE is $DNODE0"; done
-fi
+# 2f2. #254 prov units still run (docs/design/254-h23-harness.md §6.2, §6.3; scripts/dv/prov-dv-254.sh), on DNODE, the
+#     node this run is given (as the #255 tier-B suites), with BLE_CENTRAL as the BLE central ("02") of prov-provd's arms.
+#     Under the prov lease, the node left as it was. prov-sock / prov-sec / boot-provd / respawn / dep-restart / sec-dbus
+#     every run; rpa (~50 min) with --destructive. The v1.6 tier-B units, their normalise step and the
+#     "04 only" gate went with #255: they cannot run on a v2.0 node (their snapshot step needs prov.meta).
+#     Needs DV_PROV_TOOLS (provclient), DV_DBUS_TOOLS (sec-dbus), DV_BT_TOOLS (btmon, rpa / boot-provd).
+#     No phone App may be running near the bench: an App holding a BLE link keeps provd withdrawn and its
+#     advertising checks FAIL for a reason that is not the node's (2026-12-14, 47ee: App on -> boot-provd / dep-restart /
+#     sec-dbus 12 FAILs; App force-stopped, nothing else changed -> all PASS). Force-stop it first.
+suite prov-sock-254 "who may talk to the helper socket: root / provd uid allowed, others refused, provclient placement, on $DNODE0 (#254 tier A; #255 ROT G8)" "bchk_prov_254 $DNODE0 prov-sock-254"
+suite prov-sec-254 "helper uid, socket dir root:471 0750, helper.sock 0660, node.key 0600; negative controls — STATE-CHANGING: stops / restarts the helper, plants a socket dir (under the prov lease; review B-m9), on $DNODE0 (#254)" "bchk_prov_254 $DNODE0 prov-sec-254"
+# H3 (254-h23 §6.3): batman-provd on the committed image; STATE-CHANGING but self-restoring, under the prov lease
+suite prov-boot-provd-254 "provd uid 471 in ujail, no caps, no test switch, adv latch, one instance; $BLE_CENTRAL finds $DNODE0 by UUID with no name, reads CTRL / STATUS unpaired, a link withdraws / re-registers; a link with no session is logged and cut after 30 s and the node advertises again (#329 N1); stop keeps the latch (L2); bondable withdraws <= 9.5 s (L67) (#254 H3)" "bchk_prov_254 $DNODE0 prov-provd-254 boot-provd"
+suite prov-respawn-254 "kill -9 provd x5: procd respawn <= 15 s, instance back, info.state unchanged; a held $BLE_CENTRAL link is dropped <= 15 s by the new provd (L8, L80), on $DNODE0 (#254 H3)" "bchk_prov_254 $DNODE0 prov-provd-254 respawn"
+suite prov-dep-restart-254 "helper / bluetoothd restart / bluetoothd kill -9 / dbus restart / hci0 power: provd advertises again <= 15 s; SIGSTOPped helper -> withdrawn <= 65 s; helper down -> provd backoff 1, 2, 4, 8, 10 s (L9-L11, L65, L71, L73), on $DNODE0 (#254 H3)" "bchk_prov_254 $DNODE0 prov-provd-254 dep-restart"
+suite prov-sec-dbus-254 "dbus policy of user provd: Properties.Get allowed, RegisterAgent / Pair / Set Pairable / StartDiscovery / RemoveDevice / Introspect / UpdateActivationEnvironment AccessDenied; with $BLE_CENTRAL connected: bluetoothd -> provd callback answers, 471 Device1.Disconnect drops the link, root RegisterAgent works and goes with its connection (needs scripts/dv-dbus-tools.sh), on $DNODE0 (#254 H3)" "bchk_prov_254 $DNODE0 prov-provd-254 sec-dbus"
 if [ "$FEATURE_MODE" != --destructive ]; then
-  suite prov-normalise-254 "#254 prov tier B — needs FEATURE_MODE=--destructive" ""
-  while IFS='|' read -r n s a <&3; do [ -n "$n" ] && suite "$n" "#254 prov tier B — needs FEATURE_MODE=--destructive" ""; done 3<<< "$PROV_B_UNITS"
-elif ! fssh "$DNODE0" 8 '[ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = 1 ]'; then
-  suite prov-normalise-254 "#254 prov tier B — DNODE $DNODE0 has no ethernet carrier (no out-of-band recovery)" ""
-  while IFS='|' read -r n s a <&3; do [ -n "$n" ] && suite "$n" "#254 prov tier B — DNODE $DNODE0 has no ethernet carrier" ""; done 3<<< "$PROV_B_UNITS"
+  suite prov-rpa-254 "#254 prov-provd rpa (~50 min) — needs FEATURE_MODE=--destructive" ""
 else
-  suite prov-normalise-254 "04 committed on A with its running version V before the prov units (pr_normalise, §4.4)" "bchk_prov_normalise_254 $DNODE0" D
-  # the list on fd 3: a suite's ssh would read fd 0 and eat the rest of the list
-  while IFS='|' read -r n s a <&3; do
-    [ -n "$n" ] || continue
-    if [ "$s" = - ]; then suite "$n" "#254 prov unit (254-h23 §6.2)" "echo 'FAIL $n is not written yet (#254 checklist, 254-h23 §6.2)'; false" D
-    else suite "$n" "#254 prov unit $n (254-h23 §6.2)" "bchk_prov_254 $DNODE0 $s $a" D; fi
-  done 3<<< "$PROV_B_UNITS"
+  suite prov-rpa-254 "provd's own RPA rotation on $DNODE0 seen by $BLE_CENTRAL: rpa_timeout re-registrations 930-1020 s apart, a new RPA each, the same RPA across a < 900 s re-registration, public address never seen; #329 rotating identifier (#254 H3 F28)" "bchk_prov_254 $DNODE0 prov-provd-254 rpa"
 fi
 
 # 2g. #254 claim-lock fix (docs/design/254-claim-lock-fix.md §11; scripts/dv/claim-lock-254.sh). Tier A on every fleet
-#     node (read-only). Tier B (--destructive) on DNODE (ethernet), in this order: setsid-race (no reboot) -> prov-claim
-#     -> addr-defer reconcile -> chain 1 (04 only; needs slot A committed, restores it) -> pty-commit (moves the node
-#     to the other slot, so it runs last).
+#     node (read-only). Tier B (--destructive) on DNODE (ethernet), in this order: setsid-race (no reboot) -> addr-defer
+#     reconcile. (The v1.6 claim, chain 1 and PTY-commit suites went with the v1.6 units in #255.)
 #     A pre-fix image fails the fix's own suites with ONE line "FAIL pre-claim-lock image: ..." (KNOWN, #254).
-#     The negative controls (pty-commit flip, the 1.5.13 runs) are NOT run here: by hand. Design §11.4 tests 4 / 4b /
+#     The negative controls (the 1.5.13 runs) are NOT run here: by hand. Design §11.4 tests 4 / 4b /
 #     4b' / 4c / 4d / 5 have no on-node script (authoring blocked, #254 checklist): CI stubs only.
 suite prov-lock-rest-254 "batman-prov-lock installed + enabled (S13), rollback gate present, lock-status matches the provisioning state on:$FLEET (#254 claim-lock fix)" "chk_prov_lock_rest_254 $FLEET"
 # 2g2. #254 P3 S5 (scripts/dv/s5-254.sh). Tier A, read-only, every run on every fleet node — so after every boot a run sees
@@ -362,17 +350,14 @@ suite prov-lock-rest-254 "batman-prov-lock installed + enabled (S13), rollback g
 #     INVALID (SKIP with the reason); release-key-254 applies to every image (no key files = trusts none).
 suite prov-fw-boot-254 "inet fw4 + bridge batman_http + inet batman_http_in loaded, each include rule once (image's file), provd's upload tmpfs with the init's options, slot flock free <= 1 s after bootinfo A / B / precheck-node on:$FLEET (#254 S5)" "chk_fw_boot_254 $FLEET"
 suite release-key-254 "the image trusts the test root T exactly when its stamp says bench (BATMAN_BENCH_TRUST=T, .bench); no key = trusts none on:$FLEET (#254 S5 §3.7.1)" "chk_release_key_254 $FLEET"
-CL_B="setsid-race-254 prov-claim-254 adr-reconcile-254 chain1-254 pty-commit-254"
+CL_B="setsid-race-254 adr-reconcile-254"
 if [ "$FEATURE_MODE" != --destructive ]; then
   for s in $CL_B; do suite "$s" "#254 claim-lock tier B — needs FEATURE_MODE=--destructive" ""; done
 elif ! fssh "$DNODE0" 8 '[ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = 1 ]'; then
   for s in $CL_B; do suite "$s" "#254 claim-lock tier B — DNODE $DNODE0 has no ethernet carrier (no out-of-band recovery)" ""; done
 else
   suite setsid-race-254 "the commit's detached openmanetd start survives a PTY hangup: the image's construct with a ms delay before setsid() N/N under load, as shipped N/N; controls old+delay <= N/10 and no-setsid 0/N on $DNODE0 (§5.5 / §11.7)" "bchk_setsid_race_254 $DNODE0"
-  suite prov-claim-254 "claim a legacy node: LOCKED (uci, dropbear -s -g, publickey only), the returned password matches shadow (musl probe), replay / reset rotate it, refusals, no secret in logs, S0 restored on $DNODE0 (§11.3)" "bchk_prov_claim_254 $DNODE0" D
   suite adr-reconcile-254 "joinwatch reconciles a committed boot whose openmanetd kept the deferral env (r1) and reports a hung start once (r2), both with flip controls, on $DNODE0 (#254 B-M4)" "bchk_adr_reconcile_254 $DNODE0" D
-  suite chain1-254 "P1 chain 1 on 04: unseeded / unclaimed / claimed OTAs, stage-1 gate + wsl.9 negative control, claimed trial locked from p5, autocommit dry-run negative, full restore (§5.4 chain 1)" "bchk_chain1_254 $DNODE0" D
-  suite pty-commit-254 "\`ssh -tt node batman-slot commit\` on a held trial releases the address deferral within 20 s (joinwatch stopped) on $DNODE0 — smoke; moves the node to the other slot (#254 B12-m4)" "bchk_pty_commit_254 $DNODE0" D
 fi
 
 # 2h. #255 state layout (docs/design/255-state-layout.md §13; scripts/dv/state-layout-255.sh). Tier A on every fleet node
@@ -968,8 +953,6 @@ chk_p5churn_263() { local n a b rc=0 tested=0; declare -A A
   done
   [ "$tested" -gt 0 ] || { echo "SKIP-REASON: no joined node to observe"; return 3; }
   return $rc; }
-# #263 M0 feature test on one node: the installed batman-config-save --on-join mounts p5 once per change, not per tick.
-chk_p5onjoin_263() { timeout 120 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8 "root@$1" sh -s < "$REPO/scripts/node/p5-onjoin-263.sh"; }
 # #174 T15 / T20 / T25 on each node (read-mostly: the clock and RUNDIR/time are put back): scripts/node/rtc-local-174.sh
 # prints PASS / FAIL lines and exits 0 only when all passed; an image without the #174 scripts FAILs (not a #174 image).
 chk_rtc_local_174() { local n o rc=0 tested=0
@@ -2114,86 +2097,6 @@ chk_14()  { fssh "$1" 20 '
   p=$(batctl n 2>/dev/null | grep -c wlh0)
   echo "cgi mesh.nodes=$n  batctl peers=$p"
   [ -n "$n" ] && [ "$n" -ge 1 ] && [ "$n" -le $((p+1)) ]'; }   # aggregate agrees with batctl (<= peers+self)
-# ---- #202 close-out: p5 follows the running config (D1), setkey persists + stale p5 refuses an OTA (D2) ----
-# D1 (tier A): node-side scripts/node/p5-follows-202.sh — no latch, concurrent writers, ro readers, --check.
-chk_p5follows_202() { local o r
-  o=$(timeout 480 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8 "root@$1" sh -s < "$REPO/scripts/node/p5-follows-202.sh" 2>&1); r=$?
-  echo "$o"; [ $r -eq 3 ] && return 3
-  [ -n "$o" ] || { echo "FAIL no output from $1 (connection?) — not verified"; return 1; }
-  return $r; }
-# D2 (tier B, DNODE = ethernet): block A runs ON the node detached (it leaves the mesh twice; a 240 s node-side
-# watchdog restores the key); the harness then does steps 4/4b/4c itself over ethernet with joinwatch STOPPED
-# (its --on-join would otherwise persist the deliberately stale hostname inside sysupgrade's stage 1 and the
-# -F probe would really reflash the node) and restores hostname + --save + joinwatch on every exit path.
-_setkey202_restore() { local node=$1 old=$2 o
-  o=$(fssh "$node" 90 "$RDR"'A=/opt/batdata/state/dv202.ap; if [ -s "$A" ] && [ -O "$A" ] && [ ! -L "$A" ]; then uci set wireless.default_radio0.key="$(cat "$A")"; uci commit wireless; [ "$(uci -q get wireless.default_radio0.key | md5sum)" = "$(md5sum < "$A")" ] && echo ap=restored || echo ap=MISMATCH; rm -f "$A"; else echo ap=untouched; fi; '"uci set system.@system[0].hostname='$old'; uci commit system; batman-config-save --save >/dev/null 2>&1; /etc/init.d/joinwatch start >/dev/null 2>&1; sleep 1; echo live=\$(uci -q get system.@system[0].hostname); batman-config-save --check 2>&1" | tr -d '\r')
-  echo "  restore: $(echo "$o" | tr '\n' ' ')"
-  echo "$o" | grep -q "live=$old" || echo "FAIL restore: live hostname is not '$old' on $node"
-  echo "$o" | grep -q '^ap=MISMATCH' && echo "FAIL restore: AP key not restored on $node"
-  echo "$o" | grep -q 'p5 fresh\|usage:' || echo "FAIL restore: p5 not fresh after restore on $node"; }
-_setkey202_body() { local node=$1 old=$2 sub
-  # steps 4/4b/4c need the freshness verdict (new image); on a pre-#202 image block A already showed the FAILs
-  [ "$(fssh "$node" 15 'batman-config-save --check 2>&1 | grep -c "^batman-config-save: p5 "' | tr -d '\r ')" = 1 ] \
-    || { echo "FAIL --check unsupported on $node: steps 4/4b/4c untestable (pre-#202 image)"; return 1; }
-  # Everything below runs in ONE subshell with fault-injection's helpers sourced (payload precheck, waitboot, slot,
-  # committed, ots_wait). Order matters: the payload sha check (~30 s) comes FIRST, then joinwatch is stopped and
-  # the hostname made stale, so the window between "stale" and the -F probe is seconds, not half a minute.
-  ( FI_SOURCE_ONLY=1 . "$REPO/scripts/fault-injection.sh" "$node" || exit 1
-    rc=0
-    precheck || exit 1
-    q '[ ! -e /opt/batdata/state/autocommit-hold-commit ]' || { echo "FAIL a hold-commit flag is armed on $NODE — not running the -F probe"; exit 1; }
-    fssh "$NODE" 60 '/etc/init.d/joinwatch stop >/dev/null 2>&1; i=0; while pgrep -f "[/]usr/bin/batman-config-save" >/dev/null 2>&1 && [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done; pgrep -f "[/]usr/bin/batman-config-save" >/dev/null 2>&1 && echo STILL || echo STOPPED; /etc/init.d/joinwatch running && echo "jw=running" || echo "jw=stopped"' | tr -d '\r' | tee /dev/stderr | grep -q STOPPED \
-      || { echo "FAIL could not stop joinwatch / an in-flight save on $NODE"; exit 1; }
-    # 4. a committed-but-unpersisted AP key = stale p5: --check says so, precheck refuses, the override is honoured.
-    #    NOT the hostname: 4b reboots the node, and a node that boots with a different hostname makes openmanetd
-    #    re-reserve its mesh IP and reboot again onto a new address (04 moved 10.41.1.2 -> 10.41.1.3 that way,
-    #    2026-10-17 run 2). The original AP key is kept ON the node and never printed — on p6, not in the run dir:
-    #    4b reboots the node and the run dir is tmpfs (the first AP-key version lost 04's key that way).
-    o=$(fssh "$NODE" 30 "$RDR"'A=/opt/batdata/state/dv202.ap; [ -s "$A" ] || ( umask 077; uci -q get wireless.default_radio0.key > "$A"; sync ); [ -s "$A" ] || { echo "rc=noap"; exit 0; }; uci set wireless.default_radio0.key="dv202-stale-$(cut -c1-8 /proc/sys/kernel/random/uuid)"; uci commit wireless; batman-config-save --check 2>&1; echo rc=$?' | tr -d '\r'); echo "$o" | sed 's/^/  4: /'
-    echo "$o" | grep -q '^rc=noap$' && { echo "FAIL no AP key on $NODE to make stale — step 4 not verified"; exit 1; }
-    if echo "$o" | grep -q 'p5 stale: .*default_radio0.key' && echo "$o" | grep -q '^rc=5$'; then echo "PASS step4 --check reports the stale AP key (rc 5)"; else echo "FAIL --check did not report stale AP key"; rc=1; fi
-    # #254 S5: rc 14 = another batman-slot holds the slot flock (the helper's bootinfo, a write) — not an answer: retried
-    # like setkey-persists-202 / p5-follows-202 precheck_rc (5 x 2 s); the refusal is rc 1 (pre-S5) or 12 (S5's stale class).
-    # pc14 <remote cmd ending in "echo rc=$?; ..."> -> its output once the rc is not 14 (or the 5th 14)
-    pc14() { local i o; for i in 1 2 3 4 5; do o=$(fssh "$NODE" 60 "$RDR$1" | tr -d '\r'); grep -q '^rc=14$' <<< "$o" || break
-      echo "  4: precheck-node rc 14 (slot lock busy), try $i of 5" >&2; sleep 2; done; printf '%s\n' "$o"; }
-    o=$(pc14 'batman-slot precheck-node 2>&1; echo rc=$?; echo verdict=$(cat "$R/p5-check.rc" 2>/dev/null)'); echo "$o" | sed 's/^/  4: /'
-    if echo "$o" | grep -q 'STALE' && echo "$o" | grep -Eq '^rc=(1|12)$' && echo "$o" | grep -q '^verdict=stale:'; then echo "PASS step4 precheck-node refuses a stale p5 and records the verdict"
-    else echo "FAIL precheck passed with stale p5: rc=$(echo "$o" | sed -n 's/^rc=//p' | tail -1) (want 1 or 12 with STALE and verdict=stale:), verdict=[$(echo "$o" | sed -n 's/^verdict=//p')]"; rc=1; fi
-    o=$(pc14 'BATMAN_ALLOW_STALE_P5=1 batman-slot precheck-node >/dev/null 2>&1; echo rc=$?; echo verdict=$(cat "$R/p5-check.rc" 2>/dev/null)')
-    if echo "$o" | grep -q '^rc=0$' && echo "$o" | grep -q '^verdict=stale-allowed'; then echo "PASS step4 the stale override is honoured and recorded"; else echo "FAIL stale override not honoured ($(echo "$o" | tr '\n' ' '))"; rc=1; fi
-    # 4b. sysupgrade -F with a stale p5: stage 1's refusal is ignored by -F, stage 2 must refuse from the verdict file.
-    o=$(fssh "$NODE" 30 "$RDR"'batman-config-save --check 2>&1; /etc/init.d/joinwatch running && echo jw=running || echo jw=stopped; ls -l --full-time "$R"/cfgsave-onjoin.state "$R"/cfgsave-writes "$R"/p5-check.rc 2>/dev/null | sed "s/^.* root root *//"' | tr -d '\r'); echo "$o" | sed 's/^/  4b-pre: /'
-    echo "$o" | grep -q 'p5 stale' || { echo "FAIL stale precondition lost before -F"; exit 1; }
-    b0=$(bootid); s0=$(slot); [ -n "$b0" ] && [ -n "$s0" ] || { echo "FAIL boot_id/slot unreadable before -F — not verified"; exit 1; }
-    n "setsid sh -c 'sysupgrade -F -n $PAYLOAD >/opt/batdata/sysup-f.log 2>&1' </dev/null >/dev/null 2>&1 &"
-    waitboot "$b0" 600 || { echo "FAIL node did not reboot after sysupgrade -F (stage 2 should refuse and reboot; log: $(q 'tail -2 /opt/batdata/sysup-f.log' | tr '\n' ' '))"; exit 1; }
-    settle 300 >/dev/null 2>&1 || true
-    s1=$(slot); it=$(q 'batman-slot is-trial >/dev/null 2>&1; echo $?' | tr -d '\r '); tr=$(q 'tail -40 /opt/batdata/log/ota-trace.log 2>/dev/null')
-    [ "$s1" = "$s0" ] && echo "PASS step4b active slot unchanged ($s0) after sysupgrade -F with a stale p5" || { echo "FAIL -F reflashed the node despite a stale p5 ($s0 -> $s1)"; exit 1; }
-    [ "$it" = 1 ] && echo "PASS step4b node is committed, not a trial" || { echo "FAIL node is a trial after -F (is-trial rc $it)"; exit 1; }
-    echo "$tr" | grep -Eq 'S2 REFUSE why=p5-stale|SLOT DIE.*STALE' && echo "PASS step4b stage 2 refused on the stage-1 verdict: $(echo "$tr" | grep -E 'S2 REFUSE|SLOT DIE' | tail -1)" || { echo "FAIL no stage-2 p5 refusal in ota-trace"; echo "$tr" | tail -8 | sed 's/^/    trace: /'; exit 1; }
-    if [ "$NODE" = "$OTS_NODE" ]; then ots_wait && echo "PASS step4b OTS back after the -F reboot" || { echo "FAIL OTS not back after the -F reboot"; exit 1; }; fi
-    exit $rc ); sub=$?
-  # 4c. the pure stage-2 gate on a scratch file in the run dir (never the real verdict file): pass / expired / stale
-  o=$(fssh "$node" 30 "$RDR"'now=$(cut -d. -f1 /proc/uptime); f="$R/p5-check.dv"
-    echo "skip:unseeded-allowed $now" > "$f"; batman-slot verdict-gate "$f" >/dev/null 2>&1; printf "a=%s " $?
-    echo "stale:x $((now-700))" > "$f"; batman-slot verdict-gate "$f" >/dev/null 2>&1; printf "b=%s " $?
-    echo "stale:x $now" > "$f"; batman-slot verdict-gate "$f" >/dev/null 2>&1; printf "c=%s\n" $?; rm -f "$f"' | tr -d '\r')
-  if [ "$o" = "a=0 b=2 c=1" ]; then echo "PASS step4c verdict-gate: allowed-skip passes, expired = no verdict, stale refuses"; else echo "FAIL verdict-gate wrong ($o)"; sub=1; fi
-  return $sub; }
-bchk_setkey_202() { local node=$1 o old r rc=0 t
-  old=$(fssh "$node" 10 'uci -q get system.@system[0].hostname' | tr -d '\r'); [ -n "$old" ] || { echo "FAIL hostname unreadable on $node — not verified"; return 1; }
-  fssh "$node" 20 'mkdir -p -m 700 /tmp/run/batman-dv && cat > /tmp/run/batman-dv/setkey-202.sh && rm -f /opt/batdata/log/dv202.out' < "$REPO/scripts/node/setkey-persists-202.sh" || { echo "FAIL could not stage the node script on $node"; return 1; }
-  fssh "$node" 20 'setsid sh /tmp/run/batman-dv/setkey-202.sh </dev/null >/dev/null 2>&1 &' || { echo "FAIL could not start block A on $node"; return 1; }
-  t=0; o=""
-  while [ $t -lt 720 ]; do sleep 15; t=$((t+15)); o=$(fssh "$node" 15 'cat /opt/batdata/log/dv202.out 2>/dev/null' | tr -d '\r'); echo "$o" | grep -q '^DONE' && break; done
-  echo "$o" | grep -q '^DONE' || { echo "FAIL block A did not finish within 720 s on $node"; echo "$o" | sed 's/^/  A: /'; _setkey202_restore "$node" "$old"; return 1; }
-  echo "$o" | sed 's/^[0-9]* //' | sed 's/^\(PASS\|FAIL\|info\)/A: &/' | sed 's/^A: //'
-  echo "$o" | grep -q ' FAIL ' && rc=1
-  _setkey202_body "$node" "$old" || rc=1
-  _setkey202_restore "$node" "$old"
-  return $rc; }
 
 chk_202() { fssh "$1" 20 '                                     # a JOINED node must have seeded p5 (#202)
   [ -b /dev/mmcblk0p5 ] || { echo "no p5 — skip"; exit 0; }
@@ -2282,8 +2185,6 @@ if up "$MESH_NODE"; then
   suite go-toolchain-252 "docker/dockerd/containerd/runc built by the same Go as openmanetd, >= go1.23, on: $BV_NODES (#252)" "chk_go_252 $BV_NODES"
   suite halow-cmd-263 "mm6108 driver carries the #263 command-ownership fix; no refused unlink / Oops this boot; reports late responses + survived races, on: $BV_NODES (#263)" "chk_halow_263 $BV_NODES"
   suite p5-churn-263 "no p5 mount churn from joinwatch save-on-join on a joined node (M0), on: $BV_NODES (#263)" "chk_p5churn_263 $BV_NODES"
-  if up "$BENCH_NODE"; then suite p5-onjoin-263 "save-on-join mounts p5 once per change, not per tick: unchanged/changed/other-writer/--save cases, on $BENCH_NODE (#263 M0)" "chk_p5onjoin_263 $BENCH_NODE"
-  else suite p5-onjoin-263 "save-on-join p5 cache (#263 M0) — BENCH_NODE $BENCH_NODE did not answer" ""; fi
   suite rtc-local-174 "non-root reaches no RTC / I2C / RUNDIR / p6 state / clock / helper socket; timesrc needs the time.lock fd; FAKETIME_* cannot move the floor back, on: $BV_NODES (#174 T15/T20/T25)" "chk_rtc_local_174 $BV_NODES"
   suite board-patches-275 "every firmware board patch is witnessed in the running image (/rom), not only applied at build time, on: $BV_NODES (#275)" "chk_patches_275 $BV_NODES"
   suite runc-cve-247 "runc >= 1.3.6 (container-escape CVEs) and /proc/self/exe sealed via overlayfs, on: $BV_NODES (#247-2)" "chk_runc_247 $BV_NODES"
@@ -2296,9 +2197,6 @@ if up "$MESH_NODE"; then
   if fssh "$MESH_NODE" 10 '[ -r /usr/lib/batman/fwcheck.sh ]'; then echo "NOTE  mesh-console-14 not registered: $MESH_NODE runs a #439 image (no web server on the node)"
   else suite mesh-console-14 "/cgi-bin/mesh aggregate agrees with batctl (#14)"                   "chk_14 $MESH_NODE"; fi
   suite p5-seed-202      "a JOINED node auto-seeds p5 (radio delta), decoupled from lockdown (#202)" "chk_202 $MESH_NODE"
-  suite p5-follows-config-202 "p5 follows the running config within a tick on $MESH_NODE: no latch, concurrent writers, ro readers, --check verdict (#202 D1)" "chk_p5follows_202 $MESH_NODE"
-  if [ "$OTS_NODE" != "$MESH_NODE" ] && up "$OTS_NODE"; then suite p5-follows-config-202b "p5 follows the running config on the OTS host $OTS_NODE (#202 D1)" "chk_p5follows_202 $OTS_NODE"
-  else suite p5-follows-config-202b "#202 D1 on the OTS host — OTS_NODE '$OTS_NODE' == MESH_NODE or down" ""; fi
   suite mesh-tput        "sustained mesh throughput to peer (median of N batctl tp; baseline soak median ~9.4 Mbps)" "chk_tput $MESH_NODE"
   if [ "$IPERF_PEER" != "$MESH_NODE" ] && up "$IPERF_PEER"; then
     suite mesh-tput-iperf "iperf TCP throughput MESH_NODE->peer (real IP payload; batctl tp under-reports ~15%; single-dir baseline ~9.3 Mbps)" "chk_iperf $MESH_NODE $IPERF_PEER"
@@ -2306,21 +2204,7 @@ if up "$MESH_NODE"; then
     suite mesh-tput-iperf "IPERF_PEER '$IPERF_PEER' unusable (unset / == MESH_NODE / down) — set IPERF_PEER to the other mesh node" ""
   fi
 else
-  for s in field-status-130 meshjoin-209 batman-ver-247 go-toolchain-252 runc-cve-247 container-lifecycle-247 dockerd-restart-247 mesh-console-14 p5-seed-202 p5-follows-config-202 p5-follows-config-202b mesh-tput mesh-tput-iperf; do suite "$s" "MESH_NODE $MESH_NODE did not answer" ""; done
-fi
-
-# #202 D2/D3 (DESTRUCTIVE): D2 on DNODE (ethernet: it leaves the mesh and reboots once under a refused -F);
-# D3 reflashes MESH_NODE (the mesh-only black box) with the payload the node runs and leaves it on the other
-# slot, committed. Lab: MESH_NODE=10.41.24.32 OTS_NODE=10.41.238.222 DESTRUCTIVE_NODE=10.41.238.222.
-if [ "$AB_MODE" != --destructive ]; then
-  suite setkey-persists-202 "halow-setkey persists to p5 at once; a stale p5 refuses an OTA, also under -F (#202 D2) — needs AB_MODE=--destructive" ""
-  suite reflash-survives-config-202 "persisted config survives a real A/B reflash + rejoin + autocommit (#202 D3) — needs AB_MODE=--destructive" ""
-else
-  if up "$DNODE"; then suite setkey-persists-202 "halow-setkey persists to p5 at once; a stale p5 refuses an OTA, also under -F, on DNODE $DNODE (#202 D2, DESTRUCTIVE: off-mesh twice + one refused-OTA reboot)" "bchk_setkey_202 $DNODE" D
-  else suite setkey-persists-202 "#202 D2 — DNODE $DNODE did not answer" ""; fi
-  if up "$MESH_NODE"; then nt202=""; [ "$MESH_NODE" = "$OTS_NODE" ] || nt202=--no-tenant
-    suite reflash-survives-config-202 "persisted hostname/keys survive a real A/B reflash of MESH_NODE=$MESH_NODE, rejoin + autocommit (#202 D3, DESTRUCTIVE: reflashes the node, leaves it on the other slot)" "DV_DIR=$DIR $REPO/scripts/fault-injection.sh $MESH_NODE --case p5 $nt202" D
-  else suite reflash-survives-config-202 "#202 D3 — MESH_NODE $MESH_NODE did not answer" ""; fi
+  for s in field-status-130 meshjoin-209 batman-ver-247 go-toolchain-252 runc-cve-247 container-lifecycle-247 dockerd-restart-247 mesh-console-14 p5-seed-202 mesh-tput mesh-tput-iperf; do suite "$s" "MESH_NODE $MESH_NODE did not answer" ""; done
 fi
 
 # A/B commit hygiene (#211): a completed reflash must not leave the node an uncommitted trial (a reboot

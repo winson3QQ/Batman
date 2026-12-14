@@ -23,7 +23,7 @@ case "$1" in
 ' "-- slot $2" "$G_BI" ;;
 esac
 EOS
-# the UD unit's P9 lines (254-v16-ud §4.3): uci changes from G_UCI; config-save --check answers the rc sequence G_CS
+# the ungated P9 lines (254-v16-ud §4.3): uci changes from G_UCI; config-save --check answers the rc sequence G_CS
 printf '#!/bin/sh
 [ "$1" = changes ] && [ -n "${G_UCI:-}" ] && echo "$G_UCI"; exit 0
 ' > "$B/uci"
@@ -79,69 +79,27 @@ base; rm -f "$R/boot/autoboot.txt"; G_LAYOUT=golden; run; want "golden Pi 4 (no 
 base; stamp "$R/rom" "$VW" chan; run; want "the committed running slot is a wbox image" "fail:COMMITTED running slot A is a -wbox"
 base; echo "$VW" > "$R/opt/batdata/state/slot-B.protected"; stamp "$R/slot-p4" "$VW" chan; run; want "slot B holds a wbox image" "fail:slot B holds a -wbox image"
 base; printf 'x BATMAN_PROV_TEST_BUILD_7f3a x\n' >> "$R/usr/bin/batman-provhelper"; run; want "the running helper carries the marker" "fail:carries the prov_test marker"
-base; echo 'Jul 1 daemon.info batman-provhelper[4242]: killpoint txn-2: armed' > "$R/logread"; run; want "the helper has a killpoint armed" "fail:has a killpoint armed"
 base; printf '#!/bin/sh\nexit 2\n' > "$R/usr/bin/batman-provhelper"; run; want "pre-P1b helper: INFO only" "info:pre-P1b helper"
 base; : > "$R/usr/sbin/batman-slot"; run; want "pre-gate image: INFO only (-wbox units stop before any OTA)" "info:pre-gate image"
-base; echo "pbase1 abcd snap" > "$R/opt/batdata/state/dv-prov-dirty"; run; want "dirty flag" "fail:dv-prov-dirty"
-base; echo "pnorm1 abcd" > "$R/opt/batdata/state/dv-prov-normalising"; run; want "normalising marker" "fail:dv-prov-normalising"
+base; echo "pbase1 abcd snap" > "$R/opt/batdata/state/dv-prov-dirty"; run; want "dirty flag (a v1.6 run left mid-arm)" "fail:dv-prov-dirty .*a person puts the node back"
 base; echo '266 23 0:19 /run/batman-dv/wbox/r1/test /usr/bin/batman-provhelper rw - tmpfs tmpfs rw' > "$R/mountinfo"; run; want "a harness bind left" "fail:harness bind mounts left: /usr/bin/batman-provhelper"
-base; mkdir -p "$R/tmp/run/batman-prov-test"; run; want "killpoint dir left" "fail:the killpoint dir .*batman-prov-test exists"
-base; mkdir -p "$R/opt/batdata/dv-prov"; : > "$R/opt/batdata/dv-prov/ch1-deadman.sh"; run; want "chain-1 dead-man left" "fail:chain-1 dead-man"
+base; mkdir -p "$R/tmp/run/batman-prov-test"; run; want "seam dir left" "fail:the prov_test seam dir .*batman-prov-test exists"
 base; echo "slot=B version=$VW" > "$R/opt/batdata/state/bad-slot"; run; want "bad-slot present" "fail:bad-slot \[slot=B"
-base; mkdir -p "$R/tmp/run/batman-dv/r1"; sleep 300 & sp=$!; echo $sp > "$R/tmp/run/batman-dv/r1/rbarm.pid"; run; kill $sp; want "a rollback arm still running (rbarm.pid alive)" "fail:rollback arm is still running"
-base; mkdir -p "$R/tmp/run/batman-dv/r1"; echo 999999 > "$R/tmp/run/batman-dv/r1/rbarm.pid"; run; want "a dead rbarm.pid is no FAIL" clean
 base; echo "r1 $(cat /proc/sys/kernel/random/boot_id) 99999" > "$R/tmp/run/batman-dv/bt/lease-prov"; run; want "a prov lease of this boot left" "fail:lease-prov of run r1"
 base; echo 900 > "$R/opt/batdata/state/autocommit.timeout"; run; want "autocommit.timeout > 600 is printed" "info:autocommit.timeout=900"
 # §23.4: batman-slot fw-part / active answering nothing (detect_layout died) is a FAIL, not "nothing to judge" (audit item 8)
 base; G_FWEMPTY=1; run; want "batman-slot fw-part unreadable" "fail:fw-part / active unreadable"
 base; G_ACT=""; run; want "batman-slot active unreadable" "fail:fw-part / active unreadable"
-# the recovery script's pid file counts like the arm's (§23.2)
-base; mkdir -p "$R/tmp/run/batman-dv/r1"; sleep 300 & sp=$!; echo $sp > "$R/tmp/run/batman-dv/r1/rbfix.pid"; run; kill $sp; want "a recovery (rbfix.pid) still running" "fail:rollback arm is still running"
-# ---- #254 v1.6 g4 PR B (254-v16-ud §4.3 "P9 scope", §7, §7.1): the UD-RECOVER block and the gated / ungated lines
+# ---- the ungated lines (254-v16-ud §4.3 "P9 scope"; WARN since the UD unit went with #255): a pending undo journal,
+#      slot BAD, the hold flag on a committed boot, staged uci changes, batman-config-save --check
 UD=pupdate2541123120000
-# udsnap <state> [<snapshot prov-state field 3>]: the dead run's snapshot (its upper tar holds etc/batman-prov/prov.meta)
-# and the node's live record (prov.meta + a prov.cbor with one 65-byte point) for the state line (v11 B m3 / §7.1)
-udsnap(){ local u=$T/upper; rm -rf "$u"; mkdir -p "$u/etc/batman-prov" "$R/opt/batdata/dv-prov/$UD" "$R/etc/batman-prov"
-	echo "v=1 state=$1 gen=4 rm=1" > "$u/etc/batman-prov/prov.meta"; tar -cf "$R/opt/batdata/dv-prov/$UD/upper.tar" -C "$u" ./etc/batman-prov/prov.meta
-	[ -n "${2:-}" ] && { mkdir -p "$R/opt/batdata/dv-prov/$UD/snap/state"; echo "helper x $2 - radio" > "$R/opt/batdata/dv-prov/$UD/snap/state/prov-state"; }
-	echo "v=1 state=legacy gen=5 rm=1" > "$R/etc/batman-prov/prov.meta"; printf '\x58\x41\x04%064d' 0 > "$R/etc/batman-prov/prov.cbor"; return 0; }
-S0=member
-blockok(){ grep -qx "UD-RECOVER-BEGIN $UD" <<< "$OUT" && grep -qx "UD-RECOVER-END $UD" <<< "$OUT" 	&& ! sed -n '/^UD-RECOVER-BEGIN/,/^UD-RECOVER-END/p' <<< "$OUT" | grep -qE '@(DEAD|V|S0)@' 	&& sed -n '/^UD-RECOVER-BEGIN/,/^UD-RECOVER-END/p' <<< "$OUT" | grep -q "RUN=$UD PR_V=$V PR_BASE=member PR_S0_STATE=$S0 " 	&& [ "$(sed -n '/^UD-RECOVER-BEGIN/,/^UD-RECOVER-END/p' <<< "$OUT" | grep -c '@NODE@')" = 2 ]; }
-base; udsnap member member; echo "$UD 1a2b3c4d snap" > "$R/opt/batdata/state/dv-prov-dirty"; run; want "dirty flag of a prov-update-254 run: NEEDS-PERSON line" "fail:run $UD of prov-update-254 stopped mid-arm"
-cases=$((cases + 1)); blockok && ok "  ... and the UD-RECOVER block with @DEAD@ / @V@ replaced, @NODE@ left for the host" || no "UD-RECOVER block: $(sed -n '/^UD-RECOVER-BEGIN/,/^UD-RECOVER-END/p' <<< "$OUT" | head -3 | tr '
-' '|')"
-for bad in pfoo2541123120000 " 1a2b snap" "pupdate254x/../.. 1a2b snap" pupdate2541123 pupdate25411231200000; do
-	base; echo "$bad" > "$R/opt/batdata/state/dv-prov-dirty"; run
-	cases=$((cases + 1)); if grep -q '^FAIL dv-prov-dirty .*run scripts/dv/prov-254.sh restore' <<< "$OUT" && ! grep -q 'UD-RECOVER' <<< "$OUT"; then ok "dirty flag [$bad]: the generic line, no block"; else no "dirty flag [$bad]: $(tr '
-' '|' <<< "$OUT" | cut -c1-200)"; fi
-done
-base; udsnap member member; echo "$UD 1a2b snap" > "$R/opt/batdata/state/dv-prov-dirty"; echo 'x/y&z' > "$R/opt/batdata/state/slot-A.protected"; run
-cases=$((cases + 1)); grep -q '^FAIL dv-prov-dirty .*run scripts/dv/prov-254.sh restore' <<< "$OUT" && ! grep -q 'UD-RECOVER' <<< "$OUT" && ok "a slot-A version with / or & never reaches sed: the generic line" || no "bad V: $(tr '
-' '|' <<< "$OUT" | cut -c1-200)"
 base; mkdir -p "$R/opt/batdata/state/dv-undo/$UD"; echo "3 todo slot:A ssid-restore 6162" > "$R/opt/batdata/state/dv-undo/$UD/journal"; run; want "a pending undo journal: WARN" "warn:undo journal pending: $UD"
-base; mkdir -p "$R/proc/4321"; printf 'sh\0/tmp/run/batman-dv/bt/x/ud9-watch-254.sh\0kill\0' > "$R/proc/4321/cmdline"; run; want "a live ud9-watch: FAIL" "fail:a ud9-watch is alive .pid 4321."
-base; G_BI="bad=1 verified="; run; want "slot B bad=1, no UD dirty flag: WARN" "warn:slot B is BAD"
-base; G_BI="bad=1 verified="; udsnap member member; echo "$UD 1a2b snap" > "$R/opt/batdata/state/dv-prov-dirty"; run; want "slot B bad=1 with a UD dirty flag: FAIL" "fail:slot B is BAD .* — run $UD"
-base; udsnap member member; echo "$UD 1a2b snap" > "$R/opt/batdata/state/dv-prov-dirty"; mkdir -p "$R/opt/batdata/dv-prov/$UD/snap/state"; echo old > "$R/opt/batdata/dv-prov/$UD/snap/state/update-last"; echo new > "$R/opt/batdata/state/update-last"; run
-want "update-last != the run's snapshot copy: FAIL" "fail:update-last differs from run $UD"
-base; udsnap member member; echo "$UD 1a2b snap" > "$R/opt/batdata/state/dv-prov-dirty"; mkdir -p "$R/opt/batdata/dv-prov/$UD/snap/state"; echo same > "$R/opt/batdata/dv-prov/$UD/snap/state/update-last"; echo same > "$R/opt/batdata/state/update-last"; run
-cases=$((cases + 1)); grep -q 'update-last' <<< "$OUT" && no "an update-last equal to the snapshot copy was reported" || ok "update-last equal to the snapshot copy: nothing"
+base; G_BI="bad=1 verified="; run; want "slot B bad=1: WARN" "warn:slot B is BAD"
 base; echo 1.5.14-wsl.36 > "$R/opt/batdata/state/autocommit-hold-commit"; run; want "hold flag on a committed boot, ungated: WARN" "warn:the hold flag"
 base; G_UCI="wireless.default_radio0.ssid='x'"; run; want "uci changes staged: WARN" "warn:uci has 1 staged change"
-base; G_CS=5; udsnap member member; echo "$UD 1a2b snap" > "$R/opt/batdata/state/dv-prov-dirty"; run; want "--check rc 5 with a UD dirty flag: FAIL" "fail:batman-config-save --check rc 5"
+base; G_CS=5; run; want "--check rc 5: WARN" "warn:batman-config-save --check rc 5"
 base; G_CS="8 8 0"; run; want "--check rc 8 twice, then 0: clean (retried)" clean-nowarn
 base; G_CS="8 8 8 8"; run; want "--check rc 8 four times: INFO, not judged" "info:rc 8 .busy. after 3 retries"
 base; G_CS=3; run; want "--check rc 3: INFO" "info:batman-config-save --check rc 3"
 [ "$cases" -gt 0 ] || { echo "FAIL no case ran"; exit 1; }
-# @S0@ from the snapshot's prov.meta (v9 B m3): claimed / legacy pass through; a mismatch with the snapshot's prov-state,
-# a state outside legacy / claimed / member, or no snapshot tar -> the generic line, no block
-for c in 'claimed|claimed|block' 'legacy||block' 'member|claimed|generic' 'unclaimed||generic' 'notar||generic'; do
-	IFS='|' read -r st ps w <<< "$c"; base; if [ "$st" = notar ]; then mkdir -p "$R/opt/batdata/dv-prov/$UD"; else udsnap "$st" "$ps"; fi
-	echo "$UD 1a2b snap" > "$R/opt/batdata/state/dv-prov-dirty"; run; cases=$((cases + 1)); S0=$st
-	if [ $w = block ]; then
-		blockok && grep -qx "UD-OWNERS now: state=legacy gen=5 owner_keys=1; snapshot: state=$st" <<< "$OUT" && ok "snapshot state=$st (prov-state [$ps]): PR_S0_STATE=$st + the state line" || no "S0 [$c]: $(grep -E 'UD-OWNERS|PR_S0' <<< "$OUT" | tr '\n' '|')"
-	else
-		grep -q '^FAIL dv-prov-dirty .*run scripts/dv/prov-254.sh restore' <<< "$OUT" && ! grep -q 'UD-RECOVER' <<< "$OUT" && ok "snapshot [$c]: the generic line, no block" || no "S0 [$c]: $(tr '\n' '|' <<< "$OUT" | cut -c1-300)"
-	fi
-done
 echo "P9-JUDGE cases=$cases fails=$fails"; [ "$fails" = 0 ]

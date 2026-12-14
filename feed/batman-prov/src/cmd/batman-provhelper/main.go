@@ -281,7 +281,6 @@ func daemon(p provstore.Paths) {
 	if seam.Marker != "" {
 		logf("%s", seam.Marker)
 	}
-	seam.Arm(logf) // the killpoint file is read once per daemon start (prov_test builds only)
 	// docs/design/255-owner-reset.md §3.3 / §6: before stage 2 and before the identity is loaded — a p5 mount a killed
 	// helper left, a factory reset whose reboot never happened, a RUNDIR marker the finisher did not get to remove
 	resetStartup(nodeResetStart(p.RunDir))

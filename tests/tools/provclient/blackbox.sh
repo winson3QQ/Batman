@@ -3,7 +3,7 @@
 #   1. `provclient node exec /bin/echo x` writes exactly "x\n" to stdout and nothing to stderr (exec's stdout belongs
 #      to the program it runs);
 #   2. `provclient node sock-as 471 -- proxy <sock>` relays packets byte-identically over a SEQPACKET echo fixture,
-#      nothing on stderr (proxy's stdout is its data channel, prov-provd-wbox-254.sh decodes it line by line);
+#      nothing on stderr (proxy's stdout is its data channel, decoded line by line by its reader);
 #   3. a helper-socket op (update-status, no helper here) prints exactly "PROVCLIENT caps=uc2,bo2,rk1,pg2,nopsk" on
 #      STDERR and nothing of it on stdout.
 # SRC = the provclient source dir to build (default: this one). The negative control builds the pre-UD source

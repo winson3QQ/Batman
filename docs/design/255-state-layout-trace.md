@@ -11,7 +11,7 @@
 | 出廠（HEAD=factory）、第一次開機 | N18 | 新 |
 | F1 未認領：上鎖、不寫 R | N4、N12、N18、sl-verdict | 新、M、新、H |
 | F3 / F4 有效 | sl-verdict、N12 | H、M |
-| F3-li 上鎖未完成 | 既有 claim.replay 測項 | 現 |
+| F3-li 上鎖未完成 | `TestRealHelperClaimAuthReplay`；PV2 P31／P34／P36（2026-12-14 起取代 v1.6 的 claim.replay 單元，見 `255-v16-retire.md`） | 現 |
 | F5 凍結 | N9 + §2 | 新 |
 | F6 恢復原廠中 | N7 | 新 |
 | F7 v1.6 轉換中 | N8 | —（v2.0 不做：使用者 2026-12-01 拿掉 v1.6 轉換） |
@@ -52,11 +52,11 @@
 |---|---|---|
 | T1 燒錄 | #255 晶片 PR | — |
 | T2 第一次開機 | N18 | 新 |
-| T3 認領 | 既有 claim 系列、N21、N31 | 現、新 |
-| T4 加入 / 離開 | 既有 join / leave 系列、N13 | 現、新 |
+| T3 認領 | ROT A1 T1-claim（真機）、PV2 P50／P51、N21、N31（v1.6 的 claim 系列已退役，`255-v16-retire.md`） | 現、新 |
+| T4 加入 / 離開 | N70 `TestS4LeaveKeepsCfgN70`（真機）、13R I-1、ROT T1-join（缺）、N13（v1.6 的 join／leave 系列已退役） | 現、新 |
 | T5 加減主人 | — | #95 |
 | T6 改設定、關電台 | 既有 settings 系列、N11 | 現、新 |
-| T6n 網路更新 | 既有 net-update 系列、N32 | 現、新 |
+| T6n 網路更新 | N54 `TestS5UpdateStoresPendingN54`、N59、N71、13R I-2、V1 `TestCountryKeptWhileMember`、N32（v1.6 的 net-update 系列已退役） | 現、新 |
 | T7 自動重置 | — | #402 |
 | T8 恢復原廠 / 轉讓 | N7、N16、N30 | 新 |
 | TF 重做 p5 | N25、N25b | 新、缺 |
@@ -64,7 +64,7 @@
 | T9 有效 → F5 | N3、N9 | 新 |
 | T11 重燒、換卡 | N18（晶片 QR 部分屬 #255 晶片 PR） | 新 |
 | TM0 維修 | 文件照實寫 | — |
-| TR 離線後回來 | 既有 net-update 系列 | 現 |
+| TR 離線後回來 | N71 `TestS5ChainThroughPendingN71`、N57（v1.6 的 net-update 系列已退役） | 現 |
 | T15 OTA | N17、N23、N24、N29、N33 | 新 |
 | T16 v1.6 轉換 | N8 | —（v2.0 不做：使用者 2026-12-01 拿掉 v1.6 轉換） |
 | T23 擋舊槽 | N23 | 新 |
@@ -154,7 +154,7 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 重開到 up、到加入 mesh、到 app 看得到的時間 | build 44 量測 | ⚠️ 部分：47ee 下 reboot 到 ssh 39 秒、converge 在 15.1 秒；加入 mesh 與 Pi4 RTO（含 OTS）未量 |
 | `/proc` 只給非 root 看自己的程序；halow-setkey 的金鑰經 stdin | `tests/sl2/hidepid-255.sh`、`tests/sl2/setkey-argv-255.sh`；真機 build 44 | ✅ 真機：nobody 看得到 4 個程序、pid 1 讀不到（v1.6 上 166 個、讀得到）；logd、ubusd、logread、ubus 正常 |
 
-既有 v1.6 測項（認領、入網、離網、改設定、網路更新、claim.replay）在 v2.0 映像上全部重跑：寫入路徑換成了新的提交方式。
+既有 v1.6 測項（認領、入網、離網、改設定、網路更新、claim.replay）原本打算在 v2.0 映像上全部重跑；它們的前置條件要讀 v2 不再寫的 `prov.meta`，跑不起來。2026-12-14 改成逐支對照到現行測試並退役，缺的補成 V1–V9（`255-v16-retire.md`）。
 
 ## 9. SL-3 寫入端（`255-sl3-write-side.md`，凍結 2026-12-01）
 規則同上：每列的測項先寫、記負向對照，再寫產品程式。I1–I13 是凍結時留給實作的 implementation detail，各自附測試（實作 PR 的 checklist）。
@@ -184,7 +184,7 @@ rootfs 上。「真機」一欄要 build 43 上機。
 | 重設密碼兩次：不去重 | N60 | 離線 ✅ `TestS4RootResetTwice`；✅ 真機 47ee build 53：兩次 → R gen +2，shadow 都等於最新密碼的雜湊 |
 | SSH 連線：全部 root 連線結束 | N63 / 非 root `logger` 偽造 → 該 pid 不被 kill | 離線 ✅ `TestEndRootSessions`；✅ 真機 47ee build 53：重設密碼 / 移除公鑰結束開著的 root 連線，dropbear 主程序不動；uid 471 寫的假登入日誌不結束任何連線 |
 | openmanetd 改密碼：拒絕 | N64 | 離線 ✅ rootfs lint L4（`/usr/sbin/chpasswd` 存在且拒絕），負向對照 0469e4f FAIL（沒有 chpasswd → openmanetd 改用 `passwd`）；⚠️ 回的是 HTTP 500，不是設計寫的 FailedPrecondition（`255-sl3-write-side.md` §11 S7）；真機需要 openmanetd 登入，見 S9 ；✅ 真機 S7（02 真新卡 + 47ee，最終映像 a9f883c / firmware d51b150，2026-12-02）：02 上 openmanetd 登入後改密碼 → 畫面「failed to change password」，紀錄 `chpasswd: refused`，root shadow 前後相同。順帶抓到並修：firmware#38 rom shadow 的 root 行少一欄（8 欄）→ 所有 PAM root 登入失敗（3920409，test-rom-lock 負向對照 9 ok / 1 bad） |
-| 維護模式：§10 | N65 / 非維護模式 prepare → 拒絕；只有 provd 上傳、沒有擁有者請求 25 h → 結束；`power-ok` 不過 → 拒絕；移除開啟者 → 結束 | 離線 ✅ `TestS6Enter`、`TestS6EnterRefused`、`TestS6OTAVerbsOnlyInMaintenance`、`TestS6Timer`、`TestS6OpenerRemoved`、`TestS6EndStopsTheUpdate`、`TestS6RundirFile`、`TestS6Status`、`TestSL3MaintForwarded`（突變 29 個全抓到）；✅ 真機 47ee（S6 映像 7924c44）：非維護模式 prepare / apply / bulk.open → 24/26、update.check → 理由 26；`/tmp/batman-fault.undervolt` → enter 24/27；enter → left 86400、RUNDIR maint 0600、helper 重啟仍在；靜默中 → enter 24/28、ota-gate 拒；寫槽 50% 時 exit → worker 取消（rc 125）、B 標 bad、未 arm、slot lock 釋放；120 s 測試版 helper（換檔）：bulk.open 不重設、prepare 重設、到期 → last_maint exit/timeout、precheck-node rc 19。⚠️ 移除開啟者只有離線（真機只有一把擁有者金鑰） |
+| 維護模式：§10 | N65 / 非維護模式 prepare → 拒絕；只有 provd 上傳、沒有擁有者請求 25 h → 結束；`power-ok` 不過 → 拒絕；移除開啟者 → 結束 | 離線 ✅ `TestS6Enter`、`TestS6EnterRefused`、`TestS6OTAVerbsOnlyInMaintenance`、`TestS6Timer`、`TestS6OpenerRemoved`、`TestS6EndStopsTheUpdate`、`TestS6RundirFile`、`TestS6Status`、`TestSL3MaintForwarded`（突變 29 個全抓到）；✅ 真機 47ee（S6 映像 7924c44）：非維護模式 prepare / apply / bulk.open → 24/26、update.check → 理由 26；`/tmp/batman-fault.undervolt` → enter 24/27；enter → left 86400、RUNDIR maint 0600、helper 重啟仍在；靜默中 → enter 24/28、ota-gate 拒；寫槽 50% 時 exit → worker 取消（rc 125）、B 標 bad、未 arm、slot lock 釋放；120 s 測試版 helper（換檔）：bulk.open 不重設、prepare 重設、到期 → last_maint exit/timeout、precheck-node rc 19。移除開啟者：✅ 真機 6c89 2026-12-14（#255 第 2 批，`probes/app255/n65.sh`；手機先離網、恢復出廠，provclient 以金鑰 A 認領，同一次開機）：A 加 B（owners=2）→ B 開維護模式（left=86400、RUNDIR maint 在）→ A 移除 B → `maintenance mode ended (owner-removed)`、maint 檔不在、owners=1；對照：A 開、加 B 再移除 B → 維護模式仍在，A 關閉 → `ended (request)`。之後 A 恢復出廠、手機重新認領並入網（同一次開機、2 個 mesh 鄰居）。⚠️ 移除擁有者會結束所有 root ssh 工作階段（`owner-remove: ended 1 root ssh session(s)`，設計如此），所以跑 provclient 的那條 ssh 也被切、印不出 RESULT；成功與否以 owners 數與 log 判斷 |
 | `ota-gate` / helper 不在：fail-closed | N72 / 停 helper → batman-slot arm 拒絕 | 離線 ✅ `TestRootChannelClient`（rc 2）、`tests/sl3/ota-gate-255.sh`；✅ 真機（換檔）：停 helper → precheck-node rc 19「the helper is not reachable」；root socket 0600、uid 471 讀不到 RUNDIR |
 | T8：刪 lkg、gen-*、v1 `.txn` | N7 擴充 | 移到 SL-6（T8 尚未實作；S7 決定 D2） |
 | 升級 / 回滾：只在維護模式；試用中不寫 R | N26 | 離線 ✅ `TestS6ApplyAuditsTheOTAReboot`、`TestS6SlotRefusals`；✅ 真機 47ee（S6 映像 7924c44）：維護模式中 check → bulk.open → provd 上傳 → prepare（35 s 寫完）→ apply → last_maint exit/ota-reboot → B 試用：維護模式已關、enter / silence.enter → 7、prepare → 26、precheck-node rc 10、R 不變；A 試用同（root sysupgrade 安裝） |
@@ -330,7 +330,9 @@ S9 沒有刪或改這些單元：它們測的行為有一部分仍然要測，�
 | `-wbox` 變體 | `scripts/dv/prov-254.sh`、`prov-ac-flap`、`prov-ac-fleetchan`、`prov-ac-radio1off`、`prov-legacy-upgrade`、`prov-ota`、`prov-overlay-corrupt`、`prov-overlay-wipe`、`prov-provd-wbox`、`prov-wbox-nocommit`、`eh12-push-provd`、`prov-trial-busy`、`prov-leave-ota`、`prov-netjoin`、`prov-misc`、`scripts/node/prov-rbarm-254.sh`、`prov-rbarm-launch-254.sh`、`prov-lease-254.sh` |
 | `batman-config-save`、v1 的 `.txn` | `scripts/dv/prov-bench-s0`、`prov-chain0`、`prov-chain1`、`prov-claim`、`prov-leave-after-join`、`prov-status-diag`、`prov-sshkeys-cut`、`prov-bootfinish-retry`、`prov-country-join`、`prov-update`、`scripts/node/prov-base-254.sh`、`prov-p1-254.sh`、`setkey-persists-202.sh`、`p5-follows-202.sh`、`p5-onjoin-263.sh`、`prov-sampler-254.sh`、`scripts/fault-injection.sh`，以及 6 支離線自我測試 |
 
-`seam` 套件留著：helper 仍在啟動時呼叫 `seam.Arm`，上表的單元仍以名稱使用那 7 個點；它和這些單元一起在 SL-8 處理。`rstore/commit_test.go` 仍有一段檢查提交不動 `lkg` 與 `wtxn` 的測試，同樣留給 SL-8。
+`seam` 套件留著（2026-12-03 當時）：helper 仍在啟動時呼叫 `seam.Arm`，上表的單元仍以名稱使用那 7 個點；它和這些單元一起在 SL-8 處理。`rstore/commit_test.go` 仍有一段檢查提交不動 `lkg` 與 `wtxn` 的測試，同樣留給 SL-8。
+
+**2026-12-14（#255 第 2 批）處理完**：逐支對照與新加的追溯列 V1–V9 在 [`255-v16-retire.md`](255-v16-retire.md)。對照過的單元、7 個斷點與 `seam.Arm` 已拿掉；`seam` 套件的其他部分與 `-wbox` 留作 H1 晶片 DV 的測試基礎設施（擁有者 2026-12-14 選 A）；`prov-sock-254`、`prov-sec-254`、`prov-provd-254` 仍有效、留下。
 
 ## 12. SL-4 p6 的存取限制與 crit 契約（`255-sl4-p6-crit.md`，凍結 2026-12-03）
 

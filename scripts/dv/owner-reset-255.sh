@@ -40,7 +40,7 @@ OR_BOOTWAIT=${OR_BOOTWAIT:-180}   # a reboot and the convergence that follows it
 or_ssh() { local n=$1 t=$2; shift 2; timeout "$t" ssh "${OR_SSHO[@]}" "root@$n" "$@" | tr -d '\r'; }
 or_wsl() { MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- "$@"; }
 # or_pc <node> <provclient dir on the node> <key file in WSL> <op> [args]: provclient on the node; its SIGN lines are
-# answered by the WSL signer (the same loop as prov-254.sh pr_pc, without its claim and update parts)
+# answered by the WSL signer (the loop the v1.6 prov harness used, without its claim and update parts)
 or_pc() {
 	local n=$1 pcd=$2 key=$3 f W line sig out="" mf; shift 3
 	mf=$(mac_arg "${1:-}" "${key%/*}" "$n" "${OR_SSHO[@]}")   # empty for every op this unit sends (no claim)

@@ -7,9 +7,9 @@ message on stdin / stdout:
                              <- SCAN-END <count>
   -> CONNECT <addr>          <- CONNECTED <addr> wmax=<n> mtu=<n>    |  ERR connect <reason>
                              (GATT discovery uncached: WinRT asks the node, so the node's btmon sees the discovery —
-                             prov-gatt-254 takes the ATT handles from it; bleak winrt/client.py use_cached_services)
+                             the v1.6 GATT unit took the ATT handles from it; bleak winrt/client.py use_cached_services)
   -> FRAME <n>               (CTRL key 3, decoded by peer.py)  <- FRAMESIZE <min(244, n, wmax)>
-  -> FRAMEMAX <n>            (prov-gatt-254 S512 only)          <- FRAMESIZE <min(n, wmax, 513)>: the 244 clamp lifted
+  -> FRAMEMAX <n>            (the v1.6 GATT unit's S512)          <- FRAMESIZE <min(n, wmax, 513)>: the 244 clamp lifted
   -> READ CTRL|STATUS        <- VAL <hex>                             |  ERR read <reason>
   -> MSG1                    (marks the start of the handshake: frames are counted from here on)
   -> W <hex>                 (one GATT frame, write-without-response on rx)   |  ERR write bad-hex
@@ -374,7 +374,7 @@ def selftest():
     check("negative: the counter does not count the pre-MSG1 frame", "CLOSED AA:01 sent_after_msg1=2" not in lines, lines)
     check("stdin EOF closes the link (orphan bridge must not hold it)", lines[-1].startswith("CLOSED"), lines)
 
-    # ---- prov-gatt-254 additions
+    # ---- the v1.6 GATT unit's additions (#254; the unit went with #255)
     _FakeClient.written = []
     lines = _run(Bridge, ["SCAN 0", "CONNECT AA:01", "W 01", "W 0300", "FRAMEMAX 600", "W " + "44" * 513,
                           "W " + "45" * 514, "TS on", "W 0a0b", "PID", "W 0", "W zz", "W 01HB", "CLOSE"])

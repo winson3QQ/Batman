@@ -20,7 +20,7 @@ PKG_BUILD_FLAGS:=no-mips16
 GO_PKG:=batman-prov
 GO_PKG_BUILD_PKG:=batman-prov/cmd/batman-provhelper batman-prov/cmd/batman-provd
 GO_PKG_LDFLAGS:=-s -w
-# Test-only seams (killpoint file, --version marker; provd's provd.env switches and frame socket): ONLY when the
+# Test-only seams (the se-fail chip seam, --version marker; provd's provd.env switches and frame socket): ONLY when the
 # firmware build asks for a -wbox variant (build-board.sh --wbox, docs/design/254-h23-harness.md §4.1.2). A release
 # build never sets this; its gate checks both binaries for the test strings.
 ifeq ($(BATMAN_PROV_TEST),1)
