@@ -44,12 +44,18 @@ func (s *Store) Awaiting() (*rstore.LastOp, bool) {
 	}
 	defer unlock()
 	a, _ := s.Effective()
-	if a == nil || a.LastOp == nil || a.LastOp.Result != "pending" || a.LastOp.CommitBootID == s.env.BootID() ||
-		s.env.Trial() {
+	if a == nil || !owed(a.LastOp, s.env.BootID()) || a.LastOp.CommitBootID == s.env.BootID() || s.env.Trial() {
 		return nil, false
 	}
 	lo := *a.LastOp
 	return &lo, true
+}
+
+// owed: last_op still waits for its report in boot — pending, or failed(reboot) written in an earlier boot (S5 / S5′
+// end at any boot, which applies the committed generation: design v3 §6; until this the App kept showing
+// "請將節點斷電重開" after the node had been restarted, 47ee 2026-12-14).
+func owed(lo *rstore.LastOp, boot string) bool {
+	return lo != nil && (lo.Result == "pending" || (lo.Result == "failed(reboot)" && lo.CommitBootID != boot))
 }
 
 // Report commits result as last_op's result, if last_op is still the pending op named. A p5 that cannot be written
@@ -67,7 +73,7 @@ func (s *Store) Report(op []byte, result string) error {
 		return ErrBusy
 	}
 	a, c := s.Effective()
-	if a == nil || a.LastOp == nil || a.LastOp.Result != "pending" || string(a.LastOp.Op) != string(op) {
+	if a == nil || !owed(a.LastOp, s.env.BootID()) || string(a.LastOp.Op) != string(op) {
 		return ErrNoReport
 	}
 	s.armMu.Lock()

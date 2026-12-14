@@ -326,6 +326,47 @@ func TestRebootNowFailsTwice(t *testing.T) {
 	}
 }
 
+// S5 / S5′ end at any boot (design v3 §6, S5′ row: "重開後 S11 套用已提交的一代"): the boot after a failed(reboot)
+// owes the report like a pending one — otherwise the App, which reads failed(reboot) as "請將節點斷電重開", keeps
+// saying so after the owner did it (47ee 2026-12-14, #255 batch 1). In the boot that wrote failed(reboot) nothing is
+// owed (it was not applied), and once reported the result is final.
+func TestFailedRebootIsReportedAtTheNextBoot(t *testing.T) {
+	r, s, k, op := armed(t)
+	r.rcMu.Lock()
+	r.rebootRC = []error{errors.New("rc 1"), errors.New("rc 1")}
+	r.rcMu.Unlock()
+	k.wait(t, 0, tWin)
+	if !s.RebootNow(op) {
+		t.Fatal("RebootNow refused")
+	}
+	k.wait(t, 1, tReboot) <- time.Now()
+	k.wait(t, 2, retryAfter) <- time.Now()
+	waitFor(t, func() bool { lo := r.disk().LastOp; return lo != nil && lo.Result == "failed(reboot)" })
+	if _, ok := s.Awaiting(); ok {
+		t.Fatal("awaiting a report in the boot whose reboot failed")
+	}
+	if err := s.Report(op, "ok"); !errors.Is(err, ErrNoReport) {
+		t.Fatalf("a report in the boot whose reboot failed: %v", err)
+	}
+	s.Stop()
+	r.boot = bootB // the owner cut the power
+	s2 := r.open()
+	defer s2.Stop()
+	lo, ok := s2.Awaiting()
+	if !ok || string(lo.Op) != string(op) {
+		t.Fatalf("the boot after failed(reboot) does not owe the report: %v %+v", ok, lo)
+	}
+	if err := s2.Report(lo.Op, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.disk(); d.LastOp == nil || d.LastOp.Result != "ok" {
+		t.Fatalf("on disk: %+v", d.LastOp)
+	}
+	if _, ok := s2.Awaiting(); ok {
+		t.Fatal("still awaiting after the report")
+	}
+}
+
 // The reset's reboot (no op) is not a dead-man anybody can move.
 func TestResetRebootCannotBeMoved(t *testing.T) {
 	r := newRig(t)

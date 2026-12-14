@@ -23,7 +23,7 @@
 | B2 | 手動 `--converge` 在這次開機已有 verdict 時拒絕 | NT-k — **單元已有**：`TestBootRefusedWhenThisBootHasAVerdict`；節點部分缺 | 節點（6c89：先做單元） | **已記（2026-12-11，probes「NT-k／B2」）**：valid 的晶片節點被寫成 `f5 identity-lost`、root 欄上鎖、`r/` 被刪 |
 | B3 | 上膛計時只由 `rwrite.Store` 擁有：`Apply` 上膛、`Extend` 一次、`RebootNow`、`Report` 成功即解除；擊發後 `Extend`／`Report` 拒絕 | T13 — **單元已有**：`rwrite/deadman_test.go` 全部 13 個 | 單元 | 不解除 → 成功後仍重開；不上膛 → NT-m。**已跑**：12 個改壞的版本各自讓對應測試失敗 |
 | B4 | `helper.flock` 只包碰 p5 的步驟；唯讀動詞最多被擋約 9 s；`status.get` 不被擋 | T4 | 節點 | 全程握鎖 → `info.state` 逾時、provd ctl 重連 |
-| B5 | `applying` 為真時其他狀態變更動詞 `EBusy`；同一個請求重送由 C9 回同一個答案（含鍵 8） | NT-g、T-dup | 單元＋節點 | 沒有旗標 → 回 `EState` |
+| B5 | `applying` 為真時其他狀態變更動詞 `EBusy`；同一個請求重送由 C9 回同一個答案（含鍵 8） | NT-g、T-dup；**單元已有**：`TestRuntimeApplyingRefusesStateChanges`（2026-12-14 補上 `time.set`，帶合法的鍵 1：負對照＝把 `time.set` 從 `stateChanging` 拿掉 → `time.set while applying: 6 (want EBusy 7)`） | 單元＋節點 | 沒有旗標 → 回 `EState` |
 | B6 | `RUNDIR/r` 的讀者只有 helper | grep 測試（腳本裡不得出現 `RUNDIR/r`） | 單元 | — |
 
 ## C. 契約與讀者（§3）
@@ -67,7 +67,8 @@
 | E3 | S3a／S3／S3j→S4（失敗、計時到、helper 重啟） | T2、NT-m、T11、NT-p — **單元已有**（失敗與 panic → 重開）：`TestApplierFailureOrdersTheReboot`、`TestApplierPanicOrdersTheReboot`；節點部分缺 | 節點 |
 | E4 | 重開後不再嘗試執行中套用（`commit_boot_id` 不是這次開機） | T2 的每一項確認只重開一次 | 節點 |
 | E5 | S4→S5／S5′（重開失敗兩次；Store 不在的分支只記 log） | T13 — **單元已有**：`TestRebootNowFailsTwice`（Store 在的分支）；Store 不在的分支：`TestPendingStartupGivesUp` | 單元（`RebootOrFail` 的假重開） |
-| E6 | S5′ 的出路：拔電；reset 長按（A17） | T13-真機（6c89 不在可切換的插座：用 reset 長按，或等 47ee） | 節點 |
+| E6 | S5′ 的出路：拔電；reset 長按（A17） | T13-真機 — **真機 47ee 2026-12-14**（`batman-slot reboot` 暫時換成回 1 的包裝 → `failed(reboot)`、App 三處「請將節點斷電重開」→ 包裝移除後重開；另一次插座斷電 420 秒 → 節點頁「重開後還沒回來」→ 回來後「正常」；`255-radio-owner-probes.md` 第 1 批） | 節點 |
+| E6b | S5／S5′ 之後的那一次開機回報結果：`failed(reboot)` 是前一次開機寫的 → 跟 `pending` 一樣由 S89 判定、寫回（ok／isolated／failed(…)）；寫的那一次開機不回報（2026-12-14 真機發現：之前一直留著 `failed(reboot)`，App 在節點已重開後仍寫「請將節點斷電重開」） | **單元已有**：`TestFailedRebootIsReportedAtTheNextBoot`（負對照：`report.go` 的 `owed` 只認 pending → 失敗）；真機 47ee 2026-12-14：修好的 helper 一啟動就 `settings generation 239 reported ok`，App 由「請將節點斷電重開」變「已連上隊伍網路」 | 單元＋節點＋手機 |
 | E7 | 每一步斷電 → S11 套用已提交的一代 | T14 | 節點（47ee 的 Shelly） |
 
 ## F. 生命週期（§6）與依賴元件（§9）
