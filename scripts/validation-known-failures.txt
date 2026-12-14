@@ -33,8 +33,3 @@ sl-verdict-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
 sl-boot-nowrite-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
 sl-drift-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
 reset-refuse-255	^FAIL pre-owner-reset image: 	255	expires=2026-12-31
-# #255 batch 2 (2026-12-14): prov-sec-254 judges the FILE backend's identity files; a chip node (608B) has no
-# /etc/batman-prov/identity at all (6c89: "FAIL /etc/batman-prov/identity []"). The chip version of the judge
-# (/dev/i2c-1 permissions, a 0644 fake device as the negative control) is H1 (255-608b-impl.md §H1 table). Only a line
-# that holds nothing but these identity-file FAILs matches: any other FAIL on the same line stays NEW.
-prov-sec-254	^FAIL prov-sec-254: (prov-sec judge on the untouched node|judge at the end): (FAIL /etc/batman-prov/identity( \[\]|/(node\.key|ecdh\.key|claim\.secret) is not a regular file)\|)+$	255	expires=2027-01-15

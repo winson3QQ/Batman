@@ -71,5 +71,13 @@ ck "ble-ok, bluetoothd down"         "$(b "boot_id=$BID ts=$U bluetoothd=0 hci0_
 ck "ble-ok, health of another boot"  "$(b "boot_id=other ts=$U bluetoothd=1 hci0_powered=1 adv_registered_once=1" 1)" "LOG WARN ble: *stale or another boot*why=[]"
 ck "ble-ok, no health file"          "$(b - 1)" "LOG WARN ble: * why=[]"
 ck "no ble-ok: not looked at"        "$(b - 0)" "why=[]"
+ck "ble-ok, good line but 120 s old" "$(b "boot_id=$BID ts=$((U - 120)) bluetoothd=1 hci0_powered=1 adv_registered_once=1" 1)" "LOG WARN ble: *stale or another boot*why=[]"
+# once per boot: the latch file (ACD/autocommit.ble-warned) from the first WARN keeps the second poll quiet
+b2(){ RUNDIR=$T/rd ACD=$T/acd ST=$T/st bash -c "
+up(){ cut -d. -f1 /proc/uptime; }; log(){ echo \"LOG \$*\"; }; why=''
+$blk
+echo \"why=[\$why]\"" 2>&1 | tr '\n' ' ' | sed 's/ $//'; }
+b - 1 >/dev/null   # the first poll warns and leaves the latch
+ck "ble-ok, bad again in the same boot: no second WARN" "$(b2)" "why=[]"
 echo "autocommit-health-255 tests: $pass ok, $bad bad"
 [ $bad = 0 ] && [ $pass -gt 0 ]

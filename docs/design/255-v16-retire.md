@@ -34,7 +34,7 @@ v2.0 拿掉了 v1.6 的佈建機制：`batman-config-save`、v1 的 `.txn` 交�
 | V2 | provd 與 helper socket 對惡意客戶端的上限：連線槽、握手速率、frame 大小、socket 目錄的擁有者與連結、錯的 peer（`prov-provd-wbox`） | 既有 Go：`provd` `TestSlots`、`TestGlobalHandshakeRate`、`TestHTTPHandshakeRate`、`TestHTTPHandshakeOwnQuota`、`TestReassemblerAborts`、`TestStatusPerSessionRate`、`TestIDProveOncePerConnection`；`sock` `TestOversizeAndMalformedClose`、`TestPrepareDirRefusals`、`TestFifthConnectionClosed`、`TestAcceptRate`、`TestWrongPeerClosed`、`TestIdleConnectionClosed`；`cmd/batman-provd` `TestFrameLimit*` | ⚠️ 用各測試自己 PR 的負對照，這次沒有重跑 | ✅ 離線；真機只看到 helper 的接受速率生效（6c89 2026-12-14 log「connection closed: more than 5 new connections a second」，見 `255-radio-owner-probes.md` 第 1 批 E14）。provd 被反覆結束 → ROT F3 T15（既有，缺） |
 | V3 | 整隊狀態：鍵 8 自己的 MAC、鍵 9 鄰居、回答大小；`status.get` 與節點實況一致（`prov-status-diag` SD1、SD6） | 既有 Go：`node/peers_test.go` 20 個（`TestPeersFromRealCaptures`、`TestPeersAnswerSize`、`TestPeersNeverListsItself` …）；`provd` `TestStatusOwnerMemberAnon`、`TestStatusScopeAndErrors` | ⚠️ 同 V2 | ✅ 離線；❌ 兩台真機互看沒有單獨驗，排進第 3 批的 ⑧ |
 | V4 | 惡意更新包：連結、路徑穿越、清單外的檔、多一段 gzip、尾巴資料、大小與中介資料不符、解壓上限（`prov-update` UD8） | 既有 Go：`node/updwork_test.go` `TestUpdateMaliciousPayloads`（17 種）、`TestUpdateDecompressionBound`、`TestUpdateRootLargerThanSlot` | ⚠️ 同 V2 | ✅ 離線。寫入中被結束（UD9）屬 `405-trace.md` L5、L19（#405 的列，待寫） |
-| V5 | 試用的健康條件：helper 啟用卻沒在跑 → 不認定；helper 停用 → 認定＋警告；provd 沒有本次開機的 `provd-stable` → 不認定；provd 停用 → 認定＋警告；沒有 `inet fw4` → 不認定；BLE 不健康只警告一次、不擋（`prov-autocommit-p3` AC3／AC6／AC8、`prov-ac-flap` (a)、`prov-ac-ble`） | 新 `tests/sl2/autocommit-health-255.sh`（12 例，從真的 `batman-autocommit` 抽出 `health_ok` 與 BLE 那一段） | 五個突變各自 FAIL：拿掉 helper 在跑的檢查、拿掉 fw4 檢查、拿掉 provd-stable 檢查、BLE 改成會擋、BLE 不寫警告 | ✅ 離線 |
+| V5 | 試用的健康條件：helper 啟用卻沒在跑 → 不認定；helper 停用 → 認定＋警告；provd 沒有本次開機的 `provd-stable` → 不認定；provd 停用 → 認定＋警告；沒有 `inet fw4` → 不認定；BLE 不健康只警告一次、不擋（`prov-autocommit-p3` AC3／AC6／AC8、`prov-ac-flap` (a)、`prov-ac-ble`） | 新 `tests/sl2/autocommit-health-255.sh`（14 例，從真的 `batman-autocommit` 抽出 `health_ok` 與 BLE 那一段） | 七個突變各自 FAIL：拿掉 helper 在跑的檢查、fw4 檢查、provd-stable 檢查；BLE 改成會擋；BLE 不寫警告；拿掉 BLE 健康行的 60 秒新鮮度；拿掉「同一次開機只警告一次」的閂鎖 | ✅ 離線 |
 | V6 | 只有真的 OTA 會寫 `ota-armed.mesh`（不是 procd 呼叫、沒有 `upgraded`、沒有正在跑的 sysupgrade → 不寫；舊檔一律先刪）（`prov-ac-forge`） | 既有 CI `dv-sbx … armmesh`（`tests/prov-p1/sbx/cases/armmesh.sh`） | 既有突變 `armmesh:no-joined`（CI 同一步） | ✅ CI |
 | V7 | 真 BLE 上的分框：MTU、畸形與超大 frame、未配對中央（`prov-gatt`） | 既有 Go：`TestFrameLimitFollowsAcquireNotifyMTU`、`TestFrameLimitFixedAtSubscription`、`TestFrameLimitPerDevice`、`TestReassemblerAborts`、`TestSplitVector` | ⚠️ 同 V2 | ✅ 離線；❌ 真 BLE 排在到場那次（和「上鎖節點的 BLE」一起） |
 | V8 | 藍牙壞掉時改走 8095（HTTP 後備）與恢復後收回（`prov-http`） | 既有 Go：`TestHTTPFallback`、`TestHTTPListenGate`；`439-web-services-trace.md` #6、#18 | ⚠️ 同 V2 | ✅ 離線；❌ 真機的時間點（藍牙停 300 s 才聽）排在到場那次 |
@@ -54,11 +54,16 @@ v2.0 拿掉了 v1.6 的佈建機制：`batman-config-save`、v1 的 `.txn` 交�
 |---|---|---|---|---|---|---|
 | 47ee（檔案）→ 6c89，手機 App 開著 | 4／1 FAIL ⚠️ | 11 PASS | 25／2 FAIL／2 INV | 12／1 INV | 50／8 FAIL／1 INV | 14／2 FAIL |
 | 47ee → 6c89，App 停掉（`am force-stop`），其他不變 | 5 PASS | 11 PASS | **38 PASS** | **16 PASS** | **57 PASS** | **17 PASS** |
-| 6c89（晶片）→ 47ee，App 停掉 | 5 PASS | 9／2 FAIL（已知） | 31／2 INV ❓ | 12／1 INV ❓ | 57 PASS | 17 PASS |
+| 6c89（晶片）→ 47ee，App 停掉 | 5 PASS | 9／2 FAIL → 修正後 9 PASS＋1 NOTJUDGED | 31／2 INV ❓ | 12／1 INV ❓ | 57 PASS | 17 PASS |
 
 - **手機 App 的 BLE 連線**：App 開著時，provd 一廣播，4 秒內就有中央連上（`adv withdrawn reason=connect`），廣播的檢查因此 FAIL。翻轉測試：只把 App 停掉 → 全部 PASS。我試過兩種開頭的自動偵測，都抓不到 App 的間歇連線，所以沒有放進單元；daily-validation 那一段的說明寫明，跑之前要先停掉附近的 App。
-- **prov-sock 的 1 個 FAIL**：用錯的 uid 連進來時，helper 有拒絕（log「refused: peer uid 65534」）。但 provclient 在重試連線時寫入失敗（`write: broken pipe`），直接結束，沒有印出 `CONN-CLOSED`。之後兩次（App 停掉，47ee 和 6c89 各一次）都 PASS；App 只影響 BLE，不碰 helper socket，所以判斷是時序競爭。provclient 已改成「寫入時發現連線已被關」也算 `CONN-CLOSED`；⚠️ 證據只有讀程式與那一次的輸出，競爭沒有能穩定重現的方法。
-- **prov-sec 在晶片節點**：判定檢查的是檔案後端的身分檔，晶片節點沒有 `identity/`。晶片版的判定（`/dev/i2c-1` 權限）排在 H1。`scripts/validation-known-failures.txt` 登記成 #255 的已知失敗：只有整行都是這幾個身分檔的 FAIL 才算已知，到 2027-01-15 為止。
+- **prov-sock 的 1 個 FAIL**：用錯的 uid 連進來時，helper 有拒絕（log「refused: peer uid 65534」）。但 provclient 在重試連線時寫入失敗（`write: broken pipe`），直接結束，沒有印出 `CONN-CLOSED`。之後兩次（App 停掉，47ee 和 6c89 各一次）都 PASS；App 只影響 BLE，不碰 helper socket，所以判斷是時序競爭。provclient 已改成「寫入時發現連線已被關」也算 `CONN-CLOSED`。新的 `tests/tools/provclient/closed_test.go` 用一個 accept 後立刻關閉的 socket 穩定重現這個情況：舊寫法下測試程式以「write: broken pipe」結束（就是真機上那一行），新寫法 PASS。
+- **prov-sec 在晶片節點**：原本的判定只看檔案後端的身分檔，晶片節點沒有 `identity/`，所以 2 個 FAIL。修正後，判定先讀 `/rom/etc/batman-build` 的 `BATMAN_PROV_BACKEND`：
+  - 晶片映像改查「沒有 `node.key`／`ecdh.key` 私鑰檔」，key-perms 那段印 NOTJUDGED，指向 H1；`/dev/i2c-1` 權限的晶片版判定排在 H1。
+  - 負對照的綁定若沒有回 `BOUND`，判 FAIL，不再把判定的 FAIL 當成負對照通過。
+  - 這是 2026-12-14 審查的 M1、M2：原本的做法是登記已知失敗，但那條在 log 裡比對不到，而且若生效，也會蓋掉檔案節點上真的身分檔 FAIL。已撤回。
+  - 修正後：6c89 為 9 PASS、notjudged=1；47ee 為 11 PASS，負對照確實綁上、判定 FAIL。
+  - 47ee 第一次重跑多了一個「provd 收尾 15 秒內沒有廣播」：App 那時又開著，停掉後再跑 → 11 PASS。
 - ❓ **6c89 受測時 boot-provd／respawn 的 INVALID**：47ee 當中央時報「AMBIGUOUS 2 advertisers」，可以重現（2 次）。但同一段時間從兩邊單獨掃描，都只看到 1 個帶 UUID 的廣播者。試過「掃描前清掉 bluez 快取」，沒有改善，已撤回。原因未查明，留在 #255 的待辦。
 - prov-sec 每次會在 `/tmp/run/batman-dv/wbox/` 留下一個空的暫存目錄（tmpfs，重開就沒了），也記在 #255 的待辦。
 - `prov-rpa-254`（約 50 分鐘）屬於破壞性整套，排在第 3 批 ⑧。

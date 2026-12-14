@@ -58,6 +58,9 @@ b4=$bad; bad=0
 [ -n "${BENCH_NODE:-}" ] && [ "$BENCH_NODE" = "${MESH_NODE:-}" ] && f "P4 BENCH_NODE == MESH_NODE ($BENCH_NODE): soak-http-mesh has no second web tenant"
 [ -n "${IPERF_PEER:-}" ] && [ "$IPERF_PEER" = "${MESH_NODE:-}" ] && f "P4 IPERF_PEER == MESH_NODE: iperf needs the OTHER node"
 [ -n "${BENCH_NODE:-}" ] && [ "$BENCH_NODE" = "$OTS_NODE" ] && [ "$AB_MODE" = --destructive ] && f "P4 BENCH_NODE == OTS_NODE: the load soak needs the CoT generator on a different node"
+# #255 batch 2: the prov-provd arms (boot-provd, respawn, sec-dbus) run every run now, not only on node 04: they use
+# BLE_CENTRAL as the central against DNODE, so it must be another node in any mode (review 2026-12-14 MINOR 3)
+[ -n "$BLE_CENTRAL" ] && [ "$BLE_CENTRAL" != "$DNODE" ] || f "P4 BLE_CENTRAL [$BLE_CENTRAL] must be a node other than DNODE ($DNODE): the prov-provd arms use it as the BLE central"
 if [ "$FEATURE_MODE" = --destructive ]; then
 	[ -n "$BLE_PERIPH" ] && [ -n "$BLE_CENTRAL" ] || f "P4 BLE_PERIPH / BLE_CENTRAL unset (tier-B BLE suites)"
 	[ "$BLE_PERIPH" != "$BLE_CENTRAL" ] || f "P4 BLE_PERIPH == BLE_CENTRAL"

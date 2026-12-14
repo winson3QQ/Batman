@@ -50,6 +50,7 @@ mkdir -p "$W/archive/scripts" "$W/archive/feed" "$W/archive/tests"; cp "$REPO/sc
 case_ "harness is a git archive (no .git)" "not a git checkout" ":" REPO="$W/archive"
 case_ "BENCH == MESH" "BENCH_NODE == MESH_NODE" ":" MESH_NODE=n2
 case_ "IPERF_PEER == MESH" "IPERF_PEER == MESH_NODE" ":" IPERF_PEER=n4
+case_ "BLE central is DNODE itself (daily mode)" "BLE_CENTRAL \\[n4\\] must be a node other than DNODE" ":" BLE_CENTRAL=n4
 case_ "fleet versions differ" "fleet versions differ" "echo 'v=1.5.12-wsl.2 t=1 s=A h=[] c=bcm2711 ' > \$W/resp/n2.P3"
 case_ "node is an uncommitted trial" "uncommitted trial" "echo 'v=1.5.12-wsl.9 t=0 s=B h=[] c=bcm2711 ' > \$W/resp/n4.P3"
 case_ "leftover hold-commit flag" "leftover autocommit-hold-commit" "echo 'v=1.5.12-wsl.9 t=1 s=A h=[1.5.12-wsl.2] c=bcm2711 ' > \$W/resp/n2.P3"
