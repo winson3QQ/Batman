@@ -14,7 +14,8 @@ Duration silencePollEvery = const Duration(seconds: 2);
 
 /// What one tap ended with.
 class SilenceEnd {
-  const SilenceEnd({this.known = false, this.line = '', this.stuck = false, this.rebootS = -1, this.onAir = false});
+  const SilenceEnd(
+      {this.known = false, this.line = '', this.stuck = false, this.rebootS = -1, this.onAir = false, this.fallbackS = -1});
 
   /// a status page was read after the node's answer: the page's switch can be believed again. False: the outcome is
   /// not known (no answer, the link went, nothing was sent) — the switch stays 「不確定」 until a fresh read.
@@ -31,14 +32,23 @@ class SilenceEnd {
 
   /// `silence/enter` was accepted and the node still said "on air" when the limit ran out
   final bool onAir;
+
+  /// `silence/exit` was applied in place and the link went meanwhile (#255 design v3 §8, §10b): the node is on its
+  /// fallback reboot; the seconds left of the node's own limit (key 8), at least 1; else -1. Not 「結果不明」: the
+  /// answer was received (real-device finding 2026-12-15).
+  final int fallbackS;
 }
 
 /// [limitS]: how long after the answer to `silence/enter` a node that still says "on air" is only closing its radios
 /// (Rust `silence::ENTER_LIMIT_S`). [progress]: 'closing' / 'applying', for the row's label.
 Future<SilenceEnd> silenceFlow(OpDeps d, String id, bool on,
-    {required int limitS, required bool Function() gone, required void Function(String phase) progress}) async {
+    {required int limitS,
+    required bool Function() gone,
+    required void Function(String phase) progress,
+    void Function(int applyS)? applying}) async {
   SilenceResult? last;
   var stuck = false;
+  var fallbackS = -1;
   final r = await OpSession.once(d, id, '無線電靜默', (c, g) async {
     final a = await c.silence(on);
     if (a.kind != ReplyKind.answer) return a;
@@ -55,9 +65,16 @@ Future<SilenceEnd> silenceFlow(OpDeps d, String id, bool on,
         continue;
       }
       if (!on && x.applyS >= 0) {
+        final applyS = x.applyS.toInt();
+        applying?.call(applyS);
         progress('applying');
-        final end = await appliedWait(c, g, since, x.applyS.toInt());
-        if (end == null) return const ConsoleReply(ReplyKind.notSent, '');
+        final end = await appliedWait(c, g, since, applyS);
+        if (end == null) {
+          if (g()) return const ConsoleReply(ReplyKind.notSent, '');
+          final left = applyS - since.elapsed.inSeconds;
+          fallbackS = left > 0 ? left : 1;
+          return s;
+        }
         if (end == 'stuck') {
           stuck = true;
           return s;
@@ -73,6 +90,7 @@ Future<SilenceEnd> silenceFlow(OpDeps d, String id, bool on,
     return SilenceEnd(line: l.isEmpty && r.end != OpEnd.gone ? stripMarkers(silenceUnclearLine) : l);
   }
   final x = last!;
+  if (fallbackS > 0) return SilenceEnd(fallbackS: fallbackS);
   return SilenceEnd(
       known: true,
       line: stuck ? '' : stripMarkers(x.line),

@@ -113,6 +113,16 @@ class UiState {
   /// The node did not finish and cannot recover by itself: [overdue] from now, until it is read again.
   void markStuck(String id) => _wait[id] = _Wait(_ms, _ms, 0, 0);
 
+  /// A read of the node taken at [at] is from before the reboot this app counts down for (a reboot the answer
+  /// announced: within its grace; a fallback reboot: before the apply began). It says how the node was, not how it is
+  /// while it reboots: the pages do not show it as fresh (#255 §10b; real-device finding 2026-12-15). Ending the wait
+  /// is [seen]'s, unchanged.
+  bool readBeforeDown(String id, DateTime at) {
+    final w = _wait[id];
+    if (w == null || w.downUntil == 0 || _ms >= w.downUntil) return false;
+    return at.toUtc().millisecondsSinceEpoch < w.since + w.graceMs;
+  }
+
   /// Seconds until the node is expected back from a reboot, 0 when none is expected or the window has passed.
   int downLeft(String id) => _left(_wait[id]?.downUntil ?? 0);
 

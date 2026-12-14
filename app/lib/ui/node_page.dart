@@ -96,19 +96,27 @@ class _NodePageState extends State<NodePage> {
     final e = await silenceFlow(_d, widget.id, on,
         limitS: w.limitS,
         gone: () => !mounted,
-        progress: (p) => mounted ? setState(() => _silPhase = p) : null);
+        progress: (p) => mounted ? setState(() => _silPhase = p) : null,
+        // #255 §10b: ending it in place -> the node is closed for the other pages, no countdown
+        applying: (s) => widget.ui.markApply(widget.id, s));
     link.refresh(); // the read the switch follows from here on — asked for even when this page is gone
-    // #255 §10b: the node fell back to a reboot to end the silence — the pages count down, its reset is closed
+    // #255 §10b: the node fell back to a reboot to end the silence — the pages count down, its reset is closed; the
+    // link going while it applied in place is the same fallback reboot (at most the down window)
+    final fellBack = e.fallbackS > 0;
     if (e.stuck) {
       widget.ui.markStuck(widget.id);
     } else if (e.rebootS >= 0) {
       widget.ui.markDown(widget.id, e.rebootS > 0 ? e.rebootS : downDefaultS);
+    } else if (fellBack) {
+      widget.ui.markFallback(widget.id, e.fallbackS < downDefaultS ? e.fallbackS : downDefaultS);
+    } else if (!on && e.known) {
+      widget.ui.clearDown(widget.id); // ended in place and reported: open again at once (as setAndReadBack)
     }
     if (!mounted) return;
     setState(() {
       _silBusy = false;
       _silPhase = '';
-      _silLine = e.stuck ? stuckLine : (e.rebootS >= 0 ? '$rebootLine。' : e.line);
+      _silLine = e.stuck ? stuckLine : (e.rebootS >= 0 || fellBack ? '$rebootLine。' : e.line);
     });
   }
 

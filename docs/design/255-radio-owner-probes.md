@@ -430,3 +430,27 @@ claim committed to R generation 49; rebooting in 5s
 
 有手機連在 AP 上時換密碼（舊連線被踢、新密碼連得上）、改國碼（App 只給 US）、mesh 那支電台（入網、換金鑰，要兩台）、結束靜默、F1 的注入、套用中斷電或 helper 被殺、檔案映像、非 bench rom。
 
+
+## T2：每個失敗類注入一次（2026-12-15，47ee 檔案節點，完整映像 `2.0.2-wsl.20`，手機 S20 上的 App 經 adb 操作）
+
+每次都用 App 的「換一個位址」觸發一次就地套用；注入用 root，不改產品程式。工具在維護者的本機筆記（`fi255.sh`：在節點上追 log、對到那一行就在節點本機動手；節點的 log 先寫到 overlay 上的檔案，重開回來讀完刪掉）。
+
+| 類 | 注入（對準的 log 行） | 節點的紀錄 | 重開後 |
+|---|---|---|---|
+| F0 | `applying it in this boot`：`uci set system.@system[0].fi255=…`（不 commit） | `runtime apply: f0: before the keys: staged uci changes [system]` → `apply settings: f0: rebooting` | 新的開機、`valid`，S11 寫入 R 的新位址（`drift: … rewritten: uci [network.ahwlan.ipaddr dhcp.ahwlan.start]`），`settings generation 214 reported ok` |
+| F1 | 同一行：SIGTERM `batman-provhelper --stage1` 子行程 | `stage 1 failed: signal: terminated` → `runtime apply: f1: stage 1: verdict f5 internal` → `rebooting` | `valid`、root 沒有被鎖、`218 reported ok` |
+| F2 | `apply: radio step`：同一個暫存 | `runtime apply: f2: before publishing: (e) staged uci changes [system]` → `rebooting` | `valid`、`224 reported ok`（S11 沒有 drift：位址在 A6／A8 已寫好，§5.2 的 F2 列） |
+| helper 被停 | `applying it in this boot`：SIGTERM helper | procd 約 5 s 後重啟 → `rwrite: this boot committed a change that has not rebooted yet: rebooting again` | `valid`、`226 reported ok` |
+| 對照 | 不注入（第一次 F1 沒打中：比對寫錯，停到的是自己的 shell） | `apply settings: published without a reboot` | 同一次開機、`reported ok` |
+
+每次重開都清掉了暫存（tmpfs）；套用中斷電在 2026-12-14 做過兩次（#463 追溯表 L5）。
+
+**App 的畫面（真機發現，修在 #255 的同一個 PR）**：修之前，四種失敗都讓換位址頁說「換位址的結果不明（沒有收到節點的回覆）」，節點頁與首頁仍是「正常」，沒有倒數，恢復出廠／移除也沒關——其實回覆收到了（頁面已顯示「節點正在換位址…」）。修之後（F0，2026-12-15 03:50）：換位址頁「節點重新開機後會換到 10.41.51.154」；「更多」裡換位址／恢復出廠／移除都關著（「等節點套用完變更」）；節點頁「重開中，約 137 秒後回來」、首頁那一列「重開中，約 131 秒後回來」；節點回來後讀到新狀態，倒數結束、位址顯示新的、三項重新打開。
+
+**`last_op` 的時序**：pending 與這一代同一次提交，提交完才產生回覆（`rwrite.go:239-269`）。真機上（03:50:19 提交、03:50:22 F0、約 03:50:35 重開）App 在回覆之後每 2 秒讀一次，沒有一次讀到舊的結果（讀到的話 App 會提早結束，顯示「還沒看到新位址」），與原始碼一致；n=1，是從畫面推得的，沒有直接看每一次讀取的內容。
+
+### 還沒量的
+
+- F1 之後到重開前那約 12 秒，存取檔是否真的上鎖（只看到沒有「上鎖失敗」的紀錄）。
+- 晶片節點（6c89）沒有注入。
+- 「套用中」的 `time/set` 忙碌（換位址頁在套用時鎖住整個畫面，同一支手機送不進去）；App 對 code 7 的靜默重送用 `time.lock` 造成的 code 7 在 6c89 驗過。

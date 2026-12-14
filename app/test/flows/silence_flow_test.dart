@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_node.dart';
 import 'op_session_test.dart' show Fx;
-import 'owner_console_pr4_test.dart' show P4Session, st;
+import 'owner_console_pr4_test.dart' show P4Session, fPage, st;
 
 const fSil = 94;
 
@@ -23,6 +23,10 @@ class SSession extends P4Session {
   static List<SilenceResult> results = [res()];
   int reads = 0;
 
+  /// #255 §10b: the link goes after this many status-page reads in the session (-1: never)
+  static int dropAfterPages = -1;
+  int pageFrames = 0;
+
   @override
   OwnerStep requestSilence({required bool silent}) {
     asked.add(silent ? 'silence/enter' : 'silence/exit');
@@ -36,7 +40,9 @@ class SSession extends P4Session {
   }
 
   @override
-  OwnerStep? onFrame({required List<int> frame}) => frame[0] == fSil + 1
+  OwnerStep? onFrame({required List<int> frame}) => frame[0] == fPage + 1 && dropAfterPages >= 0 && pageFrames++ >= dropAfterPages
+      ? st(OwnerKind.ended, detail: '連線出錯\u001ex\u001f')
+      : frame[0] == fSil + 1
       ? switch (answer) {
           'none' => null,
           'ended' => st(OwnerKind.ended, detail: '連線出錯\u001ex\u001f'),
@@ -51,12 +57,14 @@ void main() {
   setUp(() {
     SSession.answer = 'ok';
     SSession.results = [res()];
+    SSession.dropAfterPages = -1;
     silencePollEvery = const Duration(milliseconds: 5);
   });
   tearDown(() => silencePollEvery = const Duration(seconds: 2));
 
-  Future<SilenceEnd> run(Fx f, bool on, {int limitS = 15, List<String>? seen}) =>
-      f.run(() => silenceFlow(f.d, 'Y1', on, limitS: limitS, gone: () => false, progress: (p) => seen?.add(p)));
+  Future<SilenceEnd> run(Fx f, bool on, {int limitS = 15, List<String>? seen, List<int>? applying}) => f.run(() => silenceFlow(
+      f.d, 'Y1', on,
+      limitS: limitS, gone: () => false, progress: (p) => seen?.add(p), applying: (s) => applying?.add(s)));
   SSession s(Fx f) => f.rigs.first.session as SSession;
 
   test('enter, accepted: one request, then the page is read; no line', () async {
@@ -149,5 +157,29 @@ void main() {
     expect(e.known, isFalse);
     expect(e.line, contains('另一個操作還在進行'));
     expect(f.logins, 0);
+  });
+
+  // #255 §10b / design v3 §8 (the same real-device finding as the re-pick, 2026-12-15): silence/exit answered and
+  // applied in place, then the link goes — the node is on its fallback reboot. Not 「結果不明」: the seconds left of the
+  // node's limit are passed on and the page counts down. Negative control: on main e7410705 this FAILS.
+  test('exit: the link goes while the node applies -> its fallback reboot, the seconds left', () async {
+    SSession.results = [res(applyS: 200)];
+    SSession.dropAfterPages = 2; // the read after the answer, one 'pending', then the link goes
+    final f = Fx(rust, logins: 2, make: SSession.new);
+    s(f).applyStates = ['pending'];
+    final applying = <int>[];
+    final e = await run(f, false, applying: applying);
+    expect(applying, [200]);
+    expect((e.known, e.stuck, e.rebootS), (false, false, -1));
+    expect(e.fallbackS, inInclusiveRange(1, 200));
+    expect(e.line, isNot(contains('結果不明')));
+  });
+
+  test('exit applied in place, the link stays: no fallback', () async {
+    SSession.results = [res(applyS: 200), res()];
+    final f = Fx(rust, logins: 2, make: SSession.new);
+    s(f).applyStates = ['pending', 'ok'];
+    final e = await run(f, false);
+    expect((e.known, e.fallbackS), (true, -1));
   });
 }
