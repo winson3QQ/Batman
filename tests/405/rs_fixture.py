@@ -50,7 +50,9 @@ KNOBS = {
     "payload_bootimg": "same",  # "other": the payload's boot.img differs from the attested art/boot.img
     "feed_on": "main",        # "side": the pin is a Batman commit not on main; "short": a 7-hex pin
     "wf_uses": "sha",         # "tag": a uses: @v4 in release-build.yml
-    "wf_cache": "0", "wf_coe": "0", "wf_curl": "0", "wf_on": "dispatch",
+    "wf_cache": "0",          # 1: an unguarded actions/cache step; guarded: the build-firmware.yml form (allowed)
+    "wf_coe": "0", "wf_curl": "0", "wf_on": "dispatch",
+    "wf_refcheck": "1", "wf_release": "1", "wf_input": "0",
 }
 
 
@@ -84,15 +86,24 @@ def repo(w, name):
 def workflows(k):
     uses = "actions/checkout@v4" if k["wf_uses"] == "tag" else "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
     on = "  push:\n    branches: [main]\n" if k["wf_on"] == "push" else "  workflow_dispatch:\n"
-    rb = ("name: release-build\non:\n%spermissions:\n  contents: read\n  id-token: write\n  attestations: write\n"
-          "jobs:\n  build:\n    uses: ./.github/workflows/build-firmware.yml\n  attest:\n    needs: build\n"
+    if k["wf_input"] == "1":
+        on += "    inputs:\n      version:\n        type: string\n"
+    ref = ("  ref-check:\n    runs-on: ubuntu-24.04\n    steps:\n      - name: main only\n"
+           "        run: '[ \"$GITHUB_REF\" = refs/heads/main ] || exit 1'\n") if k["wf_refcheck"] == "1" else ""
+    rel = "    with:\n      release: true\n" if k["wf_release"] == "1" else ""
+    rb = ("name: release-build\non:\n%spermissions:\n  contents: read\n"
+          "jobs:\n%s  build:\n    uses: ./.github/workflows/build-firmware.yml\n%s  attest:\n    needs: build\n"
           "    runs-on: ubuntu-24.04\n    steps:\n      - uses: %s\n"
-          "      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be\n"
-          "        with:\n          subject-path: out/*\n") % (on, uses)
+          "      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8   # v4.2.2 (a comment: curl and wget here are not steps)\n"
+          "        with:\n          subject-path: out/*\n") % (on, ref, rel, uses)
     bf = ("name: build-firmware\non:\n  workflow_call:\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n"
           "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\n")
     if k["wf_cache"] == "1":
         bf += "      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684\n        with:\n          path: dl\n"
+    elif k["wf_cache"] == "guarded":
+        bf += ("      - name: Setup cache\n        if: ${{ !inputs.checks_only && !inputs.release }}\n"
+               "        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684\n        with:\n          path: dl\n")
+    bf += "      - name: deps\n        run: sudo apt-get install -y wget file   # apt's wget package is not a fetch\n"
     bf += "      - name: build\n        run: make -j8\n"
     if k["wf_coe"] == "1":
         bf += "        continue-on-error: true\n"

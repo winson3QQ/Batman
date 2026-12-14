@@ -186,6 +186,14 @@ fx wf_cache=1 && refused "R11h actions/cache on the release path" R11 r11_workfl
 fx wf_coe=1 && refused "R11i continue-on-error on the release path" R11 r11_workflows
 fx wf_curl=1 && refused "R11j a tool fetched by curl on the release path" R11 r11_workflows
 fx wf_on=push && refused "R11k release-build.yml triggered by push" R11 r11_workflows
+fx wf_cache=guarded && { go; [ $RC = 0 ] && ok "R11l a cache step guarded by !inputs.release (build-firmware.yml's form) is allowed" || no "R11l guarded cache refused: $(tail -1 <<< "$OUT")"; }
+fx wf_refcheck=0 && refused "R13a release-build.yml does not check refs/heads/main" R11 r11_workflows
+fx wf_release=0 && refused "R13b release-build.yml does not call the build with release: true" R11 r11_workflows
+fx wf_input=1 && refused "R14 release-build.yml takes a workflow input (the version must come from git)" R11 r11_workflows
+# the same lint as a CLI (the firmware CI runs it on its tree)
+fx && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$X_fw" 2>&1); [ $? = 0 ] && grep -q "release-lint: ok" <<< "$L" && ok "L1 --lint-workflows on a clean tree: ok" || no "L1 $L"; }
+fx wf_curl=1 && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$X_fw" 2>&1); [ $? = 1 ] && grep -q "fetches by URL" <<< "$L" && ok "L2 --lint-workflows on a tree with curl: rc 1, named" || no "L2 $L"; }
+fx && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$T/nowhere" 2>&1); [ $? = 1 ] && ok "L3 --lint-workflows on a tree without the workflows: rc 1 (never clean)" || no "L3 $L"; }
 # ================= R17 =================
 fx && { printf '# empty\n' > "$X_params"; refused "R17a the boot key is not in the params (the default params: none)" R17 r17; }
 fx root=other && refused "R17b dev boot key under a root the params do not allow it with" R17 r17

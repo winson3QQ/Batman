@@ -487,7 +487,7 @@ WSL（root）上：SW 45/45、SI 46/46、T15 24/24、ST 18/18、CD 25/25、BY 10
 
 `scripts/release-sign.sh` → `scripts/lib/release_sign.py`；參數檔 `scripts/release-sign.params`（預設不列任何開機鑰匙 = 全部拒簽）；測試 `tests/405/release-sign-405.sh`（RS），夾具 `tests/405/rs_fixture.py`，假 `gh` `tests/405/rs-fake-gh.py`（模板是探測分支抓下來的真實來源證明 `tests/405/fixtures/att-probe-branch-push.json`，run 48946606207）。
 
-RS：**59 passed, 0 failed**（WSL，FW_SRC = firmware#48 `d217881`）。每個拒簽案例都跑負對照：同一次執行只把那一列的拒絕吞掉（該檢查照跑、狀態照存），結果要嘛簽出來，要嘛被後面的另一列擋下（RS 的輸出標「reaches Rn」：R1a→R2、R9a／R9c→R11、R17b→R12）。
+RS：**66 passed, 0 failed**（WSL；2026-12-14 第二版：加 R11l、R13a、R13b、R14、L1–L3）。每個拒簽案例都跑負對照：同一次執行只把那一列的拒絕吞掉（該檢查照跑、狀態照存），結果要嘛簽出來，要嘛被後面的另一列擋下（RS 的輸出標「reaches Rn」：R1a→R2、R9a／R9c→R11、R17b→R12）。
 
 和設計文字不同的地方（擁有者要知道）：
 1. **來源證明是五個檔，不是四個**：多了 `kernel.config`。§2.5 的 gate 第 G7 條（`CONFIG_PANIC_TIMEOUT=1`）要核心設定，而核心沒有 `CONFIG_IKCONFIG`（`target/linux/generic/config-6.6:2594`），不從 CI 拿就無法在擁有者電腦重跑。`release-build.yml`（firmware 那一輪）要對五個檔各做一次。
@@ -500,4 +500,6 @@ RS：**59 passed, 0 failed**（WSL，FW_SRC = firmware#48 `d217881`）。每個�
 順帶修正：`tests/tools/peer/signrel.py` 對新格式的包把 key 9 簽成 0、沒有 key 8（節點會在 `boot.img` 拒絕：boot members exceed the signed total）；給 45d7 App 測試的 manifest 已重簽（`bfb080d4…`）。
 
 不在這個 PR：R12（擁有者在場測 YubiKey）、R13–R15（firmware 的 `release-build.yml`、`batman-release.env`、`.gitignore`，下一輪）、R16（演練期的 K 與演練根一起作廢）、真 `gh` 對發行 run 的來源證明（A12，`release-build.yml` 第一次試跑時）。CI 用的 firmware gate 釘在 firmware#48 的 `d217881`，firmware#48 合併後要改釘 main。
+
+**第二版（同日）**：工作流檢查抽成 `lint_workflows`，release-sign 第 11 列與 firmware CI（`release_sign.py --lint-workflows <樹>`）共用一份。規則：`release-build.yml` 只有 `workflow_dispatch`、沒有輸入、檢查 `refs/heads/main`、以 `release: true` 呼叫建置；發行路徑上每個 `uses:` 釘 40 hex；快取步驟只在帶 `if: ${{ !inputs.checks_only && !inputs.release }}` 時允許；沒有 `continue-on-error`；註解不算、apt 的 `wget` 套件名不算，`curl`／`wget` 當指令才算。負對照：firmware main 1 項（沒有 `release-build.yml`）；main 加上新的 `release-build.yml` 8 項（6 個沒釘的 action、快取、curl）；firmware#49 分支加新 `release-build.yml` 7 項；新分支 0 項。`scripts/dev-boot-key.fpr`（開發鑰匙的禁用名單）加在這個 PR。
 

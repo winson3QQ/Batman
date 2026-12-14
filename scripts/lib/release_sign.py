@@ -46,10 +46,13 @@ import sys
 import tarfile
 import tempfile
 
-import cbor2
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
+try:  # the signing path needs these; --lint-workflows (the firmware CI) does not
+    import cbor2
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
+except ImportError as _x:  # noqa: F841
+    cbor2 = None
 
 FW_REPO = "winson3QQ/firmware"
 RELEASE_WF = ".github/workflows/release-build.yml"
@@ -576,35 +579,83 @@ def r11_eeprom(c):
 
 
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^'\"\s#]+)", re.M)
+FETCH = re.compile(r"(?:^|[\s;&|(`]|\$\()(?:curl|wget)\s+(?:-|https?://|\$)")
+CACHE_GUARD = "if: ${{ !inputs.checks_only && !inputs.release }}"
 
 
-def r11_workflows(c):
-    seen, todo = set(), [RELEASE_WF]
+def _code(text):
+    """the workflow text without comment lines and trailing comments (a word in a comment is not a step)"""
+    out = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        out.append(re.sub(r"\s+#.*$", "", line))
+    return "\n".join(out)
+
+
+def _steps(text):
+    """split a workflow's lines into step blocks: each starts at a `- ` list item (name / uses / run)"""
+    blocks, cur = [], []
+    for line in text.splitlines():
+        if re.match(r"^\s*- (name|uses|run|id|if):", line) and cur:
+            blocks.append("\n".join(cur))
+            cur = []
+        cur.append(line)
+    if cur:
+        blocks.append("\n".join(cur))
+    return blocks
+
+
+def lint_workflows(read):
+    """§2.7 row 11 on the release path: release-build.yml and every workflow it calls. read(path) -> text or None.
+    Returns a list of findings (empty = clean). The same function runs in release-sign (row 11, on the commit) and in
+    the firmware CI (--lint-workflows, on the tree)."""
+    bad, seen, todo = [], set(), [RELEASE_WF]
+    rb = read(RELEASE_WF)
+    if rb is not None:
+        rbc = _code(rb)
+        on = re.search(r"^on:\s*\n((?:[ \t]+.*\n?)+)", rbc, re.M)
+        keys = re.findall(r"^  ([a-z_]+):", on.group(1), re.M) if on else []
+        if keys != ["workflow_dispatch"]:
+            bad.append("%s is triggered by %s, not only workflow_dispatch" % (RELEASE_WF, keys))
+        if re.search(r"^\s*inputs:", on.group(1) if on else "", re.M):
+            bad.append("%s takes workflow inputs (the version must come from git, not an input)" % RELEASE_WF)
+        if not re.search(r'"\$GITHUB_REF" = refs/heads/main', rbc):
+            bad.append("%s does not check its ref is refs/heads/main" % RELEASE_WF)
+        if not re.search(r"^\s*release: true\s*$", rbc, re.M):
+            bad.append("%s does not call the build with release: true (cache, stamp --rel)" % RELEASE_WF)
     while todo:
         wf = todo.pop()
         if wf in seen:
             continue
         seen.add(wf)
-        p = git(c.fw, "show", "%s:%s" % (c.C, wf), check=False)
-        if p.returncode != 0:
-            refuse("R11", "%s is not in %s" % (wf, c.C[:12]))
-        text = p.stdout.decode(errors="replace")
-        if wf == RELEASE_WF:
-            on = re.search(r"^on:\s*\n((?:[ \t]+.*\n)+)", text, re.M)
-            keys = re.findall(r"^  ([a-z_]+):", on.group(1), re.M) if on else []
-            if keys != ["workflow_dispatch"]:
-                refuse("R11", "%s is triggered by %s, not only workflow_dispatch" % (wf, keys))
-        for u in USES.findall(text):
+        text = read(wf)
+        if text is None:
+            bad.append("%s is missing" % wf)
+            continue
+        code = _code(text)
+        for u in USES.findall(code):
             if u.startswith("./"):
                 todo.append(u[2:])
             elif not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", u):
-                refuse("R11", "%s: `uses: %s` is not pinned to a 40-hex commit" % (wf, u))
-            elif re.match(r"actions/cache(/|@)", u):
-                refuse("R11", "%s restores a cache (%s): the cache is in neither the commit nor the attestation" % (wf, u))
-        if re.search(r"^\s*continue-on-error:", text, re.M):
-            refuse("R11", "%s has continue-on-error: a failing gate would not stop the release" % wf)
-        if re.search(r"\b(curl|wget)\b", text):
-            refuse("R11", "%s fetches by URL (curl / wget) on the release path" % wf)
+                bad.append("%s: `uses: %s` is not pinned to a 40-hex commit" % (wf, u))
+        for blk in _steps(code):
+            if re.search(r"uses:\s*actions/cache(/[\w-]+)?@", blk) and CACHE_GUARD not in blk:
+                bad.append("%s restores a cache on the release path (a cache step needs `%s`)" % (wf, CACHE_GUARD))
+        if re.search(r"^\s*continue-on-error:", code, re.M):
+            bad.append("%s has continue-on-error: a failing gate would not stop the release" % wf)
+        if FETCH.search(code):
+            bad.append("%s fetches by URL (curl / wget) on the release path" % wf)
+    return bad
+
+
+def r11_workflows(c):
+    def read(path):
+        p = git(c.fw, "show", "%s:%s" % (c.C, path), check=False)
+        return p.stdout.decode(errors="replace") if p.returncode == 0 else None
+    bad = lint_workflows(read)
+    if bad:
+        refuse("R11", "; ".join(bad))
 
 
 def r1_confirm(c):
@@ -722,6 +773,21 @@ def parse(argv):
 
 
 def main(argv):
+    if argv[:1] == ["--lint-workflows"]:
+        # the firmware CI's run of the same row-11 lint, on a checked-out tree: release-lint <firmware tree>
+        root = pathlib.Path(argv[1] if len(argv) > 1 else ".")
+
+        def read(path):
+            f = root / path
+            return f.read_text(encoding="utf-8", errors="replace") if f.is_file() else None
+        bad = lint_workflows(read)
+        for b in bad:
+            print("release-lint: " + b, file=sys.stderr)
+        print("release-lint: %s" % ("ok" if not bad else "%d finding(s)" % len(bad)))
+        return 1 if bad else 0
+    if cbor2 is None:
+        print("release-sign: NOTHING TO CHECK: python lacks cbor2 / cryptography (RELEASE_SIGN_PYTHON)", file=sys.stderr)
+        return 2
     try:
         a = parse(argv)
     except SystemExit as x:
