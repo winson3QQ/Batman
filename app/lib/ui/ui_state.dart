@@ -108,7 +108,7 @@ class UiState {
     if (s <= 0 || w.downUntil != 0) return; // said once: the countdown does not start over
     final d = _ms + _bounded(s) * 1000;
     // from now: a read taken while the node applied (before the link went) is not a read of the rebooting node
-    // (security review 2026-12-15 L4); `until` stays the apply's own limit
+    // (security review 2026-12-14 L4); `until` stays the apply's own limit
     _wait[id] = _Wait(_ms, w.until, d < w.until ? d : w.until, 0);
   }
 
@@ -117,7 +117,7 @@ class UiState {
 
   /// A read of the node taken at [at] is from before the reboot this app counts down for (a reboot the answer
   /// announced: within its grace; a fallback reboot: before the apply began). It says how the node was, not how it is
-  /// while it reboots: the pages do not show it as fresh (#255 §10b; real-device finding 2026-12-15). Ending the wait
+  /// while it reboots: the pages do not show it as fresh (#255 §10b; real-device finding 2026-12-14). Ending the wait
   /// is [seen]'s, unchanged.
   bool readBeforeDown(String id, DateTime at) {
     final w = _wait[id];

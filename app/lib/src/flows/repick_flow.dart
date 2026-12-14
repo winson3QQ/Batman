@@ -5,7 +5,7 @@
 // to apply it, and the page counts down. `known` is true only when a status page read after the answer shows the
 // address the node named (key 17): the result is never the reply. The link going while the node applies in place is
 // its fallback reboot (#255 design v3 §8, §10b): the page counts down as for a reboot, never 「結果不明」 — the answer
-// was received (real-device finding 2026-12-15, 47ee).
+// was received (real-device finding 2026-12-14, 47ee).
 import '../../say.dart' show stripMarkers;
 import '../../ui/settings_pages.dart' show opLine;
 import '../rust/api/owner.dart' show RepickResult, StatusView;

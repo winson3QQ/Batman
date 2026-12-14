@@ -153,7 +153,7 @@ void main() {
     expect(e.line, contains('結果不明'));
   });
 
-  // #255 §10b / design v3 §8 (real-device finding 2026-12-15, 47ee F0/F1/F2/helper TERM): the node answered and
+  // #255 §10b / design v3 §8 (real-device finding 2026-12-14, 47ee F0/F1/F2/helper TERM): the node answered and
   // applies in place, then the link goes — it is on its fallback reboot. The answer WAS received: never 「結果不明
   // （沒有收到節點的回覆）」. The flow passes on the address the node named and the seconds left of the node's limit;
   // the page counts down (repick_page_test). Negative control: on main e7410705 this FAILS (notSent -> the unclear
@@ -188,7 +188,7 @@ void main() {
     expect(e.line, contains('結果不明'));
   });
 
-  // security review (2026-12-15) MEDIUM 1: the page's own lease going is not the node's fallback reboot — the link did
+  // security review (2026-12-14) MEDIUM 1: the page's own lease going is not the node's fallback reboot — the link did
   // not go and the node said nothing (setAndReadBack leaves it out the same way). Negative control: the leaseLost
   // exclusion removed -> FAILS (fallbackS set, the reboot line).
   test('the lease goes while the node applies: not a fallback reboot', () async {

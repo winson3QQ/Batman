@@ -287,7 +287,7 @@ void main() {
       expect((n.busyLeft, n.overdue), (0, false));
     });
 
-    // #255 §10b (real-device finding 2026-12-15, 47ee): the home row and the node page count down while the node
+    // #255 §10b (real-device finding 2026-12-14, 47ee): the home row and the node page count down while the node
     // reboots — also when the phone read it just before the change. That read says how the node WAS (「已連上隊伍網
     // 路」); it is not how it is while it reboots. A read from before the countdown began is not fresh for the pages;
     // UiState.seen is unchanged (it never ended a wait with such a read). Negative control: on main e7410705 the
@@ -341,7 +341,7 @@ void main() {
       expect((n.fresh, n.rebooting, n.downLeft, n.busyLeft), (true, false, 0, 0));
     });
 
-    // security review (2026-12-15) LOW 4: a read the phone took while the node applied (it said pending), before the
+    // security review (2026-12-14) LOW 4: a read the phone took while the node applied (it said pending), before the
     // link went, is not a read of the rebooting node: it does not end the fallback countdown. Negative control:
     // markFallback keeping the apply's start -> FAILS (downLeft 0).
     test('a pending read from during the apply does not cancel the fallback countdown', () {

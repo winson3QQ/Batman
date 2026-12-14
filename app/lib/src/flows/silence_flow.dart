@@ -41,7 +41,7 @@ class SilenceEnd {
 
   /// `silence/exit` was applied in place and the link went meanwhile (#255 design v3 §8, §10b): the node is on its
   /// fallback reboot; the seconds left of the node's own limit (key 8), at least 1; else -1. Not 「結果不明」: the
-  /// answer was received (real-device finding 2026-12-15).
+  /// answer was received (real-device finding 2026-12-14).
   final int fallbackS;
 
   /// `silence/exit` was applied in place and the node reported its result (whatever the read after it gave)
@@ -135,5 +135,5 @@ Future<String?> appliedWait(OwnerConsole c, bool Function() gone, Stopwatch sinc
 }
 
 /// Why [appliedWait] ended without a result, when it is the phone's own and not the link (security review
-/// 2026-12-15 M1; as setAndReadBack): the page's lease went, or Rust refused the read. Not the node's fallback reboot.
+/// 2026-12-14 M1; as setAndReadBack): the page's lease went, or Rust refused the read. Not the node's fallback reboot.
 bool notTheLink(ConsoleReply? r) => r != null && (r.kind == ReplyKind.leaseLost || r.kind == ReplyKind.refused);
