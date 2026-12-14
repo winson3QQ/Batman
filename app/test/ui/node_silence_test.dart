@@ -243,6 +243,23 @@ void main() {
     expect((pageUi.busyLeft(id), pageUi.downLeft(id), pageUi.overdue(id)), (0, 0, false));
   });
 
+  // security review (2026-12-15) LOW 3: the node reported the end of the silence, then the read after it failed: the
+  // node is open again all the same (it reported). Negative control: clearDown only on `known` -> FAILS.
+  testWidgets('ending the silence in place, reported, the last read fails: the node is open again', (t) async {
+    SSession.results = [res(applyS: 200)];
+    SSession.dropAfterPages = 3; // the read after the answer, pending, ok — then the link goes
+    final (f, _) = await open(t, view(silent: true, color: 'yellow'));
+    for (final r in f.rigs) {
+      (r.session as SSession).applyStates = ['pending', 'ok'];
+    }
+    await t.ensureVisible(rowKey);
+    await t.tap(find.descendant(of: rowKey, matching: find.byType(Switch)));
+    await t.pump();
+    await settle(t, f);
+    expect(asked(f).first, 'silence/exit');
+    expect((pageUi.busyLeft(id), pageUi.downLeft(id)), (0, 0));
+  });
+
   testWidgets('not silent: the update entry is as before', (t) async {
     await open(t, view(silent: false));
     final upd = t.widget<BatRow>(find.byKey(const Key('node-update')));

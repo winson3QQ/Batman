@@ -11,7 +11,7 @@ import '../../ui/settings_pages.dart' show opLine;
 import '../rust/api/owner.dart' show RepickResult, StatusView;
 import 'op_session.dart';
 import 'owner_console.dart';
-import 'silence_flow.dart' show appliedWait;
+import 'silence_flow.dart' show appliedWait, notTheLink;
 
 /// How often the flow asks the node again while it applies (provd answers one status a second per connection).
 Duration repickPollEvery = const Duration(seconds: 2);
@@ -60,9 +60,11 @@ Future<RepickEnd> repickFlow(OpDeps d, String id,
       final applyS = want.applyS.toInt();
       applying?.call(applyS);
       progress('applying');
-      final end = await appliedWait(c, g, since, applyS, every: repickPollEvery);
+      ConsoleReply? why;
+      final end = await appliedWait(c, g, since, applyS, every: repickPollEvery, lost: (w) => why = w);
       if (end == null) {
         if (g()) return const ConsoleReply(ReplyKind.notSent, '');
+        if (notTheLink(why)) return why!;
         final left = applyS - since.elapsed.inSeconds;
         fallbackS = left > 0 ? left : 1;
         return a;

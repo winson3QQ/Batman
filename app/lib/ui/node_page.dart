@@ -109,7 +109,7 @@ class _NodePageState extends State<NodePage> {
       widget.ui.markDown(widget.id, e.rebootS > 0 ? e.rebootS : downDefaultS);
     } else if (fellBack) {
       widget.ui.markFallback(widget.id, e.fallbackS < downDefaultS ? e.fallbackS : downDefaultS);
-    } else if (!on && e.known) {
+    } else if (!on && (e.known || e.reported)) {
       widget.ui.clearDown(widget.id); // ended in place and reported: open again at once (as setAndReadBack)
     }
     if (!mounted) return;

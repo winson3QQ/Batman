@@ -341,6 +341,22 @@ void main() {
       expect((n.fresh, n.rebooting, n.downLeft, n.busyLeft), (true, false, 0, 0));
     });
 
+    // security review (2026-12-15) LOW 4: a read the phone took while the node applied (it said pending), before the
+    // link went, is not a read of the rebooting node: it does not end the fallback countdown. Negative control:
+    // markFallback keeping the apply's start -> FAILS (downLeft 0).
+    test('a pending read from during the apply does not cancel the fallback countdown', () {
+      final c = Clock();
+      final u = uiAt(c);
+      final a = app();
+      u.markApply(id, 200);
+      c.add(2);
+      readNow(a, view(op: 'pending'), c.t);
+      c.add(4);
+      u.markFallback(id, 150);
+      final n = nodeInfo(a, id, u);
+      expect((n.downLeft, n.rebooting), (150, true));
+    });
+
     test('downLeft, busyLeft and overdue come from UiState', () {
       final c = Clock();
       final u = uiAt(c);

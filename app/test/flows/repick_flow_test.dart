@@ -25,6 +25,15 @@ class RSession extends P4Session {
   static int dropAfterPages = -1;
   int pageFrames = 0;
 
+  /// runs after each applyState read (a test takes the lease back here)
+  static void Function()? afterApplyRead;
+  @override
+  String applyState() {
+    final v = super.applyState();
+    afterApplyRead?.call();
+    return v;
+  }
+
   @override
   OwnerStep requestRepick() {
     asked.add('addr/repick');
@@ -85,6 +94,7 @@ void main() {
     RSession.result = const RepickResult(addr: '10.41.72.239', applyS: 200, rebootS: -1);
     RSession.addrs = ['10.41.72.239'];
     RSession.dropAfterPages = -1;
+    RSession.afterApplyRead = null;
     repickPollEvery = const Duration(milliseconds: 5);
   });
   tearDown(() => repickPollEvery = const Duration(seconds: 2));
@@ -176,5 +186,17 @@ void main() {
     expect(e.fallbackS, -1);
     expect(applying, isEmpty);
     expect(e.line, contains('結果不明'));
+  });
+
+  // security review (2026-12-15) MEDIUM 1: the page's own lease going is not the node's fallback reboot — the link did
+  // not go and the node said nothing (setAndReadBack leaves it out the same way). Negative control: the leaseLost
+  // exclusion removed -> FAILS (fallbackS set, the reboot line).
+  test('the lease goes while the node applies: not a fallback reboot', () async {
+    final f = Fx(rust, logins: 2, make: RSession.new);
+    s(f).applyStates = ['pending'];
+    RSession.afterApplyRead = () => f.rigs.first.lease.release();
+    final e = await run(f);
+    expect(e.fallbackS, -1);
+    expect(e.line, isNot(rebootLineFor('10.41.72.239')));
   });
 }
