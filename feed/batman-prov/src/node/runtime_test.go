@@ -176,9 +176,14 @@ func TestRuntimeApplyingRefusesStateChanges(t *testing.T) {
 		t.Fatalf("silence.enter before the window: %d (want EBusy %d)", c, EBusy)
 	}
 	r.n.R2Verdict = func() string { return "f5" } // the window: `converged` is absent
-	for verb, typ := range map[string]string{"silence.enter": "silence/enter", "settings.set": "settings/set",
-		"network.leave": "network/leave"} {
-		if c, _ := r.op(verb, typ, nil, r.owner); c != EBusy {
+	// time.set carries a well-formed body (key 1 = ms) so that only the window can refuse it (#255 ⑦ 校時: the App
+	// resends a set_time that met EBusy — 6c89 2026-12-14, code 7 twice then OK)
+	for verb, body := range map[string]struct {
+		typ string
+		a   cbor.Map
+	}{"silence.enter": {"silence/enter", nil}, "settings.set": {"settings/set", nil},
+		"network.leave": {"network/leave", nil}, "time.set": {"time/set", cbor.M(1, uint64(1800000000000))}} {
+		if c, _ := r.op(verb, body.typ, body.a, r.owner); c != EBusy {
 			t.Fatalf("%s while applying: %d (want EBusy %d)", verb, c, EBusy)
 		}
 	}
