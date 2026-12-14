@@ -13,7 +13,7 @@ import '../support/fake_node.dart' as nus show FakeRust;
 import 'pages_test.dart' show app, host, id;
 import 'reboot_window_test.dart' show Clock, readNow, uiAt;
 
-StatusView view({String addr = ''}) => StatusView(
+StatusView view({String addr = '', String netId = 'aa11'}) => StatusView(
     color: 'green',
     row: '3',
     sentence: '已連上隊伍網路',
@@ -21,7 +21,7 @@ StatusView view({String addr = ''}) => StatusView(
     warning: '',
     note: '',
     nodeState: 2,
-    netId: 'aa11',
+    netId: netId,
     version: 'v',
     tech: const [],
     fresh: true,

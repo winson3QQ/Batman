@@ -21,13 +21,13 @@ import 'pages_test.dart' show app, host, id;
 import 'team_status_page_test.dart' show id2, team;
 import 'ui_state_test.dart' show MemStore;
 
-NodeInfo ni(String i, String addr, {bool fresh = true, String? name}) => NodeInfo(
+NodeInfo ni(String i, String addr, {bool fresh = true, String? name, String net = 'aa11'}) => NodeInfo(
     id: i,
     name: name ?? '節點 ${i.substring(i.length - 4).toUpperCase()}',
     state: NodeState(),
     fresh: fresh,
     shownWhy: null,
-    view: view(addr: addr));
+    view: view(addr: addr, netId: net));
 
 AppLink two() {
   final a = app();
@@ -64,6 +64,15 @@ void main() {
           isEmpty, reason: 'this node\'s own read is old');
       final e = ni('aaaa0000000000001111', '');
       expect(addrClash(e, [e, ni('bbbb0000000000002222', '')]), isEmpty, reason: 'no address is not the same address');
+    });
+
+    // security review 2026-12-14 M1: an address is only a clash inside one network — this phone may own nodes of two
+    // meshes. Negative control: the netId condition removed -> FAILS.
+    test('the same address in another network, or no network: no clash', () {
+      final x = ni('aaaa0000000000001111', '10.41.32.73');
+      expect(addrClash(x, [x, ni('bbbb0000000000002222', '10.41.32.73', net: 'bb22')]), isEmpty);
+      final y = ni('aaaa0000000000001111', '10.41.32.73', net: '');
+      expect(addrClash(y, [y, ni('bbbb0000000000002222', '10.41.32.73', net: '')]), isEmpty, reason: 'not in a network');
     });
 
     test('three nodes on one address: both others, by name', () {
