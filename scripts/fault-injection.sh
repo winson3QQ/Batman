@@ -82,7 +82,11 @@ bootid(){ q 'cat /proc/sys/kernel/random/boot_id' | tr -d '\r\n '; }
 nodever(){ q 'sed -n s/^BATMAN_VERSION=//p /etc/batman-build' | tr -d '\r'; }
 # 6/6 = six containers in state running (`docker ps` also lists ones restarting in a crash loop — #274 review C5)
 # #289: "the stack is up" = every container the node's manifest lists is running (6 on the overlay build, 5 with the gateway)
-ots_up(){ [ "$NOTENANT" = 1 ] && return 0; local o; o=$(q 'm=$(ls /opt/batdata/apps/opentakserver/*.manifest 2>/dev/null | head -1); w=$(awk '"'"'$1=="CONTAINER"{n++} END{print n+0}'"'"' "$m" 2>/dev/null); r=$(docker ps -q --filter status=running 2>/dev/null | wc -l); echo "$w $r"' | tr -d "\r"); [ -n "${o%% *}" ] && [ "${o%% *}" -gt 0 ] && [ "${o##* }" -ge "${o%% *}" ] 2>/dev/null; }
+ots_up(){ [ "$NOTENANT" = 1 ] && return 0; local o
+  # #255 batch 3 review 4: every CONTAINER of the manifest running BY NAME (a count of all running containers let an
+  # unrelated one stand in for a dead rabbitmq); the same rule as dv-preflight.sh P5o
+  o=$(q 'm=$(ls /opt/batdata/apps/opentakserver/*.manifest 2>/dev/null | head -1); w=0; r=0; for c in $(awk "\$1==\"CONTAINER\"{print \$2}" "$m" 2>/dev/null); do w=$((w+1)); [ "$(docker inspect -f "{{.State.Running}}" "$c" 2>/dev/null)" = true ] && r=$((r+1)); done; echo "$w $r"' | tr -d "\r")
+  [ -n "${o%% *}" ] && [ "${o%% *}" -gt 0 ] && [ "${o##* }" = "${o%% *}" ] 2>/dev/null; }
 ots_wait(){ [ "$NOTENANT" = 1 ] && return 0; for _ in $(seq 1 48); do ots_up && return 0; sleep 5; done; return 1; }
 otsword(){ [ "$NOTENANT" = 1 ] && echo "no tenant (declared)" || echo "OTS 6/6"; }
 PASS=0; FAIL=0
@@ -103,6 +107,7 @@ restore_node(){
   local moved
   q 'rm -f /opt/batdata/state/autocommit-hold-commit /tmp/batman-slot.allow-no-maint; sync' >/dev/null
   q '[ ! -e /opt/batdata/state/autocommit-hold-commit ]' || { no "restore: hold-commit flag still armed on p6 (or unreadable) — the next OTA of this build would be held"; return 1; }
+  q '[ ! -e /tmp/batman-slot.allow-no-maint ]' || { no "restore: the allow-no-maint override is still on the node — an OTA outside maintenance mode would pass until the next boot"; return 1; }
   if [ "$NOTENANT" = 0 ]; then
     moved=$(q 'm=""; for p in /usr/bin/runc /usr/sbin/runc; do [ -f "$p.off" ] && [ ! -e "$p" ] && mv "$p.off" "$p" && m="$m $p"; done; echo "$m"' | tr -d '\r')
     [ -n "$moved" ] && echo "    put back:$moved (slot $(slot))"
@@ -155,11 +160,14 @@ need_tenant(){ if [ "$NOTENANT" = 1 ]; then no "$1 needs a docker tenant — not
 
 f2(){ echo "== F2 offline-copy recovery =="
   need_tenant F2 || return
+  # #255 batch 3 review 1: find the offline copy by its image tag FIRST and delete nothing when there is none (the old
+  # fixed "mq.tar" made F2 delete rabbitmq and fail to load it back, which broke OTS for every later case, 2026-12-15)
+  local tar; tar=$(q "for t in $APPS/$TENANT/images/loaded/*.tar; do tar -xOf \"\$t\" manifest.json 2>/dev/null | grep -q '\"rabbitmq:4.3.6\"' && { echo \"\$t\"; break; }; done" | tr -d '\r')
+  [ -n "$tar" ] || { no "F2 no offline copy of rabbitmq:4.3.6 in $APPS/$TENANT/images/loaded/ — nothing deleted, not run"; return; }
+  echo "    offline copy: $tar"
   n "docker stop rabbitmq >/dev/null 2>&1; docker rm -f rabbitmq >/dev/null 2>&1; docker rmi rabbitmq:4.3.6 >/dev/null 2>&1"
   if q 'docker image inspect rabbitmq:4.3.6 >/dev/null 2>&1'; then no "F2 could not remove image"; return; fi
-  # #255 batch 3: the offline copy is found by its image tag, not a fixed file name (the tenant on 47ee keeps it as
-  # rabbitmq.tar; the old fixed "mq.tar" made F2 delete rabbitmq and fail to load it back, 2026-12-15)
-  n "for t in $APPS/$TENANT/images/loaded/*.tar; do tar -xOf \"\$t\" manifest.json 2>/dev/null | grep -q '\"rabbitmq:4.3.6\"' && { docker load -i \"\$t\" >/dev/null 2>&1; break; }; done"
+  n "docker load -i '$tar' >/dev/null 2>&1"
   q 'docker image inspect rabbitmq:4.3.6 >/dev/null 2>&1' || { no "F2 restore from loaded/ failed"; return; }
   unread_reset
   n 'payload-run '"$TENANT"' >/dev/null 2>&1 &'; for _ in $(seq 1 40); do ots_up && break; sleep 5; done

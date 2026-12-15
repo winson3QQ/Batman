@@ -32,7 +32,7 @@ ow=$(or_wsl cat "$kd/owner.pub" | tr -d '\r'); en=$(or_wsl cat "$kd/enc.pub" | t
 case "$ow:$en:$ot" in [0-9a-f]*:[0-9a-f]*:[0-9a-f]*) ;; *) echo "FAIL no keys for this run"; or_unprep "$n" "$OR_PCD" "$kd"; exit 1 ;; esac
 
 st=$(or_state "$n" "$OR_PCD" "$kd/owner.pem")
-case "$st" in *"state=unclaimed"*) pass "base state: unclaimed ($st)" ;; *"state=member"*|*"state=claimed"*) echo "SKIP-REASON: needs an unclaimed file node; $n reads [$st] (claimed by someone else — not taken over)"; or_unprep "$n" "$OR_PCD" "$kd"; exit 3 ;; *) echo "FAIL needs an unclaimed node: [$st]"; or_unprep "$n" "$OR_PCD" "$kd"; exit 1 ;; esac
+case "$st" in *"state=unclaimed"*) pass "base state: unclaimed ($st)" ;; *"state=member"*|*"state=claimed"*) echo "SKIP-REASON: needs an unclaimed file node; $n reads [$st] (claimed; its owner is not checked — not taken over)"; or_unprep "$n" "$OR_PCD" "$kd"; exit 3 ;; *) echo "FAIL needs an unclaimed node: [$st]"; or_unprep "$n" "$OR_PCD" "$kd"; exit 1 ;; esac
 
 # T6a unclaimed: no owner, so no owner-op can verify
 o=$(or_pc "$n" "$OR_PCD" "$kd/owner.pem" time-set "$ow" 5); c=$(code_of time.set "$o")

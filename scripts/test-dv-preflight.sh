@@ -105,6 +105,9 @@ case_ "advertiser scan gives no answer" "scan from n2 gave no answer" "printf 'h
 base; o=$(run FEATURE_MODE=--destructive BLE_PERIPH=n4 BLE_CENTRAL=n2 "DV_ONLY=fi-r1")	# no bt-uart-*-305 selected: no tools needed
 if grep -q 'P6 #305 tools not needed' <<< "$o" && ! grep -q 'PREFLIGHT FAIL: P6 #305' <<< "$o"; then echo "ok   #305 tools not needed when DV_ONLY selects none"; P=$((P + 1))
 else echo "FAIL #305 tools: DV_ONLY without bt-uart-*-305 still checked"; grep 'PREFLIGHT' <<< "$o" | head -4; F=$((F + 1)); fi
+base; printf 'ADV 45:58:E8:AB:7C:8A\nADV 71:DC:95:85:EC:8E\nSCANNED\n' > "$W/resp/n2.P6a"; o=$(run BLE_CENTRAL=n2 "DV_ONLY=fi-r1")	# no prov-provd arm selected
+if grep -q 'P6 provd advertiser count not needed' <<< "$o" && ! grep -q 'PREFLIGHT FAIL: P6 n2 sees' <<< "$o"; then echo "ok   advertiser count not needed when DV_ONLY selects no prov-provd arm"; P=$((P + 1))
+else echo "FAIL advertiser count: DV_ONLY without a prov-provd arm still checked"; grep 'PREFLIGHT' <<< "$o" | head -4; F=$((F + 1)); fi
 case_ "node unreachable" "not reachable" "rm -f \$W/resp/_.P3; echo 'v=1.5.12-wsl.9 t=1 s=A h=[] c=bcm2711 ' > \$W/resp/n4.P3"
 echo "$P passed, $F failed"
 [ "$F" = 0 ] && [ "$P" -gt 0 ]

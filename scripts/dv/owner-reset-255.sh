@@ -283,7 +283,7 @@ or_run_owner_255() {
 	case "$st" in *"state=unclaimed"*) echo "PASS the base state is an unclaimed node ($st)" ;;
 		# #255 batch 3: a node someone else claimed (the phone, in a fleet run) is not ours to take: the unit did not
 		# test, which is a SKIP with its reason, not a product FAIL; an unreadable state stays a FAIL
-		*"state=member"*|*"state=claimed"*) echo "SKIP-REASON: needs an unclaimed file node; $n reads [${st}] (claimed by someone else — not taken over)"; return 0 ;;
+		*"state=member"*|*"state=claimed"*) echo "SKIP-REASON: needs an unclaimed file node; $n reads [${st}] (claimed; its owner is not checked — not taken over)"; return 0 ;;
 		*) echo "FAIL chk_reset_owner_255 needs an unclaimed node: this one reads [${st:-none}]"; return 0 ;; esac
 	# 2. claim it (the node's own claim secret answers the challenge; a chip node has none, so it is driven by hand)
 	o=$(or_pc "$n" "$OR_PCD" "$kd/owner.pem" claim "$ow" "$en")

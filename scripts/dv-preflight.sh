@@ -91,7 +91,7 @@ if [ "$AB_MODE" = --destructive ]; then
 	fi
 	# #255 batch 3: the fault-injection cases end by waiting for the OTS tenant; a tenant that is not whole before the
 	# run makes every case FAIL on its restore (2026-12-15: 7 cases, ~2 h). Whole = every CONTAINER of the node's
-	# manifest is running (the same rule as fault-injection.sh ots_up).
+	# manifest is running, by name (the same rule as fault-injection.sh ots_up).
 	if [ -n "$OTS_NODE" ] && [ "${SOC[$OTS_NODE]:-}" != bcm2710 ]; then
 		r=$(S "$OTS_NODE" ': P5o; m=$(ls /opt/batdata/apps/opentakserver/*.manifest 2>/dev/null | head -1); [ -n "$m" ] || { echo "w=0 r=0 down=[no manifest]"; exit 0; }; w=0; r=0; d=""; for c in $(awk "\$1==\"CONTAINER\"{print \$2}" "$m"); do w=$((w+1)); if [ "$(docker inspect -f "{{.State.Running}}" "$c" 2>/dev/null)" = true ]; then r=$((r+1)); else d="$d $c"; fi; done; echo "w=$w r=$r down=[${d# }]"')
 		w=$(sed -n 's/^w=\([0-9]*\) .*/\1/p' <<< "$r"); rr=$(sed -n 's/.* r=\([0-9]*\) .*/\1/p' <<< "$r")
@@ -136,12 +136,14 @@ fi
 # central must see exactly one provd advertiser — the node under test. A third Batman node near the bench made 4 units
 # INVALID "AMBIGUOUS 2 advertisers" (2026-12-15, 47ee + 6c89 both saw 71:DC:95:85:EC:8E). Counted from BLE_CENTRAL
 # the way scripts/node/prov-p2-central-254.sh scan_all counts (provd service UUID, LE, 12 s).
-if [ -n "$BLE_CENTRAL" ] && [ "${SOC[$BLE_CENTRAL]:-}" = bcm2711 ]; then
+PROVD_AIM="prov-boot-provd-254 prov-dep-restart-254 prov-respawn-254 prov-sec-dbus-254 prov-rpa-254"
+if [ -n "${DV_ONLY:-}" ] && ! printf '%s\n' $PROVD_AIM | grep -Eqx "$DV_ONLY"; then ok "P6 provd advertiser count not needed: no prov-provd arm selected (DV_ONLY)"
+elif [ -n "$BLE_CENTRAL" ] && [ "${SOC[$BLE_CENTRAL]:-}" = bcm2711 ]; then
 	o=$(S "$BLE_CENTRAL" ': P6a; U=540aa38c-0086-4d58-a9c0-c7c9d1e1bd42; c(){ sed "s/\x1b\[[0-9;]*m//g; s/\r//g"; }; t=/tmp/pf-adv.$$; { echo "menu scan"; echo "uuids $U"; echo "transport le"; echo back; echo "scan on"; sleep 12; echo "scan off"; sleep 1; echo devices; sleep 1; } | bluetoothctl 2>&1 | c > $t; for a in $(grep -o "Device [0-9A-F:]\{17\}" $t | awk "{print \$2}" | sort -u); do : | bluetoothctl info $a 2>/dev/null | grep -qi $U && echo "ADV $a"; done; rm -f $t; echo SCANNED' 60)
 	na=$(grep -c '^ADV ' <<< "$o"); al=$(grep '^ADV ' <<< "$o" | awk '{print $2}' | tr '\n' ' ')
 	if ! grep -q '^SCANNED$' <<< "$o"; then f "P6 provd advertiser scan from $BLE_CENTRAL gave no answer"
-	elif [ "$na" = 1 ]; then ok "P6 $BLE_CENTRAL sees exactly one provd advertiser ($al)"
-	else f "P6 $BLE_CENTRAL sees $na provd advertisers [${al% }], want exactly 1 (the node under test): power off or move any other Batman node, or the prov-provd arms are INVALID 'AMBIGUOUS'"; fi
+	elif [ "$na" = 1 ]; then ok "P6 $BLE_CENTRAL sees exactly one provd advertiser ($al) — a count only: which node it is, the arms judge"
+	else f "P6 $BLE_CENTRAL sees $na provd advertisers [${al% }], want exactly 1: power off or move any other Batman node, or the prov-provd arms are INVALID 'AMBIGUOUS'"; fi
 fi
 
 # ---- P9 prov leftovers / -wbox slots (#254, docs/design/254-h23-harness.md §4.7, §23.4): every bcm2711 node, before
