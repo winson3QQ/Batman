@@ -267,6 +267,14 @@ r1(){ echo "== R1 docker-run-broken trial is NOT committed and reverts (hold -> 
   local pre tr b0 dl post crun log rel rm w
   pre=$(slot); [ -n "$pre" ] || { no "R1 slot unreadable — not verified"; return; }
   held_trial R1 "$pre" || return; tr=$HT; b0=$HB; dl=$HDL
+  # #255 batch 3: break runc only once autocommit has judged the held trial healthy (AC HELD: its canary has run and
+  # latched). On a v2.0 node autocommit starts ~96 s into the boot (after provd and the mesh), so breaking it right
+  # after the hold beat the first canary: the plain health check refused the trial and the pre-commit recheck this
+  # case is about (#265) never ran (2026-12-15, 47ee wsl.21: reason=canary, no PRECOMMIT-CANARY-FAIL).
+  local hw=0; until q "grep -q 'boot=${HB:0:8} .* AC HELD slot=$tr' /opt/batdata/log/ota-trace.log"; do
+    [ $hw -ge $((dl - 180)) ] && { no "R1: the held trial was not judged healthy (no AC HELD) by uptime $((dl - 180))s — the pre-commit recheck cannot be reached"; return; }
+    sleep 10; hw=$(q 'cut -d. -f1 /proc/uptime' | tr -d '\r '); isint "$hw" || hw=0; done
+  echo "    trial judged healthy and held (AC HELD at uptime <= ${hw}s)"
   echo "    breaking runc on trial slot $tr"
   n 'for p in /usr/bin/runc /usr/sbin/runc; do [ -f "$p" ] && { mv "$p" "$p.off"; break; }; done'; R1_BROKE=1; R1_SLOT=$tr
   q 'docker info >/dev/null 2>&1' && echo "    trial: docker engine still answers (docker run cannot)"

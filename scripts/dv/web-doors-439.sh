@@ -79,13 +79,18 @@ EOL
 
 # w439_tcp <host> <port>: "open" / "closed" from this host (bash /dev/tcp, 4 s)
 w439_tcp() { timeout 4 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null && echo open || echo closed; }
+# #255 batch 3: "tcp 22 does not answer from this host" FAILed 2/2 inside full runs while the same host's ssh to the
+# same node worked before and after, and 0/2 when called by hand. w439_why prints what the probe saw (rc, ms, error)
+# so the next FAIL carries its own reason instead of a guess.
+w439_why() { local s e r o; s=$(date +%s%N); o=$(timeout 4 bash -c "exec 3<>/dev/tcp/$1/$2" 2>&1); r=$?; e=$(( ($(date +%s%N) - s) / 1000000 ))
+  echo "rc=$r ${e}ms err=[$(printf '%s' "$o" | tr '\n' ' ' | cut -c1-160)] ssh22=$(timeout 15 ssh -o BatchMode=yes -o ConnectTimeout=8 -o LogLevel=ERROR "root@$1" true >/dev/null 2>&1 && echo ok || echo no)"; }
 
 chk_web_reach_439() {
 	local n m p r=0 o bad
 	for n in "$@"; do
 		w439_fixed "$n" || { r=1; continue; }
 		# from this host
-		if [ "$(w439_tcp "$n" 22)" != open ]; then echo "FAIL $n: tcp 22 does not answer from this host (cannot tell closed from unreachable)"; r=1
+		if [ "$(w439_tcp "$n" 22)" != open ]; then echo "FAIL $n: tcp 22 does not answer from this host (cannot tell closed from unreachable) [$(w439_why "$n" 22)]"; r=1
 		else
 			bad=""; for p in 80 443 7681 8080 8081 8087; do [ "$(w439_tcp "$n" $p)" = closed ] || bad="$bad $p"; done
 			[ -z "$bad" ] && echo "PASS $n: from this host tcp 22 answers; 80 443 7681 8080 8081 8087 do not" || { echo "FAIL $n: from this host these answer:$bad"; r=1; }
