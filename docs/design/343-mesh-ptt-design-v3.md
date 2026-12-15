@@ -493,7 +493,7 @@ table inet batman_comms_out {
 | A5 | bridge 的 output hook 看得到本機送出的多播 | #463 的 output 鏈；審查者 A 第二輪已核對 | ⚠️ T7 |
 | A6 | 經 `bat0` 進來的多播，在 inet 的 iifname 是 `br-ahwlan` | `batman-http.nft` | ⚠️ T4 |
 | A7 | 綁在舊位址上的 socket 送出會失敗 | 推論 | ⚠️ T15（無論如何都會重建） |
-| A8 | batman-adv 在無線上的重播次數 | 審查者憑記憶說是 3 次 | ⚠️ §12 M5 |
+| A8 | batman-adv 在無線上的重播次數 | Linux 6.6 `net/batman-adv/main.h:89-90`（`BATADV_NUM_BCASTS_WIRELESS 3`）、`hard-interface.c:897-900`、`send.c:814-829`；節點上是 batman-adv 2024.3-openwrt-13（45d7 `modinfo`）。原始碼是每台節點對每個廣播送 3 次，但有些情況會略過重播 | ✅ 原始碼；實際次數由 §12 M3 量測 |
 | A9 | 沒人講話時會不會送 RTCP | `rtp/session.go:101-105` | ⚠️ §12 M1 |
 | A10 | Opus 加 FEC 後封包的最大值 | 估計 | ⚠️ T4 |
 | A11 | GPIO1 在 EEPROM 空白時也讀到高 | 45d7：board 1、board 2 | ✅ |
@@ -506,6 +506,8 @@ table inet batman_comms_out {
 - 一路語音約佔 7.6% 的空中時間（只送一次的情況）；
 - 如果每台都重播 3 次，就會變成每台約 23%；
 - 同一個無線範圍裡大約 4 台就飽和。
+
+**工具**：`tests/343/airtime/`（`capture.sh` 在節點上跑，`analyze.py` 在 PC 上跑，`README.md` 是操作步驟）。
 
 **量測**：至少 3 台已入網的節點，其中一次要走多跳。可行的話，在同一個無線範圍內放 5 台。
 
@@ -665,6 +667,7 @@ CI 能跑的：T21，以及 P1、P2、P3、P6、P7 的 Go 單元測試（含 rac
 - R3-B-D16-1 鍵 15 的 `voice` 只放在擁有者（`full`）的分支；`status_test` 要確認隊員的回覆裡沒有這個欄位。
 - R3-B-D16-2 halow-status 只輸出一個合併的 `voice` 檢查：不是 `up` 的狀態優先，其次是最近的講話者。
 - R3-B6 階梯圖的文字：速率上限寫成「只防意外」；L4 寫明不同的收方可能鎖定不同的人。
+- `tests/sl2/autocommit-health-255.sh`（#559 已進 main）：新增 `batman_comms` 案例時，固定的 `up(){ echo 1000; }` stub 保持不動；既有的 14 個案例都依賴它（#255 session 2026-12-15）。#255 剩下的變更都不碰本設計會改的檔案。
 - `config.yml` 不是原子寫入：建議上游改。
 - 帶 VLAN 標記的封包不會被過濾（和 #463 相同）。
 - 大小、速率、meter 的數值依 T4、T13 校正。
