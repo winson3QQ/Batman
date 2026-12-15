@@ -1,0 +1,29 @@
+%% #343 design v3 ladders L1-L11. Boundaries: B11 phone AP / eth0 <-> node LAN, B12 node <-> node (HaLow SAE, batman-adv), B15 local code <-> node services.
+%% L1 normal
+sequenceDiagram
+  participant V as VLM A (GPIO3)
+  participant CA as comms A (openmanetd root, P1 timer)
+  participant OA as A batman_comms_out + bridge output
+  participant M as batman-adv mesh (flood, multicast_mode 0)
+  participant IB as B bridge input (bat0, <=480 B, 120 pkt/s/src) + batman_input
+  participant CB as comms B (P6 check, P2 floor, half-duplex 400 ms)
+  V->>CA: PTT down
+  CA->>CA: start beep, TX gate open, start 120 s timer
+  CA->>OA: RTP PT111 to 239.192.41.1:38801 (uid 0)
+  OA->>M: oif bat0 only [B12]
+  M->>IB: flooded [B12]
+  IB->>CB: passes size/rate; inet accept
+  CB->>CB: P6 ok -> P2 lock SSRC_A -> mark busy -> decode -> play
+  V->>CA: PTT up -> stop beep
+  Note over CA,CB: A believes heard; true. No acknowledgement (radio semantics).
+
+%% L2 B in S3 (waiting), S3p (backoff_panic) or radio silence: A believes heard; FALSE. B's owner sees B's state in halow-status; A cannot.
+%% L3 B transmitting, A presses PTT: A in S5 -> PTT refused, no start beep (transmit.go:194; T13). A knows busy.
+%% L4 A and B key within 400 ms: receivers lock the first; both talkers hear the collision tone (P7, D14) and repeat.
+%% L5 B's openmanetd restarts mid-talk: gap; A unaware.
+%% L6 phone on AP sends voice [B11]: bridge forward/input drop (iif != bat0, extra_if empty). Phone unaware.
+%% L7 hostile SAE holder [B12]: well-formed Opus is played (V1); continuous -> receivers stay in S5; empty/oversize/wrong-PT dropped (P6, size); rate capped per source.
+%% L8 local non-root process [B15]: batman_comms_out skuid != 0 drop; nothing leaves. Port squat during restart -> B comms waiting(listen) (V4), visible in status.
+%% L9 A's address changes mid-talk (#463 repick): P3 sees new IPv4 within 5 s, restarts comms, rebinds; gap; resumes (T15).
+%% L10 tool on the node: root runs batman-voice-eth on 30 -> nft add element extra_if {eth0 timeout 30m}; eth0 voice passes until timeout / off / fw4 reload / reboot (fail-closed).
+%% L11 crafted packet panics in the playback callback: recover in callback -> round ends -> backoff; 5 in 10 min -> 10-min backoff; other openmanetd functions continue (cgo crash excepted, V3).
