@@ -17,7 +17,7 @@ ans() { if [ -f "$FAKE_RESP/$node.$1" ]; then cat "$FAKE_RESP/$node.$1"; elif [ 
 case "$cmd" in
 	*": P9;"*) ans P9;;
 	*": P3;"*) ans P3;; *": P3b;"*) ans P3b;; *": P5k;"*) ans P5k;; *": P5v;"*) ans P5v;;
-	*": P6;"*) ans P6;; *": P7;"*) ans P7;; *"P=/opt"*|*"payload precheck"*|*"metadata"*) ans PRE;;
+	*": P6;"*) ans P6;; *": P7;"*) ans P7;; *": P5o;"*) ans P5o;; *": P6f;"*) ans P6f;; *": P6a;"*) ans P6a;; *"P=/opt"*|*"payload precheck"*|*"metadata"*) ans PRE;;
 	*) exit 0;;
 esac
 FAKE
@@ -33,9 +33,13 @@ base() {
 	printf 'metadata: x\nnode runs v from /dev/mmcblk0p2\nOK\n' > "$W/resp/_.PRE"
 	echo 6.6.138 > "$W/resp/_.P5k"; echo 1.5.12-wsl.9 > "$W/resp/_.P5v"
 	printf 'xx vermagic=6.6.138 SMP mod_unload aarch64 xx' > "$W/ko-1.5.12-wsl.9.ko"
+	echo 'w=5 r=5 down=[]' > "$W/resp/_.P5o"			# #255 b3: the OTS tenant whole
+	echo abc1234 > "$W/resp/_.P6f"					# #255 b3: BATMAN_FW_COMMIT
+	printf 'ADV 45:58:E8:AB:7C:8A\nSCANNED\n' > "$W/resp/_.P6a"	# #255 b3: one provd advertiser
+	rm -rf "$W/bt"; mkdir -p "$W/bt/bt305-abc1234"; echo abc1234 > "$W/bt/bt305-abc1234/FWCOMMIT"; : > "$W/bt/bt305-abc1234/SHA256SUMS"
 }
 ENV0=(REPO="$REPO" BENCH_NODE=n2 MESH_NODE=n4 OTS_NODE=n4 DESTRUCTIVE_NODE=n4 IPERF_PEER=n2 AB_MODE=--destructive FEATURE_MODE=--daily
-      DV_T263_KO="$W/ko-1.5.12-wsl.9.ko" DV_T263_NODE=n2 DV_ONLY=)	# DV_ONLY= : a DV_ONLY run's own value must not leak in
+      DV_T263_KO="$W/ko-1.5.12-wsl.9.ko" DV_T263_NODE=n2 DV_ONLY= DV_BT305_TOOLS_ROOT="$W/bt")	# DV_ONLY= : a DV_ONLY run's own value must not leak in
 P=0; F=0
 run() { env "${ENV0[@]}" "$@" bash "$REPO/scripts/dv-preflight.sh" 2>&1; }
 want_pass() { base; o=$(run "$@"); if grep -q '^PREFLIGHT PASS' <<< "$o"; then echo "ok   baseline PASS"; P=$((P + 1)); else echo "FAIL baseline did not pass"; grep 'PREFLIGHT FAIL' <<< "$o"; F=$((F + 1)); fi; }
@@ -89,6 +93,18 @@ p9note "P9 pre-gate image: a note, still PASS" "INFO pre-gate image (batman-slot
 p9note "P9 golden Pi 4: not applicable, PASS" 'INFO [all] check not applicable (not a Pi 4 A/B card)\nP9 clean\n' '^preflight ok: P9 n4 prov / wbox state clean'
 base; printf 'INFO trial in progress (DT tryboot=1, slot B)\nP9 clean\n' > "$W/resp/n4.P9"; o=$(run)
 grep -q '^preflight warn' <<< "$o" && { echo "FAIL P9 release trial printed a warn"; F=$((F + 1)); } || { echo "ok   P9 release trial prints no warn"; P=$((P + 1)); }
+# #255 batch 3 (2026-12-15 run): each of these cost a full run's worth of FAILs that preflight did not stop
+case_ "OTS tenant not whole (one container down)" "OTS tenant on n4 not whole" "echo 'w=5 r=4 down=[rabbitmq]' > \$W/resp/_.P5o"
+case_ "OTS tenant has no manifest" "OTS tenant on n4 not whole" "echo 'w=0 r=0 down=[no manifest]' > \$W/resp/_.P5o"
+case_ "OTS tenant: no answer" "OTS tenant on n4 not whole" "rm -f \$W/resp/_.P5o"
+case_ "#305 tools missing for the firmware" "#305 tools for n4's firmware def5678 missing" "echo def5678 > \$W/resp/n4.P6f" FEATURE_MODE=--destructive BLE_PERIPH=n4 BLE_CENTRAL=n2
+case_ "#305 tools dir of another commit" "#305 tools for n2's firmware abc1234 missing or another commit" "echo zzz9999 > \$W/bt/bt305-abc1234/FWCOMMIT" FEATURE_MODE=--destructive BLE_PERIPH=n4 BLE_CENTRAL=n2
+case_ "two provd advertisers seen from the central" "n2 sees 2 provd advertisers" "printf 'ADV 45:58:E8:AB:7C:8A\\nADV 71:DC:95:85:EC:8E\\nSCANNED\\n' > \$W/resp/n2.P6a" BLE_CENTRAL=n2
+case_ "no provd advertiser seen" "n2 sees 0 provd advertisers" "printf 'SCANNED\\n' > \$W/resp/n2.P6a" BLE_CENTRAL=n2
+case_ "advertiser scan gives no answer" "scan from n2 gave no answer" "printf 'half\\n' > \$W/resp/n2.P6a" BLE_CENTRAL=n2
+base; o=$(run FEATURE_MODE=--destructive BLE_PERIPH=n4 BLE_CENTRAL=n2 "DV_ONLY=fi-r1")	# no bt-uart-*-305 selected: no tools needed
+if grep -q 'P6 #305 tools not needed' <<< "$o" && ! grep -q 'PREFLIGHT FAIL: P6 #305' <<< "$o"; then echo "ok   #305 tools not needed when DV_ONLY selects none"; P=$((P + 1))
+else echo "FAIL #305 tools: DV_ONLY without bt-uart-*-305 still checked"; grep 'PREFLIGHT' <<< "$o" | head -4; F=$((F + 1)); fi
 case_ "node unreachable" "not reachable" "rm -f \$W/resp/_.P3; echo 'v=1.5.12-wsl.9 t=1 s=A h=[] c=bcm2711 ' > \$W/resp/n4.P3"
 echo "$P passed, $F failed"
 [ "$F" = 0 ] && [ "$P" -gt 0 ]

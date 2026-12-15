@@ -101,7 +101,7 @@ restore_node(){
   echo "== restore_node"
   settle 300 || { no "restore: node not stably reachable within 300 s — restore NOT done, node may be degraded"; return 1; }
   local moved
-  q 'rm -f /opt/batdata/state/autocommit-hold-commit; sync' >/dev/null
+  q 'rm -f /opt/batdata/state/autocommit-hold-commit /tmp/batman-slot.allow-no-maint; sync' >/dev/null
   q '[ ! -e /opt/batdata/state/autocommit-hold-commit ]' || { no "restore: hold-commit flag still armed on p6 (or unreadable) — the next OTA of this build would be held"; return 1; }
   if [ "$NOTENANT" = 0 ]; then
     moved=$(q 'm=""; for p in /usr/bin/runc /usr/sbin/runc; do [ -f "$p.off" ] && [ ! -e "$p" ] && mv "$p.off" "$p" && m="$m $p"; done; echo "$m"' | tr -d '\r')
@@ -157,7 +157,9 @@ f2(){ echo "== F2 offline-copy recovery =="
   need_tenant F2 || return
   n "docker stop rabbitmq >/dev/null 2>&1; docker rm -f rabbitmq >/dev/null 2>&1; docker rmi rabbitmq:4.3.6 >/dev/null 2>&1"
   if q 'docker image inspect rabbitmq:4.3.6 >/dev/null 2>&1'; then no "F2 could not remove image"; return; fi
-  n "docker load -i $APPS/$TENANT/images/loaded/mq.tar >/dev/null 2>&1"
+  # #255 batch 3: the offline copy is found by its image tag, not a fixed file name (the tenant on 47ee keeps it as
+  # rabbitmq.tar; the old fixed "mq.tar" made F2 delete rabbitmq and fail to load it back, 2026-12-15)
+  n "for t in $APPS/$TENANT/images/loaded/*.tar; do tar -xOf \"\$t\" manifest.json 2>/dev/null | grep -q '\"rabbitmq:4.3.6\"' && { docker load -i \"\$t\" >/dev/null 2>&1; break; }; done"
   q 'docker image inspect rabbitmq:4.3.6 >/dev/null 2>&1' || { no "F2 restore from loaded/ failed"; return; }
   unread_reset
   n 'payload-run '"$TENANT"' >/dev/null 2>&1 &'; for _ in $(seq 1 40); do ots_up && break; sleep 5; done
@@ -190,7 +192,10 @@ ota_boot(){ local tag=$1 b0=$2
   # (mkdir, never rm): ours, or abort if someone else's is already there
   q 'mkdir -m 700 /tmp/root 2>/dev/null; [ "$(ls -ld /tmp/root | cut -c1-10) $(ls -ld /tmp/root | awk "{print \$3}")" = "drwx------ root" ] && [ -z "$(find /tmp/root ! -user root 2>/dev/null | head -1)" ] && echo RR-OK' | grep -q RR-OK \
     || { no "$tag: /tmp/root on the node is not a private root dir — refusing to OTA through it"; return 1; }
-  n "setsid sh -c 'sysupgrade -n $PAYLOAD >/opt/batdata/sysup.log 2>&1' </dev/null >/dev/null 2>&1 &"
+  # #255 batch 3: a v2.0 node refuses an OTA outside the owner's maintenance mode; the harness's own root sysupgrade
+  # uses the bench-rom override batman-slot provides for it (batman-slot ota_gate_refused, `allowed NO_MAINT`; a
+  # production rom ignores it). /tmp: gone at the next boot; restore_node removes it when no boot came.
+  n "touch /tmp/batman-slot.allow-no-maint; setsid sh -c 'sysupgrade -n $PAYLOAD >/opt/batdata/sysup.log 2>&1' </dev/null >/dev/null 2>&1 &"
   waitboot "$b0" 600 || { no "$tag: node did not reboot into the new image within 600 s (sysupgrade log: $(q 'tail -2 /opt/batdata/sysup.log' | tr '\n' ' '))"; return 1; }
   settle 300 || { no "$tag: trial not stably reachable within 300 s"; return 1; }; }
 

@@ -80,6 +80,17 @@ v2.0 拿掉了 v1.6 的佈建機制：`batman-config-save`、v1 的 `.txn` 交�
 - bluetoothd、dbus 重啟後 BLE 回來：由留下的 `prov-provd-254` 的 dep-restart 測。dropbear 重啟後的金鑰登入：沒有列，⚠️ 由每天用 ssh 間接看到，不算測試。
 - 試用中經 BLE 讀到 STATUS 鍵 4 = updating：到場 BLE。
 
+## 第 3 批補記（2026-12-15，最終映像 `2.0.2-wsl.21` 上的 ⑧）
+
+第 2 批附錄 B 末尾寫著「❌ `setsid-race-254.sh`、`addr-defer-reconcile-254.sh` 沒有判定」，那時沒追完就合併了。第 3 批的 ⑧ 把兩支都跑成 FAIL，判定如下：
+
+| 單元 | ⑧ 的結果（main `221b9cbc` 的 harness） | 判定 | 依據 | 測試 |
+|---|---|---|---|---|
+| `setsid-race-254` | `FAIL pre-claim-lock image: … (no batman-prov-lock)` | **留下，修判斷**：它測的 `addr_defer_release` 仍在 v2 的 `batman-slot commit` 裡（`feed/batman-provision/files/usr/sbin/batman-slot:872, 880-893`），壞的只是 `cl_fixed` 認舊映像的方法；改成和 tier A 一樣認 `batconverge`（`scripts/dv/claim-lock-254.sh:15`） | 原始碼 | 47ee wsl.21：`RESULT setsid-race-254 PASS`（映像寫法負載下 100/100；對照 nodetach 0/30、old-delay 0/30）；負對照＝⑧ 的 FAIL |
+| `adr-reconcile-254` | `FAIL not at rest: want=defer env=present openmanetd=up` | **退役**：它要求靜止時 `want=stock`（`scripts/node/addr-defer-reconcile-254.sh:72`），#463 O1 之後一律 `defer`（`batman-addr-defer:16,57-59,73`），和已退役的 `pty-commit-254` 同一個原因 | 原始碼＋⑧ 的節點回報 | 沒有新測試：需求已不存在（同 `pty-commit` 那一列） |
+
+⚠️ 沒查：`addr_defer_release` 在 #463 之後還會不會改變 openmanetd 的環境（`want` 一律 `defer` 時，重新 `start` 可能不再有差別）。若它已沒有作用，是產品的死碼問題，不屬於這份退役對照；記在 #255 的清單。
+
 ## 附錄 A：47 支 v1.6 單元的對照（第一次調查）
 
 （以下是調查原文，未改寫；之後的更正在附錄 B §3。）
