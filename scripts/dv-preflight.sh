@@ -139,7 +139,7 @@ fi
 PROVD_AIM="prov-boot-provd-254 prov-dep-restart-254 prov-respawn-254 prov-sec-dbus-254 prov-rpa-254"
 if [ -n "${DV_ONLY:-}" ] && ! printf '%s\n' $PROVD_AIM | grep -Eqx "$DV_ONLY"; then ok "P6 provd advertiser count not needed: no prov-provd arm selected (DV_ONLY)"
 elif [ -n "$BLE_CENTRAL" ] && [ "${SOC[$BLE_CENTRAL]:-}" = bcm2711 ]; then
-	o=$(S "$BLE_CENTRAL" ': P6a; U=540aa38c-0086-4d58-a9c0-c7c9d1e1bd42; c(){ sed "s/\x1b\[[0-9;]*m//g; s/\r//g"; }; t=/tmp/pf-adv.$$; { echo "menu scan"; echo "uuids $U"; echo "transport le"; echo back; echo "scan on"; sleep 12; echo "scan off"; sleep 1; echo devices; sleep 1; } | bluetoothctl 2>&1 | c > $t; for a in $(grep -o "Device [0-9A-F:]\{17\}" $t | awk "{print \$2}" | sort -u); do : | bluetoothctl info $a 2>/dev/null | grep -qi $U && echo "ADV $a"; done; rm -f $t; echo SCANNED' 60)
+	o=$(S "$BLE_CENTRAL" ': P6a; U=540aa38c-0086-4d58-a9c0-c7c9d1e1bd42; c(){ sed "s/\x1b\[[0-9;]*m//g; s/\r//g"; }; t=$(mktemp) || exit 1; { echo "menu scan"; echo "uuids $U"; echo "transport le"; echo back; echo "scan on"; sleep 12; echo "scan off"; sleep 1; echo devices; sleep 1; } | bluetoothctl 2>&1 | c > $t; for a in $(grep -o "Device [0-9A-F:]\{17\}" $t | awk "{print \$2}" | sort -u); do : | bluetoothctl info $a 2>/dev/null | grep -qi $U && echo "ADV $a"; done; rm -f $t; echo SCANNED' 60)
 	na=$(grep -c '^ADV ' <<< "$o"); al=$(grep '^ADV ' <<< "$o" | awk '{print $2}' | tr '\n' ' ')
 	if ! grep -q '^SCANNED$' <<< "$o"; then f "P6 provd advertiser scan from $BLE_CENTRAL gave no answer"
 	elif [ "$na" = 1 ]; then ok "P6 $BLE_CENTRAL sees exactly one provd advertiser ($al) — a count only: which node it is, the arms judge"

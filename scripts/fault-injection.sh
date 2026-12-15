@@ -203,7 +203,9 @@ ota_boot(){ local tag=$1 b0=$2
   # #255 batch 3: a v2.0 node refuses an OTA outside the owner's maintenance mode; the harness's own root sysupgrade
   # uses the bench-rom override batman-slot provides for it (batman-slot ota_gate_refused, `allowed NO_MAINT`; a
   # production rom ignores it). /tmp: gone at the next boot; restore_node removes it when no boot came.
-  n "touch /tmp/batman-slot.allow-no-maint; setsid sh -c 'sysupgrade -n $PAYLOAD >/opt/batdata/sysup.log 2>&1' </dev/null >/dev/null 2>&1 &"
+  # rm first, then create it noclobber (O_EXCL): a name someone planted (a symlink included) makes this fail instead of
+  # following it as root; batman-slot then reads it through opf (owner, symlink, hardlink) — tmp-trust allowlist
+  n "rm -f /tmp/batman-slot.allow-no-maint && ( set -C; : > /tmp/batman-slot.allow-no-maint ) && setsid sh -c 'sysupgrade -n $PAYLOAD >/opt/batdata/sysup.log 2>&1' </dev/null >/dev/null 2>&1 &"
   waitboot "$b0" 600 || { no "$tag: node did not reboot into the new image within 600 s (sysupgrade log: $(q 'tail -2 /opt/batdata/sysup.log' | tr '\n' ' '))"; return 1; }
   settle 300 || { no "$tag: trial not stably reachable within 300 s"; return 1; }; }
 
