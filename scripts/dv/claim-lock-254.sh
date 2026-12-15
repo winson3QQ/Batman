@@ -12,8 +12,8 @@
 CL_SSHO=(-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8)
 cl_ssh() { local n=$1 t=$2; shift 2; timeout "$t" ssh "${CL_SSHO[@]}" "root@$n" "$@" | tr -d '\r'; }
 cl_fixed() {   # $1 node: rc 0 when the image carries the claim-lock fix, else one FAIL line
-	local v; v=$(cl_ssh "$1" 20 'sed -n "s/^BATMAN_VERSION=//p" /etc/batman-build; [ -x /etc/init.d/batman-prov-lock ] && echo FIXED')
-	grep -q FIXED <<< "$v" && return 0; echo "FAIL pre-claim-lock image: $1 runs $(head -1 <<< "$v") (no batman-prov-lock)"; return 1; }
+	local v; v=$(cl_ssh "$1" 20 'sed -n "s/^BATMAN_VERSION=//p" /etc/batman-build; { [ -x /etc/init.d/batman-prov-lock ] || [ -x /etc/init.d/batconverge ]; } && echo FIXED')	# #255 batch 3: a #255 image replaces batman-prov-lock with batconverge (as tier A above); the commit construct the tier-B suites test is still in its batman-slot
+	grep -q FIXED <<< "$v" && return 0; echo "FAIL pre-claim-lock image: $1 runs $(head -1 <<< "$v") (neither batman-prov-lock nor batconverge)"; return 1; }
 # cl_judge <want-final-line-ERE>: stdin = the script's output; PASS when the final line matches and no FAIL line exists
 cl_judge() { local o; o=$(cat); echo "$o"; grep -qE "$1" <<< "$o" || { echo "FAIL no final verdict line matching /$1/"; return 1; }; ! grep -q '^FAIL' <<< "$o"; }
 

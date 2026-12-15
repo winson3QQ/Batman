@@ -82,7 +82,11 @@ bootid(){ q 'cat /proc/sys/kernel/random/boot_id' | tr -d '\r\n '; }
 nodever(){ q 'sed -n s/^BATMAN_VERSION=//p /etc/batman-build' | tr -d '\r'; }
 # 6/6 = six containers in state running (`docker ps` also lists ones restarting in a crash loop — #274 review C5)
 # #289: "the stack is up" = every container the node's manifest lists is running (6 on the overlay build, 5 with the gateway)
-ots_up(){ [ "$NOTENANT" = 1 ] && return 0; local o; o=$(q 'm=$(ls /opt/batdata/apps/opentakserver/*.manifest 2>/dev/null | head -1); w=$(awk '"'"'$1=="CONTAINER"{n++} END{print n+0}'"'"' "$m" 2>/dev/null); r=$(docker ps -q --filter status=running 2>/dev/null | wc -l); echo "$w $r"' | tr -d "\r"); [ -n "${o%% *}" ] && [ "${o%% *}" -gt 0 ] && [ "${o##* }" -ge "${o%% *}" ] 2>/dev/null; }
+ots_up(){ [ "$NOTENANT" = 1 ] && return 0; local o
+  # #255 batch 3 review 4: every CONTAINER of the manifest running BY NAME (a count of all running containers let an
+  # unrelated one stand in for a dead rabbitmq); the same rule as dv-preflight.sh P5o
+  o=$(q 'm=$(ls /opt/batdata/apps/opentakserver/*.manifest 2>/dev/null | head -1); w=0; r=0; for c in $(awk "\$1==\"CONTAINER\"{print \$2}" "$m" 2>/dev/null); do w=$((w+1)); [ "$(docker inspect -f "{{.State.Running}}" "$c" 2>/dev/null)" = true ] && r=$((r+1)); done; echo "$w $r"' | tr -d "\r")
+  [ -n "${o%% *}" ] && [ "${o%% *}" -gt 0 ] && [ "${o##* }" = "${o%% *}" ] 2>/dev/null; }
 ots_wait(){ [ "$NOTENANT" = 1 ] && return 0; for _ in $(seq 1 48); do ots_up && return 0; sleep 5; done; return 1; }
 otsword(){ [ "$NOTENANT" = 1 ] && echo "no tenant (declared)" || echo "OTS 6/6"; }
 PASS=0; FAIL=0
@@ -101,8 +105,9 @@ restore_node(){
   echo "== restore_node"
   settle 300 || { no "restore: node not stably reachable within 300 s — restore NOT done, node may be degraded"; return 1; }
   local moved
-  q 'rm -f /opt/batdata/state/autocommit-hold-commit; sync' >/dev/null
+  q 'rm -f /opt/batdata/state/autocommit-hold-commit /tmp/batman-slot.allow-no-maint; sync' >/dev/null
   q '[ ! -e /opt/batdata/state/autocommit-hold-commit ]' || { no "restore: hold-commit flag still armed on p6 (or unreadable) — the next OTA of this build would be held"; return 1; }
+  q '[ ! -e /tmp/batman-slot.allow-no-maint ]' || { no "restore: the allow-no-maint override is still on the node — an OTA outside maintenance mode would pass until the next boot"; return 1; }
   if [ "$NOTENANT" = 0 ]; then
     moved=$(q 'm=""; for p in /usr/bin/runc /usr/sbin/runc; do [ -f "$p.off" ] && [ ! -e "$p" ] && mv "$p.off" "$p" && m="$m $p"; done; echo "$m"' | tr -d '\r')
     [ -n "$moved" ] && echo "    put back:$moved (slot $(slot))"
@@ -155,9 +160,14 @@ need_tenant(){ if [ "$NOTENANT" = 1 ]; then no "$1 needs a docker tenant — not
 
 f2(){ echo "== F2 offline-copy recovery =="
   need_tenant F2 || return
+  # #255 batch 3 review 1: find the offline copy by its image tag FIRST and delete nothing when there is none (the old
+  # fixed "mq.tar" made F2 delete rabbitmq and fail to load it back, which broke OTS for every later case, 2026-12-15)
+  local tar; tar=$(q "for t in $APPS/$TENANT/images/loaded/*.tar; do tar -xOf \"\$t\" manifest.json 2>/dev/null | grep -q '\"rabbitmq:4.3.6\"' && { echo \"\$t\"; break; }; done" | tr -d '\r')
+  [ -n "$tar" ] || { no "F2 no offline copy of rabbitmq:4.3.6 in $APPS/$TENANT/images/loaded/ — nothing deleted, not run"; return; }
+  echo "    offline copy: $tar"
   n "docker stop rabbitmq >/dev/null 2>&1; docker rm -f rabbitmq >/dev/null 2>&1; docker rmi rabbitmq:4.3.6 >/dev/null 2>&1"
   if q 'docker image inspect rabbitmq:4.3.6 >/dev/null 2>&1'; then no "F2 could not remove image"; return; fi
-  n "docker load -i $APPS/$TENANT/images/loaded/mq.tar >/dev/null 2>&1"
+  n "docker load -i '$tar' >/dev/null 2>&1"
   q 'docker image inspect rabbitmq:4.3.6 >/dev/null 2>&1' || { no "F2 restore from loaded/ failed"; return; }
   unread_reset
   n 'payload-run '"$TENANT"' >/dev/null 2>&1 &'; for _ in $(seq 1 40); do ots_up && break; sleep 5; done
@@ -190,7 +200,12 @@ ota_boot(){ local tag=$1 b0=$2
   # (mkdir, never rm): ours, or abort if someone else's is already there
   q 'mkdir -m 700 /tmp/root 2>/dev/null; [ "$(ls -ld /tmp/root | cut -c1-10) $(ls -ld /tmp/root | awk "{print \$3}")" = "drwx------ root" ] && [ -z "$(find /tmp/root ! -user root 2>/dev/null | head -1)" ] && echo RR-OK' | grep -q RR-OK \
     || { no "$tag: /tmp/root on the node is not a private root dir — refusing to OTA through it"; return 1; }
-  n "setsid sh -c 'sysupgrade -n $PAYLOAD >/opt/batdata/sysup.log 2>&1' </dev/null >/dev/null 2>&1 &"
+  # #255 batch 3: a v2.0 node refuses an OTA outside the owner's maintenance mode; the harness's own root sysupgrade
+  # uses the bench-rom override batman-slot provides for it (batman-slot ota_gate_refused, `allowed NO_MAINT`; a
+  # production rom ignores it). /tmp: gone at the next boot; restore_node removes it when no boot came.
+  # rm first, then create it noclobber (O_EXCL): a name someone planted (a symlink included) makes this fail instead of
+  # following it as root; batman-slot then reads it through opf (owner, symlink, hardlink) — tmp-trust allowlist
+  n "rm -f /tmp/batman-slot.allow-no-maint && ( set -C; : > /tmp/batman-slot.allow-no-maint ) && setsid sh -c 'sysupgrade -n $PAYLOAD >/opt/batdata/sysup.log 2>&1' </dev/null >/dev/null 2>&1 &"
   waitboot "$b0" 600 || { no "$tag: node did not reboot into the new image within 600 s (sysupgrade log: $(q 'tail -2 /opt/batdata/sysup.log' | tr '\n' ' '))"; return 1; }
   settle 300 || { no "$tag: trial not stably reachable within 300 s"; return 1; }; }
 
@@ -254,6 +269,14 @@ r1(){ echo "== R1 docker-run-broken trial is NOT committed and reverts (hold -> 
   local pre tr b0 dl post crun log rel rm w
   pre=$(slot); [ -n "$pre" ] || { no "R1 slot unreadable — not verified"; return; }
   held_trial R1 "$pre" || return; tr=$HT; b0=$HB; dl=$HDL
+  # #255 batch 3: break runc only once autocommit has judged the held trial healthy (AC HELD: its canary has run and
+  # latched). On a v2.0 node autocommit starts ~96 s into the boot (after provd and the mesh), so breaking it right
+  # after the hold beat the first canary: the plain health check refused the trial and the pre-commit recheck this
+  # case is about (#265) never ran (2026-12-15, 47ee wsl.21: reason=canary, no PRECOMMIT-CANARY-FAIL).
+  local hw=0; until q "grep -q 'boot=${HB:0:8} .* AC HELD slot=$tr' /opt/batdata/log/ota-trace.log"; do
+    [ $hw -ge $((dl - 180)) ] && { no "R1: the held trial was not judged healthy (no AC HELD) by uptime $((dl - 180))s — the pre-commit recheck cannot be reached"; return; }
+    sleep 10; hw=$(q 'cut -d. -f1 /proc/uptime' | tr -d '\r '); isint "$hw" || hw=0; done
+  echo "    trial judged healthy and held (AC HELD at uptime <= ${hw}s)"
   echo "    breaking runc on trial slot $tr"
   n 'for p in /usr/bin/runc /usr/sbin/runc; do [ -f "$p" ] && { mv "$p" "$p.off"; break; }; done'; R1_BROKE=1; R1_SLOT=$tr
   q 'docker info >/dev/null 2>&1' && echo "    trial: docker engine still answers (docker run cannot)"

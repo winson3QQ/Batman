@@ -338,8 +338,8 @@ else
 fi
 
 # 2g. #254 claim-lock fix (docs/design/254-claim-lock-fix.md §11; scripts/dv/claim-lock-254.sh). Tier A on every fleet
-#     node (read-only). Tier B (--destructive) on DNODE (ethernet), in this order: setsid-race (no reboot) -> addr-defer
-#     reconcile. (The v1.6 claim, chain 1 and PTY-commit suites went with the v1.6 units in #255.)
+#     node (read-only). Tier B (--destructive) on DNODE (ethernet): setsid-race (no reboot). addr-defer reconcile was
+#     retired in #255 batch 3 (its resting state want=stock no longer exists after #463). (The v1.6 claim, chain 1 and PTY-commit suites went with the v1.6 units in #255.)
 #     A pre-fix image fails the fix's own suites with ONE line "FAIL pre-claim-lock image: ..." (KNOWN, #254).
 #     The negative controls (the 1.5.13 runs) are NOT run here: by hand. Design §11.4 tests 4 / 4b /
 #     4b' / 4c / 4d / 5 have no on-node script (authoring blocked, #254 checklist): CI stubs only.
@@ -350,14 +350,13 @@ suite prov-lock-rest-254 "batman-prov-lock installed + enabled (S13), rollback g
 #     INVALID (SKIP with the reason); release-key-254 applies to every image (no key files = trusts none).
 suite prov-fw-boot-254 "inet fw4 + bridge batman_http + inet batman_http_in loaded, each include rule once (image's file), provd's upload tmpfs with the init's options, slot flock free <= 1 s after bootinfo A / B / precheck-node on:$FLEET (#254 S5)" "chk_fw_boot_254 $FLEET"
 suite release-key-254 "the image trusts the test root T exactly when its stamp says bench (BATMAN_BENCH_TRUST=T, .bench); no key = trusts none on:$FLEET (#254 S5 §3.7.1)" "chk_release_key_254 $FLEET"
-CL_B="setsid-race-254 adr-reconcile-254"
+CL_B="setsid-race-254"	# #255 batch 3: adr-reconcile-254 retired (docs/design/255-v16-retire.md: at rest is want=defer since #463 O1)
 if [ "$FEATURE_MODE" != --destructive ]; then
   for s in $CL_B; do suite "$s" "#254 claim-lock tier B — needs FEATURE_MODE=--destructive" ""; done
 elif ! fssh "$DNODE0" 8 '[ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = 1 ]'; then
   for s in $CL_B; do suite "$s" "#254 claim-lock tier B — DNODE $DNODE0 has no ethernet carrier (no out-of-band recovery)" ""; done
 else
   suite setsid-race-254 "the commit's detached openmanetd start survives a PTY hangup: the image's construct with a ms delay before setsid() N/N under load, as shipped N/N; controls old+delay <= N/10 and no-setsid 0/N on $DNODE0 (§5.5 / §11.7)" "bchk_setsid_race_254 $DNODE0"
-  suite adr-reconcile-254 "joinwatch reconciles a committed boot whose openmanetd kept the deferral env (r1) and reports a hung start once (r2), both with flip controls, on $DNODE0 (#254 B-M4)" "bchk_adr_reconcile_254 $DNODE0" D
 fi
 
 # 2h. #255 state layout (docs/design/255-state-layout.md §13; scripts/dv/state-layout-255.sh). Tier A on every fleet node
