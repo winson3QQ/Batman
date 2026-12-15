@@ -537,16 +537,20 @@ chk_162() { fssh "$1" 30 '
   db=$(docker exec ots-db psql -U ots -d ots -tAc "select 1" 2>/dev/null | tr -d " ")
   echo "running=$n/$want (manifest) postgres=$db"; [ "$want" -gt 0 ] && [ "$n" = "$want" ] && [ "$db" = 1 ]'; }
 chk_156() { fssh "$1" 45 "$HDS"'
-  d=/opt/batdata/apps/opentakserver; [ -f "$d/verify-profile.sh" ] || d=/opt/batdata/deploy/ots   # #216: apps/ (flash-and-go) or deploy/ots
-  [ -f "$d/verify-profile.sh" ] || { echo "verify-profile.sh not found in apps/ or deploy/ots"; exit 2; }   # do not let a missing file masquerade as DRIFT
+  d=/opt/batdata/apps/opentakserver; [ -f "$d/ots.hardening.env" ] || d=/opt/batdata/deploy/ots   # #216: apps/ (flash-and-go) or deploy/ots
+  # #255 batch 3: the generic checker ships in the image since #274 (deploy/ots/verify-profile-ots.sh looks there first);
+  # the tenant dir keeps only the profile. Same search order as that wrapper.
+  vp=/usr/lib/batman/verify-profile.sh; [ -f "$vp" ] || vp=$d/verify-profile.sh
+  [ -f "$vp" ] || { echo "verify-profile.sh not found in /usr/lib/batman or $d"; exit 2; }   # do not let a missing file masquerade as DRIFT
+  [ -f "$d/ots.hardening.env" ] || { echo "ots.hardening.env not found in apps/ or deploy/ots"; exit 2; }
   docker rm -f dv-decoy >/dev/null 2>&1
   docker run -d --name dv-decoy --entrypoint sleep batman/ots:1.7.13-arm64 90 >/dev/null 2>&1 || { echo "FAIL decoy start failed"; exit 1; }
   # clear verify-profile MIN_UPTIME=15 (else UNKNOWN, not DRIFT). DV_TEST_156_NOWAIT=1 = negative control:
   # judge a too-fresh decoy, which must end as "not verified", never as a pass.
   [ "'"${DV_TEST_156_NOWAIT:-0}"'" = 1 ] && w=0 || w=18; sleep $w
-  sh "$d/verify-profile.sh" dv-decoy "$d/ots.hardening.env" >"$H/dv-vp" 2>&1; rc=$?
+  sh "$vp" dv-decoy "$d/ots.hardening.env" >"$H/dv-vp" 2>&1; rc=$?
   # UNKNOWN (3) = verify-profile could not judge (too fresh, inspect failed): retry once (#269)
-  [ "$rc" = 3 ] && [ "$w" != 0 ] && { sleep 10; sh "$d/verify-profile.sh" dv-decoy "$d/ots.hardening.env" >"$H/dv-vp" 2>&1; rc=$?; }
+  [ "$rc" = 3 ] && [ "$w" != 0 ] && { sleep 10; sh "$vp" dv-decoy "$d/ots.hardening.env" >"$H/dv-vp" 2>&1; rc=$?; }
   docker rm -f dv-decoy >/dev/null 2>&1
   echo "unhardened decoy -> verify-profile rc=$rc (1 = DRIFT detected; 0 OK, 2 usage, 3 UNKNOWN are failures)"
   # only DRIFT (1) proves the reconciler sees an unhardened container. `-ne 0` used to pass rc 2 and 3 (#269).
@@ -704,7 +708,11 @@ chk_iperf() {
   fssh "$srv" 10 "p=\$(cat $HD/iperf-s.pid 2>/dev/null); [ -n \"\$p\" ] && grep -qs iperf \"/proc/\$p/cmdline\" && kill \"\$p\" 2>/dev/null; rm -f $HD/iperf-s.pid $HD/iperf-s.log; $fwclose"
   [ -n "$kbps" ] && [ "$kbps" -gt 0 ] || { echo "no iperf result — sink/link down or connection refused"; return 1; }
   echo "iperf TCP $cli -> $srv: ${kbps} Kbits/sec over ${dur}s [band ${floor}..${ceil} Kbps; mesh single-dir baseline ~9300]"
-  [ "$kbps" -le "$ceil" ] || { echo "ABOVE CEILING — traffic did NOT cross HaLow (wrong IPERF_PEER / eth path)"; return 1; }
+  # #255 batch 3: above the ceiling the traffic did not cross HaLow (a wired path between the two nodes, or the wrong
+  # IPERF_PEER): nothing about the mesh was measured, so it is "could not test" (SKIP, still a non-zero run), not a
+  # product FAIL. Measured 930455 Kbit/s on 2026-12-16 with both nodes cabled to one LAN (br-ahwlan bridges eth0 and
+  # the mesh, so binding an address cannot force the radio path). Needs a bench where the two share no wired link.
+  [ "$kbps" -le "$ceil" ] || { echo "SKIP-REASON: traffic took a wired path (${kbps} Kbit/s > ceiling ${ceil}): HaLow throughput not measured — needs a bench where $cli and $srv share no wired link (or check IPERF_PEER)"; return 3; }
   [ "$kbps" -ge "$floor" ]
 }
 chk_socgate_209() { fssh "$1" 12 '                              # #209 review
