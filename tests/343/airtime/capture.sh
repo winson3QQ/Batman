@@ -5,7 +5,7 @@
 #   capture.sh <label> <seconds> [peer-ip] [halow-if]
 #     label     free text, e.g. m1-idle, m2-one-talker, m4b-two-groups
 #     seconds   capture length (M1: 600, the others: 60)
-#     peer-ip   optional: ping it every 0.2 s during the capture (M4)
+#     peer-ip   optional: ping it every second during the capture (M4; busybox ping takes whole seconds only)
 #     halow-if  HaLow mesh netdev batman uses as hard interface (default: first hardif in `batctl if`)
 #
 # Writes $OUT/<label>/ : bat0.pcap (voice packets as batman delivers/sends them), radio.pcap (batman broadcast
@@ -40,7 +40,7 @@ tcpdump -ni "$HIF" -s 200 -w "$OUT/radio.pcap" "$VOICE_RADIO" 2>"$OUT/tcpdump-ra
 P2=$!
 P3=""
 if [ -n "$PEER" ]; then
-	ping -i 0.2 -w "$SECS" "$PEER" > "$OUT/ping.txt" 2>&1 &
+	ping -i 1 -w "$SECS" "$PEER" > "$OUT/ping.txt" 2>&1 &
 	P3=$!
 fi
 i=0

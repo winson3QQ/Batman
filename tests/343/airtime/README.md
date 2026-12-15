@@ -47,4 +47,24 @@ python3 -I analyze.py A/m2-one-talker B/m2-one-talker C/m2-one-talker
   - radio 的 BPF 過濾式在節點上的 tcpdump 能編譯（`tcpdump -d`）；
   - `capture.sh` 在沒入網的節點上拒絕執行（rc 2）；
   - `analyze.py` 用合成的擷取檔測過三種情況：正常時 PASS；沒有語音時 FAIL（負對照）；閒置時 PASS；
-  - **還沒在真正的入網節點上跑過。**
+  - 同一天晚上已在入網的 47ee、6c89 上跑過（單跳），結果見 #343 的留言。
+
+## 2026-12-15 實機（47ee + 6c89，單跳）學到的事
+
+結果記錄在 #343。下次量測前要先注意以下幾點：
+
+0. **先確認能通話，再開始量。** 先做一次端到端：A 按 PTT，B 要聽得到。不通就停下來 debug，不要先量。
+1. **兩台的 `eth0` 不能接在同一個有線網段。** 否則 batman 的 BLA 會把對方當成同一條 backbone 上的閘道，丟掉從 mesh 來的那份語音，語音就改走有線。`batctl bbt` 有列出對方，就是這個情況。量測時只保留一台接有線（拿來 SSH），其他台經 mesh 連進去。
+2. **busybox 的 `ping` 間隔只吃整數秒。** IP ping 可能走有線，要看 HaLow 上的影響請用 `batctl ping <對方 MAC>`。
+3. **要計 HID 中斷報告，用 `dd if=/dev/hidraw0 bs=4`，不要用 `hexdump`。** hexdump 會緩衝輸出，被 kill 時沒寫出的資料會不見，數字會偏少。
+4. **openmanetd 的 debug 訊息不會進 logread。** 「log 裡看不到 PTT」不能當成沒偵測到的證據，要在對方節點用 tcpdump 數 RTP 封包。
+5. **開始音只有一幀（20 ms）**，很容易漏聽，不能拿來判斷有沒有偵測到 PTT。
+6. **出廠檢查不能只看托咪的紅燈。** 要用 `pttwatch` 確認 GPIO3 有跟著按放改變：有一塊板子紅燈會亮，但 GPIO3 永遠是 0。
+
+## 工具
+
+- `rtpsend/`：合成講話端（Go，只用 stdlib）。`-opk` 可以送真正的 Opus 幀（由 `opusgen` 產生）。編譯：`GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build`。
+- `opusgen/gen.c`：用 libopus 產生 1 kHz／600 Hz 交替的測試音，格式是 48 kHz、20 ms 一幀、32 kb/s。編譯：`gcc gen.c -lopus -lm`。
+- `pttwatch/`：每 20 ms 用 HIDIOCGINPUT 讀一次 GPIO，印出牆上時間，用來量「按下 PTT 到第一個封包」。
+- `run343.sh`：兩台節點的量測總控，負責快照、推工具、執行、取回資料、清除。
+- `bench-allow.nft`、`bench-bat0-only.nft`：測試時暫時用的規則，量完一定要刪掉，並且用 `nft -s list ruleset` 比對 md5，確認回到原狀。
