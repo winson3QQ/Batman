@@ -215,7 +215,7 @@ func startServer(t *testing.T, f *fakeHelper, te TestEnv) *Server {
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	end := time.Now().Add(5 * time.Second)
+	end := time.Now().Add(HelperWait + 3*time.Second) // above HelperWait, like phone.do (review of #564, MINOR-2)
 	for time.Now().Before(end) {
 		if cond() {
 			return
