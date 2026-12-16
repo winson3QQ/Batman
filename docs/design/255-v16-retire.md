@@ -89,6 +89,13 @@ v2.0 拿掉了 v1.6 的佈建機制：`batman-config-save`、v1 的 `.txn` 交�
 | `setsid-race-254` | `FAIL pre-claim-lock image: … (no batman-prov-lock)` | **留下，修判斷**：它測的 `addr_defer_release` 仍在 v2 的 `batman-slot commit` 裡（`feed/batman-provision/files/usr/sbin/batman-slot:872, 880-893`），壞的只是 `cl_fixed` 認舊映像的方法；改成和 tier A 一樣認 `batconverge`（`scripts/dv/claim-lock-254.sh:15`） | 原始碼 | 47ee wsl.21：`RESULT setsid-race-254 PASS`（映像寫法負載下 100/100；對照 nodetach 0/30、old-delay 0/30）；負對照＝⑧ 的 FAIL |
 | `adr-reconcile-254` | `FAIL not at rest: want=defer env=present openmanetd=up` | **退役**：它要求靜止時 `want=stock`（`scripts/node/addr-defer-reconcile-254.sh:72`），#463 O1 之後一律 `defer`（`batman-addr-defer:16,57-59,73`），和已退役的 `pty-commit-254` 同一個原因 | 原始碼＋⑧ 的節點回報 | 沒有新測試：需求已不存在（同 `pty-commit` 那一列） |
 
+另外，同一天最終映像上的完整 ⑧ 讓兩項過時的單元現形（#439 之後、#274 之後），一併處理：
+
+| 單元 | 結果 | 判定 | 依據 |
+|---|---|---|---|
+| `soak-http-mesh` | 6c89 經 mesh 讀 47ee 的 :8098：ok=0 fail=168 | **退役**：#439 之後節點只放行 `tcp dport { 22, 53, 8095 }`（`feed/batman-prov/files/batman-input.nft:22`），承載容器的 port 由 #167 仲裁打開；harness 臨時起的 :8098 依設計被擋。⚠️ **沒有替代**：`soak-cot-289` 的產生器在 OTS_NODE 自己的容器裡、連自己的 8089，流量不經 mesh（審查 2026-12-16 更正我原先「改由 soak-cot-289 負責」的錯誤說法）；這個兩台共用網路線的 bench 上也沒有任何負載能保證走 mesh。**v2.0 的 soak 不測 mesh 上的負載**，列在 #255 待辦，要一個兩台之間沒有共用網路線的 bench | 實測＋原始碼 |
+| `drift-detect-156` | `verify-profile.sh not found` | **留下，修路徑**：通用檢查程式自 #274 起隨映像出貨在 `/usr/lib/batman/verify-profile.sh`；照 `deploy/ots/verify-profile-ots.sh` 的找法 | 修後 47ee：假容器 `rc=1`（DRIFT）PASS |
+
 ⚠️ 沒查：`addr_defer_release` 在 #463 之後還會不會改變 openmanetd 的環境（`want` 一律 `defer` 時，重新 `start` 可能不再有差別）。若它已沒有作用，是產品的死碼問題，不屬於這份退役對照；記在 #255 的清單。
 
 ## 附錄 A：47 支 v1.6 單元的對照（第一次調查）

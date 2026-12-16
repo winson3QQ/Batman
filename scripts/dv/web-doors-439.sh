@@ -78,7 +78,12 @@ EOL
 }
 
 # w439_tcp <host> <port>: "open" / "closed" from this host (bash /dev/tcp, 4 s)
-w439_tcp() { timeout 4 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null && echo open || echo closed; }
+# #255 batch 3: one retry after 1 s. In full runs the FIRST connect from this host failed while the same probe 97 ms later
+# answered and ssh worked (w439_why: "rc=0 97ms ssh22=ok", 2026-12-16). Why the first try fails is NOT known (❓ in #255):
+# the second success only shows the port answers. A port that is really closed or filtered fails both tries, so a door
+# that must stay shut still reads "closed"; an open port that answers only on the retry is reported on stderr (counted).
+w439_tcp() { timeout 4 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null && { echo open; return; }
+  sleep 1; if timeout 4 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null; then echo "info: $1:$2 answered only on the retry" >&2; echo open; else echo closed; fi; }
 # #255 batch 3: "tcp 22 does not answer from this host" FAILed 2/2 inside full runs while the same host's ssh to the
 # same node worked before and after, and 0/2 when called by hand. w439_why prints what the probe saw (rc, ms, error)
 # so the next FAIL carries its own reason instead of a guess.
