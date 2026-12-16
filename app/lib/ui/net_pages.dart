@@ -126,10 +126,21 @@ String nodeName(AppLink a, String id, UiState ui) =>
 
 /// The old console's label (nodes.dart:621: mesh id, state, nodes) with the network's name first, so several networks
 /// named 「Batman」 are told apart (device session 2026-11-16: four identical 「Batman（已建立）」 rows).
-String _netLabel(NetEntry n) {
+///
+/// #255 (owner 2026-12-16, #329 A3 b): the member count is the record's; next to it, how many of those nodes the phone
+/// has read freshly right now (the home page's 「新鮮」, core.fresh), so the row does not read as 「all of them are here」.
+/// A network with no members says nothing more.
+String _netLabel(NetEntry n, AppLink a) {
   final name = n.view.netName.isEmpty ? '' : '${n.view.netName} ';
-  return '$name${n.view.meshId}（${n.applied ? '已建立' : '建立中'}，${n.view.members.length} 台）';
+  final ms = n.view.members;
+  final c = a.link.core, now = a.link.now();
+  final near = ms.where((m) => c.states.containsKey(m.deviceId) && c.fresh(m.deviceId, now)).length;
+  final tail = ms.isEmpty ? '' : '，$near 台在附近';
+  return '$name${n.view.meshId}（${n.applied ? '已建立' : '建立中'}，${ms.length} 台$tail）';
 }
+
+/// The make form's one line about the lost-phone case (the full page is settings 「換手機／手機遺失」).
+const makeOnlyPhone = '只有這支手機能管理這個網路。手機遺失時怎麼辦，見「設定 → 換手機／手機遺失」。';
 
 // ---- 4.1 -----------------------------------------------------------------------------------------------------------
 
@@ -522,7 +533,7 @@ class _NetFormPageState extends State<NetFormPage> {
             onChanged: (v) => setState(() => _pick = v),
             child: BatCard(children: [
               for (final n in s.nets)
-                RadioListTile<String>(value: n.rel, title: Text(_netLabel(n), style: TextStyle(fontSize: Fs.body, color: t.ink))),
+                RadioListTile<String>(value: n.rel, title: Text(_netLabel(n, a), style: TextStyle(fontSize: Fs.body, color: t.ink))),
             ]),
           ),
           if (pending)
@@ -536,6 +547,8 @@ class _NetFormPageState extends State<NetFormPage> {
         if (_makes) ...[
           const BatLabel('網路名稱'),
           TextField(controller: _name, maxLength: 24, decoration: const InputDecoration(border: OutlineInputBorder())),
+          // #255 (owner 2026-12-16, #329 A3): said once, before the only key is made — after the loss is too late
+          SayLine(makeOnlyPhone, key: const Key('make-only-phone'), style: TextStyle(fontSize: Fs.meta, color: t.sub)),
         ],
         if (!pending) ...[
           BatLabel(_makes ? '要用哪些節點' : '要加入的節點'),

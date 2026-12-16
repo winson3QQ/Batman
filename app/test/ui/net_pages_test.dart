@@ -438,8 +438,50 @@ void main() {
     a.nets.setForTest(NetSnapshot(netFiles: 2, nets: [e('n1', 'bm-aaaa', 2), e('n2', 'bm-bbbb', 0)]));
     await t.pumpWidget(host(NetFormPage(app: a, ui: UiState(MemStore()..ids = [id]), ticked: const {id})));
     await t.pump();
-    expect(find.text('Batman bm-aaaa（已建立，2 台）'), findsOneWidget);
+    expect(find.text('Batman bm-aaaa（已建立，2 台，0 台在附近）'), findsOneWidget);
     expect(find.text('Batman bm-bbbb（已建立，0 台）'), findsOneWidget);
+    await finish(t, a);
+  });
+  testWidgets('#255 owner 2026-12-16: making a network says once that this phone is the only one that manages it; joining does not', (t) async {
+    final a = app();
+    a.nets.setForTest(const NetSnapshot());
+    await t.pumpWidget(host(NetFormPage(app: a, ui: UiState(MemStore()..ids = [id]), makes: true, ticked: const {id})));
+    await t.pump();
+    expect(find.byKey(const Key('make-only-phone')), findsOneWidget);
+    expect(find.textContaining('只有這支手機能管理這個網路'), findsOneWidget);
+    await finish(t, a);
+    final b = app();
+    NetEntry e(String n) => NetEntry(n, NetView(netId: n, meshId: 'bm', netName: n, applied: true, country: 'US', members: const []));
+    b.nets.setForTest(NetSnapshot(netFiles: 1, nets: [e('A')]));
+    await t.pumpWidget(host(NetFormPage(app: b, ui: UiState(MemStore()..ids = [id]), ticked: const {id})));
+    await t.pump();
+    expect(find.byKey(const Key('make-only-phone')), findsNothing, reason: 'join mode: the network already exists');
+    await finish(t, b);
+  });
+  testWidgets('#255 owner 2026-12-16 (#329 A3 b): the row says how many of its nodes the phone reads now, not only the record', (t) async {
+    final a = app();
+    const gone = '0000000000000000001234'; // on the phone, read long ago
+    a.link.core.setRecords(const [Rec(id, 1), Rec(gone, 1)]);
+    a.link.core.states[id]!
+      ..kind = Kind.read
+      ..view = 'green'
+      ..readAt = a.link.now()
+      ..extra = sv('green')
+      ..last = Concl.read;
+    a.link.core.states[gone]!
+      ..kind = Kind.read
+      ..view = 'green'
+      ..readAt = a.link.now() - 3600 * 1000 // an hour ago (ms): no longer fresh
+      ..last = Concl.read;
+    MemberView m(String d) =>
+        MemberView(name: 'm', last4: '', deviceId: d, joining: false, prevCountry: '', dacHash: '', creator: false, approved: false);
+    // three members: one read now, one on the phone but not read lately, one the phone does not hold at all
+    a.nets.setForTest(NetSnapshot(netFiles: 1, nets: [
+      NetEntry('n1', NetView(netId: 'n1', meshId: 'bm-aaaa', netName: 'Batman', applied: true, country: 'US', members: [m(id), m(gone), m('ffffffffffffffffff9999')]))
+    ]));
+    await t.pumpWidget(host(NetFormPage(app: a, ui: UiState(MemStore()..ids = [id, gone]), ticked: const {})));
+    await t.pump();
+    expect(find.text('Batman bm-aaaa（已建立，3 台，1 台在附近）'), findsOneWidget);
     await finish(t, a);
   });
   testWidgets('code review C N-3: the network the user picked is gone -> no 開始 (never another network instead)', (t) async {

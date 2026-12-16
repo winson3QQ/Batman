@@ -177,6 +177,8 @@ class HelpPage extends StatelessWidget {
 }
 
 /// #329 PR 4 §2.9 (design §6 情境 10, board 10.4): what this version cannot do, said plainly.
+/// #255 (owner 2026-12-16, #329 A3 deferred item): the leader's own phone lost, the way back per kind of node (the
+/// words of home_logic's strangersNext), and that a later version brings more admins (#52 → #16).
 class PhoneLostPage extends StatelessWidget {
   const PhoneLostPage({super.key});
 
@@ -184,9 +186,11 @@ class PhoneLostPage extends StatelessWidget {
   Widget build(BuildContext context) => const _TextPage(title: '換手機／手機遺失', paragraphs: [
         '管理節點用的金鑰只存在這支手機裡，沒有備份，也不能搬到另一支手機。',
         '換手機：新手機不能接手這支手機的節點。舊手機還在的話，節點仍然由舊手機管理。',
-        '手機遺失：請隊長把你從隊伍移除。你管理的節點要請維修人員重新燒錄，燒完是新的身分和新的 QR，之後再用新手機新增。',
+        '隊員的手機遺失：請隊長把你從隊伍移除。',
+        '隊長的手機遺失：這一版只有隊長一位管理者，沒有別人能管理這個網路，也沒有人能移除遺失的手機。',
+        '要拿回節點：請維修人員重新燒錄節點的記憶卡，再用新手機新增，並重新建立網路。有安全晶片的節點，機身上的 QR 燒錄後仍然可以用；沒有晶片的節點燒錄後是新的身分，要用新卡的認領碼（機身上舊的 QR 已作廢）。',
         '節點頁「更多」裡的「恢復出廠設定」會讓節點忘記這支手機，之後誰拿機身的 QR 都能新增它。它不是清除：要交給不信任的人，請重新燒錄或換新卡。',
-        '這一版沒有把節點直接交給另一支手機的功能。',
+        '這一版沒有把節點直接交給另一支手機的功能，也沒有第二位管理者；之後的版本會加上多位管理者。',
       ]);
 }
 
