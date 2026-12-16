@@ -152,7 +152,9 @@ pr_release(){
 			o=$(QT=$(( ${PR_UNDO_BUDGET:-1200} + 60 )) pl undo); grep -qx 'UNDO undo_run host end rc=0' <<< "$o" || no "undo: $(grep -E '^UNDO (FAIL|CRIT|NEEDS|left)' <<< "$o" | tr '
 ' '|')"
 		else no "lease gone before the undo — the deadman takes over: $(echo $o)"; fi
-		q "rm -rf /tmp/run/batman-prov-test $PCD"
+		# #255 batch 4: also this run's wbox dir (dummy.key, helper variants; its binds went with unbind-all above) and a
+		# provclient upload a refused placement left behind — tmpfs, so each run used to keep ~4 MB of RAM until a reboot
+		q "rm -rf /tmp/run/batman-prov-test $PCD /tmp/run/batman-dv/wbox/$RUN /tmp/run/batman-dv/pc.$RUN.upload"
 		# an H3 judge arm cut off before its own restore (review A-M1 / B-M1): the same restore as the deadman's, here too
 		o=$(pl radio-restore); grep -q '^RESTORED' <<< "$o" && no "radio state left changed by the run, restored: $(grep '^RESTORED' <<< "$o" | tr '\n' '|')"
 		grep -q '^RADIO clean' <<< "$o" || no "radio state after the restore: $(echo $o)"
@@ -208,5 +210,5 @@ pr_pc_place(){
 	q "mkdir -p -m 0700 /tmp/run/batman-dv"
 	scp -q $SSHO "$TOOLS/provclient-arm64" root@$NODE:/tmp/run/batman-dv/pc.$RUN.upload || { no "provclient upload"; return 1; }
 	[ "$(q "set -e; mkdir -m 0711 $PCD; mv /tmp/run/batman-dv/pc.$RUN.upload $PCD/provclient; chown root:root $PCD $PCD/provclient; chmod 0755 $PCD/provclient; [ \"\$(sha256sum < $PCD/provclient | cut -c1-64)\" = $s ] && echo PCOK")" = PCOK ] \
-		|| { no "provclient placement in $PCD (pre-existing dir / sha)"; return 1; }
+		|| { q "rm -f /tmp/run/batman-dv/pc.$RUN.upload"; no "provclient placement in $PCD (pre-existing dir / sha)"; return 1; }
 }

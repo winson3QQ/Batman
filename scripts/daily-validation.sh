@@ -2865,6 +2865,10 @@ done
   fi
   [ "$PF_BYPASS" = 1 ] && { echo "> ⚠️ **PREFLIGHT BYPASSED** (DV_PREFLIGHT=off) — harness self-test only; this run exits 1."; echo; }
   [ -n "$DV_ONLY" ] && { echo "> ⚠️ **PARTIAL RUN** — only suites matching \`DV_ONLY=$DV_ONLY\`; everything else is SKIP (not selected)."; echo; }
+  # #255 batch 4: a phone App holding a BLE link keeps provd withdrawn, and neither preflight check can see an App's
+  # intermittent link (see the prov units' comment above): say it where the reader looks first, on the FAILs it explains
+  BLEF=$(printf '%s\n' "${FAILED[@]}" | grep -E '^prov-(boot-provd|respawn|dep-restart|sec-dbus|rpa)-254$' | tr '\n' ' ')
+  [ -n "$BLEF" ] && { echo "> ⚠️ **BLE units failed (${BLEF% }):** first check that no phone App near the bench was running — an App holding a BLE link keeps provd withdrawn (2026-12-14: App on -> 12 FAILs, force-stopped -> all PASS). Force-stop it and re-run these before attributing them to the node."; echo; }
   echo "**$NPASS passed, $NFAIL failed, $NSKIP skipped, $NNA not applicable (by SoC, listed with reason)**"
   echo
   echo "| suite | result | notes |"
