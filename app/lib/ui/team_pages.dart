@@ -198,8 +198,10 @@ class PersonPage extends StatelessWidget {
             BatRow(
                 icon: Icons.block,
                 danger: true,
-                title: '排除 …${n.last4.toUpperCase()}（遺失／被抓；換全隊密碼）',
-                sub: n.state == 'joining' ? '加入中' : null,
+                // #255 (owner 2026-12-16, after #13 was run on two nodes): the same action serves a node that was lost
+                // or seized, factory reset as a member, moved to another chip board, or scrapped (lifecycle T8, T18, T21)
+                title: '排除 …${n.last4.toUpperCase()}（換全隊密碼）',
+                sub: [if (n.state == 'joining') '加入中', '遺失被抓、恢復出廠、換晶片板、報廢'].join('　'),
                 onTap: () => go('', n.dacHash)),
         ]),
     ], foot: [
