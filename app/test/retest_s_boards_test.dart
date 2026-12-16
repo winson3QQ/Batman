@@ -367,7 +367,11 @@ void main() {
     }),
     '8.2_person': B((ui) => PersonPage(app: app(sv('green')), netId: 'nn', person: people[1], all: people)),
     '8.2_me': B((ui) => PersonPage(app: app(sv('green')), netId: 'nn', person: people[0], all: people),
-        check: (t) => expect(find.text('排除 …7D2C（遺失／被抓；換全隊密碼）'), findsOneWidget)), // P1-3; S6 full-width 「／」
+        check: (t) {
+          expect(find.text('排除 …7D2C（換全隊密碼）'), findsOneWidget); // P1-3
+          // #255: the row says every case the action serves (lost, seized, reset as a member, board swap, scrapped)
+          expect(find.textContaining('遺失、被抓、恢復出廠、換板或報廢'), findsWidgets);
+        }),
     '8.3_remove': B((ui) => RemoveConfirmPage(
         app: app(sv('green')), netId: 'nn', person: people[1], owner: 'OWNERBOB', node: '', same: const ['另有同名的一組：aaaa1111'])),
     '8.4_new_secrets': B((ui) => RekeyPage(app: app(sv('green')), netId: 'nn', removal: true), check: (t) {
