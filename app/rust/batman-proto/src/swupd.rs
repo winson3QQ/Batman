@@ -141,6 +141,9 @@ pub fn reason_text(r: u64, c: Ctx) -> String {
         26 => "節點沒有進入維護模式，不能更新 — 請按「重新整理」後再試；仍然如此請找維修人員",
         27 => "節點的供電不夠穩定，現在不能更新 — 請換上穩定的電源後再試",
         28 => "節點正在靜默（無線電關閉），不能更新 — 請先結束靜默",
+        // #405 (design v3 §6a, §8): a refusal that lasts until a maintainer acts (the bootloader is not on the verified
+        // list, or a slot's boot partition cannot be written). Shown as it is: no retry, no maintenance mode.
+        29 => "這台需要維護者處理（開機程式或卡），不能經 App 更新",
         _ => OTHER_TEXT,
     }
     .into()

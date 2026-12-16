@@ -24,6 +24,9 @@
 #             See scripts/lib/pi3-fwpart.sh.
 # Run as root (losetup/mount/mkfs). Designed for the WSL build host.
 set -euo pipefail
+# #405 the new boot format: a signed payload (PAYLOAD, MANIFEST, EEPROM) builds the §2.1 card, REPAIR_P1=1 rewrites
+# p1 only — scripts/lib/card405.sh. The variables below are the old loose-file mode (Pi 3, and Pi 4 until #405 ships).
+if [ -n "${PAYLOAD:-}" ] || [ "${REPAIR_P1:-}" = 1 ]; then exec bash "$(dirname "$0")/lib/card405.sh"; fi
 
 SRC_IMG=${SRC_IMG:-}   # optional when BOTH ROOTFS and BOOTDIR are supplied
 OUT=${OUT:?set OUT to the output .img path}
@@ -120,6 +123,11 @@ fi
 [ -n "${SLO:-}" ] && { losetup -d "$SLO"; SLO=""; } || true
 # #254 (code review B-M2): never a -wbox TEST image on a card — slot A boots committed, past every node-side gate
 card_wbox_check "$TMP/root.squashfs" strict || exit 1
+# #405: a Pi 4 image that carries ab-layout is a new-format image; a loose-file card of it cannot be updated (batman-slot
+# expects BOOT.IMG / CONFIG.TXT) — use the new mode (PAYLOAD=, scripts/lib/card405.sh). Code review 2026-12-13.
+if [ "$SOC" = bcm2711 ] && unsquashfs -l "$TMP/root.squashfs" 2>/dev/null | grep -qx 'squashfs-root/usr/share/batman/ab-layout'; then
+	echo "refusing: this is a #405 image (it carries /usr/share/batman/ab-layout) — build its card with PAYLOAD=/MANIFEST=/EEPROM= (new format)"; exit 1
+fi
 
 # --- 2. create the output image file and GPT (small p6) ----------------------------------------
 TOTAL_MB=$(( 4016 + P6_MB + 2 ))

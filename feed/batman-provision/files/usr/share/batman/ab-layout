@@ -1,0 +1,9 @@
+guid_a=3276af79-0000-4000-8000-000000000002
+guid_b=3276af79-0000-4000-8000-000000000004
+gpt_boot_a=1
+gpt_boot_b=3
+fw_a=1
+fw_b=2
+boot_mib=128
+img_bytes=50331648
+cmdline_common=console=serial0 console=ttyUSB0,115200 console=tty1 rootfstype=squashfs,ext4 rootwait=20 panic=10

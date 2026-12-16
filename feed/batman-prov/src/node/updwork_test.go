@@ -82,10 +82,11 @@ type payload struct {
 	first    string   // "" normal; "metadata" swaps the first two members
 }
 
+// defaultPayload is the #405 format (design v3 §2.3): boot.img (exactly 48 MiB), boot.sig, root.squashfs.
 func defaultPayload() *payload {
 	return &payload{members: []member{
-		{name: "boot/kernel8.img", data: bytes.Repeat([]byte("k"), 100)},
-		{name: "boot/overlays/x.dtbo", data: []byte("ovl")},
+		{name: "boot.img", data: bytes.Repeat([]byte("k"), 48<<20)},
+		{name: "boot.sig", data: []byte("boot.sig placeholder\n")},
 		{name: "root.squashfs", data: append([]byte("hsqs"), bytes.Repeat([]byte{7}, 5000)...)},
 	}}
 }
@@ -110,7 +111,7 @@ func (p *payload) build(t *testing.T) (tgz []byte, sums []byte, bootTotal uint64
 	for _, m := range p.members {
 		if m.name == "root.squashfs" {
 			root = m.data
-		} else if strings.HasPrefix(m.name, "boot/") {
+		} else if strings.HasPrefix(m.name, "boot/") || m.name == "boot.img" || m.name == "boot.sig" {
 			bootTotal += uint64(len(m.data))
 		}
 	}
@@ -224,13 +225,11 @@ func (f *fakeFS) SlotWrite(cancel <-chan struct{}, dir string, r io.Reader) (int
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.writes = append(f.writes, data)
-	filepath.Walk(filepath.Join(dir, "boot"), func(p string, fi os.FileInfo, _ error) error {
-		if fi != nil && fi.Mode().IsRegular() {
-			rel, _ := filepath.Rel(dir, p)
-			f.wroteBoot = append(f.wroteBoot, rel)
+	for _, nm := range []string{"boot.img", "boot.sig"} { // #405: the boot members at the top of the work dir
+		if fi, err := os.Lstat(filepath.Join(dir, nm)); err == nil && fi.Mode().IsRegular() {
+			f.wroteBoot = append(f.wroteBoot, nm)
 		}
-		return nil
-	})
+	}
 	rc := 0
 	if len(f.writeRC) > 0 {
 		rc, f.writeRC = f.writeRC[0], f.writeRC[1:]
@@ -328,7 +327,7 @@ func TestUpdateFlowEndToEnd(t *testing.T) {
 	if len(w.fs.writes) != 1 || !bytes.Equal(w.fs.writes[0], defaultPayload().members[2].data) {
 		t.Fatalf("slot write got %d writes (want exactly the rootfs once)", len(w.fs.writes))
 	}
-	if got := strings.Join(w.fs.wroteBoot, ","); got != "boot/kernel8.img,boot/overlays/x.dtbo" {
+	if got := strings.Join(w.fs.wroteBoot, ","); got != "boot.img,boot.sig" {
 		t.Fatalf("boot files handed to batman-slot: %s", got)
 	}
 	if _, err := os.Lstat(filepath.Join(w.fs.bulk, "payload")); !os.IsNotExist(err) {

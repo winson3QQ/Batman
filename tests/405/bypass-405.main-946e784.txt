@@ -1,0 +1,54 @@
+# tests/405/bypass-405.sh on the product code of main 946e784 (branch test/405-slot-write), WSL root, 2026-12-13
+FAIL U cmd/batman-provhelper TestBootBypass405 did not run: cmd/batman-provhelper/bypass405_test.go:103:18: undefined: bootBypassAt cmd/batman-provhelper/bypass405_test.go:135:16: undefined: bootBypassAt cmd/batman-provhelper/bypass405_test.go:148:19: undefined: bootBypassAt 
+FAIL U cmd/batman-provhelper TestBootBypass405Note did not run: cmd/batman-provhelper/bypass405_test.go:103:18: undefined: bootBypassAt cmd/batman-provhelper/bypass405_test.go:135:16: undefined: bootBypassAt cmd/batman-provhelper/bypass405_test.go:148:19: undefined: bootBypassAt 
+FAIL U converge TestBootBypass405 did not run: converge/bypass405_test.go:46:15: cannot use tc.bypass (variable of type func() (bool, error)) as func() bool value in assignment converge/bypass405_test.go:65:13: cannot use func() (bool, error) {…} (value of type func() (bool, error)) as func() bool value in assignment FAIL	batman-prov/converge [build failed] 
+     (helper test binary: cmd/batman-provhelper/bypass405_test.go:103:18: undefined: bootBypassAt cmd/batman-provhelper/bypass405_test.go:135:16: undefined: bootBypassAt )
+FAIL N B3 stat EACCES (as nobody) → error: test binary did not build
+ok   P B7 nobody cannot create /boot/BATMAN-BYPASS (file)
+ok   P B7 nobody cannot create /boot/BATMAN-BYPASS (directory)
+ok   P B7 nobody cannot remove or empty the marker
+FAIL R B2 real mounts (vfat counts; ext4 and an unmounted dir → error): test binary did not build
+FAIL L O6 the helper reads /boot/BATMAN-BYPASS: no reference in cmd/batman-provhelper
+FAIL L O6 no product code writes the marker: no reference at all (nothing checked)
+405-BYPASS cases=10 fails=7
+rc=1
+# scratch reference implementation and seven mutants (not committed; exp/by-ref/mk.py), 2026-12-13
+== ref
+405-BYPASS cases=10 fails=0
+== dironly
+FAIL U cmd/batman-provhelper TestBootBypass405:     --- PASS: TestBootBypass405/B1_marker_present (0.00s)     --- PASS: TestBootBypass405/B1_no_marker (0.00s)     --- PASS: TestBootBypass405/B1_marker_is_a_directory_(exists) (0.00s) 
+     --- FAIL: TestBootBypass405/B2_not_a_mount_point_(empty_dir) (0.00s)
+     --- FAIL: TestBootBypass405/B2_not_a_mount_point,_marker_in_the_rootfs_dir (0.00s)
+     --- FAIL: TestBootBypass405/B2_mounted,_not_vfat (0.00s)
+     --- FAIL: TestBootBypass405/B2_vfat_over-mounted_by_tmpfs_(last_entry_wins) (0.00s)
+     --- FAIL: TestBootBypass405/B2_only_a_sub-path_mounted (0.00s)
+     --- FAIL: TestBootBypass405/B2_only_a_sibling_with_the_same_prefix_mounted (0.00s)
+FAIL R B2 real mounts:     bypass405_test.go:179: ext4: on=true err=<nil>, want on=false err?=true     bypass405_test.go:179: empty: on=true err=<nil>, want on=false err?=true --- FAIL: TestBootBypass405Real (0.00s) FAIL 
+405-BYPASS cases=10 fails=2
+== enoent
+FAIL U cmd/batman-provhelper TestBootBypass405:     --- PASS: TestBootBypass405/B1_marker_present (0.00s)     --- PASS: TestBootBypass405/B1_no_marker (0.00s)     --- PASS: TestBootBypass405/B1_marker_is_a_directory_(exists) (0.00s) 
+     --- FAIL: TestBootBypass405/B3_stat_ELOOP (0.00s)
+FAIL N B3 stat EACCES (as nobody) → error:     bypass405_test.go:137: on=false err=<nil>, want an error --- FAIL: TestBootBypass405EACCES (0.00s) 
+405-BYPASS cases=10 fails=2
+== prefix
+FAIL U cmd/batman-provhelper TestBootBypass405:     --- PASS: TestBootBypass405/B1_marker_present (0.00s)     --- PASS: TestBootBypass405/B1_no_marker (0.00s)     --- PASS: TestBootBypass405/B1_marker_is_a_directory_(exists) (0.00s) 
+     --- FAIL: TestBootBypass405/B2_only_a_sub-path_mounted (0.00s)
+     --- FAIL: TestBootBypass405/B2_only_a_sibling_with_the_same_prefix_mounted (0.00s)
+405-BYPASS cases=10 fails=1
+== first
+FAIL U cmd/batman-provhelper TestBootBypass405:     --- PASS: TestBootBypass405/B1_marker_present (0.00s)     --- PASS: TestBootBypass405/B1_no_marker (0.00s)     --- PASS: TestBootBypass405/B1_marker_is_a_directory_(exists) (0.00s) 
+     --- FAIL: TestBootBypass405/B2_vfat_over-mounted_by_tmpfs_(last_entry_wins) (0.00s)
+405-BYPASS cases=10 fails=1
+== parse
+FAIL U cmd/batman-provhelper TestBootBypass405:     --- PASS: TestBootBypass405/B1_marker_present (0.00s)     --- PASS: TestBootBypass405/B1_no_marker (0.00s)     --- PASS: TestBootBypass405/B1_marker_is_a_directory_(exists) (0.00s) 
+     --- FAIL: TestBootBypass405/B5_content_not_parsed_(0) (0.00s)
+     --- FAIL: TestBootBypass405/B5_content_not_parsed_(off) (0.00s)
+405-BYPASS cases=10 fails=1
+== write
+FAIL R B2 real mounts:     bypass405_test.go:184: remove /tmp/by405.ytyoM3/m/vfat/BATMAN-BYPASS: no such file or directory --- FAIL: TestBootBypass405Real (0.00s) FAIL 
+405-BYPASS cases=10 fails=1
+== convign
+FAIL U converge TestBootBypass405:     --- FAIL: TestBootBypass405/marker_unreadable_→_f5_internal (0.01s)     --- FAIL: TestBootBypass405/error_wins_over_on=true (0.01s)     --- PASS: TestBootBypass405/bypass_→_f5_bypass (0.01s) 
+     --- FAIL: TestBootBypass405/marker_unreadable_→_f5_internal (0.01s)
+     --- FAIL: TestBootBypass405/error_wins_over_on=true (0.01s)
+405-BYPASS cases=10 fails=1

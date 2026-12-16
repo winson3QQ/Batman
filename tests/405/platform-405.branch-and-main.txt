@@ -1,0 +1,22 @@
+# tests/405/platform-405.sh on this branch, then on origin/main (negative control), WSL root, 2026-12-13
+== branch
+ok   Y1 new payload: members in order
+ok   Y1 SHA256SUMS lists exactly boot.img boot.sig root.squashfs
+ok   Y1 metadata format=2
+ok   Y1 every sum matches
+ok   Y2 pi4 node, new payload: stage 1 passes
+ok   Y2 pi4 node, old loose-file payload: refused in stage 1
+ok   Y2 pi4 node, a sixth member: refused in stage 1
+ok   Y3 pi3 node, old payload: the name rule does not apply (rc 0)
+ok   Y4 RAMFS_COPY_DATA carries /rom ab-layout and eeprom-verified (lint)
+405-PLATFORM cases=9 fails=0
+== main (negative control)
+FAIL Y1 members: build-ab-payload.sh refused the new boot dir: build-ab-payload: board says bcm2711 but /tmp/tmp.lqvqWTN5Re/bnew has no start4.elf 
+FAIL Y1 sums: build-ab-payload.sh refused the new boot dir: build-ab-payload: board says bcm2711 but /tmp/tmp.lqvqWTN5Re/bnew has no start4.elf 
+FAIL Y1 format: build-ab-payload.sh refused the new boot dir: build-ab-payload: board says bcm2711 but /tmp/tmp.lqvqWTN5Re/bnew has no start4.elf 
+FAIL Y1 match: build-ab-payload.sh refused the new boot dir: build-ab-payload: board says bcm2711 but /tmp/tmp.lqvqWTN5Re/bnew has no start4.elf 
+FAIL Y2 pi4 node, new payload: no payload to check
+FAIL Y2 pi4 node, old payload: rc 0 [] (counts only if the new payload passed)
+FAIL Y2 sixth member: no payload to check
+FAIL Y4 RAMFS_COPY_DATA lacks the /rom files: [/usr/share/batman/firmware-allowlist-bcm2710.sha256 /usr/lib/batman/otatrace.sh /usr/lib/batman/bootfacts.sh /usr/lib/batman/rundir.sh /usr/lib/batman/prov-lock.sh]
+405-PLATFORM cases=9 fails=8

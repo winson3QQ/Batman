@@ -6,7 +6,7 @@
 
 **每一列**：設計的一條規則、狀態、轉換、中斷點、失敗原因、介面契約、擁有權規則或安全主張 → 證明它的測試 → 負對照（拿掉這個改動、或在今天的 main 上，這個測試要 FAIL）。
 **順序**（全域規則）：先有這張表；沒有測試的列是缺口，先寫測試、在今天的 main 上記下負對照，再寫產品程式。
-**狀態欄**：`待寫` = 測試還沒寫；`已做` = 已有結果（附出處）；`不在本版` = 附原因。這一版的表裡**還沒有任何一個新測試寫好**，所以「負對照」欄寫的是預期，寫好測試時改成實際結果。
+**狀態欄**：`待寫` = 測試還沒寫（第一批已寫，見第 19 節）；`已做` = 已有結果（附出處）；`不在本版` = 附原因。這一版的表裡**還沒有任何一個新測試寫好**，所以「負對照」欄寫的是預期，寫好測試時改成實際結果。
 
 **測試放哪裡**（照 `tests/sl7/` 的做法：真的 `batman-slot` 跑在 loop 裝置上用 `build-gpt-ab-card.sh` 做的真卡，固定路徑指進沙盒，外部工具照真實輸出格式做替身）：
 - `tests/405/slot-write-405.sh`：寫入、停用、boot-tidy、選槽（下稱 **SW**）。
@@ -15,8 +15,9 @@
 - `tests/405/card-405.sh`：燒卡工具、卡片不變式、「只修 p1」（下稱 **CD**；擴充 `tests/ab-card-invariants.sh`）。
 - `tests/405/bootimg-gate-405.sh`：firmware 的 `make-boot-img.sh` 與 CI gate（下稱 **GT**；在 firmware repo 也有一份呼叫它的 CI 步驟）。
 - `tests/405/bypass-405.sh`：旁路與 `/boot` 掛載判斷（下稱 **BY**）。
+- `tests/405/jw-lasting-405.sh`：p1 讀不到、節點停在 `f5 internal` 時 joinwatch 做什麼（下稱 **JW**，D12）。
 - `tests/405/status-405.sh`：`halow-status` 的事件行文字（下稱 **ST**）。
-- Go：`node/update_test.go`、`node/updwork_test.go`、`release/*_test.go`、`cmd/batman-provhelper/*_test.go`（後兩個目錄是 #255 session 的檔，改之前先給它看）。
+- Go：`node/update405_test.go`（下稱 **GO**，由 `tests/405/go-units-405.sh` 跑）、`node/update_test.go`、`node/updwork_test.go`、`release/*_test.go`、`cmd/batman-provhelper/*_test.go`（後兩個目錄是 #255 session 的檔，改之前先給它看）。
 - `release-sign.sh` 的測試：`tests/405/release-sign-405.sh`（下稱 **RS**），在 #405 的第二個實作 PR。
 - App：`app/rust/batman-proto` 的單元測試（#255 session 的檔）。
 - 真機：第三塊 Pi 4（T2、T3、T5、T7、T12、T-B4），結果寫進 `405-bootloader-experiments.md` 或實作 PR。
@@ -85,8 +86,8 @@
 
 | 列 | 條件 | 結果 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|---|
-| P1 | 更新包不是恰好三個名字 | rc 13；worker `parseSums` 拒絕；`platform-ab.sh` 第一階段拒絕 | SW；Go `updwork_test.go`；`tests/prov-p1/batman-slot-stage-root.sh` 改寫 | 今天第一階段只查三個成員名，要到第二階段才拒絕 | 待寫 |
-| P2 | `boot.img` 不是 48 MiB；`boot.sig` 超過 4 KiB | rc 13 | SW | — | 待寫 |
+| P1 | 更新包不是恰好三個名字 | rc 13；worker `parseSums` 拒絕；`platform-ab.sh` 第一階段拒絕 | SW；Go `node/update405_test.go`（G1 `TestParseSums405`：三個名字以外、舊的 `boot/` 名字、少一個、大小寫變體、重複都拒絕）；`tests/prov-p1/batman-slot-stage-root.sh` 改寫 | 今天第一階段只查三個成員名，要到第二階段才拒絕；Go：main 上合格的三個名字被拒 → FAIL（§19f） | Go 已寫（§19f）；`platform-ab.sh` 那一條待寫 |
+| P2 | `boot.img` 不是 48 MiB；`boot.sig` 超過 4 KiB | rc 13；worker 在 `begin_write` 之前拒絕（reason 11） | SW；Go G2 `TestUpdateWorker405Refusals`（48 MiB ±1、`boot.sig` 0 與 4097 bytes、舊成員、symlink、key 9 少一個 byte、少 `boot.img`；只在合格的包同一輪寫入成功時才算數） | 突變「不查大小」「簽章上限 8192」「不查 key 9」各被抓到（§19f） | SW、Go 已寫 |
 | P3 | 外層掛不起來 | rc 18 | SW | — | 待寫 |
 | P4 | 外層 `config.txt` 不是那一行 | rc 13 / reason 5 | SW；Go `release` | — | 待寫 |
 | P5 | 外層兩個名字 / 大小不對 / 沒有空間 | rc 21 → 原因碼 29 | SI | — | 待寫 |
@@ -104,17 +105,17 @@
 | C2 | 同上 → `batman-slot` 各指令 | SW、SI、T8（`rollback`）、T11（不認識的格式） | — | 待寫 |
 | C3 | root 開頭 → 核心、`batman-slot` 讀版本 | SW 規則 4、6 | — | 待寫 |
 | C4 | `BATMAN-BAD` 的原因集合 → `halow-status`、boot-tidy 規則 5；第一個字不在集合 → 當成有、原因未知；外層掛不起來 → 當成有 | SW；ST | — | 待寫 |
-| C5 | 外層 `CONFIG.TXT` → `bootinfo` 的 `bootcfg` | T15 | — | 待寫 |
-| C6 | `bootinfo` stdout → helper `parseBootinfo`（`node/update.go:100-120`）：欄位不變，`bad=1` 變寬，外層掛不起來印 64 個 0，`--` 之後空 | **T15**：真的 `batman-slot` 在每一種槽況（S1–S13）下的輸出餵給 Go 的解析 | `bootcfg=-` 要 FAIL（§11） | 待寫 |
+| C5 | 外層 `CONFIG.TXT` → `bootinfo` 的 `bootcfg` | T15（`tests/405/bootinfo-405.sh`）：可開的槽 = key 8 常數；`CONFIG.TXT` 多一行 → 那個檔的雜湊；外層掛不起來 → 64 個 0 | main：rc 18（要 `distroconfig.txt`）→ FAIL（§19g） | 已寫（§19g） |
+| C6 | `bootinfo` stdout → helper `parseBootinfo`（`node/update.go:100-120`）：欄位不變，`bad=1` 變寬，外層掛不起來印 64 個 0，`--` 之後空 | **T15**：真的 `batman-slot` 在 12 種離線做得出的槽況下的輸出（執行中的 A；B 的 S1、S1 有 `BATMAN-VERIFIED`、S2、S4、S5、S7、S9、S10、S11、S12、S13）餵給 Go 的 `parseBootinfo`。測試定下的讀法：`bad=1` 也涵蓋 S11（映像大小不對）與 S12（`CONFIG.TXT` 不是那一行），因為這兩列都是「不能被選」；S7（root 不可用、沒有標記）是 `bad=0`，契約的列舉不含 root | main：12 種全 rc 18、Go 全拒 → 24/24 FAIL；Go 端另用手做的輸出驗過：`bootcfg=-`、`--` 之後有內容、`bad` 錯、該是 64 個 0 卻不是，各自 FAIL；目錄空 → FAIL（§19g） | 已寫（§19g） |
 | C7 | `bootinfo` stdout → DV 的 `prov-p9-254.sh`、`fw-boot-254.sh`（`prov-update-254.sh` 2026-12-14 隨 v1.6 單元退役，`255-v16-retire.md`） | 各自的離線測試更新預期輸出 | — | 待寫 |
 | C8 | otalog 的槽事件行 → `halow-status`：不掛載、不拿槽鎖 | ST：每一種事件行 → 印出的文字（T14）；`halow-status` 執行時沒有 mount、沒有 flock | 掛 p3 的寫法讓同時的 `batman-slot` rc 14 | 待寫 |
 | C9 | `RUNDIR/eeprom-ok` → 第二階段：root 擁有、不是連結、600 秒內 | EE：缺、過期、是連結 → 第二階段拒絕（`sysupgrade -F` 也一樣） | — | 待寫 |
-| C10 | rc 21 → helper 原因碼 29 → App | Go：rc 21 對到 29；App 單元：29 → 那一句、不重試、不進維護模式 | App 走預設句的版本顯示「更新沒有成功 — 請再試一次」 | 待寫（App 是 #255 session 的檔） |
+| C10 | rc 21 → helper 原因碼 29 → App | Go（`tests/405/reason29-405.sh` 的 H：`node/reason405_test.go`）：rc 21 對到 29，其他 rc 不變、預設仍是 21；`update.check` 遇 `precheck-node` rc 21 回 29。App 單元：29 → 那一句、不重試、不進維護模式（A，`app/rust/batman-proto/tests/swupd405.rs`，全部 `#[ignore]`） | Go：main 上 rc 21 → 21 → FAIL；突變「沒列到的 rc 都對到 29」→ 7 個 rc FAIL。App：main 走預設句 → 3 例 FAIL；突變「29 照 26 處理」「只在非狀態情境給那一句」各被抓到（§19h） | 已寫（§19h）：Go 與 App |
 | C11 | 燒卡工具的輸入：`rel` 一定驗 S、bench 驗 T、沒有根的不驗並印「未驗證」；EEPROM 清單用更新包裡的；`--eeprom` 沒給或不在清單 → 拒絕 | CD | 沒簽的 `rel` 包燒得出來 | 待寫 |
-| C12 | `BootConfigSectionsOK` 新格式只看 `coreFreqMinOK()` | Go 單元 | — | 待寫 |
+| C12 | `BootConfigSectionsOK` 新格式只看 `coreFreqMinOK()`。測試定下的判法（給 #255 session 看過）：一個槽的 `bootcfg` 等於 key 8 常數 → 新格式，不要 `[pi4]` 段；其他槽照今天的規則（舊卡、Pi 3 不變）；`bootcfg` 64 個 0（外層掛不起來）→ 不過。只從 `bootinfo` 來，沒有新欄位、不讀新檔 | Go G3 `TestBootConfigSectionsOK405` | main 上新格式那一對 → FAIL；突變「沒有內文就算新格式」→ 64 個 0 那例 FAIL（§19f） | 已寫（§19f） |
 | C13 | `SHA256SUMS` 恰好三行 → worker、`batman-slot`、`platform-ab.sh` | 見 P1 | — | 待寫 |
 | C14 | `metadata` 的 `format=` 只用於訊息，不用來判定 | SW：`format=2` 而名字不對 → 照名字拒絕；`format=1` 而名字對 → 照名字通過 | — | 待寫 |
-| C15 | 更新清單 key 8 常數、key 9 = `boot.img` + `boot.sig` 的大小 → `release.Decide`、`update.check` | Go `release` 單元 | key 8 對不上 → reason 5（既有）；新格式清單沒有 key 8 常數 → 拒簽（RS） | 待寫 |
+| C15 | 更新清單 key 8 常數、key 9 = `boot.img` + `boot.sig` 的大小 → `release.Decide`、`update.check` | Go G4 `TestUpdateCheckKey8_405`（目標槽回常數 → 通過；舊格式、64 個 0 → reason 5）；key 9 見 P2 | key 8 的比對今天就有：main 上通過（守住）；新格式清單沒有 key 8 常數 → 拒簽（RS） | Go 已寫（§19f）；RS 待寫 |
 | C16 | `/boot/BATMAN-BYPASS` → helper、`halow-status` | 見第 9 節 | — | 待寫 |
 | C17 | `vcgencmd bootloader_version` / `bootloader_config` → `batman-slot`、燒卡工具：解析第三台的實際輸出 | EE（樣本取自實驗紀錄檔首，A10） | — | 待寫 |
 | C18 | `ab-layout`、`eeprom-verified` 只從 `/rom` 讀；第二階段讀 `RAMFS_COPY_DATA` 那一份；缺或格式錯 → 每個讀者拒絕 | SW（可寫層放同名檔 → 不採用）；T5 的 ssh sysupgrade（§17 #2） | 沒有 `RAMFS_COPY_DATA` 那一行 → 第二階段 rc 18 | 待寫 |
@@ -130,7 +131,7 @@
 | O3 | `boot.img` 的唯一產生者是 `make-boot-img.sh`；其他五處只複製它的產物 | GT：五處的腳本不含組開機內容的指令（lint）；同一個 commit 跑兩次雜湊相同（可重現） | 待寫 |
 | O4 | `92-batman-ramoops-fix` 從映像拿掉；`fix-ramoops-dtbo.sh` 只對舊格式的卡有效 | SW：新格式的卡 → 它拒絕 | 待寫 |
 | O5 | `ab-selftest --destructive` 與 DV 改經 `test-invalidate`（bench rom 才有；拒絕執行中的槽、已提交的預設槽、第二階段 ramfs；遵守 EEPROM 規則） | SW 四例 | 待寫 |
-| O6 | `/boot/BATMAN-BYPASS`：產品裡沒有寫入者 | lint：產品程式不建立、不刪它 | 待寫 |
+| O6 | `/boot/BATMAN-BYPASS`：產品裡沒有寫入者 | BY 的 L：helper 讀它，產品程式沒有建立、搬、刪它的行 | 已寫（§19e） |
 | O7 | 簽章日誌只有 `release-sign.sh` 寫、只附加 | RS | 待寫 |
 | O8 | `ab-layout`、`eeprom-verified` 進 `scripts/lib/protected-set.txt`（決定預設槽的 rom 檔；-wbox 變體不得碰）——§17 #14 查出 | `scripts/lint-wbox.sh` 的既有測試加這兩行的案例 | 待寫 |
 
@@ -166,28 +167,28 @@
 |---|---|---|---|
 | D1 | 另一槽沒有 I × 開機程式 | 已做（E4a、E4b）；T12 | 部分已做 |
 | D2 | 同上 × `arm`、`rollback`、`tryboot-other` → 拒絕，App reason 22 | T8、T11 | 待寫 |
-| D3 | 同上 × helper worker：`bootinfo` 四欄齊全，`update.apply` 照常開始寫入 | T15 | 待寫 |
-| D4 | 同上 × `BootConfigSectionsOK` → `ConfigOK` 不受影響 | Go 單元（C12） | 待寫 |
+| D3 | 同上 × helper worker：`bootinfo` 四欄齊全，`update.apply` 照常開始寫入 | T15（四欄齊全：S2、S5 已寫）；`update.apply` 照常寫入：Go G2 `TestUpdateWorker405Accepts`（worker 不看目標槽的 `bad`）——兩者合起來，沒有一個測試在 `bad=1` 的目標槽上跑完整的 apply | 四欄已寫（§19g）；合起來的那一例待寫 |
+| D4 | 同上 × `BootConfigSectionsOK` → `ConfigOK` 不受影響 | Go G3：另一槽停用（`bad=1`、`bootcfg` 不變）→ 仍通過 | 已寫（§19f） |
 | D5 | 另一槽 I H B × `halow-status`、App：顯示不可用並說明內容完整 | ST | 待寫 |
 | D6 | 另一槽 I – B / I – – × 開機程式、核心：落到它 → 核心重開 → 回預設槽 | SW + T12 | 待寫 |
-| D7 | 原因碼 29 的狀態 × App 更新頁：那一句、不重試、不進維護模式 | App 單元（C10） | 待寫 |
+| D7 | 原因碼 29 的狀態 × App 更新頁：那一句、不重試、不進維護模式 | App 單元（C10）：`r29_check_shows_it_and_does_not_retry_or_enter_maintenance`、`r29_a_new_try_checks_again_and_shows_it_again` | 已寫（§19h） |
 | D8 | 同上 × App 首頁、節點頁：不變（看不到，§16 記為不在本單） | 無改動 | 不在本版（要新的讀取路徑） |
 | D9 | EEPROM 不在清單上 × `batman-slot`、helper、App、燒卡工具 | EE；CD | 待寫 |
-| D10 | 旁路 × helper、服務、autocommit、joinwatch | BY（第 9 節） | 待寫 |
+| D10 | 旁路 × helper、服務、autocommit、joinwatch | BY 的 U（converge：`Env.Bypass` 回錯 → `f5 internal`、不讀 R、不掛載）；`f5 bypass` / `f5 internal` 之後服務、autocommit、joinwatch 的做法不因原因而變（今天的測試：`tests/sl2/joinwatch-sl2-255.sh`、converge 的 `TestBootBypass`） | 已寫（§19e） |
 | D11 | 另一槽不能再寫 × worker（`precheck-node` 拒絕）、`halow-status`（「B 槽的外層要修，請重燒」）、boot-tidy / 選槽（不選） | P8；ST；SI | 待寫 |
-| D12 | p1 讀不到 × converge、joinwatch：`f5 internal`，最多重開 3 次 | T-B4 真機 | 待寫 |
+| D12 | p1 讀不到 × converge、joinwatch：`f5 internal` 是**會一直停著的狀態**（直到有人修卡）。joinwatch 在第一次檢查（`t_short` 60 秒）就判定，**只自動重開一次**（第 1 次開機）；之後每次開機寫 `NOREBOOT`、不再重開（`reboot_gap_boots` 5、`unjoined_boots_max` 3，`joinwatch:37,236-244`）。修好卡、讀到 R 而加入 mesh → 寫 `JOINED`，未加入的開機數歸 0。App 看到的是 `f5 internal`（App 的文字在 App 那一批，reason 29 一併看）。（更正：先前這列與設計 §2.8 寫「最多重開 3 次」，與 joinwatch 的程式不符，2026-12-13 照程式改） | 離線：`tests/405/jw-lasting-405.sh`（J1–J3，真的 `joinwatch run` 跑 10 次模擬開機）；真機：T-B4 | 已寫（§19e）；T-B4 待寫 |
 
 ## 9. 旁路（§2.8）
 
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| B1 | `/boot/BATMAN-BYPASS` 存在 → `f5 bypass` | BY（T-B1） | 今天只看 cmdline → 不進旁路 | 待寫 |
-| B2 | `/boot` 不是掛載點（空目錄）→ `f5 internal`，不是「沒有旁路」 | BY（T-B2） | 只查目錄的版本判成「沒有標記」 | 待寫 |
-| B3 | `stat` 回「不存在」以外的錯 → `f5 internal` | BY（T-B3） | — | 待寫 |
+| B1 | `/boot/BATMAN-BYPASS` 存在 → `f5 bypass` | BY 的 U：`bootBypassAt`（檔案、目錄、空檔都算；別的名字不算）；converge 收到 → `f5 bypass` | 實測：main 上不能編譯（`bootBypassAt` 不存在）→ FAIL | 已寫（§19e） |
+| B2 | `/boot` 不是掛載點（空目錄）→ `f5 internal`，不是「沒有旁路」 | BY 的 U（假的 mountinfo：沒掛、ext4、被 tmpfs 蓋過、只掛了子路徑或同前綴的兄弟、mountinfo 讀不到）與 R（`unshare -m` 裡真的 vfat / ext4 / 空目錄，讀真的 `/proc/self/mountinfo`） | 實測：main 上 FAIL；突變「只查目錄」→ 6 個子案例 + R FAIL | 已寫（§19e） |
+| B3 | `stat` 回「不存在」以外的錯 → `f5 internal` | BY 的 U（ELOOP）與 N（EACCES，以 nobody 跑） | 實測：突變「任何錯都當沒有」→ 2 例 FAIL | 已寫（§19e） |
 | B4 | 真機：p1 開機磁區清成 0 → `f5 internal`、joinwatch 最多 3 次、`halow-status` 一行；修卡後恢復、不用重新認領 | T-B4 真機（第三塊 Pi 4） | E5b（今天）：節點照常可用 | 待寫 |
-| B5 | 標記內容最多讀 120 bytes、不解析；`halow-status` 與診斷包只印可列印 ASCII | BY（T-B5）；ST | — | 待寫 |
-| B6 | cmdline 的 `batman_bypass=1` 仍有效（保留的條件）；而 GT 讓 `rel` 的 cmdline 不可能帶它 | BY（T-B6）；GT | — | 待寫 |
-| B7 | 非 root 建立 `/boot/BATMAN-BYPASS` → 失敗 | BY：以 nobody 執行 | — | 待寫 |
+| B5 | 標記內容最多讀 120 bytes、不解析；`halow-status` 與診斷包只印可列印 ASCII | BY 的 U（內容 `0`、`batman_bypass=0` 仍是旁路；10 KiB 二進位 → 留下的說明 1–120 bytes）；ST（印出） | 實測：突變「解析內容」→ FAIL | 已寫（§19e） |
+| B6 | cmdline 的 `batman_bypass=1` 仍有效（保留的條件）；而 GT 讓 `rel` 的 cmdline 不可能帶它。cmdline 先看：有這個字就是旁路，`/boot` 讀不讀得到都一樣（測試定下的順序：人要的是旁路） | BY 的 U（`=0`、`x…=1`、`=1x` 都不算）；GT | main 上不能編譯 → FAIL | 已寫（§19e） |
+| B7 | 非 root 建立 `/boot/BATMAN-BYPASS` → 失敗 | BY 的 P：照 preinit 的掛法（`-t vfat -o rw,noatime`）掛 vfat，nobody 建檔、建目錄、刪或清空都失敗；root 可以（正對照） | 今天就成立：main 上通過（是守住，不是新性質） | 已寫（§19e） |
 | B8 | 寫入（§3.1）不碰這個檔 | SW：寫入前後 p1 的這個檔不變 | — | 待寫 |
 
 ## 10. EEPROM（§2.6）
@@ -297,6 +298,7 @@
 | 13 | R15 |
 | 14 | 本表第 16 節 |
 | 15 | S11 |
+| 實作（§19f 找到） | worker 的「前一個 helper 的寫入還在跑」判斷看工作目錄裡的 `boot/`（`node/updwork.go:221`）；新格式的工作目錄沒有 `boot/`，這個判斷要改看別的（參考實作改看工作目錄本身）。測試：既有的 prepare 孤兒列在新格式下重跑，負對照是照舊看 `boot/` 的版本放行一個還在跑的寫入 |
 
 ## 16. §8 列出、要逐一查的九個檔（§17 #14，2026-12-12 查）
 
@@ -328,3 +330,155 @@
 2. 改 #255 session 的檔（`node/update.go`、`node/updwork.go`、`cmd/batman-provhelper/*`、App）的測試先給它看介面。
 3. 測試都紅了之後才寫產品程式（firmware 的 `make-boot-img.sh` 與 gate；Batman 的 `batman-slot`、`platform-ab.sh`、燒卡工具、`halow-status`；發行工具在第二個實作 PR）。
 4. 成果三的改動在 #255 ⑧ 與 `batman-v2.0-2` tag 之前只有純 CI、純文件進 main：測試與程式的 PR 先開著、不合併，或等 tag。
+
+## 19. 負對照實測：`tests/405/slot-write-405.sh` 在今天的 main 上（2026-12-12）
+
+測試：`tests/405/slot-write-405.sh`（45 例）與手工 FAT 狀態的工具 `tests/405/fatedit.py`。產品程式是 main `13f5b61` 的 `batman-slot`（本分支沒有改 `feed/`）。在 WSL（Ubuntu，root、loop 裝置）跑，helper 用 Go 1.26.4 從同一棵樹建。原始輸出：`tests/405/slot-write-405.main-13f5b61.txt`。
+
+**結果：`cases=45 fails=38`。**
+
+| 類 | 列 | main 上 | 說明 |
+|---|---|---|---|
+| 新格式的行為 | C19、S1（bootinfo、arm）、S2、S9、S11、S12、S13（bootinfo）、X5、W6、S9/S11/S10/P5（寫入）、P7、P8、P6（兩例）、S5、S6、S7、S8、X3、X4（兩例）、S9/X10、選槽四例、O5 四例、P1 的 `oldfmt` | **FAIL**（38 例） | 負對照成立：今天的程式不認得新格式、沒有 rc 21、沒有 EEPROM 清單、停用改的是 cmdline、沒有 `test-invalidate`、`fw-part` 照數 FAT（E5b 那個錯的 1） |
+| 拒絕類 | P1 `fourth`、P2 `small`、`bigsig`、P4 | PASS（4 例） | **在 main 上不能當負對照**：今天的程式也拒絕，但原因是沒有 `boot/` 目錄（rc 13）。實作後改用突變：拿掉那一條檢查 → 要 FAIL，結果記在實作 PR |
+| 既有行為的保護 | S13/X11（boot-tidy 遇到掛不起來的外層不動作）、S1 `rollback` 到可開的 B、S15（試用中拒絕寫入，rc 10） | PASS（3 例） | 本來就該通過；新程式也要照樣通過 |
+
+第一次在 main 上跑時另有兩例通過（W6、「寫入不設旗標」），檢查後是**假通過**：寫入失敗了，所以「叢集沒變」「旗標是 0」本來就成立。已改成先要求寫入 rc 0，第二次跑兩例都 FAIL（上表已是第二次的數字）。
+
+還沒寫的：SI（每個中斷點的故障注入）、EE 的其餘、CD、GT、BY、ST、Go 與 App 的單元、RS、真機的各項。
+
+### 19a. 第二批：`tests/405/slot-interrupt-405.sh`（2026-12-12）
+
+§9 中斷表的每一列（W1–W16、X6、X12、K9）。共用的建卡與沙盒抽成 `tests/405/lib-card.sh`（`slot-write-405.sh` 改成引用它，重跑仍是 `cases=45 fails=38`）。中斷用兩種方式做：
+- **故障注入點**：`BATMAN_FAULT_INJECT=die-after-<步驟>`，步驟名 `disarm`、`rename-off`、`clear-head`、`write-bad`、`write-root`、`overwrite`、`rename-sig`、`rename-on`、`del-bad`（這個測試定下的介面，實作照這些名字加注入點；既有的 `corrupt-after-write`、`write-hang` 照用）。每一列都先確認注入點真的觸發（stderr 有 `FAULT INJECTED`），沒觸發就算 FAIL。
+- **手工外層**（`fatedit.py`）：A3 的改名結果。
+
+每一列斷言：中斷後的 I/H/B、這個槽不會被選（`bootinfo` 的 `bad=1` 加 `rollback` 拒絕）、下一次開機 boot-tidy 做什麼、下一次寫入從頭做完。另有 W7（讀回不符）、W9（第 8 步之後 B 還在的 I H B）、W10（沒有 VERIFIED → `arm` 拒絕）、W12（EEPROM 不在清單時停用只做 ②③，② 之後中斷 → 規則 4）、W13（`stage-root` → 串流 → `apply` 不清掉 root）、W14（KILL 之後槽鎖釋放、下一次寫入做完）、W16（清 64 KiB 之後 ext4 也掛不起來）。
+
+**main `13f5b61` 上：`cases=46 fails=46`**（原始輸出 `tests/405/slot-interrupt-405.main-13f5b61.txt`）。第一次跑有 9 例假通過：寫入在 main 上一開始就失敗，所以「下次開機沒動它」「`arm` 拒絕」「鎖沒被佔」都成立。改成先要求前提成立（注入點觸發、狀態對、寫入 rc 0、真的卡在注入點），第三次跑 46 例全 FAIL。
+
+### 19b. 第三批：`tests/405/status-405.sh`（2026-12-12）
+
+`halow-status` 看得到什麼（C8、D5、D11、B5、K1、T14）。和 `tests/sl2/halow-status-posture-255.sh` 一樣在 busybox ash 下跑、不用 root。這個測試定下 `batman-slot` 寫進飛行紀錄的五種槽事件行（`SLOT DISABLED`、`DISABLE-FINISHED`、`WRITE-CUT`、`OUTER-UNWRITABLE`、`EEPROM-UNVERIFIED`）與 SLOTS 那一行要說的話（檔頭有格式）。
+
+**main `13f5b61` 上：`cases=18 fails=12`。** 6 個通過都是「不該做的事沒做」：不掛載、不拿鎖、不呼叫 `batman-slot`（C8，2 例），以及文字和 JSON 都不宣稱 signed / verified / secure boot（K1，4 例）。這類在 main 上本來就會過，所以另做**突變對照**：在 SLOTS 那一段插入一次 `mount`、一次 `flock`，並讓文字帶「verified boot」→ **`cases=18 fails=18`**，6 例都抓到。
+- 第一版 C8 只在 busybox ash 下跑，突變版的 `mount` 沒被記到：busybox ash 會先用自己內建的 `mount`，不經 PATH 上的替身。已改成 C8 另用 dash 跑一次，突變版的 `mount` 就記到了。
+- K1 第一版用了錯的參數（`--json`；正確是 `json`），JSON 是空的也算過。已改成 JSON 沒有內容就 FAIL。
+
+原始輸出（main 與突變版）：`tests/405/status-405.main-13f5b61-and-mutant.txt`。
+
+### 19d. 第五批：`boot.img` 的 gate（firmware，2026-12-12）
+
+`scripts/test-check-boot-img-405.sh`（firmware 草稿 PR winson3QQ/firmware#48），31 例，涵蓋 G1–G8：簽章、48 MiB、允許清單、四個必須的檔、cmdline 逐位元組、兩段 `[boot_partition=N]`、`CONFIG_PANIC_TIMEOUT=1`、rc 2，以及 `make-boot-img.sh` 可重現。
+
+它定下兩支腳本的指令列、`boot.sig` 的版面，還有 `ab-layout` 多一個鍵 `cmdline_common`：gate 和產生者從同一個地方讀共用的核心參數，`tests/405/lib-card.sh` 的 `ab-layout` 也同步加上。
+
+**firmware main `30c5aec` 上：`0 passed, 31 failed`。** ⚠️ 這個負對照比較弱：每一例失敗的原因都是兩支腳本還不存在。每一例會不會「因為它自己那一項」失敗，要等 gate 寫好、合格的映像先通過之後才看得出來。rc 2 那一例只在合格映像通過時才算數，所以腳本不存在時它也過不了。
+
+### 19e. 第六批：旁路（`tests/405/bypass-405.sh`）與 joinwatch 在 `f5 internal` 停著時（`tests/405/jw-lasting-405.sh`），2026-12-13
+
+介面先給 #255 session 看過（它的回覆：不反對寫測試；兩件事帶到實作 PR：一是 D12 這種會停著的狀態要有一列、一個驅動 joinwatch 過了重開上限的測試——已寫，即 `jw-lasting-405.sh`；二是它在 App 那邊，不碰 Go 檔）。定下的介面：
+- helper：`bootBypassAt(cmdline, mountinfo, boot string) (on bool, note string, err error)`；`bootBypass()` 用真的路徑包它，取代 `cmdlineBypass()`。
+- converge：`Env.Bypass` 由 `func() bool` 改成 `func() (bool, error)`；有錯 → `f5 internal`，不掛 p5、不跑第一階段、刪掉 RUNDIR 的工作副本。沒有新的判定原因、沒有新檔。兩個呼叫處（S11 的 `converge.go:249`、`s89.go:112`）一起改；未加 tag 的 `TestBootBypass` 隨程式改成新簽名。
+- 兩個 Go 測試檔用 `//go:build test405`，平常的 CI 不受影響；只由 `bypass-405.sh` 跑。
+- 查過：Batman 與 firmware 的 main 上讀 `batman_bypass` 的只有 `cmdlineBypass`；它的註解提到的 96 與 `batman-config-save` 已在 SL-3 S7 拿掉（註解過時，實作 PR 一起改）。
+
+**main `946e784` 的產品碼上：`405-BYPASS cases=10 fails=7`。** 失敗的是 U（3 例）、N、R、L（2 例）：Go 檔不能編譯（`bootBypassAt` 不存在、`Env.Bypass` 型別不對），L 找不到讀者。通過的 3 例是 B7（今天就成立）。⚠️ 和 firmware 那批一樣，「不能編譯」是弱的負對照，所以另外在 scratch 寫了一份參考實作（不進 PR）與 7 個突變，驗證每個案例會因為它自己那一項失敗：
+
+| 版本 | 結果 | 抓到它的案例 |
+|---|---|---|
+| 參考實作 | `cases=10 fails=0` | — |
+| 只查目錄、不看 mountinfo | fails=2 | U 的 6 個 B2 子案例、R |
+| `stat` 任何錯都當「沒有」 | fails=2 | U 的 B3 ELOOP、N（EACCES） |
+| 掛載點用前綴比 | fails=1 | U 的子路徑與同前綴兄弟 |
+| mountinfo 取第一筆（不是最後一筆） | fails=1 | U 的「被 tmpfs 蓋過」 |
+| 解析標記內容 | fails=1 | U 的 B5 兩例 |
+| 讀完就刪標記 | fails=1 | R（⚠️ L 沒抓到：刪的那行用變數，沒有字面的檔名；L 只是補充，不是這一項的證明） |
+| converge 把錯當成「沒有旁路」 | fails=1 | converge 的 2 個錯誤子案例 |
+
+joinwatch：**main `946e784` 的 joinwatch 上 `405-JW cases=6 fails=0`**（今天就成立，是守住）；突變「拿掉兩個上限」→ `fails=2`（10 次開機重開 10 次）。
+
+原始輸出：`tests/405/bypass-405.main-946e784.txt`、`tests/405/jw-lasting-405.main-946e784.txt`。
+
+### 19f. 第七批：Go 單元（`node/update405_test.go`，由 `tests/405/go-units-405.sh` 跑），2026-12-13
+
+介面先給 #255 session 看過（回覆：不反對；它這段時間不改 `node/`，開著的 PR #552 只動 App）。G1 `parseSums` 的新格式、G2 worker 走過新格式的包、G3 `BootConfigSectionsOK` 的判法、G4 `update.check` 的 key 8。用 `//go:build test405`，平常的 CI 不受影響。拒絕類的案例都綁在「合格的輸入同一輪通過」上，否則整個測試 FAIL，避免 main 拒絕所有新東西而假通過。
+
+**main `946e784` 的 `node/` 上：`405-GO cases=5 fails=4`。** G1–G3 的失敗原因都是合格的新格式輸入被拒（前提不成立），G4 通過（key 8 的比對今天就有，是守住）。scratch 的參考實作（不進 PR）5/5 通過；5 個突變各自被抓到：
+
+| 突變 | 抓到它的案例 |
+|---|---|
+| `parseSums` 容許多的名字 | G1「舊名字加在新的旁邊」「第四個名字」 |
+| 不查 `boot.img` 的大小 | G2 48 MiB −1、+1 |
+| `boot.sig` 上限 8192 | G2 4097 bytes |
+| 不查 key 9 | G2 key 9 少一個 byte |
+| 「`--` 後面沒有內容」就當新格式 | G3 64 個 0、舊 `bootcfg` 沒有內文 |
+
+寫參考實作時，G2 先抓到參考實作還建了工作目錄裡的 `boot/`（介面說不建）——由此找到一個實作細節：`node/updwork.go:221` 的孤兒判斷看 `boot/`，新格式要改。已加進第 15 節。
+
+原始輸出：`tests/405/go-units-405.main-946e784.txt`。
+
+### 19g. 第八批：T15，真的 `bootinfo` 輸出給 Go 的解析（`tests/405/bootinfo-405.sh` + `node/bootinfo405_test.go`），2026-12-13
+
+`lib-card.sh` 做出新格式的卡，真的 `batman-slot bootinfo` 在 12 種槽況下各跑一次，把 stdout 和預期存進一個目錄，再由加了 `test405` 標籤的 Go 測試逐一餵給 `parseBootinfo`。Shell 端查 rc 0、`--` 之後沒有東西；Go 端查解析得過、`bad`、`bootcfg`、`verified` 對、`Distroconfig` 是空的。Go 檔在 `node/`（#255 的目錄），上一批的訊息裡先講過會有這一個檔。
+
+**main `946e784` 上：`405-BOOTINFO cases=24 fails=24`。** 12 種槽況都是 rc 18（`slot B has no distroconfig.txt`；S13 是外層掛不起來），Go 端 12 例都解析不過。
+
+這個負對照只證明「今天的 `bootinfo` 不符新契約」。Go 端的檢查另外用手做的輸出驗過（scratch，不進 PR）：正確的三個輸出都通過；`bootcfg=-`、`--` 之後有 `[pi4]`、`bad` 印錯、外層掛不起來卻沒印 64 個 0，各自只讓對應的那一例 FAIL；目錄是空的 → FAIL。⚠️ `batman-slot` 那一端還沒有參考實作，所以「每一個槽況會不會因為它自己那一項 FAIL」要等 `batman-slot` 寫好才看得到。
+
+❓ 第一次跑在建卡那一步失敗（`/dev/loop0p1 missing`，`partprobe` 之後分割區節點沒出現），重跑一次就正常，之後沒有再出現。原因沒有查到，沒有歸因。
+
+原始輸出：`tests/405/bootinfo-405.main-946e784.txt`。
+
+### 19h. 第九批：原因碼 29（`tests/405/reason29-405.sh`），2026-12-13
+
+介面先給 #255 session 看過（回覆：不反對；`node/` 用標籤，App 的新測試檔全部 `#[ignore]`；實作 PR 要把新句子像其他原因碼的句子一樣釘在測試裡）。
+
+**helper 端，main `946e784` 上：** `TestSlotReason405`、`TestUpdateCheckReason29_405` 都 FAIL，原因都只是 rc 21 → 21（不是 29）；表中其他 15 個 rc 的對應都照舊，是守住。scratch 的參考實作（`case 21: return 29`）兩個都過；突變「沒列到的 rc 都對到 29」在 rc 17、18、1、22、124、127、−1 與 `precheck-node` rc 18 都被抓到。
+
+**App 端（擁有者 2026-12-13 同意下載：WSL 以 rustup 裝 stable Rust 1.100.1，只裝在 WSL 的 root 下；CI 用 1.99.1）：** `tests/swupd405.rs` 全部 `#[ignore]`，由 runner 以 `--include-ignored` 跑。main 上 3 例 FAIL（畫面是通用句「更新沒有成功…」），退回通用句那一例通過（守住）。scratch 參考實作（`29 => 那一句`，一行）4/4；突變「29 照 26 處理（進維護模式）」→ 2 例 FAIL，「只在非狀態情境給那一句」→ 1 例 FAIL。照 CI 的跑法（不加 `--ignored`），一般與 `dev-trust` 兩種都是 1 過、3 個 ignored，不會讓 app-tests 變紅。
+
+**main `946e784` 上合計：`405-REASON29 cases=6 fails=5`。**
+
+原始輸出：`tests/405/reason29-405.main-946e784.txt`（含兩端的參考實作與突變）。
+
+### 19i. 實作（2026-12-13）：全部轉綠，與過程中改正的測試
+
+實作照依賴順序做完：firmware 的 `make-boot-img.sh`、`sign-boot-img.sh`、`check-boot-img-405.sh`（firmware#48）；helper 與 App（旁路、新包格式、`BootConfigSectionsOK`、原因碼 29）；`batman-slot` 的新格式（Pi 4；Pi 3 照舊）；燒卡工具（`build-ab-image.sh` 的 `PAYLOAD` 與 `REPAIR_P1` 模式，S 由新的 `cmd/batman-relverify` 用節點同一份 `release.Verify` 驗）；`halow-status`；`build-ab-payload.sh` 與 `platform-ab.sh` 第一階段；`build-gpt-ab-card.sh` 的新格式分支。
+
+WSL（root）上：SW 45/45、SI 46/46、T15 24/24、ST 18/18、CD 25/25、BY 10/10、JW 6/6、GO 5/5、原因碼 29 6/6、`platform-405.sh` 9/9（main 上 8 FAIL）、firmware gate 31/31；既有的 `stage-root` 24/24、`slot-floor` 69/69（搬到新格式卡）、`ab-card` Pi 4 40/40 與 Pi 3 67/67、s5 各項、`tryboot-ack`、`wbox-gate`、`ota-gate`、`halow-status` 各項全過。CI 新增 `signed-boot-405` job。
+
+過程中改正的測試（每一項都有證據）：
+- SW 的 S12：標題寫 `bad=0` 卻沒有檢查這一欄；改成檢查 `bad=1`，與 T15 一致（「不能被選」）。
+- SW 的 S9/X10：比整個 FAT 區的雜湊，但 ③ 寫 `BATMAN-BAD` 必然配置一個叢集；改比兩個映像的目錄項（第一個叢集與大小）。原本要抓的「不加條件的改名」照樣被抓到。
+- 故障注入 `corrupt-after-write`：改第 4096 個位元組，而測試的 rootfs 恰好 4096 bytes（實測），在比對範圍之外；新格式路徑改成 rootfs 的中間。
+- `card-405.sh` 不卸 loop 裝置（`att` 在 `$(...)` 裡）；改正並卸掉留下的兩個。
+- `card-405.sh` 多傳 `RELVERIFY`（工具在 `env -i` 下沒有 go 可建驗證器）。
+- `slot-floor-255.sh`：「root 全零 → 不動」改成 #405 §3.2 規則 4 的「標 `root-unusable`」（設計 §12 明列的例外）。
+- firmware 測試：G8 沿用了 G7 改壞的 kconfig。
+
+`ab-card` 的歸因：接在 #405 的測試之後在同一台主機上跑，Pi 4 與 Pi 3 各 4 例 FAIL（p6 被判成「卡回報 I/O 錯誤」）。`p6.sh` 的 `_p6_ioerr` 讀 `dmesg` 裡該裝置的 I/O 錯誤；#405 的測試故意弄壞 loop0 的外層，核心記下 `I/O error, dev loop0`（實測 3 行）。翻轉：只讓一個空的 loop 佔住 loop0，其他不變 → 36/4 變成 40/0。CI 每個 job 是新機器，所以 #405 的測試放在自己的 job。
+
+還沒做：`release-sign.sh` 與 RS（第二個實作 PR）；`make-boot-img.sh` 接進映像建置與開發鑰匙、`dev-boot-key.fpr`；`ab-card-invariants.sh` 對 `build-gpt-ab-card.sh` 新分支的檢查；真機 T2、T3、T5、T7、T12、T-B4。Pi 3 節點因為 helper 只認新格式，經 App 更新一律被拒（原因碼 11），ssh sysupgrade 照舊——擁有者 2026-12-13 接受，已補記在設計 §2.3。
+
+**審查（2026-12-13）**：程式碼審查（high）7 項，修 6 項（`b8b58bd`：燒卡工具不再掛載未驗證的 squashfs、自帶 root 的非 rel／bench 映像拒絕、修卡時分割區掛著就拒絕、舊模式拒絕 #405 的 Pi 4 映像、`root_head` 的契約、Y4 改為不計分），回歸測試 `card-405.sh` R1–R4（修正前的 `84e3a85` 上四項都 FAIL）；第 7 項（Pi 3 的 App 更新）擁有者接受。安全審查沒有信心度 ≥ 8 的發現。CI 在 `84e3a85` 抓到三項（`fsize` 的 redirect、`eeprom-ok` 不在執行目錄路徑表、`ab-card` 缺 `mtools`），`6a0248f` 修正。
+
+## §19j 真機結果：第三塊 Pi 4（2026-12-14）
+
+建置：`2.0.2-wsl.19+355414a.fwe5c6622.bench.dirty`（bench 建置，feed 釘 `355414a`，`check-pvs-shim.sh` 用 firmware#48 `b3e5c79` 的允許清單）。卡：`build-ab-image.sh` 新格式，原始映像 sha256 `ccb84bc9…`；`boot.img` sha256 `64a55f5e…`（gate `check-boot-img-405.sh` 通過，366 個檔）；更新包 sums `6734f799…`。舊卡先整張備份（sha256 `6deabbd5…`，解壓重算過）。開發開機鑰匙是實驗用的那把（第二級，節點不驗章）。
+
+燒卡時 gate 擋下真實開機分割區的 `COPYING.linux`、`LICENCE.broadcom`：兩個授權文字檔加進允許清單（firmware#48 `d217881`，gate 33/33；負對照是那一次真實建置）。
+
+| 測項 | 做法 | 結果 | 證據（節點日誌） |
+|---|---|---|---|
+| T2 A 槽 | 燒卡後第一次開機 | 通過 | `BOOT slot=A … dt_tryboot=0 dt_partition=1 dt_bootmode=1`，`up=21`；`/boot` 只有 `BOOT.IMG` 等外層檔，沒有散檔；`bootinfo` 兩槽 `bootcfg=c4318a93…` = sha256(`boot_ramdisk=1\n`) |
+| T2 B 槽 | vcmailbox 設一次性 tryboot 後重開 | 通過 | `BOOT slot=B … dt_tryboot=1 dt_partition=2`，`up=20`，root p4；autocommit `up=119` commit B（`[all]=2`）；再普通重開 → `partition=2 tryboot=0` |
+| T3 | 一次 `fault.fw-override-once`（產品的測試接縫）+ 10 次普通重開 | 通過 | `FW-OVERRIDE … correcting restart to p2 (attempt 1)` → 下一次 `p_req=2 dt_partition=2`；10/10 落在預設槽 B（`T3 RESULT default_slot=10 other=0`） |
+| T12 | `test-invalidate A`（`BOOTOFF.IMG`、`BATMAN-BAD`、root 開頭清 0）後設 tryboot 指向 A 重開 | 通過 | 下一次開機 `tryboot=00000001 partition=00000002`、cmdline `batman_slot=B`、root p4：開機程式略過沒有 `BOOT.IMG` 的槽 |
+| T5 ssh sysupgrade（含 W13） | 在停用中的 A 上 `sysupgrade -n`（bench rom 的 `allow-no-maint`，I8） | 通過 | `APPLY-BEGIN target=A … streamed=yes` → `VERIFY slot=A result=ok` → `ARM target=A`；開進 A 的 trial（`partition=1 tryboot=1`）；`BATMAN-VERIFIED` = `6734f799… <boot_id>`；autocommit `up=118` commit A（`[all]=1`） |
+
+範圍與限制：
+- T3 的強制修正是從**正確的**槽（p2 → p2）走明確分割區重開，驗到的是「修正重開」那條路在新格式上可用；真的落錯槽（`p_req ≥ 32`）這 10 + 100（E7）次都沒有出現。
+- T5 只做了 ssh sysupgrade。App 那一條需要已認領的節點與手機進維護模式，還沒做。W13 的負對照（不冪等的版本在這條路 FAIL）沒有在真機上跑，離線的 SI 有。
+- T12 只做了「沒有 `BOOT.IMG`」的槽；`I – B`（S8／D6，核心重開回預設槽）沒有在真機上做。
+- 沒做：T5 的 App 路徑、T-B4（p1 開機磁區清 0，需要拔卡用燒卡工具「只修 p1」）、T7（#114 的治具）。

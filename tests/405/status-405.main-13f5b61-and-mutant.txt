@@ -1,0 +1,27 @@
+FAIL D5 WRITE-CUT: the other slot's last update stopped at the last step, content complete, update again: want /last step.*complete.*update again/, got [nothing to report]
+ok   C8 WRITE-CUT: no mount, no flock, no batman-slot call
+FAIL D11 OUTER-UNWRITABLE (two-names): slot B's boot partition needs a reflash: want /slot B.*reflash/, got [nothing to report]
+FAIL D11 OUTER-UNWRITABLE (size): slot B's boot partition needs a reflash: want /slot B.*reflash/, got [nothing to report]
+FAIL D11 OUTER-UNWRITABLE (no-space): slot B's boot partition needs a reflash: want /slot B.*reflash/, got [nothing to report]
+FAIL EEPROM-UNVERIFIED: bootloader version not verified, updates refused: want /bootloader.*not verified/, got [nothing to report]
+FAIL DISABLED full below-floor: the other slot is disabled, the next update rewrites it: want /slot B.*disabled.*next update/, got [nothing to report]
+FAIL DISABLED kernel-only (EEPROM off the list): says only the kernel layer was disabled: want /slot B.*disabled.*kernel/, got [nothing to report]
+FAIL DISABLE-FINISHED: a cut disable was finished this boot: want /slot B.*disabl.*finish/, got [nothing to report]
+ok   C8 every event: no mount, no flock, no batman-slot call
+FAIL last event wins: DISABLED after OUTER-UNWRITABLE: want /disabled/, got [nothing to report]
+FAIL B5 the bypass marker on /boot is reported: no 'bypass' in the output
+FAIL B5 the bypass line carries only printable ASCII: no line
+FAIL B5 at most 120 bytes of the marker are shown (got 0 x, line […])
+ok   K1 [SLOT WRITE-CUT slot=B]: no signed/verified/secure boot claim
+ok   K1 [SLOT DISABLED slot=B how=full reason=below-floor]: no signed/verified/secure boot claim
+ok   K1 [SLOT EEPROM-UNVERIFIED ts=1 cfg=00000000]: no signed/verified/secure boot claim
+ok   K1 [SLOT OUTER-UNWRITABLE slot=B why=size]: no signed/verified/secure boot claim
+405-STATUS cases=18 fails=12
+1
+FAIL C8 WRITE-CUT: no mount, no flock, no batman-slot call: halow-status called flock -n 9;mount -o ro /dev/mmcblk0p3 /mnt;flock -n 9;
+FAIL C8 every event: no mount, no flock, no batman-slot call: halow-status called flock -n 9;mount -o ro /dev/mmcblk0p3 /mnt;flock -n 9;
+FAIL K1 [SLOT WRITE-CUT slot=B]: output claims signed/verified/secure boot
+FAIL K1 [SLOT DISABLED slot=B how=full reason=below-floor]: output claims signed/verified/secure boot
+FAIL K1 [SLOT EEPROM-UNVERIFIED ts=1 cfg=00000000]: output claims signed/verified/secure boot
+FAIL K1 [SLOT OUTER-UNWRITABLE slot=B why=size]: output claims signed/verified/secure boot
+405-STATUS cases=18 fails=18

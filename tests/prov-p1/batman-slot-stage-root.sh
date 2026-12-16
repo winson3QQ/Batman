@@ -29,7 +29,10 @@ mkdir -p "$T/src/p1-bootA" "$T/src/p3-batdata" "$T/rootfs/etc" "$T/bootsrc"
 echo "dummy rootfs" > "$T/rootfs/etc/openwrt_release"
 mksquashfs "$T/rootfs" "$T/src/p2-rootfs-squashfs.img" -comp xz -b 262144 -no-xattrs -all-root -noappend -nopad -quiet
 for f in start4.elf fixup4.dat kernel8.img config.txt bcm2711-rpi-4-b.dtb cmdline.txt; do echo "$f placeholder" > "$T/bootsrc/$f"; done
-tar -C "$T/bootsrc" -cf "$T/src/p1-bootA/bootA.tar" .
+# #405: a new-format card — boot.img (48 MiB FAT16, as make-boot-img.sh makes) + boot.sig, copied by the card builder
+mkfs.fat -C -F 16 -S 512 -s 4 "$T/src/boot.img" $((48 * 1024)) >/dev/null 2>&1 && MTOOLS_SKIP_CHECK=1 mcopy -i "$T/src/boot.img" "$T/bootsrc/kernel8.img" ::/ \
+	|| { echo "FAIL boot.img"; exit 1; }
+echo "placeholder boot.sig" > "$T/src/boot.sig"
 echo payload > "$T/src/p3-batdata/keepme"
 truncate -s 5G "$T/card.img"; LOOP=$(losetup -Pf --show "$T/card.img") || { echo "FAIL losetup"; exit 1; }
 DEV="$LOOP" SRC="$T/src" EXPECT_SECTORS="$(blockdev --getsz "$LOOP")" SOC=bcm2711 bash "$REPO/scripts/build-gpt-ab-card.sh" > "$T/build.log" 2>&1 \
@@ -41,7 +44,10 @@ mkdir -p "$T/dt" "$T/lib" "$T/opt/state" "$T/opt/log"; mkdir -m 755 "$T/run"   #
 echo "console=serial0 root=PARTUUID=3276af79-0000-4000-8000-000000000002 batman_slot=A" > "$T/cmdline"
 printf 'raspberrypi,4-model-b\0brcm,bcm2711\0' > "$T/dt/compatible"
 rw(){ sed -e "s#^DISK=/dev/mmcblk0\$#DISK=$LOOP#" -e "s#^BOOTMNT=/boot #BOOTMNT=$T/boot #" -e "s#/proc/cmdline#$T/cmdline#g" \
-	-e "s#/proc/device-tree#$T/dt#g" -e "s#/usr/lib/batman/#$T/lib/#g" -e "s#/opt/batdata#$T/opt#g" -e "s#/tmp/run/batman#$T/run/batman#g" "$1"; }
+	-e "s#/proc/device-tree#$T/dt#g" -e "s#/usr/lib/batman/#$T/lib/#g" -e "s#/opt/batdata#$T/opt#g" -e "s#/tmp/run/batman#$T/run/batman#g" \
+	-e "s#/rom/#$T/rom/#g" "$1"; }
+# #405: the rom files batman-slot reads (the layout, the verified bootloader list)
+mkdir -p "$T/rom/usr/share/batman"; cp "$REPO/feed/batman-provision/files/usr/share/batman/ab-layout" "$REPO/feed/batman-provision/files/usr/share/batman/eeprom-verified" "$T/rom/usr/share/batman/"
 for l in rundir.sh otatrace.sh; do [ -f "$LIBDIR/$l" ] && rw "$LIBDIR/$l" > "$T/lib/$l"; done
 rw "$LIB" > "$T/lib/prov-lock.sh"
 rw "$BS" > "$T/batman-slot"; chmod 755 "$T/batman-slot"
@@ -49,8 +55,9 @@ grep -q "^DISK=$LOOP\$" "$T/batman-slot" && grep -q "^BOOTMNT=$T/boot " "$T/batm
 # the streamed payload stage-root expects: boot files + SHA256SUMS (with a root.squashfs entry) + metadata, no rootfs
 # only what scripts/build-ab-payload.sh packs (kernel8 / start* / fixup* / *.dtb): a SUMS naming config.txt or
 # cmdline.txt is refused since #254 S5 (protected names, 254-p3-impl §3.7.3)
-P=$T/payload; mkdir -p "$P/boot"; for f in start4.elf fixup4.dat kernel8.img bcm2711-rpi-4-b.dtb; do cp "$T/bootsrc/$f" "$P/boot/"; done
-( cd "$P" && sha256sum boot/* > SHA256SUMS && echo "$(sha256sum < "$T/src/p2-rootfs-squashfs.img" | cut -c1-64)  root.squashfs" >> SHA256SUMS )
+# #405: the new payload format — exactly boot.img, boot.sig, root.squashfs (here streamed: no root.squashfs file)
+P=$T/payload; mkdir -p "$P"; cp "$T/src/boot.img" "$T/src/boot.sig" "$P/"
+( cd "$P" && sha256sum boot.img boot.sig | sed 's/ \*/  /' > SHA256SUMS && echo "$(sha256sum < "$T/src/p2-rootfs-squashfs.img" | cut -c1-64)  root.squashfs" >> SHA256SUMS )
 printf 'board=ekh-bcm2711\nversion=test\nsize=%s\n' "$(wc -c < "$T/src/p2-rootfs-squashfs.img")" > "$P/metadata"
 
 # p5 <r-only|unseeded-unclaimed|seeded|empty|unseeded-claimed>
@@ -66,7 +73,9 @@ p5(){ mkfs.ext4 -q -F -L batconfig "${LOOP}p5" && mount "${LOOP}p5" "$T/p5" || r
 # #255 SL-3 §10: and the stage-1 ota-gate answer ("ok": this test is about stage-root's stdout, not maintenance mode —
 # tests/sl3/ota-gate-255.sh owns that gate)
 verdict(){ { [ -d "$T/run/batman" ] || mkdir -m 700 "$T/run/batman"; } && ( umask 077; echo "$1 $(cut -d. -f1 /proc/uptime)" > "$T/run/batman/p5-check.rc"
-	echo "ok $(cut -d. -f1 /proc/uptime)" > "$T/run/batman/ota-gate.rc" ); }
+	echo "ok $(cut -d. -f1 /proc/uptime)" > "$T/run/batman/ota-gate.rc"
+	# #405 §2.6: stage 1's bootloader result (this host has no vcgencmd: batman-slot takes the stage-2 path)
+	echo "$(cat "$T/rom/usr/share/batman/eeprom-verified") $(date +%s)" > "$T/run/batman/eeprom-ok" ); }
 # run [ENV=v ...]: stage-root as root with a clean env; stdout / stderr / rc kept apart
 run(){ env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@" sh "$T/batman-slot" stage-root "$P" > "$T/out" 2> "$T/err"; RC=$?; }
 lines(){ grep -c '' "$T/out"; }

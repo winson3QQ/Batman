@@ -246,7 +246,7 @@ func runConverge(rundir string) int {
 		Unmount: converge.UnmountP5,
 		Stage1:  converge.ChildStage1(helperBin),
 		Keys:    keysWithLog(rundir, log),
-		Bypass:  cmdlineBypass,
+		Bypass:  bootBypass,
 		Log:     log,
 		Timeout: converge.DefaultTimeout,
 		Verify:  verifyWithLog(rundir, log),
@@ -276,16 +276,70 @@ func fileNodeID(root string) func() (string, error) {
 	}
 }
 
-// cmdlineBypass: batman_bypass=1 on the kernel command line (the same flag 96 and batman-config-save honour).
-func cmdlineBypass() bool {
-	b, _ := os.ReadFile("/proc/cmdline")
+// bypassMarker is the bypass marker on p1 (#405 design v3 §2.8). Product code reads it and never creates or deletes it.
+const bypassMarker = "BATMAN-BYPASS"
+
+// bootBypass is bootBypassAt on the node's own paths.
+func bootBypass() (bool, error) {
+	on, note, err := bootBypassAt("/proc/cmdline", "/proc/self/mountinfo", "/boot")
+	if on && note != "" {
+		kmsgWrite(fmt.Sprintf("batman-provhelper: bypass marker: %+q", note)) // %+q: printable ASCII only (§2.8, B5)
+	}
+	return on, err
+}
+
+// bootBypassAt: a bypass boot is batman_bypass=1 on the kernel command line (checked first: the person asked for it)
+// or the marker on p1. p1 must be a vfat mount point at boot (the last mountinfo entry for it is the visible one):
+// an empty /boot directory on the rootfs is "cannot read", not "no marker" (§2.8, second review B-m2). Not a mount
+// point, another fstype, mountinfo unreadable or a stat error other than ENOENT -> err (the caller locks: f5 internal).
+// note is at most the first 120 bytes of the marker, raw: it is not parsed.
+func bootBypassAt(cmdline, mountinfo, boot string) (bool, string, error) {
+	b, _ := os.ReadFile(cmdline)
 	for _, w := range strings.Fields(string(b)) {
 		if w == "batman_bypass=1" {
-			return true
+			return true, "", nil
 		}
 	}
-	return false
+	mi, err := os.ReadFile(mountinfo)
+	if err != nil {
+		return false, "", fmt.Errorf("mountinfo: %w", err)
+	}
+	fstype := ""
+	for l := range strings.Lines(string(mi)) {
+		f := strings.Fields(l)
+		if len(f) < 10 || mountinfoUnescape.Replace(f[4]) != boot {
+			continue
+		}
+		fstype = ""
+		for i, x := range f[6:] {
+			if x == "-" && 6+i+1 < len(f) {
+				fstype = f[6+i+1]
+				break
+			}
+		}
+	}
+	if fstype != "vfat" {
+		return false, "", fmt.Errorf("%s is not a vfat mount point (fstype %q)", boot, fstype)
+	}
+	p := filepath.Join(boot, bypassMarker)
+	if _, err := os.Stat(p); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, "", nil
+		}
+		return false, "", fmt.Errorf("stat %s: %w", p, err)
+	}
+	note := ""
+	if f, err := os.Open(p); err == nil {
+		buf := make([]byte, 120)
+		n, _ := io.ReadFull(f, buf)
+		note = string(buf[:n])
+		f.Close()
+	}
+	return true, note, nil
 }
+
+// mountinfoUnescape undoes the octal escapes of /proc/self/mountinfo's path fields.
+var mountinfoUnescape = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
 func runStage1(args []string) int {
 	root, work, live, ok := stage1Args(args)

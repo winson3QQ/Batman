@@ -300,7 +300,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: deps
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq gdisk dosfstools squashfs-tools parted rsync
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gdisk dosfstools mtools squashfs-tools parted rsync
       - name: A/B card invariants (#133) — builds a real card on a loop device
         run: ./tests/ab-card-invariants.sh
       - name: A/B card invariants, Pi 3 / bcm2710 (#209) — p7 firmware partition + hybrid MBR
@@ -317,6 +317,56 @@ jobs:
         run: |
           ( cd feed/batman-prov/src && GOFLAGS=-mod=vendor GOTOOLCHAIN=local go build -o "$RUNNER_TEMP/sl7-provhelper" ./cmd/batman-provhelper )
           sudo bash tests/sl7/slot-floor-255.sh feed/batman-provision/files "$RUNNER_TEMP/sl7-provhelper"
+
+  signed-boot-405:
+    # #405 the signed boot.img format (docs/design/405-signed-boot-design-v3.md; trace docs/design/405-trace.md §19):
+    # batman-slot on a real new-format card (write, interruptions, bootinfo, boot-tidy, selection), the flashing tool,
+    # the bypass marker, joinwatch while f5 internal lasts, halow-status, the node's Go side, reason 29, the payload
+    # builder and sysupgrade stage 1. Its own job: these tests leave loop-device I/O errors in the kernel log on
+    # purpose, which ab-card's p6 cases read as a failing card (flip-tested 2026-12-13: loop0 held -> 40/40).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405   # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: deps (the hash-pinned python closure for signrel; card and FAT tools; busybox + dash for halow-status)
+        run: |
+          python -m pip install --require-hashes --no-deps -r tests/vectors/219-protocol/requirements.txt
+          sudo apt-get update -qq && sudo apt-get install -y -qq gdisk dosfstools mtools squashfs-tools parted e2fsprogs rsync busybox dash
+      - name: build the helper and the PC verifier from this tree
+        run: |
+          cd feed/batman-prov/src
+          GOFLAGS=-mod=vendor GOTOOLCHAIN=local go build -o "$RUNNER_TEMP/provhelper" ./cmd/batman-provhelper
+          GOFLAGS=-mod=vendor GOTOOLCHAIN=local go build -o "$RUNNER_TEMP/relverify" ./cmd/batman-relverify
+      - name: "#405 batman-slot on a new-format card (root): write, interruptions, bootinfo -> parseBootinfo"
+        if: ${{ !cancelled() }}
+        run: |
+          F=feed/batman-provision/files; rc=0
+          sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/slot-write-405.sh $F "$RUNNER_TEMP/provhelper" || rc=1
+          sudo env "PATH=$PATH" bash tests/405/slot-interrupt-405.sh $F "$RUNNER_TEMP/provhelper" || rc=1
+          sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/bootinfo-405.sh $F "$RUNNER_TEMP/provhelper" "$(command -v go)" || rc=1
+          exit $rc
+      - name: "#405 the flashing tool, the bypass marker (root)"
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          sudo env "PATH=$PATH" RELVERIFY="$RUNNER_TEMP/relverify" bash tests/405/card-405.sh || rc=1
+          sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/bypass-405.sh "$(command -v go)" || rc=1
+          exit $rc
+      - name: "#405 halow-status, joinwatch while f5 internal lasts, node Go units, reason 29 (helper + app), payload builder + stage 1"
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0; export GOFLAGS=-mod=vendor GOTOOLCHAIN=local
+          bash tests/405/status-405.sh feed/batman-provision/files/usr/bin/halow-status || rc=1
+          bash tests/405/jw-lasting-405.sh || rc=1
+          bash tests/405/go-units-405.sh "$(command -v go)" || rc=1
+          bash tests/405/reason29-405.sh "$(command -v go)" || rc=1
+          bash tests/405/platform-405.sh || rc=1
+          exit $rc
 
   dv-sbx:
     # 254-h23 §4.4 / p1-impl §4.10, §5.1: the provisioning sandbox — root on a native arm64 runner (unshare + capsh +

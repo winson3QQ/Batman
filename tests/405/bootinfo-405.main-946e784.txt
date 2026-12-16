@@ -1,0 +1,35 @@
+# tests/405/bootinfo-405.sh on main 946e784's batman-slot and node/, WSL root, 2026-12-13
+FAIL A-running: bootinfo A rc=18, last line [] err=[batman-slot: slot A has no distroconfig.txt|]
+FAIL S1-usable: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S1-verified: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S4-IHB: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S2-disabled: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S5-renamed-only: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S7-root-unusable: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S9-two-names: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S10-no-name: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S11-zero-size: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S12-config-other: bootinfo B rc=18, last line [] err=[batman-slot: slot B has no distroconfig.txt|]
+FAIL S13-outer-unmountable: bootinfo B rc=18, last line [] err=[       dmesg(1) may have more information after failed mount system call.|batman-slot: mount /dev/loop0p3 failed (nothing written)|]
+FAIL Go parseBootinfo A-running: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S1-usable: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S1-verified: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S10-no-name: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S11-zero-size: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S12-config-other: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S13-outer-unmountable: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S2-disabled: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S4-IHB: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S5-renamed-only: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S7-root-unusable: bootinfo405_test.go:50: parseBootinfo refused the output: 
+FAIL Go parseBootinfo S9-two-names: bootinfo405_test.go:50: parseBootinfo refused the output: 
+405-BOOTINFO cases=24 fails=24
+rc=1
+
+# the Go side checked with hand-made outputs (scratch exp/bi-chk/run.sh): correct passes, each broken one fails
+== good:  --- PASS: TestBootinfoReal405/disabled (0.00s); --- PASS: TestBootinfoReal405/unmountable (0.00s); --- PASS: TestBootinfoReal405/usable (0.00s);
+== dash:  --- PASS: TestBootinfoReal405/disabled (0.00s); --- FAIL: TestBootinfoReal405/unmountable (0.00s); --- PASS: TestBootinfoReal405/usable (0.00s);
+== body:  --- PASS: TestBootinfoReal405/disabled (0.00s); --- PASS: TestBootinfoReal405/unmountable (0.00s); --- FAIL: TestBootinfoReal405/usable (0.00s);
+== badflag:  --- FAIL: TestBootinfoReal405/disabled (0.00s); --- PASS: TestBootinfoReal405/unmountable (0.00s); --- PASS: TestBootinfoReal405/usable (0.00s);
+== zeros:  --- PASS: TestBootinfoReal405/disabled (0.00s); --- FAIL: TestBootinfoReal405/unmountable (0.00s); --- PASS: TestBootinfoReal405/usable (0.00s);
+== empty dir:     bootinfo405_test.go:26: no state in /root/bi-empty;FAIL;

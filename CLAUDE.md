@@ -20,6 +20,7 @@
   - `batman-autocommit`(含 init 腳本)
   - `meshjoin.sh`、`joinwatch`
   - Pi 3 firmware 白名單
+  - #405 的 `ab-layout`、`eeprom-verified`(rom 裡的佈局與已驗證開機程式清單)
   - `deploy/provisioning` 裡的複本
   - `feed/batman-payload-host/`
   - 建卡與打包腳本

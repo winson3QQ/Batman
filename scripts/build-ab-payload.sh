@@ -17,6 +17,10 @@
 # gpu_mem=16 loads). NOT packed: bootcode.bin (Pi 3: lives on the never-OTA'd p7, #209 D3),
 # autoboot.txt (the A/B control plane), cmdline.txt (per-slot, written by batman-slot), config.txt.
 # bcm2710 firmware must be in the allow-list (1.20250430 cannot boot MBR partition 4, #209 D4).
+#
+# #405 (design v3 §2.3, §2.5): a bcm2711 <bootdir> holding boot.img + boot.sig — make-boot-img.sh's output, copied as it
+# is — gives the new format: members SHA256SUMS metadata boot.img boot.sig root.squashfs, SHA256SUMS exactly those three
+# files, metadata format=2 (only for messages; the names decide). boot.img must be img_bytes (ab-layout).
 set -eu
 SQ=${1:-}; BOOTDIR=${2:-}; BOARD=${3:-}; OUT=${4:-}
 [ -f "$SQ" ] && [ -d "$BOOTDIR" ] && [ -n "$BOARD" ] && [ -n "$OUT" ] || {
@@ -41,9 +45,17 @@ if [ "$SOC" = bcm2710 ]; then
 		case "${f##*/}" in start4*|fixup4*) continue ;; esac
 		grep -v '^#' "$ALLOW" | grep -qx "$(sha256sum "$f" | cut -d' ' -f1)  ${f##*/}" || fail "${f##*/} is not in the bcm2710 allow-list $ALLOW"
 	done
+elif [ -f "$BOOTDIR/boot.img" ]; then
+	NEWFMT=1
+	[ -f "$BOOTDIR/boot.sig" ] || fail "$BOOTDIR has boot.img but no boot.sig"
+	ABL="$(dirname "$0")/../feed/batman-provision/files/usr/share/batman/ab-layout"
+	IMGB=$(sed -n 's/^img_bytes=//p' "$ABL" 2>/dev/null)
+	[ -n "$IMGB" ] && [ "$(wc -c < "$BOOTDIR/boot.img" | tr -dc '0-9')" = "$IMGB" ] || fail "boot.img is not img_bytes=${IMGB:-?} (ab-layout)"
+	SS=$(wc -c < "$BOOTDIR/boot.sig" | tr -dc '0-9'); [ "$SS" -ge 1 ] && [ "$SS" -le 4096 ] || fail "boot.sig is $SS bytes (1..4096)"
 else
 	[ -f "$BOOTDIR/start4.elf" ] || fail "board says bcm2711 but $BOOTDIR has no start4.elf"
 fi
+NEWFMT=${NEWFMT:-0}
 
 # the rootfs must agree too, when it can be read here (unsquashfs is optional on the node)
 if command -v unsquashfs >/dev/null 2>&1; then
@@ -59,12 +71,16 @@ fi
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 cp "$SQ" "$T/root.squashfs"
+if [ "$NEWFMT" = 1 ]; then
+	cp "$BOOTDIR/boot.img" "$BOOTDIR/boot.sig" "$T/"
+else
 mkdir -p "$T/boot"
 cp "$BOOTDIR/kernel8.img" "$T/boot/" 2>/dev/null || fail "no kernel8.img in $BOOTDIR — refusing (would write a slot with no kernel)"
 for f in "$BOOTDIR"/start*.elf "$BOOTDIR"/fixup*.dat "$BOOTDIR"/*.dtb; do
 	[ -f "$f" ] && cp "$f" "$T/boot/"
 done
 [ -d "$BOOTDIR/overlays" ] && cp -r "$BOOTDIR/overlays" "$T/boot/"
+fi
 SQ_BYTES=$(wc -c < "$SQ" | tr -dc '0-9')
 # #254 P3 §3.7.2: release = the rootfs's own BATMAN_VERSION (the app update checks it against the signed version).
 # Without it (no unsquashfs here, or a rootfs without the stamp) the payload still installs by ssh sysupgrade; the
@@ -99,8 +115,14 @@ if [ -n "$REL" ]; then
 	fi
 fi
 [ -n "$REL" ] || echo "WARN: $SQ has no etc/batman-build — metadata has no release= (installable by ssh sysupgrade only)" >&2
-{ printf 'board=%s\nversion=%s\nsize=%s\n' "$BOARD" "$(date +%Y%m%d-%H%M%S)" "$SQ_BYTES"; [ -n "$REL" ] && printf 'release=%s\n' "$REL"; } > "$T/metadata"
+{ printf 'board=%s\nversion=%s\nsize=%s\n' "$BOARD" "$(date +%Y%m%d-%H%M%S)" "$SQ_BYTES"; [ -n "$REL" ] && printf 'release=%s\n' "$REL"; [ "$NEWFMT" = 1 ] && echo format=2; } > "$T/metadata"
 # SHA256SUMS: root.squashfs + every boot/ file, relative paths (batman-slot verifies before AND after writing)
+if [ "$NEWFMT" = 1 ]; then
+	( cd "$T" && sha256sum boot.img boot.sig root.squashfs ) | sed 's/ \*/  /' > "$T/SHA256SUMS"
+	tar -C "$T" -czf "$OUT" SHA256SUMS metadata boot.img boot.sig root.squashfs
+	echo "wrote $OUT ($(wc -c < "$OUT") bytes): board=$BOARD soc=$SOC squashfs=$SQ_BYTES bytes, #405 format (boot.img + boot.sig)"
+	exit 0
+fi
 ( cd "$T" && sha256sum root.squashfs && find boot -type f | sort | while read -r f; do sha256sum "$f"; done ) > "$T/SHA256SUMS"
 
 # §3.7.2 / F27: SHA256SUMS and metadata first (the node's worker verifies them before it reads the rest), the rootfs

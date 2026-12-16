@@ -39,7 +39,9 @@ REQUIRE_IMAGE_METADATA=0
 # shellcheck disable=SC2034
 RAMFS_COPY_BIN='/usr/bin/flock /usr/sbin/batman-slot /usr/sbin/batman-reboot /usr/bin/vcmailbox /usr/bin/hexdump /usr/bin/tr /usr/bin/sha256sum /usr/bin/head /usr/bin/tail /usr/bin/cut /usr/bin/cmp /bin/mktemp'
 # shellcheck disable=SC2034
-RAMFS_COPY_DATA='/usr/share/batman/firmware-allowlist-bcm2710.sha256 /usr/lib/batman/otatrace.sh /usr/lib/batman/bootfacts.sh /usr/lib/batman/rundir.sh /usr/lib/batman/prov-lock.sh'
+# #405 §6a: stage 2 has no /rom — batman-slot reads the layout and the verified bootloader list from the copies made here,
+# at the same /rom paths (nothing else: the overlay's files never count)
+RAMFS_COPY_DATA='/usr/share/batman/firmware-allowlist-bcm2710.sha256 /usr/lib/batman/otatrace.sh /usr/lib/batman/bootfacts.sh /usr/lib/batman/rundir.sh /usr/lib/batman/prov-lock.sh /rom/usr/share/batman/ab-layout /rom/usr/share/batman/eeprom-verified'
 
 # OTA flight recorder (#209 S5, docs/design/ota-trace.md). Functions only; a missing or broken lib
 # degrades to no trace, never to a different upgrade decision.
@@ -156,18 +158,20 @@ _ab_check_image() {
 	grep -qx 'root.squashfs' "$list" || { echo "A/B image missing root.squashfs"; rm -f "$list"; return 1; }
 	grep -qx 'metadata' "$list"      || { echo "A/B image missing metadata"; rm -f "$list"; return 1; }
 	grep -qx 'SHA256SUMS' "$list"    || { echo "A/B image has no SHA256SUMS — rebuild it with the current scripts/build-ab-payload.sh (#209)"; rm -f "$list"; return 1; }
+	# #405 §2.3: a pi4 node takes the new format only — exactly these five members. Refused here, in stage 1 with the
+	# services still up; stage 2 (batman-slot precheck) refuses it as well.
+	if [ "$(batman-slot layout 2>/dev/null)" = pi4 ] && [ "$(LC_ALL=C sort "$list" | tr '\n' ' ')" != "SHA256SUMS boot.img boot.sig metadata root.squashfs " ]; then
+		echo "REFUSING: not a #405 payload (members: $(tr '\n' ' ' < "$list")) — this node takes SHA256SUMS metadata boot.img boot.sig root.squashfs"
+		rm -f "$list"; return 1
+	fi
 	rm -f "$list"
 
 	# A real OTA must always be gated by batman-autocommit: drop any ab-selftest skip-once token left
 	# on p6. Here, not only in batman-slot, because p6 may already be unmounted in the ramfs stage.
 	rm -f /opt/batdata/state/autocommit-skip-once
 
-	# Pi 4 bootloader floor (#209 S5) — warn only, here in stage 1 where vcgencmd still exists (the
-	# ramfs stage has none). Below 2025-08-20 the EEPROM cannot fall back from a slot that fails at
-	# the firmware level; the read-back verification is then the only guard. docs/boards-and-builds.md §1
-	local bts
-	bts=$(vcgencmd bootloader_version 2>/dev/null | sed -n 's/^timestamp //p' | head -1)
-	case "$bts" in ''|*[!0-9]*) ;; *) [ "$bts" -lt 1755648000 ] && echo "WARN: Pi 4 bootloader $(vcgencmd bootloader_version 2>/dev/null | head -1) predates 2025-08-20 — no firmware-level fallback on this node; update the EEPROM" ;; esac
+	# #405 §2.6: the bootloader is checked by `batman-slot precheck-node` below, against the verified list (it also records
+	# RUNDIR/eeprom-ok for stage 2, which has no vcgencmd); the old 2025-08-20 floor warning is gone with it.
 
 	# Running an uncommitted one-shot TRIAL: the inactive slot is the COMMITTED one. Refuse here, in
 	# stage 1, before sysupgrade kills services (batman-slot apply refuses too, ab-autocommit v2.2 G/N6).

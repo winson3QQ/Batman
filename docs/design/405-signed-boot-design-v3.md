@@ -175,6 +175,7 @@ SHA256SUMS   metadata   boot.img   boot.sig   root.squashfs
   - 舊節點收到新包：App 路徑 → `parseSums` 拒絕（`updwork.go:507,634-655`），沒碰槽；加上 key 8 的 reason 5。`batman-slot write` / `apply` / `stage-root` → precheck rc 13（`:606`），在 `begin_write` 之前。ssh sysupgrade → 第一階段通過、第二階段拒絕、重開，槽沒被動（`platform-ab.sh:366-368`）。`sysupgrade -F` 與 bench 的 `NO_MAINT` 都過不了 precheck。
   - 新節點收到舊包：三個地方都因為名字不是那三個而拒絕。
 - **Pi 3 的卡**：`batman-slot` 是兩種板子共用的。`pi3` 佈局上所有寫槽的指令照舊走舊的散檔路徑，新格式的更新包在 `pi3` 上拒絕（rc 18）；Pi 3 已不在量產支援內（擁有者 2026-12-12），不為它做新格式。`ab-card-invariants.sh` 的 `pi3` 案例保留（第三輪 A-D11）。
+  - **補記（擁有者 2026-12-13，實作的程式碼審查提出）**：helper 是兩種板子共用的，它的 worker（`parseSums`）只收新格式，所以 **Pi 3 節點不能再經 App 更新**（收到舊格式的包回原因碼 11）；Pi 3 只用 ssh sysupgrade（`batman-slot` 在 `pi3` 佈局照舊走散檔路徑）。擁有者接受，不在 helper 保留舊格式。
 
 ### 2.4 兩個章的順序
 
@@ -306,7 +307,7 @@ EEPROM 在板子上、不在卡上：重燒卡不更新它，A/B 也不更新它
 - 標記的內容在 `halow-status` 與任何診斷包裡只印可列印的 ASCII（第三輪 B-m12）。
 
 **p1 讀不到時節點上鎖（擁有者 2026-12-12 同意）。** 這是一個可用性的變化：E5b 裡 p1 的開機磁區壞掉時節點從 B 槽開起來、照常可用（但已經不能切換槽、不能更新）；之後同樣的卡會停在 `f5 internal`。理由：旁路要擋的就是「碰 R」，讀不到標記時照常跑，等於把 p1 弄壞就能讓旁路失效；R 自己的規則本來就是「讀錯不等於不存在」（`rstore/rstore.go:3`）。出路分兩種：
-- 只是這一次沒掛上：joinwatch 既有的自動重開（60 秒、連續 3 次為上限）之後重新判定，不用人處理。
+- 只是這一次沒掛上：joinwatch 既有的自動重開（第一次檢查 60 秒就判定；只重開一次，之後要再隔 5 次開機，連續 3 次開機沒加入就不再重開，`joinwatch:37,236-244`）之後重新判定，不用人處理。重開一次還是讀不到，節點就停在 `f5 internal`，直到有人修卡（`tests/405/jw-lasting-405.sh`）。（更正 2026-12-13：原文寫「連續 3 次為上限」，與程式不符。）
 - p1 真的壞了：拿卡出來，用燒卡工具的**「只修 p1」模式**。它的輸入是簽過的更新包加它的 S（照 §6a 的燒卡工具契約驗過），只重寫 p1：重建 FAT16，寫 `autoboot.txt` 與 `ab.good`（`[all]` 指向 2，也就是 B 槽）、外層 `CONFIG.TXT`、映像寫成 `BOOTOFF.IMG`、`BOOT.SIG`、`BATMAN-BAD`（原因「p1 修復，A 槽待更新」），並清 p2 的開頭。也就是：B 槽是預設、A 槽已停用，下一次更新寫 A。**不碰 p3–p6**，所以節點的身分（R 在 p5）與資料都還在，插回去就恢復，不用重新認領。不寫一個可開的 A 槽，因為 p2 上的 root 不一定和這個映像同版。p1 上原本的旁路標記會消失，修卡的人要的話自己再放。這是 PC 上的工具，節點上沒有新程式。測試：T1 加一個案例（壞掉 p1 的卡 → 修 → 在真機開到 B、`halow-status` 判定 valid、A 槽 bad）；負對照：用整張重燒的路徑，R 不在了。
 - 實驗版的 rom 另有實驗室鑰匙的 ssh 可以修。正式版要不要留一個只給維修人員的遠端入口，是 v2.3 的決定，寫進 #115 的清單。
 - **v2.3 要重看的事**（寫進 #115 的清單，不宣稱「不用改」）：p1 上還有別的東西會被當成輸入——preinit 會把 p1 上的 `sysupgrade.tgz` 以 root 解開（firmware `package/base-files/files/lib/preinit/80_mount_root:39-43`），開機 ROM 會從 p1 讀 `recovery.bin` 刷 EEPROM。第二級沒有新增這些能力（今天就有），但強制驗章之後 p1 是未簽章的輸入面，要整個盤點；旁路標記是其中一項。v2.3 的 CM4 是 eMMC，卡拔不出來，旁路的出路要改成 rpiboot。

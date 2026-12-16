@@ -1,0 +1,45 @@
+# tests/405/reason29-405.sh on main 946e784's node/ and app (WSL root, Rust cargo 1.100.1 (3acc79c0c 2026-11-05), 2026-12-13)
+FAIL H TestSlotReason405: reason405_test.go:25: slotReason(21) = 21 busy=false, want 29 
+FAIL H TestUpdateCheckReason29_405: reason405_test.go:44: precheck-node rc 21: ok=false reason=21 err=<nil>, want reason 29 
+FAIL A r29_the_text_in_every_context: thread 'r29_the_text_in_every_context' (4749) panicked at tests/swupd405.rs:103:17: assertion `left == right` failed: Ctx { status: false, written: false, manifest: false } 
+FAIL A r29_check_shows_it_and_does_not_retry_or_enter_maintenance: thread 'r29_check_shows_it_and_does_not_retry_or_enter_maintenance' (4747) panicked at tests/swupd405.rs:119:5: assertion `left == right` failed 
+FAIL A r29_a_new_try_checks_again_and_shows_it_again: thread 'r29_a_new_try_checks_again_and_shows_it_again' (4746) panicked at tests/swupd405.rs:133:5: assertion `left == right` failed 
+ok   A r29_fallback_of_an_unknown_reason_is_the_generic_text
+405-REASON29 cases=6 fails=5
+rc=1
+
+# scratch, helper: reference (rc 21 -> 29) and a mutant (every unlisted rc -> 29)
+1
+== ref
+--- PASS: TestSlotReason405 (0.00s)
+--- PASS: TestUpdateCheckReason29_405 (0.00s)
+ok  	batman-prov/node	0.004s
+1
+== default29
+    reason405_test.go:25: slotReason(17) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(18) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(1) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(22) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(124) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(127) = 29 busy=false, want 21
+    reason405_test.go:25: slotReason(-1) = 29 busy=false, want 21
+--- FAIL: TestSlotReason405 (0.00s)
+    reason405_test.go:44: precheck-node rc 18: ok=false reason=29 err=<nil>, want reason 21
+--- FAIL: TestUpdateCheckReason29_405 (0.00s)
+FAIL
+FAIL	batman-prov/node	0.004s
+
+# scratch, app: reference (29 => the sentence) and two mutants (29 handled like 26; the sentence only when !status)
+== ref (1 edits)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== as26 (2 edits)
+thread 'r29_check_shows_it_and_does_not_retry_or_enter_maintenance' (5694) panicked at tests/swupd405.rs:92:14:
+thread 'r29_a_new_try_checks_again_and_shows_it_again' (5693) panicked at tests/swupd405.rs:75:41:
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== notstatus (1 edits)
+thread 'r29_the_text_in_every_context' (6049) panicked at tests/swupd405.rs:103:17:
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+# as CI runs it (no --ignored), field and dev-trust:
+test result: ok. 1 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s

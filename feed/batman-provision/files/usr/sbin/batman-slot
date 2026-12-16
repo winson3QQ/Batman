@@ -247,15 +247,11 @@ fw_part() {
 		done
 		die "fw_part: no MBR entry starts at slot $1's boot partition ($st)"
 	fi
-	want=$(slot_gptidx "$1"); n=0
-	for d in "${DISK}"p[0-9]; do
-		[ -b "$d" ] || continue
-		idx=${d##*p}
-		[ "$(part_fstype "$d")" = fat ] || continue
-		n=$((n + 1))
-		[ "$idx" = "$want" ] && { echo "$n"; return 0; }
-	done
-	die "fw_part: GPT index $want for slot $1 is not a FAT partition"
+	# #405 §2.5: from ab-layout, not by counting FAT partitions (E5b: with p1's boot sector cleared the bootloader still
+	# calls p3 "2", the FAT count said 1)
+	_k=fw_a; [ "$1" = B ] && _k=fw_b
+	_n=$(ab_get "$_k") || die_c 18 "fw_part: cannot read $_k from the layout"
+	case "$_n" in 1|2) echo "$_n" ;; *) die_c 18 "fw_part: $_k=$_n in the layout is not 1 or 2" ;; esac
 }
 
 count_fats() {
@@ -280,6 +276,8 @@ assert_fw_sane() {
 	booted=$(printf '%d' "0x$(hexdump -n4 -e '4/1 "%02x"' "$dt" 2>/dev/null)" 2>/dev/null) || booted=""
 	exp=$(fw_part "$a") || die "cannot derive the firmware partition of slot $a"
 	oth=$(fw_part "$(other_slot "$a")") || die "cannot derive the firmware partition of the other slot"
+	# #405 §2.5: on a pi4 card the bootloader reports 1 or 2; anything else is refused (it used to be skipped)
+	[ "$l" = pi4 ] && case "$booted" in 1|2) ;; *) die_c 18 "the bootloader reports boot partition '$booted' — not 1 or 2, refusing" ;; esac
 	if [ "$booted" = "$exp" ] || [ "$booted" != "$oth" ]; then return 0; fi
 	die_c 17 "firmware booted partition $booted (slot $(other_slot "$a")'s) but cmdline says slot $a — stale autoboot/fallback (#133), refusing"
 }
@@ -476,6 +474,7 @@ tboot_close() { sync; [ "$MOUNTED_HERE" = 1 ] && { umount "$BM"; rmdir "$BM" 2>/
 # stream, a die, a power cut — leaves a slot that commit/rollback refuse and that panics back if
 # booted anyway. Only a fully verified apply restores the real cmdline and clears the mark.
 begin_write() {
+	if [ "$(layout)" = pi4 ]; then begin_write_405; return; fi
 	disarm_tryboot
 	tboot_open
 	invalidate_slot "$T" "$BM" "write in progress (apply not completed)"
@@ -593,16 +592,20 @@ node_checks() {
 	# [tryboot] must already aim at the target; apply never edits autoboot.txt
 	ab_try=$(ab_section tryboot); ft=$(fw_part "$T") || die_c 18 "cannot derive the firmware partition of slot $T"
 	[ "$ab_try" = "$ft" ] || die_c 18 "autoboot.txt [tryboot]=$ab_try but target slot $T is firmware partition $ft — refusing to arm a mis-aimed tryboot"
+	# #405 §2.6, §3.1: the bootloader is on the verified list; the target's outer can take a write (rc 18 / 21)
+	if [ "$(layout)" = pi4 ]; then ee_gate; outer_gate; fi
 }
 
 # Every check apply needs, BEFORE anything is written. Sets (node_checks +) SQ_BYTES SQ_MB ZERO_MB RSUM.
 precheck() {
 	PAYLOAD=$1; [ -d "$PAYLOAD" ] || die_c 13 "payload dir '$PAYLOAD' not found"
+	if [ "$(layout)" = pi4 ]; then precheck_405; return; fi
+	# #405 §2.3: a Pi 3 card keeps the loose-file path; a new-format payload is refused there
+	awk '$2 == "boot.img"' "$PAYLOAD/SHA256SUMS" 2>/dev/null | grep -q . && die_c 18 "a new-format payload (boot.img) on a Pi 3 card — refusing"
 	node_checks
 	# A real OTA must always be gated: drop any ab-selftest skip-once token a broken selftest run left
 	# on p6, or the trial this write creates would be neither committed nor reverted (#209 S5 review).
 	rm -f /opt/batdata/state/autocommit-skip-once
-	[ "$(layout)" = pi4 ] && eeprom_floor_warn
 	[ -d "$PAYLOAD/boot" ] || die_c 13 "no $PAYLOAD/boot"
 	[ -f "$PAYLOAD/SHA256SUMS" ] || die_c 13 "payload has no SHA256SUMS — refusing an unverifiable write"
 	why=$(sums_check "$PAYLOAD/SHA256SUMS") || die_c 13 "payload SHA256SUMS refused: $why"
@@ -667,6 +670,7 @@ cmd_stage_root() {
 # record BATMAN-VERIFIED = "<sha256(SHA256SUMS)> <boot_id>" (#254 S5: `arm` only trusts a VERIFIED of this boot).
 # The rootfs is already on $TROOT (apply: dd; write: stdin; sysupgrade: streamed by stage 2).
 write_slot() {
+	if [ "$(layout)" = pi4 ]; then write_slot_405; return; fi
 	# boot payload -> target boot FAT. kernel/dtb/overlays and EVERY start*.elf / fixup*.dat present
 	# (Pi 4: start4*; Pi 3: start*, start_cd* is what gpu_mem=16 loads). NEVER bootcode.bin (Pi 3: it
 	# lives on p7 and is never rewritten) and NEVER autoboot.txt. cmdline.txt stays the invalidated
@@ -790,6 +794,7 @@ cmd_write() {
 	dd of="$TROOT" bs=1M conv=fsync <&3 2>/dev/null || die "rootfs stream write failed (slot $T stays invalidated)"
 	exec 3<&-
 	sync
+	fault die-after-write-root && die "FAULT INJECTED: died after write-root"
 	write_slot
 	echo "batman-slot: slot $T written and verified, NOT armed (batman-slot arm <sha> <key8-file>)"
 }
@@ -803,6 +808,7 @@ cmd_arm() {
 	# #255 SL-3 §10: the supply once more before the apply (rc 20 → reason 27); the helper runs this, never procd
 	power_ok ota || die_c 20 "the supply is not good enough for an OTA now (batman-slot power-ok) — retry on a stable supply"
 	tboot_open
+	if [ "$(layout)" = pi4 ]; then arm_checks_405 "$1" "$2"; else
 	[ -f "$BM/$BADMARK" ] && die_c 13 "slot $T carries $BADMARK — refusing to arm it"
 	grep -q "root=PARTUUID=$TGUID batman_slot=$T\$" "$BM/cmdline.txt" 2>/dev/null || die_c 13 "slot $T does not carry its real cmdline — refusing to arm it"
 	[ "$(cat "$BM/BATMAN-VERIFIED" 2>/dev/null)" = "$1 $(cat /proc/sys/kernel/random/boot_id)" ] \
@@ -811,6 +817,7 @@ cmd_arm() {
 		[ -f "$BM/config.txt" ] && [ -f "$BM/distroconfig.txt" ] || die_c 18 "slot $T has no config.txt / distroconfig.txt"
 		bc=$(cat "$BM/config.txt" "$BM/distroconfig.txt" | sha256sum | cut -d' ' -f1)
 		grep -qx "$bc" "$2" || die_c 15 "boot config of slot $T ($bc) is not one this release allows — a card reflash is needed"
+	fi
 	fi
 	tboot_close
 	arm_mesh_record "$T" || warn "ota-armed.mesh not written (p6?) — the trial will require mesh neighbours"
@@ -827,6 +834,7 @@ cmd_disarm() {
 #   verified=<64 hex> <boot_id> | verified=-     bad=0|1     bootcfg=<sha256(config.txt ‖ distroconfig.txt)>
 #   --     then distroconfig.txt verbatim.    config.txt / distroconfig.txt missing or > 64 KiB -> rc 18.
 cmd_bootinfo() {
+	if [ "$(layout)" = pi4 ]; then cmd_bootinfo_405 "$1"; return; fi
 	slot_lock
 	TBOOT=$(slot_bootdev "$1")
 	tboot_open ro
@@ -842,6 +850,403 @@ cmd_bootinfo() {
 	echo --
 	cat "$BM/distroconfig.txt"
 	tboot_close
+}
+
+# ---- #405 the new boot format (pi4 only; docs/design/405-signed-boot-design-v3.md) --------------------------------
+# A pi4 slot's outer FAT (p1 / p3, 128 MiB) holds CONFIG.TXT ("boot_ramdisk=1"), the 48 MiB FAT16 image BOOT.IMG (or
+# BOOTOFF.IMG when the slot is switched off: the bootloader only loads BOOT.IMG), BOOT.SIG, and the markers. The slot's
+# values (§2.2): I = BOOT.IMG is there, H = squashfs at the root head, B = BATMAN-BAD. The image is never allocated or
+# freed: a write overwrites BOOTOFF.IMG in place and renames it back. Pi 3 cards keep the loose-file path above (§2.3).
+ABL=/rom/usr/share/batman/ab-layout          # the one layout file (§2.5), read from the rom only
+EEV=/rom/usr/share/batman/eeprom-verified    # "<timestamp> <sha256 of the config lines>" per verified bootloader (§2.6)
+EEOK=$RUNDIR/eeprom-ok                       # stage 1's EEPROM result for the sysupgrade stage 2 ramfs (no vcgencmd)
+EEOK_MAX_AGE=600
+IMGN=BOOT.IMG; IMGOFF=BOOTOFF.IMG; SIGN=BOOT.SIG; SIGNEW=BOOTNEW.SIG; VFY=BATMAN-VERIFIED; CFGN=CONFIG.TXT
+ZEROS64=0000000000000000000000000000000000000000000000000000000000000000
+K8=$(printf 'boot_ramdisk=1\n' | sha256sum | cut -d' ' -f1)   # the key-8 constant: sha256 of the outer CONFIG.TXT
+HEADB=65536                                  # the root head cleared on a disable: squashfs and ext4 (1 KiB) both gone
+
+# ab_get KEY: one value of ab-layout; rc 1 (and a message) when the file or the key is missing — callers die rc 18
+ab_get() {
+	[ -f "$ABL" ] && [ ! -L "$ABL" ] || { echo "batman-slot: $ABL missing" >&2; return 1; }
+	_v=$(sed -n "s/^$1=//p" "$ABL" | head -n 1); [ -n "$_v" ] || { echo "batman-slot: $ABL has no $1" >&2; return 1; }
+	printf '%s' "$_v"
+}
+img_bytes() { IMGB=$(ab_get img_bytes) || die_c 18 "cannot read img_bytes from $ABL"; case "$IMGB" in ''|*[!0-9]*) die_c 18 "img_bytes in $ABL is not a number" ;; esac; }
+fsize() { { wc -c < "$1"; } 2>/dev/null | tr -dc '0-9'; }   # #320: the redirect inside the group
+
+# tboot_try ro|rw: tboot_open, but rc 1 (nothing mounted) when the outer does not mount (§2.2: E5a — a FAT that does
+# not mount is skipped by the bootloader, and "cannot read" is never acted on)
+tboot_try() {
+	tboot_elsewhere "$TBOOT"
+	BM=""; [ -n "$(mounted_at "$TBOOT")" ] && BM=$BOOTMNT
+	if [ -n "$BM" ]; then MOUNTED_HERE=0; return 0; fi
+	BM=/mnt/slotboot.$$; mkdir -p "$BM"
+	if mount -t vfat -o "${1:-rw}" "$TBOOT" "$BM" 2>/dev/null; then MOUNTED_HERE=1; return 0; fi
+	rmdir "$BM" 2>/dev/null; BM=""; MOUNTED_HERE=0; return 1
+}
+
+# ss_scan: the mounted outer ($BM) -> SS_I SS_OFF SS_B (0|1), SS_SZ (the one image's size), SS_CFG (sha256 of CONFIG.TXT,
+# 64 zeros without one), SS_CFGOK (CONFIG.TXT is exactly the one line)
+ss_scan() {
+	SS_I=0; SS_OFF=0; SS_B=0; SS_SZ=""; SS_CFG=$ZEROS64; SS_CFGOK=0
+	[ -f "$BM/$IMGN" ] && SS_I=1
+	[ -f "$BM/$IMGOFF" ] && SS_OFF=1
+	[ -e "$BM/$BADMARK" ] && SS_B=1
+	if [ "$SS_I" = 1 ]; then SS_SZ=$(fsize "$BM/$IMGN"); elif [ "$SS_OFF" = 1 ]; then SS_SZ=$(fsize "$BM/$IMGOFF"); fi
+	if [ -f "$BM/$CFGN" ] && [ ! -L "$BM/$CFGN" ]; then SS_CFG=$(sha256sum < "$BM/$CFGN" | cut -d' ' -f1); fi
+	[ "$SS_CFG" = "$K8" ] && SS_CFGOK=1
+	return 0
+}
+# a slot can be chosen (arm, rollback, tryboot-other; bootinfo bad=0) ⇔ I, no B, one image name of exactly
+# img_bytes, CONFIG.TXT is the one line (§2.2, §17 #15). Needs ss_scan and IMGB.
+ss_selectable() { [ "$SS_I" = 1 ] && [ "$SS_OFF" = 0 ] && [ "$SS_B" = 0 ] && [ "$SS_SZ" = "$IMGB" ] && [ "$SS_CFGOK" = 1 ]; }
+ss_why() {
+	[ "$SS_I" = 1 ] || { echo "no $IMGN"; return; }
+	[ "$SS_OFF" = 0 ] || { echo "two image names"; return; }
+	[ "$SS_B" = 0 ] || { echo "$BADMARK ($(head -c 120 "$BM/$BADMARK" 2>/dev/null | tr -cd '[:print:]'))"; return; }
+	[ "$SS_SZ" = "$IMGB" ] || { echo "$IMGN is ${SS_SZ:-?} bytes, not $IMGB"; return; }
+	echo "$CFGN is not boot_ramdisk=1"
+}
+# slot_selectable_405 SLOT: mount its outer read-only and tell; rc 1 with SEL_WHY set when it cannot be chosen
+slot_selectable_405() {
+	img_bytes
+	TBOOT=$(slot_bootdev "$1")
+	tboot_try ro || { SEL_WHY="its boot partition does not mount"; return 1; }
+	ss_scan; SEL_WHY=$(ss_why); _r=1; ss_selectable && _r=0
+	tboot_close; return $_r
+}
+
+# root_head: the first 4 bytes of a root partition, read uncached. Empty output for a read error AND for a NUL head (ash
+# drops NULs): callers that must tell the two apart count the bytes dd reads (tidy_405 rule 4).
+root_head() { echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; dd if="$1" bs=4096 count=1 2>/dev/null | head -c 4; }
+root_head_clear() {
+	dd if=/dev/zero of="$1" bs=$HEADB count=1 conv=fsync 2>/dev/null || return 1
+	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+	[ "$(root_head "$1")" != hsqs ]
+}
+
+# invalidate_405 full|kernel-only WORD DETAIL — make slot $T not bootable (§2.2): ① BOOT.IMG -> BOOTOFF.IMG (full only,
+# and never onto an existing name: two names skip ①), ② clear the root head, ③ write BATMAN-BAD "<WORD>: <DETAIL>". Each
+# step is synced and read back; a failed file step still does ② and tries ③, then reports (rc 1). $BM mounted rw.
+invalidate_405() {
+	_fail=""
+	if [ "$1" = full ] && [ -f "$BM/$IMGN" ] && [ ! -e "$BM/$IMGOFF" ]; then
+		mv "$BM/$IMGN" "$BM/$IMGOFF" 2>/dev/null; sync
+		{ [ ! -e "$BM/$IMGN" ] && [ -f "$BM/$IMGOFF" ]; } || _fail="rename"
+	fi
+	fault die-after-rename-off && die "FAULT INJECTED: died after rename-off"
+	root_head_clear "$TROOT" || _fail="$_fail clear-head"
+	fault die-after-clear-head && die "FAULT INJECTED: died after clear-head"
+	{ echo "$2: $3 $(date 2>/dev/null)" > "$BM/$BADMARK" && sync && [ -e "$BM/$BADMARK" ]; } 2>/dev/null || _fail="$_fail mark"
+	fault die-after-write-bad && die "FAULT INJECTED: died after write-bad"
+	[ -z "$_fail" ] || { warn "slot $T: disable steps failed:$_fail"; return 1; }
+	return 0
+}
+
+# ---- the bootloader (EEPROM) contract, §2.6 ----
+# bounded SECS OUT CMD...: run CMD with stdout to OUT, at most SECS seconds (busybox has no `timeout`); rc of CMD, or
+# 124 when it was stopped. env (an external program) runs CMD with fd 9 (the slot lock) closed.
+bounded() {
+	_bs=$1 _bo=$2; shift 2
+	env "$@" > "$_bo" 2>/dev/null 9>&- &
+	_bp=$!; _bi=0
+	while kill -0 "$_bp" 2>/dev/null; do
+		[ "$_bi" -ge "$_bs" ] && { kill "$_bp" 2>/dev/null; wait "$_bp" 2>/dev/null; return 124; }
+		_bi=$((_bi + 1)); sleep 1
+	done
+	wait "$_bp"
+}
+# ee_read: EE_TS (bootloader_version's timestamp) and EE_CFG (sha256 of bootloader_config's KEY=VALUE lines: not empty,
+# not a comment, not a [section]; sorted, LC_ALL=C, each ending in \n); rc 1 = cannot read (no tool, a hang, a format)
+ee_read() {
+	EE_TS=""; EE_CFG=""
+	command -v vcgencmd >/dev/null 2>&1 || return 1
+	# the EEPROM settings can carry Morse's persistent secrets (#254 check-pvs-shim): their text only ever lands in the
+	# root-only run dir, never in /tmp — no run dir, no read (rc 18 upstream). Only the hash leaves this function.
+	[ "$RDOK" = 1 ] || return 1
+	_ed=$(batman_tmp -d eeread 2>/dev/null) || return 1
+	case "$_ed" in "$RUNDIR"/*) ;; *) rm -rf "$_ed"; return 1 ;; esac
+	if bounded 10 "$_ed/v" vcgencmd bootloader_version && bounded 10 "$_ed/c" vcgencmd bootloader_config; then
+		EE_TS=$(sed -n 's/^timestamp \([0-9][0-9]*\)$/\1/p' "$_ed/v" | head -n 1)
+		EE_CFG=$(tr -d '\r' < "$_ed/c" | awk 'NF && $1 !~ /^#/ && $1 !~ /^\[/' | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
+	fi
+	rm -rf "$_ed"
+	[ -n "$EE_TS" ] && [ -n "$EE_CFG" ]
+}
+# ee_check: 0 = read and on the verified list; 1 = cannot read now (rc 18, try later); 2 = read and NOT on the list, or the
+# settings differ (rc 21, lasting). Without vcgencmd (the sysupgrade stage 2 ramfs) stage 1's record decides: root-owned,
+# not a link, at most 600 s old (the OTAGATE rules); missing or old -> 1.
+ee_check() {
+	[ -f "$EEV" ] && [ ! -L "$EEV" ] || { warn "$EEV missing"; return 1; }
+	if command -v vcgencmd >/dev/null 2>&1; then
+		ee_read || return 1
+		grep -qx "$EE_TS $EE_CFG" "$EEV" || return 2
+		[ "$RDOK" = 1 ] && ( umask 077; echo "$EE_TS $EE_CFG $(date +%s)" > "$EEOK" ) 2>/dev/null
+		return 0
+	fi
+	[ -f "$EEOK" ] && [ ! -L "$EEOK" ] && [ -O "$EEOK" ] || return 1
+	_et=""; { read -r EE_TS EE_CFG _et < "$EEOK"; } 2>/dev/null
+	case "$_et" in ''|*[!0-9]*) return 1 ;; esac
+	[ $(( $(date +%s) - _et )) -le "$EEOK_MAX_AGE" ] || return 1
+	grep -qx "$EE_TS $EE_CFG" "$EEV" || return 2
+	return 0
+}
+ee_gate() {   # die rc 18 / 21 unless the bootloader is on the list
+	ee_check; _er=$?
+	[ "$_er" = 0 ] && return 0
+	[ "$_er" = 1 ] && die_c 18 "cannot read the bootloader version / settings now (vcgencmd) — not writing a slot; try again later"
+	otalog_k SLOT EEPROM-UNVERIFIED ts="$EE_TS" cfg="$(echo "$EE_CFG" | cut -c1-8)"
+	die_c 21 "bootloader $EE_TS (settings ${EE_CFG%"${EE_CFG#????????}"}…) is not on the verified list $EEV — this node needs a maintainer (reflash a card that lists it, or flash a listed EEPROM)"
+}
+
+# node_checks part for pi4 (§3.1, §6a: precheck-node refuses before the upload): the bootloader, and the target's outer
+# can take a write: one image name of the right size, or none and room to create one. Sets NEED_CREATE.
+outer_gate() {
+	img_bytes
+	tboot_try ro || die_c 18 "slot $T's boot partition does not mount — not writing it"
+	ss_scan; _why=""; NEED_CREATE=0
+	if [ "$SS_I" = 1 ] && [ "$SS_OFF" = 1 ]; then _why=two-names
+	elif [ "$SS_I" = 1 ] || [ "$SS_OFF" = 1 ]; then [ "$SS_SZ" = "$IMGB" ] || _why=size
+	else
+		_free=$(df -k "$BM" 2>/dev/null | awk 'NR==2{print $4}')
+		if [ -n "$_free" ] && [ "$_free" -ge $(( IMGB / 1024 + 64 )) ] 2>/dev/null; then NEED_CREATE=1; else _why=no-space; fi
+	fi
+	tboot_close
+	[ -z "$_why" ] && return 0
+	otalog_k SLOT OUTER-UNWRITABLE slot="$T" why="$_why"
+	die_c 21 "slot $T's boot partition cannot take a write ($_why) — it needs a repair or a reflash (a maintainer)"
+}
+
+# §2.3: exactly three names in SHA256SUMS
+sums_check_405() {
+	awk '
+	$0 !~ /^[0-9a-f]+  [^ ]+$/ || length($1) != 64 { print "malformed line " NR; bad = 1; exit }
+	$2 != "boot.img" && $2 != "boot.sig" && $2 != "root.squashfs" { print "name not allowed: " $2; bad = 1; exit }
+	seen[$2]++ { print "duplicate: " $2; bad = 1; exit }
+	END { if (!bad && (seen["boot.img"] != 1 || seen["boot.sig"] != 1 || seen["root.squashfs"] != 1)) { print "not exactly boot.img, boot.sig, root.squashfs"; bad = 1 } exit bad }' "$1"
+}
+
+precheck_405() {
+	node_checks
+	rm -f /opt/batdata/state/autocommit-skip-once
+	[ -f "$PAYLOAD/SHA256SUMS" ] || die_c 13 "payload has no SHA256SUMS — refusing an unverifiable write"
+	why=$(sums_check_405 "$PAYLOAD/SHA256SUMS") || die_c 13 "payload SHA256SUMS refused: $why"
+	[ -f "$PAYLOAD/boot.img" ] && [ "$(fsize "$PAYLOAD/boot.img")" = "$IMGB" ] || die_c 13 "payload boot.img is not exactly $IMGB bytes"
+	_ss=$(fsize "$PAYLOAD/boot.sig"); [ -n "$_ss" ] && [ "$_ss" -ge 1 ] && [ "$_ss" -le 4096 ] || die_c 13 "payload boot.sig is ${_ss:-missing} bytes (1..4096)"
+	for f in boot.img boot.sig; do
+		[ "$(sha256sum < "$PAYLOAD/$f" | cut -d' ' -f1)" = "$(sum_of "$PAYLOAD" "$f")" ] || die_c 13 "payload $f does not match SHA256SUMS — refusing"
+	done
+	want=$(soc_token "$(sed -n 's/^board=//p' "$PAYLOAD/metadata" 2>/dev/null)"); run=$(soc_running)
+	[ -z "$want" ] || [ -z "$run" ] || [ "$want" = "$run" ] || die_c 13 "payload is for $want but this node is $run — refusing"
+	RSUM=$(sum_of "$PAYLOAD" root.squashfs)
+	SQ="$PAYLOAD/root.squashfs"
+	if [ -f "$SQ" ]; then
+		[ "$(hexdump -n4 -e '4/1 "%c"' "$SQ" 2>/dev/null)" = hsqs ] || die_c 13 "payload rootfs is not a squashfs"
+		SQ_BYTES=$(fsize "$SQ")
+		[ "$(sha256sum "$SQ" | cut -d' ' -f1)" = "$RSUM" ] || die_c 13 "payload root.squashfs does not match SHA256SUMS — refusing"
+	else
+		SQ_BYTES=$(sed -n 's/^size=//p' "$PAYLOAD/metadata" 2>/dev/null | tr -dc '0-9')
+	fi
+	[ "${SQ_BYTES:-0}" -gt 0 ] 2>/dev/null || die_c 13 "unknown rootfs size"
+	# the outer's CONFIG.TXT is the one line (key 8; §3.1): a card that was edited is refused before anything is touched
+	tboot_try ro || die_c 18 "slot $T's boot partition does not mount"
+	ss_scan; tboot_close
+	[ "$SS_CFGOK" = 1 ] || die_c 13 "slot $T's $CFGN is not boot_ramdisk=1 — this card needs a reflash"
+	SQ_MB=$(( (SQ_BYTES + 1048575) / 1048576 )); ZERO_MB=$(( SQ_MB + 64 ))
+	TSIZE_KB=$(( $(cat "/sys/class/block/${TROOT##*/}/size" 2>/dev/null || echo 0) / 2 ))
+	[ "$TSIZE_KB" -gt "$(( ZERO_MB * 1024 ))" ] 2>/dev/null || die_c 18 "squashfs+overlay ($ZERO_MB MiB) does not fit target ($TSIZE_KB KiB)"
+}
+
+# §3.1 step 2, idempotent (third review A-I2): a slot that already has no BOOT.IMG and has B (stage-root before apply, a
+# cut write) keeps its root — a streamed rootfs must survive apply; an old one fails the read-back anyway.
+begin_write_405() {
+	disarm_tryboot
+	fault die-after-disarm && die "FAULT INJECTED: died after disarm"
+	tboot_open
+	ss_scan
+	if [ "$SS_I" = 1 ] || [ "$SS_B" = 0 ]; then
+		invalidate_405 full writing "update in progress (write not completed)" || { tboot_close; die_c 18 "slot $T: could not be switched off before the write"; }
+	fi
+	rm -f "$BM/$VFY"; sync
+	[ -e "$BM/$VFY" ] && { tboot_close; die_c 18 "cannot remove $VFY on slot $T"; }
+	tboot_close
+	case "${OTATRACE_FILE:-}" in
+		"$RUNDIR"/p6t/*) rm -f "$RUNDIR/p6t/state/slot-$T.protected" ;;
+		*) grep -q " /opt/batdata " /proc/mounts && rm -f "/opt/batdata/state/slot-$T.protected" ;;
+	esac
+	return 0
+}
+
+# §3.1 steps 4-10 (the rootfs is already on $TROOT, step 3)
+write_slot_405() {
+	tboot_open
+	ss_scan
+	# 4. overwrite BOOTOFF.IMG in place (no truncation, no allocation); create it only when neither name exists (§2.2)
+	if [ "$SS_OFF" = 1 ]; then
+		dd if="$PAYLOAD/boot.img" of="$BM/$IMGOFF" bs=1M conv=notrunc,fsync 2>/dev/null || die_c 18 "overwriting $IMGOFF failed (slot $T stays off)"
+	elif [ "$SS_I" = 0 ]; then
+		cp "$PAYLOAD/boot.img" "$BM/$IMGOFF" 2>/dev/null || die_c 21 "cannot create $IMGOFF on slot $T (no room?) — the slot stays off"
+	else
+		die_c 18 "internal: slot $T still has $IMGN after the switch-off"
+	fi
+	cp "$PAYLOAD/boot.sig" "$BM/$SIGNEW" 2>/dev/null || die_c 18 "cannot write $SIGNEW on slot $T"
+	sync
+	fault die-after-overwrite && die "FAULT INJECTED: died after overwrite"
+	# test only: damage one byte INSIDE the rootfs (its middle: a small test image may end at 4096)
+	fault corrupt-after-write && { printf 'X' | dd of="$TROOT" bs=1 seek=$(( SQ_BYTES / 2 )) conv=notrunc,fsync 2>/dev/null; warn "FAULT INJECTED: 1 byte of $TROOT corrupted"; }
+	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+	# 5. read back uncached, against SHA256SUMS
+	bad=""
+	got=$(raw_read_mb "$TROOT" "$SQ_MB" | head -c "$SQ_BYTES" | sha256sum | cut -d' ' -f1)
+	[ "$got" = "$RSUM" ] || bad="rootfs"
+	[ "$(sha256sum < "$BM/$IMGOFF" | cut -d' ' -f1)" = "$(sum_of "$PAYLOAD" boot.img)" ] || bad="$bad boot.img"
+	[ "$(fsize "$BM/$IMGOFF")" = "$IMGB" ] || bad="$bad boot.img-size"
+	[ "$(sha256sum < "$BM/$SIGNEW" | cut -d' ' -f1)" = "$(sum_of "$PAYLOAD" boot.sig)" ] || bad="$bad boot.sig"
+	st VERIFY slot="$T" result="${bad:-ok}"
+	if [ -n "$bad" ]; then
+		# 6. no match: the root head again, B says why, the flag off
+		root_head_clear "$TROOT" || warn "slot $T: root head not cleared"
+		echo "verify-failed: $bad $(date 2>/dev/null)" > "$BM/$BADMARK"; sync
+		tboot_close
+		disarm_tryboot
+		die_c 13 "slot $T did not verify after writing ($bad) — slot stays off, tryboot NOT armed, default slot untouched"
+	fi
+	# 7. the signature first
+	mv -f "$BM/$SIGNEW" "$BM/$SIGN" 2>/dev/null; sync
+	{ [ -f "$BM/$SIGN" ] && [ ! -e "$BM/$SIGNEW" ]; } || die_c 18 "cannot put $SIGN in place on slot $T (slot stays off)"
+	fault die-after-rename-sig && die "FAULT INJECTED: died after rename-sig"
+	# 8. the one step that makes the slot bootable — everything is verified by now
+	[ -e "$BM/$IMGN" ] && die_c 21 "slot $T has two image names — refusing to rename onto $IMGN"
+	mv "$BM/$IMGOFF" "$BM/$IMGN" 2>/dev/null; sync
+	{ [ -f "$BM/$IMGN" ] && [ ! -e "$BM/$IMGOFF" ]; } || die_c 18 "rename $IMGOFF -> $IMGN did not read back on slot $T"
+	fault die-after-rename-on && die "FAULT INJECTED: died after rename-on"
+	# 9. B off
+	rm -f "$BM/$BADMARK"; sync
+	[ -e "$BM/$BADMARK" ] && die_c 13 "cannot clear $BADMARK on slot $T"
+	fault die-after-del-bad && die "FAULT INJECTED: died after del-bad"
+	# 10. VERIFIED, bound to this boot
+	PSUM=$(sha256sum "$PAYLOAD/SHA256SUMS" | cut -d' ' -f1)
+	echo "$PSUM $(cat /proc/sys/kernel/random/boot_id)" > "$BM/$VFY" || die_c 18 "cannot write $VFY on slot $T"
+	sync
+	tboot_close
+	echo "batman-slot: slot $T verified (rootfs, boot.img, boot.sig match SHA256SUMS, read back uncached)"
+}
+
+arm_checks_405() {   # $1 sha, $2 key-8 list; $BM mounted
+	img_bytes
+	ss_scan
+	ss_selectable || die_c 13 "slot $T cannot be chosen ($(ss_why)) — refusing to arm it"
+	[ "$(cat "$BM/$VFY" 2>/dev/null)" = "$1 $(cat /proc/sys/kernel/random/boot_id)" ] \
+		|| die_c 13 "slot $T was not verified for $1 in this boot — refusing to arm it"
+	if [ -s "$2" ]; then
+		grep -qx "$SS_CFG" "$2" || die_c 15 "boot config of slot $T ($SS_CFG) is not one this release allows — a card reflash is needed"
+	fi
+}
+
+cmd_bootinfo_405() {
+	slot_lock
+	img_bytes
+	TBOOT=$(slot_bootdev "$1")
+	if ! tboot_try ro; then printf 'verified=-\nbad=1\nbootcfg=%s\n--\n' "$ZEROS64"; return 0; fi
+	ss_scan
+	v=$(head -c 200 "$BM/$VFY" 2>/dev/null | head -n 1)
+	echo "$v" | grep -qx '[0-9a-f]\{64\} [0-9a-f-]\{36\}' || v=-
+	_bad=1; ss_selectable && _bad=0
+	printf 'verified=%s\nbad=%s\nbootcfg=%s\n--\n' "$v" "$_bad" "$SS_CFG"
+	tboot_close
+}
+
+# §3.2: boot-tidy on the committed slot, the first rule that holds acts, then done
+tidy_405() {
+	img_bytes
+	TROOT=$(slot_rootdev "$T"); TBOOT=$(slot_bootdev "$T")
+	# 1. the outer does not mount: nothing (the bootloader skips it, E5a; it may be a read error this once)
+	if ! tboot_try rw; then echo "batman-slot: boot-tidy: slot $T's boot partition does not mount — left alone"; return 0; fi
+	ss_scan
+	# 2. no BOOT.IMG: finish a cut disable, only what is missing (with B it is already recorded: nothing)
+	if [ "$SS_I" = 0 ]; then
+		if [ "$SS_B" = 0 ]; then
+			[ "$(root_head "$TROOT")" = hsqs ] && { root_head_clear "$TROOT" || warn "boot-tidy: slot $T root head not cleared"; }
+			fault die-after-clear-head && die "FAULT INJECTED: died after clear-head"
+			echo "disable-finished: $(date 2>/dev/null)" > "$BM/$BADMARK"; sync
+			otalog_k SLOT DISABLE-FINISHED slot="$T"
+			echo "batman-slot: boot-tidy: slot $T's interrupted disable finished"
+		fi
+		tboot_close; return 0
+	fi
+	# I H B with B = writing: a write cut after its last step (content complete) — say so, never choose it
+	if [ "$SS_B" = 1 ]; then
+		_br=$(head -c 120 "$BM/$BADMARK" 2>/dev/null)
+		case "$_br" in
+		writing*) [ "$(root_head "$TROOT")" = hsqs ] && otalog_k SLOT WRITE-CUT slot="$T" ;;
+		below-floor*)
+			# 5. I – B below the floor, root head cleared, the EEPROM read and on the list now: do ①
+			if [ "$SS_OFF" = 0 ] && [ "$(root_head "$TROOT")" != hsqs ] && ee_check; then
+				mv "$BM/$IMGN" "$BM/$IMGOFF" 2>/dev/null; sync
+				otalog_k SLOT DISABLED slot="$T" how=full reason=below-floor
+				echo "batman-slot: boot-tidy: slot $T's image switched off (bootloader now verified)"
+			fi ;;
+		esac
+		tboot_close; return 0
+	fi
+	# 3. two image names: never a rename on a shared chain; below the floor -> ② ③ only
+	if [ "$SS_OFF" = 1 ]; then
+		tboot_close
+		_rf=$(oneline "$ROMFLOOR") || return 0
+		slot_info "$T" || return 0
+		vge "$SI_V" "$_rf"; [ $? = 1 ] || return 0
+		tboot_open; invalidate_405 kernel-only below-floor "$SI_V < $_rf (two image names: name left)"; tboot_close
+		otalog_k SLOT DISABLED slot="$T" how=kernel-only reason=below-floor
+		return 0
+	fi
+	# 4. BOOT.IMG, the root head READ and not a squashfs, no B, the supply good: mark it (a read failure: nothing)
+	_h=$(root_head "$TROOT")
+	if [ "$_h" != hsqs ]; then
+		# read and not a squashfs (a NUL head comes back empty: the byte count tells it from a failed read)
+		if [ -n "$_h" ] || [ "$(dd if="$TROOT" bs=4 count=1 2>/dev/null | wc -c | tr -dc 0-9)" = 4 ]; then
+			power_ok tidy || { tboot_close; warn "boot-tidy: supply low — slot $T not marked this boot"; return 0; }
+			echo "root-unusable: $(date 2>/dev/null)" > "$BM/$BADMARK"; sync
+			otalog_k SLOT DISABLED slot="$T" how=kernel-only reason=root-unusable
+			echo "batman-slot: boot-tidy: slot $T's root is not a squashfs — marked $BADMARK"
+		else
+			echo "batman-slot: boot-tidy: slot $T's root unreadable — left alone"
+		fi
+		tboot_close; return 0
+	fi
+	tboot_close
+	# 6. today's rule: definitely below the floor -> switch off (EEPROM on the list: ①②③; read and off the list: ②③)
+	_rf=$(oneline "$ROMFLOOR") || { warn "boot-tidy: no readable version floor — slot $T not checked"; return 0; }
+	slot_info "$T" || { echo "batman-slot: boot-tidy: slot $T unreadable — left alone"; return 0; }
+	vge "$SI_V" "$_rf"; _r=$?
+	[ "$_r" = 1 ] || { [ "$_r" = 2 ] && warn "boot-tidy: slot $T ($SI_V) not comparable with the floor $_rf — left alone"; return 0; }
+	power_ok tidy || { warn "boot-tidy: supply low — slot $T ($SI_V, below the floor $_rf) not disabled this boot"; return 0; }
+	ee_check; _er=$?
+	[ "$_er" = 1 ] && { warn "boot-tidy: bootloader unreadable — slot $T ($SI_V, below the floor) not disabled this boot"; return 0; }
+	_how=full; [ "$_er" = 2 ] && _how=kernel-only
+	tboot_open
+	invalidate_405 "$_how" below-floor "$SI_V < $_rf" || warn "boot-tidy: slot $T disable incomplete"
+	tboot_close
+	otalog_k SLOT DISABLED slot="$T" how="$_how" reason=below-floor
+	otalog_k SLOT BELOW-FLOOR-DISABLED slot="$T" version="$SI_V" floor="$_rf"
+	echo "batman-slot: boot-tidy: slot $T ($SI_V) is below the version floor $_rf — disabled ($_how) until an update rewrites it"
+}
+
+# test-invalidate SLOT (§6, O5): a bench rom only; never the running slot or the committed default; ①②③ as a disable
+cmd_test_invalidate() {
+	slot_lock
+	assert_fw_sane
+	bench_rom || die "test-invalidate: a bench rom only"
+	[ "$(layout)" = pi4 ] || die "test-invalidate: pi4 cards only"
+	A=$(active_slot); T=$1
+	[ "$T" = "$A" ] && die "test-invalidate: slot $T is the running slot"
+	[ "$(committed_fw)" = "$(fw_part "$T")" ] && die "test-invalidate: slot $T is the committed default"
+	TROOT=$(slot_rootdev "$T"); TBOOT=$(slot_bootdev "$T")
+	tboot_open
+	invalidate_405 full test-invalidate "bench" || { tboot_close; die "test-invalidate: steps failed"; }
+	tboot_close
+	otalog_k SLOT DISABLED slot="$T" how=full reason=test-invalidate
+	echo "batman-slot: slot $T switched off (test-invalidate)"
 }
 
 # ---- is-trial / commit / rollback -----------------------------------------------------------------
@@ -934,7 +1339,8 @@ cmd_rollback() {
 	slot_lock
 	assert_fw_sane
 	A=$(active_slot); T=$(other_slot "$A")
-	slot_is_bad "$T" && die "slot $T carries $BADMARK ($(slot_bad_reason "$T")) — refusing to make it the default"
+	if [ "$(layout)" = pi4 ]; then slot_selectable_405 "$T" || die "slot $T cannot be chosen ($SEL_WHY) — refusing to make it the default"
+	else slot_is_bad "$T" && die "slot $T carries $BADMARK ($(slot_bad_reason "$T")) — refusing to make it the default"; fi
 	wbox_gate_target "$T"
 	floor_gate_target "$T"
 	FA=$(fw_part "$A") && FT=$(fw_part "$T") || die "cannot derive the firmware partitions"
@@ -1060,7 +1466,7 @@ cmd_tryboot_other() {
 	[ -e "$BOOTMNT/$TRYMARK" ] && die "already tried once ($(head -c 120 "$BOOTMNT/$TRYMARK" 2>/dev/null)) — not again"
 	TBOOT=$(slot_bootdev "$T")
 	[ "$(ab_section tryboot)" = "$(fw_part "$T")" ] || die "autoboot.txt [tryboot] does not aim at slot $T — not trying"
-	slot_is_bad "$T" && die "slot $T carries $BADMARK ($(slot_bad_reason "$T")) — not trying"
+	slot_selectable_405 "$T" || die "slot $T cannot be chosen ($SEL_WHY) — not trying"
 	_rv=$(rom_release); [ -n "$_rv" ] || die "this image's version is unreadable — not trying"
 	_rf=$(oneline "$ROMFLOOR") || die "this image has no readable version floor — not trying"
 	slot_info "$T" || die "slot $T: build stamp unreadable — not trying"
@@ -1094,6 +1500,7 @@ cmd_boot_tidy() {
 	on_committed || { echo "batman-slot: boot-tidy: not on the committed default slot — nothing to do"; return 0; }
 	_v=$(settled_verdict) || _v=""
 	case "$_v" in valid|f1) tryother_clear "verdict $_v" ;; esac
+	if [ "$(layout)" = pi4 ]; then tidy_405; return 0; fi
 	slot_is_bad "$T" && { echo "batman-slot: boot-tidy: slot $T already disabled"; return 0; }
 	_rf=$(oneline "$ROMFLOOR") || { warn "boot-tidy: no readable version floor — slot $T not checked"; return 0; }
 	slot_info "$T" || { echo "batman-slot: boot-tidy: slot $T unreadable — left alone"; return 0; }
@@ -1148,9 +1555,9 @@ if [ "${1:-}" = reboot ]; then
 fi
 
 [ "${1:-}" = is-trial ] && DIE_RC=2   # any internal failure there = "unknown", never "committed"
-case "${1:-}" in stage-root|apply|commit|rollback|write|arm|disarm|tryboot-other|boot-tidy) TRACE=1 ;; esac
+case "${1:-}" in stage-root|apply|commit|rollback|write|arm|disarm|tryboot-other|boot-tidy|test-invalidate) TRACE=1 ;; esac
 case "${1:-}" in
-	layout|fw-part|tryboot-other|boot-tidy|stage-root|apply|commit|rollback|is-trial|verify|precheck-node|write|arm|disarm|bootinfo|power-ok) detect_layout ;;
+	layout|fw-part|tryboot-other|boot-tidy|test-invalidate|stage-root|apply|commit|rollback|is-trial|verify|precheck-node|write|arm|disarm|bootinfo|power-ok) detect_layout ;;
 esac
 case "${1:-}" in
 	active)     active_slot ;;
@@ -1177,5 +1584,7 @@ case "${1:-}" in
 	# #255 SL-3 §9 / §10: the supply rules of power_ok (no slot lock): maintenance mode's enter, every OTA (node_checks)
 	power-ok)   power_ok ota || exit 1; echo "batman-slot: power ok" ;;
 	bootinfo)   case "${2:-}" in A|B) cmd_bootinfo "$2" ;; *) die "usage: bootinfo A|B" ;; esac ;;
+	# #405 §6 (O5): a bench rom only — switch a slot off as a disable would, to test the paths that follow
+	test-invalidate) case "${2:-}" in A|B) cmd_test_invalidate "$2" ;; *) die "usage: test-invalidate A|B" ;; esac ;;
 	*) echo "usage: batman-slot active|target|layout|fw-part A|B|stage-root <dir>|apply <dir>|commit|rollback|is-trial|verify|precheck-node|write <dir>|arm <sha> <key8-file>|disarm|bootinfo A|B|tryboot-other|boot-tidy|power-ok|reboot committed [reason]" >&2; exit 2 ;;
 esac

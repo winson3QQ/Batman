@@ -1,0 +1,72 @@
+# tests/405/go-units-405.sh on main 946e784's node/, WSL, 2026-12-13
+FAIL TestParseSums405: update405_test.go:67: precondition: the valid three-name list is refused, so no refusal case below means anything 
+FAIL TestUpdateWorker405Accepts: update405_test.go:153: slot write: 0 writes (want exactly the rootfs once); status phase 0 reason 11 
+FAIL TestUpdateWorker405Refusals: update405_test.go:197: slot write: 0 writes (want exactly the rootfs once); status phase 0 reason 11 update405_test.go:198: the valid payload is not written, so no refusal case below means anything 
+     --- FAIL: TestUpdateWorker405Refusals/precondition:_the_valid_payload_is_written (0.16s)
+FAIL TestBootConfigSectionsOK405: update405_test.go:264: BootConfigSectionsOK() = false, want true (calls [bootinfo A bootinfo B]) update405_test.go:268: the new-format pair does not pass, so the cases below mean nothing 
+     --- FAIL: TestBootConfigSectionsOK405/both_new_format,_no_body (0.00s)
+ok   TestUpdateCheckKey8_405
+405-GO cases=5 fails=4
+rc=1
+
+# scratch reference implementation and five mutants (not committed; exp/go-ref/mk.py)
+== ref
+--- PASS: TestParseSums405 (0.00s)
+--- PASS: TestUpdateWorker405Accepts (0.25s)
+--- PASS: TestUpdateWorker405Refusals (1.24s)
+--- PASS: TestBootConfigSectionsOK405 (0.00s)
+--- PASS: TestUpdateCheckKey8_405 (0.00s)
+ok  	batman-prov/node	1.499s
+== extra
+--- FAIL: TestParseSums405 (0.00s)
+    --- FAIL: TestParseSums405/old_name_next_to_the_new_ones (0.00s)
+    --- FAIL: TestParseSums405/a_fourth_name (0.00s)
+--- PASS: TestUpdateWorker405Accepts (0.26s)
+--- PASS: TestUpdateWorker405Refusals (1.27s)
+--- PASS: TestBootConfigSectionsOK405 (0.00s)
+--- PASS: TestUpdateCheckKey8_405 (0.00s)
+FAIL
+FAIL	batman-prov/node	1.535s
+FAIL
+== nosize
+--- PASS: TestParseSums405 (0.00s)
+--- PASS: TestUpdateWorker405Accepts (0.26s)
+--- FAIL: TestUpdateWorker405Refusals (1.43s)
+    --- FAIL: TestUpdateWorker405Refusals/boot.img_48_MiB_-_1 (0.20s)
+    --- FAIL: TestUpdateWorker405Refusals/boot.img_48_MiB_+_1 (0.24s)
+--- PASS: TestBootConfigSectionsOK405 (0.00s)
+--- PASS: TestUpdateCheckKey8_405 (0.00s)
+FAIL
+FAIL	batman-prov/node	1.690s
+FAIL
+== sig8k
+--- PASS: TestParseSums405 (0.00s)
+--- PASS: TestUpdateWorker405Accepts (0.26s)
+--- FAIL: TestUpdateWorker405Refusals (1.31s)
+    --- FAIL: TestUpdateWorker405Refusals/boot.sig_4097_bytes (0.23s)
+--- PASS: TestBootConfigSectionsOK405 (0.00s)
+--- PASS: TestUpdateCheckKey8_405 (0.00s)
+FAIL
+FAIL	batman-prov/node	1.584s
+FAIL
+== nokey9
+--- PASS: TestParseSums405 (0.00s)
+--- PASS: TestUpdateWorker405Accepts (0.26s)
+--- FAIL: TestUpdateWorker405Refusals (1.29s)
+    --- FAIL: TestUpdateWorker405Refusals/key_9_one_byte_short (0.23s)
+--- PASS: TestBootConfigSectionsOK405 (0.00s)
+--- PASS: TestUpdateCheckKey8_405 (0.00s)
+FAIL
+FAIL	batman-prov/node	1.557s
+FAIL
+== bodyonly
+--- PASS: TestParseSums405 (0.00s)
+--- PASS: TestUpdateWorker405Accepts (0.26s)
+--- PASS: TestUpdateWorker405Refusals (1.21s)
+--- FAIL: TestBootConfigSectionsOK405 (0.00s)
+    --- FAIL: TestBootConfigSectionsOK405/new_format,_other_outer_does_not_mount_(64_zeros) (0.00s)
+    --- FAIL: TestBootConfigSectionsOK405/old_bootcfg_without_a_body (0.00s)
+--- PASS: TestUpdateCheckKey8_405 (0.00s)
+FAIL
+FAIL	batman-prov/node	1.470s
+FAIL

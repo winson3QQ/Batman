@@ -142,6 +142,10 @@ define Package/batman-provision/install
 	$(INSTALL_DATA) ./files/usr/share/batman/firmware-allowlist-bcm2710.sha256 $(1)/usr/share/batman/firmware-allowlist-bcm2710.sha256
 	# #255 SL-7: the version floor (one line X.Y.Z; raised by the publisher only — scripts/check-min-version.sh)
 	$(INSTALL_DATA) ./files/usr/share/batman/release-min-version $(1)/usr/share/batman/release-min-version
+	# #405 §2.5 / §2.6: the A/B layout (one source for batman-slot, the card tools, make-boot-img.sh) and the verified
+	# bootloader list ("<timestamp> <sha256 of the config lines>"; only grows, release-sign.sh row 11)
+	$(INSTALL_DATA) ./files/usr/share/batman/ab-layout $(1)/usr/share/batman/ab-layout
+	$(INSTALL_DATA) ./files/usr/share/batman/eeprom-verified $(1)/usr/share/batman/eeprom-verified
 	# #211 health-gated auto-commit of an A/B trial slot (companion to batman-slot)
 	$(INSTALL_BIN) ./files/usr/bin/batman-autocommit  $(1)/usr/bin/batman-autocommit
 	# A/B platform.sh override (installed over /lib/upgrade/platform.sh by 98-batman-sysupgrade,
