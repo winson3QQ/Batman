@@ -128,14 +128,16 @@ String nodeName(AppLink a, String id, UiState ui) =>
 /// named 「Batman」 are told apart (device session 2026-11-16: four identical 「Batman（已建立）」 rows).
 ///
 /// #255 (owner 2026-12-16, #329 A3 b): the member count is the record's; next to it, how many of those nodes the phone
-/// has read freshly right now (the home page's 「新鮮」, core.fresh), so the row does not read as 「all of them are here」.
-/// A network with no members says nothing more.
-String _netLabel(NetEntry n, AppLink a) {
+/// has read freshly right now — the home page's 「新鮮」 as nodeInfo shows it (a read from before a counted-down reboot does
+/// not count) — so the row does not read as 「all of them are here」. Nothing more when the network has no members, or
+/// when the radio is blocked (Bluetooth off, no permission: no node can be fresh, and 「0 台在附近」 would say the wrong
+/// thing; the home page says why).
+String _netLabel(NetEntry n, AppLink a, UiState ui) {
   final name = n.view.netName.isEmpty ? '' : '${n.view.netName} ';
   final ms = n.view.members;
-  final c = a.link.core, now = a.link.now();
-  final near = ms.where((m) => c.states.containsKey(m.deviceId) && c.fresh(m.deviceId, now)).length;
-  final tail = ms.isEmpty ? '' : '，$near 台在附近';
+  final c = a.link.core;
+  final near = ms.where((m) => c.states.containsKey(m.deviceId) && nodeInfo(a, m.deviceId, ui).fresh).length;
+  final tail = ms.isEmpty || c.blocked != null ? '' : '，$near 台在附近';
   return '$name${n.view.meshId}（${n.applied ? '已建立' : '建立中'}，${ms.length} 台$tail）';
 }
 
@@ -533,7 +535,7 @@ class _NetFormPageState extends State<NetFormPage> {
             onChanged: (v) => setState(() => _pick = v),
             child: BatCard(children: [
               for (final n in s.nets)
-                RadioListTile<String>(value: n.rel, title: Text(_netLabel(n, a), style: TextStyle(fontSize: Fs.body, color: t.ink))),
+                RadioListTile<String>(value: n.rel, title: Text(_netLabel(n, a, widget.ui), style: TextStyle(fontSize: Fs.body, color: t.ink))),
             ]),
           ),
           if (pending)

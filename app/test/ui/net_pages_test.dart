@@ -484,6 +484,19 @@ void main() {
     expect(find.text('Batman bm-aaaa（已建立，3 台，1 台在附近）'), findsOneWidget);
     await finish(t, a);
   });
+  testWidgets('#255 batch 4 review m3: Bluetooth blocked -> the row says nothing about 在附近 (not 「0 台在附近」)', (t) async {
+    final a = app();
+    a.link.core.bt = false; // Bluetooth off: blocked == Why.bluetoothOff
+    MemberView m(String d) =>
+        MemberView(name: 'm', last4: '', deviceId: d, joining: false, prevCountry: '', dacHash: '', creator: false, approved: false);
+    a.nets.setForTest(NetSnapshot(netFiles: 1, nets: [
+      NetEntry('n1', NetView(netId: 'n1', meshId: 'bm-aaaa', netName: 'Batman', applied: true, country: 'US', members: [m(id)]))
+    ]));
+    await t.pumpWidget(host(NetFormPage(app: a, ui: UiState(MemStore()..ids = [id]), ticked: const {})));
+    await t.pump();
+    expect(find.text('Batman bm-aaaa（已建立，1 台）'), findsOneWidget);
+    await finish(t, a);
+  });
   testWidgets('code review C N-3: the network the user picked is gone -> no 開始 (never another network instead)', (t) async {
     final a = app();
     NetEntry e(String n) => NetEntry(n, NetView(netId: n, meshId: 'bm', netName: n, applied: true, country: 'US', members: const []));

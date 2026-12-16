@@ -142,7 +142,7 @@ pr_release(){
 	# half-restored node); what is left is printed read-only, and the lease goes.
 	# The harness's own binds go either way: a bind over /sbin/ujail would block every jailed daemon for the person, and no
 	# restore resource is a harness bind (round-2 B m2)
-	o=$(pw unbind-all 2>/dev/null); grep -q 'UNBIND-ALL ok' <<< "$o" || no "unbind-all after the run: $(echo $o)"
+	local unb=0; o=$(pw unbind-all 2>/dev/null); grep -q 'UNBIND-ALL ok' <<< "$o" && unb=1 || no "unbind-all after the run: $(echo $o)"
 	if [ "${PR_PERSON:-0}" = 1 ]; then
 		say "left for the person (read-only): $(pl provd-check | tr '\n' ' ') $(pl state | tr '\n' ' ')"
 	else
@@ -152,9 +152,11 @@ pr_release(){
 			o=$(QT=$(( ${PR_UNDO_BUDGET:-1200} + 60 )) pl undo); grep -qx 'UNDO undo_run host end rc=0' <<< "$o" || no "undo: $(grep -E '^UNDO (FAIL|CRIT|NEEDS|left)' <<< "$o" | tr '
 ' '|')"
 		else no "lease gone before the undo — the deadman takes over: $(echo $o)"; fi
-		# #255 batch 4: also this run's wbox dir (dummy.key, helper variants; its binds went with unbind-all above) and a
+		# #255 batch 4: also this run's wbox dir (dummy.key, helper variants; only when unbind-all above succeeded) and a
 		# provclient upload a refused placement left behind — tmpfs, so each run used to keep ~4 MB of RAM until a reboot
-		q "rm -rf /tmp/run/batman-prov-test $PCD /tmp/run/batman-dv/wbox/$RUN /tmp/run/batman-dv/pc.$RUN.upload"
+		# the wbox dir only once its binds are gone: a bind left behind keeps its source as evidence for pr_p9 and a person
+		q "rm -rf /tmp/run/batman-prov-test $PCD /tmp/run/batman-dv/pc.$RUN.upload"
+		if [ "$unb" = 1 ]; then q "rm -rf /tmp/run/batman-dv/wbox/$RUN"; fi
 		# an H3 judge arm cut off before its own restore (review A-M1 / B-M1): the same restore as the deadman's, here too
 		o=$(pl radio-restore); grep -q '^RESTORED' <<< "$o" && no "radio state left changed by the run, restored: $(grep '^RESTORED' <<< "$o" | tr '\n' '|')"
 		grep -q '^RADIO clean' <<< "$o" || no "radio state after the restore: $(echo $o)"
