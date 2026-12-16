@@ -99,8 +99,9 @@ func TestS8CCCarriesOnceAfter600s(t *testing.T) {
 	if !ccRound(d) {
 		t.Fatal("the round did not finish")
 	}
-	if c.writes != 1 || c.r == nil || c.r.Hostname != "team_a" || c.r.Addr == nil || c.r.Addr.IPAddr != "10.41.134.15" || c.r.Addr.DHCPStart != 116 {
-		t.Fatalf("not carried: writes %d, R %+v", c.writes, c.r)
+	// #463: the hostname only — the address is R's own and never comes from the overlay
+	if c.writes != 1 || c.r == nil || c.r.Hostname != "team_a" || c.r.Addr != nil {
+		t.Fatalf("not carried (or an address carried): writes %d, R %+v", c.writes, c.r)
 	}
 	if !c.done {
 		t.Fatal("cc-done not written")
@@ -167,17 +168,17 @@ func TestS8CCSkipsARound(t *testing.T) {
 // the gap).
 func TestS8CCTwoReads(t *testing.T) {
 	half := reserved()
-	half.IPAddr = "10.41.1.9" // the new address is in, the DHCP start is still the old one
+	half.Hostname = "team_b" // the overlay changes between the two reads (#463: only the hostname is carried)
 	full := half
-	full.DHCPStart = "244"
+	full.Hostname = "team_c"
 	c := newCC()
 	c.src = []ckeys.Source{half, full}
 	d := c.deps()
 	if ccRound(d) || c.carries != 0 {
-		t.Fatalf("a half-written reservation was carried: %+v", c.r)
+		t.Fatalf("a value read while it moved was carried: %+v", c.r)
 	}
-	if !ccRound(d) || c.r.Addr.IPAddr != "10.41.1.9" || c.r.Addr.DHCPStart != 244 {
-		t.Fatalf("the settled values were not carried in the next round: %+v", c.r)
+	if !ccRound(d) || c.r.Hostname != "team_c" {
+		t.Fatalf("the settled value was not carried in the next round: %+v", c.r)
 	}
 	// a read error: skipped, R unchanged
 	c = newCC()
@@ -190,31 +191,26 @@ func TestS8CCTwoReads(t *testing.T) {
 // §4-4: R follows the running overlay — a group that does not pass any more is removed; an old slot's values replace
 // newer ones (the "back on the old slot" row); equal values write nothing but still end the boot's carry.
 func TestS8CCRFollowsTheOverlay(t *testing.T) {
+	// #463 design v3 §3: R's hostname follows the running overlay; R's address group is R's own and stays as it is,
+	// whatever the overlay holds (an old slot's reserved address does not replace it)
 	c := newCC()
-	c.r = &rstore.Cont{Hostname: "team_a", Addr: &rstore.Addr{IPAddr: "10.41.200.1", DHCPStart: 132}} // newer, from the other slot
-	if !ccRound(c.deps()) || c.r.Addr.IPAddr != "10.41.134.15" || c.r.Addr.DHCPStart != 116 {
-		t.Fatalf("R did not take the running overlay's values: %+v", c.r)
+	mine := &rstore.Addr{IPAddr: "10.41.72.239", DHCPStart: 32848}
+	c.r = &rstore.Cont{Hostname: "old_name", Addr: mine}
+	if !ccRound(c.deps()) || c.r.Hostname != "team_a" || c.r.Addr == nil || *c.r.Addr != *mine {
+		t.Fatalf("hostname not followed, or R's address changed: %+v", c.r)
 	}
 	c = newCC()
-	c.r = &rstore.Cont{Hostname: "team_a", Addr: &rstore.Addr{IPAddr: "10.41.134.15", DHCPStart: 116}}
-	s := reserved()
-	s.DHCPLimit = "150" // someone changed the range by hand: the address group is not carried any more
-	c.src = []ckeys.Source{s}
-	if !ccRound(c.deps()) || c.r == nil || c.r.Addr != nil || c.r.Hostname != "team_a" {
-		t.Fatalf("a stale address group stayed in R: %+v", c.r)
-	}
-	c = newCC()
-	c.r = &rstore.Cont{Hostname: "team_a", Addr: &rstore.Addr{IPAddr: "10.41.134.15", DHCPStart: 116}}
+	c.r = &rstore.Cont{Hostname: "team_a", Addr: mine}
 	if !ccRound(c.deps()) || c.writes != 0 || !c.done {
 		t.Fatalf("equal values: writes %d done %v", c.writes, c.done)
 	}
-	// a bootstrap overlay with a default name on a node whose R is empty: the name is carried, the address is not
+	// a bootstrap overlay on a node whose R is empty: the name is carried, no address appears
 	c = newCC()
-	s = reserved()
+	s := reserved()
 	s.Marker, s.IPAddr, s.DHCPStart, s.DHCPLimit, s.Lan = "0", "10.41.254.77", "100", "150", true
 	c.src = []ckeys.Source{s}
 	if !ccRound(c.deps()) || c.r == nil || c.r.Addr != nil {
-		t.Fatalf("bootstrap values carried: %+v", c.r)
+		t.Fatalf("an address appeared: %+v", c.r)
 	}
 }
 
@@ -242,10 +238,10 @@ func TestS8CCFailureLogsOnce(t *testing.T) {
 	if !ccRound(d) || c.writes != 1 {
 		t.Fatal("not carried once the store could be written")
 	}
-	// a refused value: the rule's name, not the value
+	// a refused value: the rule's name, not the value (#463: only the hostname is carried, so a refused hostname)
 	c = newCC()
 	s := reserved()
-	s.IPAddr = "192.168.7.7"
+	s.Hostname = "bad name!"
 	c.src = []ckeys.Source{s}
 	var out []string
 	d = c.deps()
@@ -260,7 +256,7 @@ func TestS8CCFailureLogsOnce(t *testing.T) {
 	}
 	ccRound(d)
 	all := strings.Join(out, "\n")
-	if !strings.Contains(all, "address-range") || strings.Contains(all, "192.168.7.7") {
+	if !strings.Contains(all, "hostname-format") || strings.Contains(all, "bad name!") {
 		t.Fatalf("log: %q", all)
 	}
 }

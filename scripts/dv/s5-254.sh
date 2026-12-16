@@ -15,7 +15,7 @@
 #                                  none (wsl / ci builds); both well-formed (a 04 + 128 hex point, a serial 1-9 digits
 #                                  without a leading 0) = trusts that point; anything else (one file only, two lines, a
 #                                  bad value) = "bad": FAIL. The helper's own on-curve test is not repeated here; the
-#                                  status key 15 cross-check (rk_judge's 4th argument, prov-update-254) covers it.
+#                                  status key 15 cross-check (rk_judge's 4th argument; its v1.6 caller went with #255) covers it.
 # Verdicts: any FAIL -> rc 1; else any INVALID (a node that cannot be judged: the lock busy with a legitimate writer,
 # a verb that stopped before the lock; a lock held by an orphan or a boot FAT mounted outside /boot is a FAIL, review
 # r3) -> SKIP-REASON + rc 3 (daily-validation reports it as SKIP, as loudly as a FAIL, and the run cannot exit 0); all

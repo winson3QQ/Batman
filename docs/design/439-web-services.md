@@ -73,7 +73,7 @@ n證據檔的路徑（`evidence/v20/state-layout/…`）指的是私有 repo win
 | ttyd | 7681 | 不起 | **不起** | — | — | 改 |
 | rpcd | 無（只有本機 ubus socket） | 不起 | 起 | 本機 root | 本機 ubus；對外的入口是 uhttpd 的 `/ubus`，已關 | 不改（openmanetd 要 `ubus call iwinfo`） |
 | openmanetd 網頁、TLS 網頁、API | 8080、8081、8087 | **只聽 127.0.0.1**（F5 時 openmanetd 不起） | **只聽 127.0.0.1** | root 密碼（只有本機到得了） | 本機 root 本來就能做的事 | 改 |
-| openmanetd 位置多播 | udp 6969 | 同上 | 送出與接收 | 無（ATAK 的 SA 多播） | 無設定寫入 | 不改 |
+| openmanetd 位置多播 | udp 6969 | 同上 | **只送出**；接收被 `batman_input` 丟掉（允許清單沒有 6969，`feed/batman-prov/files/batman-input.nft:22-23`；節點不使用收到的位置多播，B-4） | 無（ATAK 的 SA 多播） | 無設定寫入 | 接收：改（上面第 1 點）；送出：不改 |
 | provd（App 通道） | BLE；8095 只在批次作業時、只收手機 AP 來的 | 依基準設計 | 依基準設計 | Noise + 擁有者 / 成員金鑰 | 動詞表（R116） | 不改 |
 | dropbear | 22 | 不起（bench：lab 公鑰） | 起，只收金鑰（02 實查：`-s -g`、`PasswordAuth=off`、`RootPasswordAuth=off`） | 擁有者設的 SSH 公鑰 | root（S-A） | 不改 |
 | 有條件才監聽的服務：mediamtx、camera-onvif-server、rpi-camera-services、radius（02 上行程在、目前沒有監聽） | 接上相機等才有 | 到不了（§4.4） | 到不了（§4.4） | — | — | 改（由預設拒絕涵蓋）；要不要從映像拿掉屬 #217 |
@@ -256,7 +256,7 @@ config.yml 有兩個寫入者（上表），其餘資源各一個。
 - 移除的資料流：B11 / B12 上到 uhttpd（80、443）與 openmanetd（8080、8081、8087）的 HTTP；B15 的容器經 `docker0`（172.17.0.1）到主機 8080 / 8087 的 HTTP（綁本機後也到不了；第 1 輪 B-m8）；B11 / B12 上到允許清單以外任何 port 的流量。
 - 觸及的流程：**F12**（成員看自己那台的狀態：只剩 App 一條路）、**F14**（更新：openmanetd 的 `SysupgradeService` 從網路到不了，更新只剩擁有者簽章的 OTA）、**F11**（恢復原廠：`PerformFactoryReset` 從網路到不了）、**F5**（移除人：沒有網頁權限要收）。
 - 沒有新的資料流、行程或資料儲存。新元素：一個 rom 的 nft 表。
-- 留下的對外輸入：provd（BLE、8095）、dropbear、dnsmasq、avahi、alfred、6969 多播、酬載的 port。
+- 留下的對外輸入：provd（BLE、8095）、dropbear、dnsmasq、avahi、alfred、酬載的 port。6969 位置多播只往外送，節點不收（2026-12-14 更正：原本列在這裡、規則表也寫「送出與接收」，與第 1 點和 `batman-input.nft` 矛盾）。
 
 ## 12. 假設與證據
 

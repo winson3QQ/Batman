@@ -40,7 +40,7 @@ OR_BOOTWAIT=${OR_BOOTWAIT:-180}   # a reboot and the convergence that follows it
 or_ssh() { local n=$1 t=$2; shift 2; timeout "$t" ssh "${OR_SSHO[@]}" "root@$n" "$@" | tr -d '\r'; }
 or_wsl() { MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u yello -- "$@"; }
 # or_pc <node> <provclient dir on the node> <key file in WSL> <op> [args]: provclient on the node; its SIGN lines are
-# answered by the WSL signer (the same loop as prov-254.sh pr_pc, without its claim and update parts)
+# answered by the WSL signer (the loop the v1.6 prov harness used, without its claim and update parts)
 or_pc() {
 	local n=$1 pcd=$2 key=$3 f W line sig out="" mf; shift 3
 	mf=$(mac_arg "${1:-}" "${key%/*}" "$n" "${OR_SSHO[@]}")   # empty for every op this unit sends (no claim)
@@ -263,7 +263,9 @@ $(or_unprep "$n" "$OR_PCD" "$OR_KD")"
 	fi
 	out=$(grep -v '^$' <<< "$out")
 	echo "$out" | sed -E "s/^(FAIL|PASS) /\1 $n: /"
-	grep -q '^FAIL' <<< "$out" && return 1; grep -q '^PASS' <<< "$out" || return 1
+	grep -q '^FAIL' <<< "$out" && return 1
+	grep -q '^SKIP-REASON:' <<< "$out" && return 3
+	grep -q '^PASS' <<< "$out" || return 1
 	return 0
 }
 # or_run_owner_255 <node> <node dir> <WSL key dir> <arm64 hash>: the steps, with the tool already in place.
@@ -279,6 +281,9 @@ or_run_owner_255() {
 	# the base state: unclaimed. A claimed node would lose its owner's claim without being asked.
 	st=$(or_state "$n" "$OR_PCD" "$kd/owner.pem")
 	case "$st" in *"state=unclaimed"*) echo "PASS the base state is an unclaimed node ($st)" ;;
+		# #255 batch 3: a node someone else claimed (the phone, in a fleet run) is not ours to take: the unit did not
+		# test, which is a SKIP with its reason, not a product FAIL; an unreadable state stays a FAIL
+		*"state=member"*|*"state=claimed"*) echo "SKIP-REASON: needs an unclaimed file node; $n reads [${st}] (claimed; its owner is not checked — not taken over)"; return 0 ;;
 		*) echo "FAIL chk_reset_owner_255 needs an unclaimed node: this one reads [${st:-none}]"; return 0 ;; esac
 	# 2. claim it (the node's own claim secret answers the challenge; a chip node has none, so it is driven by hand)
 	o=$(or_pc "$n" "$OR_PCD" "$kd/owner.pem" claim "$ow" "$en")

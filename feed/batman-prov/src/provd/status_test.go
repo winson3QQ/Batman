@@ -14,7 +14,8 @@ func statusHelper(f *fakeHelper, state string, code int) {
 			if verb != "status.get" {
 				return 0, nil, false
 			}
-			return code, cbor.M(1, state, 2, uint64(2), 3, uint64(1), 4, true, 15, cbor.M("node", "BCM2711-6c89")), true
+			// key 16 (#255 silence): sent here whatever "full" says, like key 15 — provd must not pass it to a member
+			return code, cbor.M(1, state, 2, uint64(2), 3, uint64(1), 4, true, 15, cbor.M("node", "BCM2711-6c89"), 16, cbor.M(1, true)), true
 		}
 	})
 }
@@ -49,6 +50,9 @@ func TestStatusOwnerMemberAnon(t *testing.T) {
 	if _, ok := body.Get(15); !ok {
 		t.Fatal("owner: no key 15")
 	}
+	if _, ok := body.Get(16); !ok {
+		t.Fatal("owner: no key 16")
+	}
 	if a, _ := lastStatusArgs(f); func() bool { v, _ := a.Get(1); return v != true }() {
 		t.Fatalf("owner: helper asked with full=%v", a)
 	}
@@ -61,6 +65,9 @@ func TestStatusOwnerMemberAnon(t *testing.T) {
 	}
 	if _, ok := body.Get(15); ok {
 		t.Fatal("member got key 15 (the helper sent it; provd must drop it)")
+	}
+	if _, ok := body.Get(16); ok {
+		t.Fatal("member got key 16 (the helper sent it; provd must drop it)")
 	}
 	if v, _ := body.Get(2); v != uint64(2) {
 		t.Fatalf("member: key 2 = %v", v)

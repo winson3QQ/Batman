@@ -74,7 +74,13 @@ pub enum ClaimFinish {
     /// 11 (#255 owner reset §5, state R1): the node committed a reset and waits for its reboot; nothing was
     /// committed for this claim -> as Unknown for everything except the words (keep the pending)
     NotReady,
+    /// 11 with reason 29 (219-protocol.cddl; #255, a board without a HaLow module, 2026-12-14): the node has no mesh
+    /// interface on a HaLow radio; nothing was committed and waiting will not help -> as NotReady except the words
+    NoHalow,
 }
+
+/// reason 29 (219-protocol.cddl): claim refused — no mesh interface on a HaLow radio
+pub const REASON_NO_HALOW: u64 = 29;
 
 pub fn claim_finish(o: &Outcome) -> ClaimFinish {
     match o {
@@ -89,6 +95,9 @@ pub fn claim_finish(o: &Outcome) -> ClaimFinish {
         Outcome::Err { code: E_FORBIDDEN, .. } => ClaimFinish::BeginAgain,
         Outcome::Err { code: E_BAD_OBJECT, .. } => ClaimFinish::AppBug,
         Outcome::Err { code: E_CLAIM_FAILED, .. } => ClaimFinish::TryReplay,
+        Outcome::Err { code: E_REJECTED, detail } if detail.get(2).and_then(Value::as_uint) == Some(REASON_NO_HALOW) => {
+            ClaimFinish::NoHalow
+        }
         Outcome::Err { code: E_REJECTED, .. } => ClaimFinish::NotReady,
         Outcome::Err { .. } => ClaimFinish::Unknown,
     }
@@ -342,6 +351,14 @@ pub fn down_window_s(body: &Value) -> u64 {
         .and_then(Value::as_uint)
         .unwrap_or(RESET_DOWN_DEFAULT_S)
         .clamp(RESET_PROBE_SHORT_S, RESET_DOWN_MAX_S)
+}
+
+/// #255 radio owner design v3 §10b: an answer that announces a reboot (key 5 `reboot_in_s`, a number) — seconds until
+/// the node is expected back: key 5 + key 6, each bounded (`RESET_DOWN_MAX_S`), so a wrong or hostile value cannot
+/// keep the pages counting (and the node's reset closed) for hours. None: the answer announces no reboot.
+pub fn reboot_away_s(body: &Value) -> Option<u64> {
+    let in_s = body.get(5).and_then(Value::as_uint)?;
+    Some(down_window_s(body).saturating_add(in_s.min(RESET_DOWN_MAX_S)))
 }
 
 /// The longest an in-place apply is waited for: key 8 comes from the node (333 / 350 s today, plus key 6).

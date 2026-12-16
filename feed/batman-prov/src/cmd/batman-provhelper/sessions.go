@@ -9,9 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
+	"time"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -94,6 +94,9 @@ func (p procs) endRootSessions() (int, error) {
 	return n, errors.Join(errs...)
 }
 
+// silenceDownFor: how long silence waits for `wifi down` (it took 1–2 s on 47ee and 6c89) before the link-down.
+const silenceDownFor = 8 * time.Second
+
 // radioDown: §4 — silence takes every radio down, a leave the HaLow mesh radio; uci is not written (S11 applies R
 // at the next boot).
 func radioDown(all bool) error {
@@ -105,8 +108,15 @@ func radioDown(all bool) error {
 		}
 		args = append(args, r)
 	}
-	if out, err := exec.Command("/sbin/wifi", args...).CombinedOutput(); err != nil {
-		return fmt.Errorf("wifi %s: %v (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	// bounded (code review MAJOR-1): a netifd that does not answer must not hold the node's mutex for ever
+	// silence (all): a shorter limit. The links are already down when this runs (Node.RadiosOff); a netifd that
+	// does not answer still holds this call for about half a minute (the limit, then the group's TERM and KILL waits)
+	limit := applyRadioFor
+	if all {
+		limit = silenceDownFor
+	}
+	if out, err := runT(limit, "/sbin/wifi", args...); err != nil {
+		return fmt.Errorf("wifi %s: %v (%s)", strings.Join(args, " "), err, strings.TrimSpace(out))
 	}
 	return nil
 }

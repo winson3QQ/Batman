@@ -1,8 +1,8 @@
 package main
 
 // The carried commit (docs/design/255-s8-carried.md §4; "CC"): once per boot, not before the node has been up
-// ccAfter, the helper makes R's auth.cont follow what the running overlay holds — the hostname and the address
-// openmanetd reserved — when those pass the acceptance rules (ckeys.Accept). These are the only values in R that no
+// ccAfter, the helper makes R's auth.cont follow what the running overlay holds — the hostname only since #463 (the
+// address is R's own: claim, addr/repick, back-fill) — when it passes the acceptance rules (ckeys.Accept). These are the only values in R that no
 // owner signed: they come from root-only uci files whose content a layer-2 neighbour can steer through openmanetd,
 // hence the rules, the uptime threshold (R is written at most once per boot, and never by a node that keeps being
 // rebooted earlier) and the two reads.
@@ -85,14 +85,23 @@ func ccRound(d *ccDeps) bool {
 		d.once("moving", "carried: the overlay's settings changed between two reads: not taken this round")
 		return false
 	}
-	want, nameWhy, addrWhy := ckeys.Accept(s1)
+	want, nameWhy, _ := ckeys.Accept(s1)
 	if nameWhy != "" {
 		d.once("name:"+nameWhy, "carried: hostname not carried (%s)", nameWhy)
 	}
-	if addrWhy != "" {
-		d.once("addr:"+addrWhy, "carried: address not carried (%s)", addrWhy)
-	}
 	old, _ := d.cur()
+	// #463 (design v3 §3, §5.6): the address is never carried from the overlay any more — R is its only source
+	// (claim, addr/repick, back-fill). Whatever address group R holds stays as it is.
+	var keep *rstore.Addr
+	if old != nil {
+		keep = old.Addr
+	}
+	switch {
+	case want != nil:
+		want.Addr = keep
+	case keep != nil:
+		want = &rstore.Cont{Addr: keep}
+	}
 	written, err := d.carry(want)
 	switch {
 	case errors.Is(err, rwrite.ErrBusy):
@@ -199,7 +208,15 @@ func nodeCC(rundir string, st *rwrite.Store, trial, maint func() bool) *ccDeps {
 			}
 			return a.Cont, true
 		},
-		carry:    func(c *rstore.Cont) (bool, error) { return st.Carry(c, maint) },
+		// #463: the hostname only; R's address group is kept under the store's lock (CarryName), so a back-fill or a
+		// re-pick between this round's read of R and its write is never undone
+		carry: func(c *rstore.Cont) (bool, error) {
+			name := ""
+			if c != nil {
+				name = c.Hostname
+			}
+			return st.CarryName(name, maint)
+		},
 		done:     ccDone(rundir, bootID()),
 		markDone: ccMarkDone(rundir, bootID()),
 		sleep:    time.Sleep,

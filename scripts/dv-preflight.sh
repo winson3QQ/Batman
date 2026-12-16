@@ -58,6 +58,9 @@ b4=$bad; bad=0
 [ -n "${BENCH_NODE:-}" ] && [ "$BENCH_NODE" = "${MESH_NODE:-}" ] && f "P4 BENCH_NODE == MESH_NODE ($BENCH_NODE): soak-http-mesh has no second web tenant"
 [ -n "${IPERF_PEER:-}" ] && [ "$IPERF_PEER" = "${MESH_NODE:-}" ] && f "P4 IPERF_PEER == MESH_NODE: iperf needs the OTHER node"
 [ -n "${BENCH_NODE:-}" ] && [ "$BENCH_NODE" = "$OTS_NODE" ] && [ "$AB_MODE" = --destructive ] && f "P4 BENCH_NODE == OTS_NODE: the load soak needs the CoT generator on a different node"
+# #255 batch 2: the prov-provd arms (boot-provd, respawn, sec-dbus) run every run now, not only on node 04: they use
+# BLE_CENTRAL as the central against DNODE, so it must be another node in any mode (review 2026-12-14 MINOR 3)
+[ -n "$BLE_CENTRAL" ] && [ "$BLE_CENTRAL" != "$DNODE" ] || f "P4 BLE_CENTRAL [$BLE_CENTRAL] must be a node other than DNODE ($DNODE): the prov-provd arms use it as the BLE central"
 if [ "$FEATURE_MODE" = --destructive ]; then
 	[ -n "$BLE_PERIPH" ] && [ -n "$BLE_CENTRAL" ] || f "P4 BLE_PERIPH / BLE_CENTRAL unset (tier-B BLE suites)"
 	[ "$BLE_PERIPH" != "$BLE_CENTRAL" ] || f "P4 BLE_PERIPH == BLE_CENTRAL"
@@ -86,6 +89,15 @@ if [ "$AB_MODE" = --destructive ]; then
 		[ -n "$kv" ] && [ "$kv" = "$nk" ] || f "P5 DV_T263_KO vermagic [$kv] != $tn kernel [$nk]"
 		case "$DV_T263_KO" in *"$bv"*) ok "P5 DV_T263_KO is from $bv";; *) f "P5 DV_T263_KO path does not name the build $tn runs ($bv)";; esac
 	fi
+	# #255 batch 3: the fault-injection cases end by waiting for the OTS tenant; a tenant that is not whole before the
+	# run makes every case FAIL on its restore (2026-12-15: 7 cases, ~2 h). Whole = every CONTAINER of the node's
+	# manifest is running, by name (the same rule as fault-injection.sh ots_up).
+	if [ -n "$OTS_NODE" ] && [ "${SOC[$OTS_NODE]:-}" != bcm2710 ]; then
+		r=$(S "$OTS_NODE" ': P5o; m=$(ls /opt/batdata/apps/opentakserver/*.manifest 2>/dev/null | head -1); [ -n "$m" ] || { echo "w=0 r=0 down=[no manifest]"; exit 0; }; w=0; r=0; d=""; for c in $(awk "\$1==\"CONTAINER\"{print \$2}" "$m"); do w=$((w+1)); if [ "$(docker inspect -f "{{.State.Running}}" "$c" 2>/dev/null)" = true ]; then r=$((r+1)); else d="$d $c"; fi; done; echo "w=$w r=$r down=[${d# }]"')
+		w=$(sed -n 's/^w=\([0-9]*\) .*/\1/p' <<< "$r"); rr=$(sed -n 's/.* r=\([0-9]*\) .*/\1/p' <<< "$r")
+		if isint "$w" && isint "$rr" && [ "$w" -gt 0 ] && [ "$rr" = "$w" ]; then ok "P5 OTS tenant on $OTS_NODE whole ($rr/$w running)"
+		else f "P5 OTS tenant on $OTS_NODE not whole before the run: [${r:-no answer}] — the fault-injection cases would all FAIL on their restore"; fi
+	fi
 fi
 
 # ---- P6 BLE harness state (never product state: hci0 / batman-sc are judged by the suites)
@@ -106,6 +118,32 @@ if [ "$FEATURE_MODE" = --destructive ]; then
 		o=$(ble_stage "$BLE_PERIPH" periph 2>&1) && ok "P6 tools staged + run on $BLE_PERIPH (btmgmt / btmon 5.72, libraries present)" || f "P6 staging probe on $BLE_PERIPH: $(grep FAIL <<< "$o" | head -1)"
 		S "$BLE_PERIPH" ": P6c; d=$BLE_DIR; [ -d \"\$d\" ] && ls \"\$d\" | tr '\n' ' ' && rm -rf \"\$d\"" >/dev/null
 	fi
+	# #255 batch 3: the #305 tier-B suites insmod test modules built for the node's own firmware commit
+	# (scripts/dv-bt305-tools.sh); without them bt-uart-close-305 FAILs on insmod (2026-12-15). Not needed when DV_ONLY
+	# selects none of them.
+	if [ -n "${DV_ONLY:-}" ] && ! printf '%s\n' bt-uart-load-305 bt-uart-close-305 bt-uart-boot-305 | grep -Eqx "$DV_ONLY"; then ok "P6 #305 tools not needed: no bt-uart-*-305 suite selected (DV_ONLY)"
+	else
+		for n in $(uniq_nodes "$BLE_PERIPH" "$BLE_CENTRAL"); do
+			fw=$(S "$n" ': P6f; sed -n "s/^BATMAN_FW_COMMIT=//p" /etc/batman-build')
+			d=${DV_BT305_TOOLS_ROOT:-$HOME/batman-dv-tools}/bt305-$fw
+			if [ -z "$fw" ]; then f "P6 $n BATMAN_FW_COMMIT unreadable (the #305 tools are matched by it)"
+			elif [ -f "$d/SHA256SUMS" ] && [ "$(tr -d '\r\n' < "$d/FWCOMMIT" 2>/dev/null)" = "$fw" ]; then ok "P6 #305 tools for $n's firmware $fw present"
+			else f "P6 #305 tools for $n's firmware $fw missing or another commit's ($d) — build them: scripts/dv-bt305-tools.sh <firmware tree at $fw> $d"; fi
+		done
+	fi
+fi
+# #255 batch 3: the prov-provd arms aim at a CLAIMED node with no last4 (a claimed node's STATUS carries none), so the
+# central must see exactly one provd advertiser — the node under test. A third Batman node near the bench made 4 units
+# INVALID "AMBIGUOUS 2 advertisers" (2026-12-15, 47ee + 6c89 both saw 71:DC:95:85:EC:8E). Counted from BLE_CENTRAL
+# the way scripts/node/prov-p2-central-254.sh scan_all counts (provd service UUID, LE, 12 s).
+PROVD_AIM="prov-boot-provd-254 prov-dep-restart-254 prov-respawn-254 prov-sec-dbus-254 prov-rpa-254"
+if [ -n "${DV_ONLY:-}" ] && ! printf '%s\n' $PROVD_AIM | grep -Eqx "$DV_ONLY"; then ok "P6 provd advertiser count not needed: no prov-provd arm selected (DV_ONLY)"
+elif [ -n "$BLE_CENTRAL" ] && [ "${SOC[$BLE_CENTRAL]:-}" = bcm2711 ]; then
+	o=$(S "$BLE_CENTRAL" ': P6a; U=540aa38c-0086-4d58-a9c0-c7c9d1e1bd42; c(){ sed "s/\x1b\[[0-9;]*m//g; s/\r//g"; }; t=$(mktemp) || exit 1; { echo "menu scan"; echo "uuids $U"; echo "transport le"; echo back; echo "scan on"; sleep 12; echo "scan off"; sleep 1; echo devices; sleep 1; } | bluetoothctl 2>&1 | c > $t; for a in $(grep -o "Device [0-9A-F:]\{17\}" $t | awk "{print \$2}" | sort -u); do : | bluetoothctl info $a 2>/dev/null | grep -qi $U && echo "ADV $a"; done; rm -f $t; echo SCANNED' 60)
+	na=$(grep -c '^ADV ' <<< "$o"); al=$(grep '^ADV ' <<< "$o" | awk '{print $2}' | tr '\n' ' ')
+	if ! grep -q '^SCANNED$' <<< "$o"; then f "P6 provd advertiser scan from $BLE_CENTRAL gave no answer"
+	elif [ "$na" = 1 ]; then ok "P6 $BLE_CENTRAL sees exactly one provd advertiser ($al) — a count only: which node it is, the arms judge"
+	else f "P6 $BLE_CENTRAL sees $na provd advertisers [${al% }], want exactly 1: power off or move any other Batman node, or the prov-provd arms are INVALID 'AMBIGUOUS'"; fi
 fi
 
 # ---- P9 prov leftovers / -wbox slots (#254, docs/design/254-h23-harness.md §4.7, §23.4): every bcm2711 node, before
@@ -116,14 +154,6 @@ for n in $ALL; do
 	if grep -q '^FAIL' <<< "$o"; then while read -r l; do f "P9 $n ${l#FAIL }"; done < <(grep '^FAIL' <<< "$o")
 	elif grep -q '^P9 clean$' <<< "$o"; then ok "P9 $n prov / wbox state clean"
 	else f "P9 $n judge gave no verdict ($(tail -1 <<< "$o"))"; fi
-	# #254 v1.6 g4 PR B (254-v16-ud §7.1, review v7 A m2): a prov-update-254 run left mid-arm — P9 prints the manual
-	# recovery between UD-RECOVER-BEGIN / -END; shown here as it is, with @NODE@ = this node (a name / address only)
-	if grep -q '^UD-RECOVER-BEGIN ' <<< "$o"; then
-		case "$n" in *[!A-Za-z0-9.-]*|'') echo "preflight: UD-RECOVER block of $n not shown (node name [$n] not a plain name / address): run scripts/node/prov-p9-254.sh on it" ;;
-		*) echo "preflight: P9 $n NEEDS-PERSON — the manual recovery (run each step from the repo root on the host, read its output first):"
-			sed -n '/^UD-RECOVER-BEGIN /,/^UD-RECOVER-END /p' <<< "$o" | sed "s/@NODE@/$n/g" ;;
-		esac
-	fi
 	grep '^WARN ' <<< "$o" | sed "s/^WARN /preflight warn: P9 $n /"
 	grep -E '^INFO (pre-|p6 autocommit|running a -wbox|trial in progress)' <<< "$o" | sed "s/^INFO /preflight ok: P9 $n note: /"
 done

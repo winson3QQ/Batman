@@ -468,6 +468,12 @@ pub struct OwnerSession {
     joinreq: Option<JoinReqFlow>,
     /// the status page's two reads (member-join §8; status page v8.1 §2): the status answer or its error code
     page_status: Option<Result<Value, u64>>,
+    /// #255 silence: what became of this session's last silence/enter or silence/exit (`silence_result`)
+    silence: Option<SilenceLast>,
+    /// #463: what the node said to the last `addr/repick`
+    repick: Option<RepickResult>,
+    /// the last send of new secrets ended with a switch the node answered with a reboot: seconds until it is back
+    update_away: Option<u64>,
     page_info: Option<Value>,
     /// the last status-page read produced the shown verdict (false: E_RATE kept the earlier one)
     page_fresh: bool,
@@ -563,6 +569,126 @@ pub struct StatusView {
     pub time_auto: bool,
     /// #174: the node page's time lines (status key 14 against the phone's clock); empty = nothing to say
     pub time_lines: Vec<String>,
+    /// #255 radio silence (status key 16): None = the node did not say (older node, not the owner's session) — no
+    /// switch is shown; Some(want) = where the switch stands
+    pub silent: Option<bool>,
+    /// key 16.2: the silence is not saved on the node (a reboot ends it)
+    pub silent_unsaved: bool,
+    /// key 16.3: it should be silent and the node cannot show that no radio is up
+    pub silent_on_air: bool,
+    /// #255 radio owner §8: where the node's last change stands (status key 10, `flow::op_state`): "pending" (it is
+    /// being applied), "stuck" (S5′: it failed and so did the reboot that should have recovered it — the node needs a
+    /// power cycle), "ok" | "isolated" | "failed", or "" (no such record, or not a fresh status answer).
+    pub op: String,
+    /// #463 (docs/design/463-address-plan-design-v3.md §4): status key 17, the node's address as its kernel has it
+    /// (`statuspage::addr_of`); "" when the node did not say — the page then shows no address line, never a guess.
+    pub addr: String,
+}
+
+/// What the node said to `addr/repick` (#463, `OwnerSession::repick_result`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepickResult {
+    /// the new node address (a node-zone address); "" = none taken
+    pub addr: String,
+    /// applied in this boot: the longest to wait for the node's own report, seconds (reply key 8); else -1
+    pub apply_s: i64,
+    /// applied by a reboot: the node's down window, seconds (`flow::reboot_away_s`); else -1
+    pub reboot_s: i64,
+}
+
+/// `addr/repick`'s reply -> what the page needs.
+fn repick_of(o: &Outcome) -> RepickResult {
+    let Outcome::Ok(b) = o else { return RepickResult { addr: String::new(), apply_s: -1, reboot_s: -1 } };
+    let addr = batman_proto::addr::repick_answer(b).unwrap_or_default();
+    let apply_s = b.get(8).and_then(Value::as_uint).and_then(|v| i64::try_from(v.min(900)).ok()).unwrap_or(-1);
+    let reboot_s = if apply_s < 0 { flow::reboot_away_s(b).and_then(|v| i64::try_from(v).ok()).unwrap_or(-1) } else { -1 };
+    RepickResult { addr, apply_s, reboot_s }
+}
+
+/// The confirm sentence of 「換一個位址」 (#463 design v3 §4).
+#[flutter_rust_bridge::frb(sync)]
+pub fn repick_confirm() -> String {
+    batman_proto::addr::REPICK_CONFIRM.to_string()
+}
+
+/// What became of the last `silence/enter` / `silence/exit` of this session (`OwnerSession::silence_result`).
+pub struct SilenceResult {
+    /// the line under the switch ("" = none), decided with the status read that followed the answer
+    pub line: String,
+    /// `silence/exit` accepted and applied in place: the longest to wait for its result, seconds; else -1
+    pub apply_s: i64,
+    /// `silence/exit` accepted and applied by a reboot: the node's down window, seconds; else -1
+    pub reboot_s: i64,
+    /// `silence/enter` accepted and the last read still says "on air": normal for `limit_s` seconds after the answer
+    pub closing: bool,
+}
+
+/// The fixed words of the silence switch (batman-proto `silence`), for the page.
+pub struct SilenceWords {
+    pub confirm_title: String,
+    pub confirm_body: String,
+    pub confirm_maint: String,
+    pub locked: String,
+    pub closing: String,
+    pub wifi_note: String,
+    pub unsure: String,
+    pub limit_s: u32,
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn silence_words() -> SilenceWords {
+    use batman_proto::silence as s;
+    SilenceWords {
+        confirm_title: s::CONFIRM_TITLE.into(),
+        confirm_body: s::CONFIRM_BODY.into(),
+        confirm_maint: s::CONFIRM_MAINT.into(),
+        locked: s::LOCKED.into(),
+        closing: s::CLOSING.into(),
+        wifi_note: s::WIFI_NOTE.into(),
+        unsure: s::UNSURE.into(),
+        limit_s: s::ENTER_LIMIT_S as u32,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SilenceLast {
+    Enter(batman_proto::silence::Enter),
+    Exit(batman_proto::silence::Exit),
+}
+
+fn silence_last(verb: &str, sent: bool, code: Option<u64>, answer: Option<&Outcome>) -> SilenceLast {
+    use batman_proto::silence as s;
+    if verb == SILENCE_EXIT {
+        SilenceLast::Exit(s::exit_outcome(sent, code, answer))
+    } else {
+        SilenceLast::Enter(s::enter_outcome(sent, code, answer))
+    }
+}
+
+/// `fresh` / `st`: the last status-page read (`page_fresh`, `page_status`) — the caller reads the page after the answer.
+pub(crate) fn silence_result_of(last: Option<SilenceLast>, fresh: bool, st: Option<&Result<Value, u64>>) -> SilenceResult {
+    use batman_proto::silence::{Enter, Exit};
+    let now = match (fresh, st) {
+        (true, Some(Ok(b))) => statuspage::silence_of(statuspage::Answer::Body(b)),
+        _ => None,
+    };
+    let mut r = SilenceResult { line: String::new(), apply_s: -1, reboot_s: -1, closing: false };
+    match last {
+        None => {}
+        Some(SilenceLast::Enter(e)) => {
+            r.line = e.text(now).unwrap_or_default();
+            r.closing = matches!(e, Enter::Entered { .. }) && now.is_some_and(|s| s.want && s.on_air);
+        }
+        Some(SilenceLast::Exit(x)) => {
+            r.line = x.text(now).unwrap_or_default();
+            match x {
+                Exit::Accepted(flow::Applied::InPlace { max_s }) => r.apply_s = i64::try_from(max_s).unwrap_or(-1),
+                Exit::Accepted(flow::Applied::Reboot { down_s }) => r.reboot_s = i64::try_from(down_s).unwrap_or(-1),
+                _ => {}
+            }
+        }
+    }
+    r
 }
 
 const LEAVE: &str = "network/leave";
@@ -572,6 +698,10 @@ const SETTINGS_SET: &str = "settings/set";
 const RESET: &str = "reset";
 /// #174 D5: the phone's time (owner-op {1: unix_ms})
 const TIME_SET: &str = "time/set";
+const SILENCE_ENTER: &str = "silence/enter";
+const SILENCE_EXIT: &str = "silence/exit";
+/// #463 (docs/design/463-address-plan-design-v3.md §5.5): the owner re-picks the node's address (BLE only).
+const ADDR_REPICK: &str = "addr/repick";
 
 /// The Answer to a `reset`: the line, and how long to search for the node (0 = not at all).
 fn reset_step(r: flow::Reset) -> OwnerStep {
@@ -801,6 +931,8 @@ fn verb_text(verb: &str) -> String {
         "network/join" => "建立網路".into(),
         "op/nonce" => "準備操作".into(),
         "time/set" => "校正時間".into(),
+        "silence/enter" | "silence/exit" => "無線電靜默".into(),
+        "addr/repick" => "換位址".into(),
         v => format!("操作\u{1E}{v}\u{1F}"),
     }
 }
@@ -884,6 +1016,10 @@ pub struct SettingsView {
     /// `flow::applied`). The seconds a result may take before the node counts as stuck; -1 = not such an answer.
     /// Like the reboot answer it is `read` = false: the page reads the values back once status says it is done.
     pub apply_s: i64,
+    /// #255 §10b: the countdown of a reboot. A reboot answer (key 5): seconds until the node is expected back, key 5
+    /// + key 6 (`flow::down_window_s`). An in-place answer: the window of the fallback reboot (key 6, bounded), the
+    /// last part of `apply_s`. -1 = neither answer.
+    pub down_s: i64,
     pub name: String,
     pub country: String,
     pub channel: i64,
@@ -903,6 +1039,13 @@ fn settings_view(b: &Value) -> SettingsView {
         read: [1, 2, 10, 20].iter().any(|k| b.get(*k).is_some()),
         reboot_s: if b.get(4).is_some() { num(b.get(5)) } else { -1 },
         apply_s,
+        down_s: match (b.get(4), flow::applied(b)) {
+            (None, _) => -1,
+            // key 5 comes from the node: not a uint -> no countdown (as `reboot_s`); bounded like the window itself,
+            // so a wrong or hostile value cannot keep the node's reset closed for hours (at most 2 x 600 s)
+            (_, flow::Applied::Reboot { .. }) => flow::reboot_away_s(b).and_then(|s| i64::try_from(s).ok()).unwrap_or(-1),
+            (_, flow::Applied::InPlace { max_s }) => i64::try_from(flow::down_window_s(b).min(max_s)).unwrap_or(-1),
+        },
         name: text(b.get(1)),
         country: text(b.get(2)),
         channel: num(halow.and_then(|h| h.get(1))),
@@ -932,6 +1075,9 @@ impl OwnerSession {
             node_cert_raw: None,
             joinreq: None,
             page_status: None,
+            silence: None,
+            repick: None,
+            update_away: None,
             page_info: None,
             page_fresh: false,
             page_rate: false,
@@ -987,6 +1133,11 @@ impl OwnerSession {
                 }
                 // owner reset §3.6: a signature failure is "not sent": nothing happened, no search
                 Err(_) if verb == RESET => return Some(reset_step(flow::reset_outcome(false, None, None))),
+                Err(_) if verb == SILENCE_ENTER || verb == SILENCE_EXIT => {
+                    let last = silence_last(verb, false, None, None);
+                    self.silence = Some(last);
+                    return Some(OwnerStep::text(OwnerKind::Answer, silence_result_of(Some(last), false, None).line));
+                }
                 Err(e) => return Some(OwnerStep::text(OwnerKind::Answer, format!("[REQ_FAIL] {}沒有成功：手機簽章出錯\u{1E}{e:?}\u{1F}", verb_text(verb)))),
             };
             let req = sig::with_owner_op(&body, verb, &raw).map_err(|e| format!("{e:?}")).and_then(|b| conn.request(verb, b).map_err(|e| format!("{e:?}")));
@@ -995,7 +1146,7 @@ impl OwnerSession {
                     *asked = verb;
                     // #329 PR 4 §2.1 (a): a settings/set write may change the node too: a lost link after it is "outcome unknown"
                     // owner reset §3.6: after this write a lost link is "no reply" — the node may have committed
-                    OwnerStep { frames: f, sent: verb == LEAVE || verb == SETTINGS_SET || verb == RESET || verb == TIME_SET, ..OwnerStep::new(OwnerKind::Write) }
+                    OwnerStep { frames: f, sent: verb == LEAVE || verb == SETTINGS_SET || verb == RESET || verb == TIME_SET || verb == SILENCE_ENTER || verb == SILENCE_EXIT || verb == ADDR_REPICK, ..OwnerStep::new(OwnerKind::Write) }
                 }
                 Err(e) => OwnerStep::text(OwnerKind::Answer, format!("[REQ_FAIL] {}沒有成功：送不出去\u{1E}{e}\u{1F}", verb_text(verb))),
             });
@@ -1042,6 +1193,44 @@ impl OwnerSession {
     #[flutter_rust_bridge::frb(sync)]
     pub fn request_reset(&mut self) -> Result<OwnerStep, String> {
         self.owner_op(RESET, Value::Map(vec![]))
+    }
+
+    /// The silence switch (#255 silence design v3 §5.4, §5.5): the owner-op `silence/enter` (on) or `silence/exit`
+    /// (off), no arguments. The Answer's text is only the line known at once; the page reads the status again and then
+    /// asks `silence_result`. The switch itself is never set from here: it shows `StatusView.silent`.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn request_silence(&mut self, silent: bool) -> Result<OwnerStep, String> {
+        self.silence = None;
+        self.owner_op(if silent { SILENCE_ENTER } else { SILENCE_EXIT }, Value::Map(vec![]))
+    }
+
+    /// #255 radio owner design v3 §10b: the last `request_send_update` ended 「已收下新密碼」 and the node said it
+    /// reboots to change over — seconds until it is expected back (bounded, `flow::reboot_away_s`), for the countdown.
+    /// -1: no reboot was announced (the node changes over in place), or the send did not end that way.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn update_away_s(&self) -> i64 {
+        self.update_away.and_then(|s| i64::try_from(s).ok()).unwrap_or(-1)
+    }
+
+    /// #463 「換一個位址」 (design v3 §5.5): the owner-op `addr/repick`, no arguments, never re-sent. The answer's text
+    /// is the line to show; `repick_result` says which address the node took and how long to wait for it. The result
+    /// is the status read-back (`StatusView.addr`), never the reply.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn request_repick(&mut self) -> Result<OwnerStep, String> {
+        self.repick = None;
+        self.owner_op(ADDR_REPICK, Value::Map(vec![]))
+    }
+
+    /// What the node said to the last `request_repick` (empty address = no address taken).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn repick_result(&self) -> RepickResult {
+        self.repick.clone().unwrap_or(RepickResult { addr: String::new(), apply_s: -1, reboot_s: -1 })
+    }
+
+    /// What became of the last `request_silence`, read against the last status-page read (ask for the page first).
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn silence_result(&self) -> SilenceResult {
+        silence_result_of(self.silence, self.page_fresh, self.page_status.as_ref())
     }
 
     /// 「校正時間」 (#174 D5, D8): the owner-op `time/set` {1: the phone's unix ms}, stamped now (before op/nonce). The App
@@ -1098,6 +1287,21 @@ impl OwnerSession {
                     self.leave = Some((false, Some(code)));
                     Some(leave_info(conn, asked, false, Some(code)))
                 }
+                Ok(Some(Outcome::Err { code, .. })) if *asked == "op/nonce" && matches!(op, Some((SILENCE_ENTER | SILENCE_EXIT, _))) => {
+                    // refused before the request went out: not sent, nothing happened on the node
+                    let verb = op.take().map(|(v, _)| v).unwrap_or(SILENCE_ENTER);
+                    *asked = "";
+                    let last = silence_last(verb, false, Some(code), None);
+                    self.silence = Some(last);
+                    Some(OwnerStep::text(OwnerKind::Answer, silence_result_of(Some(last), false, None).line))
+                }
+                Ok(Some(o)) if *asked == SILENCE_ENTER || *asked == SILENCE_EXIT => {
+                    // the answer decides only what was asked; where the node stands is read from the next status page
+                    let last = silence_last(*asked, true, None, Some(&o));
+                    *asked = "";
+                    self.silence = Some(last);
+                    Some(OwnerStep::text(OwnerKind::Answer, silence_result_of(Some(last), false, None).line))
+                }
                 Ok(Some(Outcome::Err { code, .. })) if *asked == "op/nonce" && matches!(op, Some((RESET, _))) => {
                     // owner reset §3.6: refused before `reset` went out — not sent, the record stays, no search
                     *op = None;
@@ -1113,6 +1317,17 @@ impl OwnerSession {
                         Outcome::Err { code, .. } => Some(*code),
                     };
                     Some(reset_step(flow::reset_outcome(true, code, Some(&o))))
+                }
+                Ok(Some(o)) if *asked == ADDR_REPICK => {
+                    *asked = "";
+                    let r = repick_of(&o);
+                    let t = match &o {
+                        Outcome::Ok(_) if !r.addr.is_empty() => format!("[OK] 節點正在換到新位址 {}", r.addr),
+                        Outcome::Ok(_) => "[REQ_FAIL] 節點沒有說換到哪個位址".to_string(),
+                        Outcome::Err { code, detail } => error_text(ADDR_REPICK, *code, detail),
+                    };
+                    self.repick = Some(r);
+                    Some(OwnerStep::text(OwnerKind::Answer, t))
                 }
                 Ok(Some(o)) if *asked == TIME_SET => {
                     *asked = "";
@@ -1317,6 +1532,7 @@ impl OwnerSession {
     /// called on its own: only from the button (or right after a join whose node is behind, §3.5).
     #[flutter_rust_bridge::frb(sync)]
     pub fn request_send_update(&mut self, record_plain: Vec<u8>, member: bool, admin_pub: Vec<u8>) -> Result<OwnerStep, String> {
+        self.update_away = None;
         if let Some(e) = self.flow_busy() {
             return Err(e.into());
         }
@@ -1365,6 +1581,8 @@ impl OwnerSession {
             U::Done(e) => {
                 let member = matches!(self.st, St::Update { member: true, .. });
                 if let St::Update { flow, .. } = std::mem::replace(&mut self.st, St::Over) {
+                    // only for a switch the node took: a refused or unread one starts no countdown
+                    self.update_away = if e == updflow::End::Switched { flow.switch_away_s() } else { None };
                     self.st = St::Conn { conn: flow.into_conn(), asked: "", op: None };
                 }
                 OwnerStep::text(OwnerKind::Answer, update_text(&e, member, &self.last4))
@@ -2651,6 +2869,9 @@ mod tests {
             node_cert_raw: None,
             joinreq: None,
             page_status: None,
+            silence: None,
+            repick: None,
+            update_away: None,
             page_info: None,
             page_fresh: false,
             page_rate: false,
@@ -2879,6 +3100,11 @@ pub(crate) fn status_view_of(st: Option<&Result<Value, u64>>, info: Option<&Valu
         rate_note: if rate { RATE_NOTE.into() } else { String::new() },
         time_auto: false, // only `status_view` reads the phone's clock
         time_lines: vec![],
+        silent: statuspage::silence_of(a).map(|s| s.want),
+        silent_unsaved: statuspage::silence_of(a).is_some_and(|s| s.unsaved),
+        silent_on_air: statuspage::silence_of(a).is_some_and(|s| s.on_air),
+        op: apply_state_of(fresh, st).into(),
+        addr: statuspage::addr_of(a).unwrap_or_default(),
     }
 }
 
@@ -4431,7 +4657,7 @@ mod settings_tests {
     }
 
     fn view(name: &str, country: &str, channel: i64, bw: i64, ssid: &str) -> SettingsView {
-        SettingsView { read: true, reboot_s: -1, apply_s: -1, name: name.into(), country: country.into(), channel, bw_mhz: bw, ap_ssid: ssid.into() }
+        SettingsView { read: true, reboot_s: -1, apply_s: -1, down_s: -1, name: name.into(), country: country.into(), channel, bw_mhz: bw, ap_ssid: ssid.into() }
     }
 
     #[test]
@@ -4514,6 +4740,53 @@ mod settings_tests {
         assert_eq!(settings_view(&body()).apply_s, -1);
         // key 8 without the op hash is not that answer
         assert_eq!(settings_view(&Value::Map(vec![(Value::Uint(8), Value::Uint(333))])).apply_s, -1);
+    }
+
+    /// #255 §10b (the countdown only at a reboot): `down_s` is when the node is expected back after a reboot answer
+    /// (key 5 + key 6), and the fallback reboot's window of an in-place answer (key 6); a read has none.
+    #[test]
+    fn a_set_answer_says_how_long_a_reboot_keeps_the_node_away() {
+        let op = |rest: Vec<(u64, u64)>| {
+            let mut m = vec![(Value::Uint(4), Value::Bytes(vec![7; 32]))];
+            m.extend(rest.into_iter().map(|(k, v)| (Value::Uint(k), Value::Uint(v))));
+            Value::Map(m)
+        };
+        assert_eq!(settings_view(&op(vec![(5, 5), (6, 90)])).down_s, 95);
+        assert_eq!(settings_view(&op(vec![(5, 20), (6, 150)])).down_s, 170);
+        // key 6 missing or absurd: bounded like every reboot window (flow::down_window_s)
+        assert_eq!(settings_view(&op(vec![(5, 5)])).down_s, 5 + flow::RESET_DOWN_DEFAULT_S as i64);
+        assert_eq!(settings_view(&op(vec![(5, 5), (6, 999_999)])).down_s, 5 + flow::RESET_DOWN_MAX_S as i64);
+        // in place: the fallback reboot's window, never more than the whole wait
+        let v = settings_view(&op(vec![(6, 150), (8, 333)]));
+        assert_eq!((v.apply_s, v.down_s), (483, 150));
+        let v = settings_view(&op(vec![(6, 600), (8, 800)]));
+        assert_eq!((v.apply_s, v.down_s), (900, 600));
+        // key 5 is the node's: bounded, never an overflow (review: a value like 10^12 closed the reset for ever)
+        for huge in [1_000_000_000_000, u64::MAX / 2, u64::MAX] {
+            assert_eq!(settings_view(&op(vec![(5, huge), (6, 90)])).down_s, flow::RESET_DOWN_MAX_S as i64 + 90, "{huge}");
+            assert_eq!(settings_view(&op(vec![(5, huge), (6, huge)])).down_s, 2 * flow::RESET_DOWN_MAX_S as i64, "{huge}");
+        }
+        // key 5 that is not a number announces no reboot the app can count: no countdown, like `reboot_s`
+        let odd = Value::Map(vec![(Value::Uint(4), Value::Bytes(vec![7; 32])), (Value::Uint(5), Value::Text("soon".into())), (Value::Uint(6), Value::Uint(90))]);
+        assert_eq!((settings_view(&odd).reboot_s, settings_view(&odd).down_s), (-1, -1));
+        // neither answer
+        assert_eq!(settings_view(&body()).down_s, -1);
+        assert_eq!(settings_view(&Value::Map(vec![(Value::Uint(5), Value::Uint(5)), (Value::Uint(6), Value::Uint(90))])).down_s, -1);
+    }
+
+    /// #255 radio owner §8: the status view carries where the node's last change stands. `failed(reboot)` in a fresh
+    /// answer is the one result that means "power-cycle it" (S5′); a stale answer and an error say nothing.
+    #[test]
+    fn the_status_view_says_where_the_last_change_stands() {
+        let st = |r: &str| Value::Map(vec![(Value::Uint(10), Value::Map(vec![(Value::Uint(1), Value::Text(r.into()))]))]);
+        let view = |b: Option<&Result<Value, u64>>, fresh: bool| status_view_of(b, None, fresh, false, statuspage::JoinButton::NoRecord).op;
+        assert_eq!(view(Some(&Ok(st("failed(reboot)"))), true), "stuck");
+        for (r, want) in [("pending", "pending"), ("ok", "ok"), ("ok(silent)", "ok"), ("isolated", "isolated"), ("failed(apply)", "failed"), ("", "")] {
+            assert_eq!(view(Some(&Ok(st(r))), true), want, "{r}");
+        }
+        assert_eq!(view(Some(&Ok(st("failed(reboot)"))), false), "", "a stale answer is not the node's state now");
+        assert_eq!(view(Some(&Err(7)), true), "");
+        assert_eq!(view(None, true), "");
     }
 
     /// The apply's state comes from a FRESH status read only: a read refused with E_RATE keeps the earlier body, and
@@ -4893,4 +5166,111 @@ mod time_set_tests {
 fn phone_time_body() -> Value {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     Value::Map(vec![(Value::Uint(1), Value::Uint(ms))])
+}
+
+#[cfg(test)]
+mod silence_tests {
+    //! #255 silence design v3 §3.3 / §3.4 (T-Q1, T-Q4): the status view's switch fields and the result line decided
+    //! with the read that followed the answer.
+    use super::*;
+    use batman_proto::flow::Applied;
+    use batman_proto::silence::{self as sl, Enter, Exit};
+    use batman_proto::statuspage::JoinButton;
+
+    fn st(k16: Option<Vec<(Value, Value)>>) -> Result<Value, u64> {
+        let mut e = vec![(Value::Uint(1), Value::Uint(2)), (Value::Uint(15), Value::Map(vec![(Value::Text("stale".into()), Value::Bool(true))]))];
+        if let Some(x) = k16 {
+            e.push((Value::Uint(16), Value::Map(x)));
+        }
+        Ok(Value::Map(e))
+    }
+    fn k(n: u64) -> (Value, Value) {
+        (Value::Uint(n), Value::Bool(true))
+    }
+    fn want(w: bool) -> (Value, Value) {
+        (Value::Uint(1), Value::Bool(w))
+    }
+
+    #[test]
+    fn the_view_carries_the_switch() {
+        let v = status_view_of(Some(&st(None)), None, true, false, JoinButton::Member);
+        assert_eq!((v.silent, v.silent_unsaved, v.silent_on_air), (None, false, false), "no key 16: no switch");
+        let v = status_view_of(Some(&st(Some(vec![want(false)]))), None, true, false, JoinButton::Member);
+        assert_eq!(v.silent, Some(false));
+        let v = status_view_of(Some(&st(Some(vec![want(true), k(2)]))), None, true, false, JoinButton::Member);
+        assert_eq!((v.silent, v.silent_unsaved, v.silent_on_air, v.color.as_str(), v.sentence.as_str()), (Some(true), true, false, "yellow", "無線電靜默中"));
+        let v = status_view_of(Some(&st(Some(vec![want(true), k(3)]))), None, true, false, JoinButton::Member);
+        assert_eq!((v.silent, v.silent_on_air, v.color.as_str()), (Some(true), true, "red"));
+        let v = status_view_of(Some(&Err(3)), None, true, false, JoinButton::Member);
+        assert_eq!(v.silent, None);
+    }
+
+    #[test]
+    fn the_result_reads_the_state_after_the_answer() {
+        let on = st(Some(vec![want(true)]));
+        let on_air = st(Some(vec![want(true), k(3)]));
+        let off = st(Some(vec![want(false)]));
+        let r = silence_result_of(None, true, Some(&on));
+        assert_eq!((r.line.as_str(), r.apply_s, r.reboot_s, r.closing), ("", -1, -1, false));
+        // enter accepted: no line; "closing" while the node still says on air
+        let e = Some(SilenceLast::Enter(Enter::Entered { saved: true }));
+        let r = silence_result_of(e, true, Some(&on_air));
+        assert_eq!((r.line.as_str(), r.closing), ("", true));
+        assert!(!silence_result_of(e, true, Some(&on)).closing);
+        assert!(!silence_result_of(e, false, Some(&on_air)).closing, "a read that is not fresh decides nothing");
+        let r = silence_result_of(Some(SilenceLast::Enter(Enter::Entered { saved: false })), true, Some(&on));
+        assert_eq!(r.line, sl::ENTER_UNSAVED);
+        // exit refused with 11: silent or unknown -> the sentence; not silent -> nothing
+        let x = Some(SilenceLast::Exit(Exit::Rejected));
+        assert_eq!(silence_result_of(x, true, Some(&on)).line, sl::CANNOT);
+        assert_eq!(silence_result_of(x, true, Some(&off)).line, "");
+        assert_eq!(silence_result_of(x, false, Some(&off)).line, sl::CANNOT, "not a fresh read: do not claim it is off");
+        assert_eq!(silence_result_of(x, true, None).line, sl::CANNOT);
+        // exit accepted
+        let r = silence_result_of(Some(SilenceLast::Exit(Exit::Accepted(Applied::InPlace { max_s: 273 }))), true, Some(&on));
+        assert_eq!((r.line.as_str(), r.apply_s, r.reboot_s), ("", 273, -1));
+        let r = silence_result_of(Some(SilenceLast::Exit(Exit::Accepted(Applied::Reboot { down_s: 150 }))), true, Some(&off));
+        assert_eq!((r.apply_s, r.reboot_s), (-1, 150));
+        assert_eq!(silence_result_of(Some(SilenceLast::Exit(Exit::NoReply)), false, None).line, sl::UNSURE);
+    }
+
+    // #463 trace A3: what addr/repick's reply gives the page — the new address (node zone only), and how long to wait:
+    // apply_max_s when applied in this boot, else the reboot window; a refusal gives nothing
+    #[test]
+    fn repick_reply_gives_the_address_and_the_wait() {
+        let u = Value::Uint;
+        let t = |s: &str| Value::Text(s.into());
+        let ok = |e: Vec<(Value, Value)>| Outcome::Ok(Value::Map(e));
+        let r = repick_of(&ok(vec![(u(1), t("10.41.72.239")), (u(4), Value::Bytes(vec![1; 32])), (u(6), u(150)), (u(8), u(330))]));
+        assert_eq!(r, RepickResult { addr: "10.41.72.239".into(), apply_s: 330, reboot_s: -1 });
+        let r = repick_of(&ok(vec![(u(1), t("10.41.72.239")), (u(4), Value::Bytes(vec![1; 32])), (u(5), u(5)), (u(6), u(150))]));
+        assert_eq!((r.addr.as_str(), r.apply_s), ("10.41.72.239", -1));
+        assert!(r.reboot_s > 0, "a reboot announced: its window counts down");
+        assert_eq!(repick_of(&ok(vec![(u(1), t("10.41.200.5"))])).addr, "", "not a node-zone address");
+        assert_eq!(repick_of(&ok(vec![(u(1), u(5))])).addr, "", "not text");
+        assert_eq!(repick_of(&Outcome::Err { code: 9, detail: Value::Map(vec![]) }), RepickResult { addr: String::new(), apply_s: -1, reboot_s: -1 });
+        assert!(repick_confirm().contains("TAK"));
+    }
+
+    // which verb was asked decides which outcome is kept: an exit must never be read as an enter (its line and its
+    // apply window differ), sent or not
+    #[test]
+    fn the_verb_picks_the_outcome() {
+        let ok = Outcome::Ok(Value::Map(vec![(Value::Uint(7), Value::Bool(true))]));
+        assert_eq!(silence_last(SILENCE_ENTER, true, None, Some(&ok)), SilenceLast::Enter(Enter::Entered { saved: true }));
+        let ok = Outcome::Ok(Value::Map(vec![(Value::Uint(4), Value::Bytes(vec![0; 32])), (Value::Uint(6), Value::Uint(150)), (Value::Uint(8), Value::Uint(123))]));
+        assert_eq!(silence_last(SILENCE_EXIT, true, None, Some(&ok)), SilenceLast::Exit(Exit::Accepted(Applied::InPlace { max_s: 273 })));
+        assert_eq!(silence_last(SILENCE_EXIT, false, Some(7), None), SilenceLast::Exit(Exit::NotSent { code: Some(7) }));
+        assert_eq!(silence_last(SILENCE_ENTER, false, None, None), SilenceLast::Enter(Enter::NotSent { code: None }));
+        assert_eq!(silence_last(SILENCE_ENTER, true, None, None), SilenceLast::Enter(Enter::NoReply));
+        let refused = Outcome::Err { code: 11, detail: Value::Null };
+        assert_eq!(silence_last(SILENCE_EXIT, true, None, Some(&refused)), SilenceLast::Exit(Exit::Rejected));
+    }
+
+    #[test]
+    fn the_words_come_from_the_one_table() {
+        let w = silence_words();
+        assert_eq!((w.confirm_title.as_str(), w.locked.as_str(), w.closing.as_str(), w.limit_s), (sl::CONFIRM_TITLE, sl::LOCKED, sl::CLOSING, 15));
+        assert_eq!((w.confirm_body.as_str(), w.confirm_maint.as_str(), w.wifi_note.as_str(), w.unsure.as_str()), (sl::CONFIRM_BODY, sl::CONFIRM_MAINT, sl::WIFI_NOTE, sl::UNSURE));
+    }
 }

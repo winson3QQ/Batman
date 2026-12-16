@@ -85,7 +85,7 @@
 | P41 | §4.3 | `provclient` 走 helper 的 socket，不講 provd 的協定：加一個指令直接問 `sign.session` 並以 `info.cert` 的憑證驗（真節點上確認 helper 這一半） | `tests/tools/provclient` `TestVerifySessionVectors`、`TestProveResultLines`（指令 `provclient node prove`）；真節點上跑一次在 P50／P51 | Go | 有（真機 2026-12-05：檔案節點 47ee、02 各 3/3 `ok=1`；晶片節點 14/14 `ok=1 backend=se`） |
 | P42 | §4.3 | `app/tools/synth-joinreq` 產生 v2 檔案樣式的加入申請，App 的離線檢查接受 | 它自己的測試（已改；main 上原本少一個參數編不過，一併修） | Rust | 有 |
 | P43 | §4.3 | 向量閘門照舊（268 項、v2 68 項）；App 的 `COVERAGE` 把 `v2` 從 pending 改 tested | `ci-check.sh`；`every_vector_group_is_accounted_for` | vec + Rust | 有 |
-| P44 | §4.1 | log 洩漏檢查搬到主機端：logread 複製回主機比對，執行紀錄裡不得出現任何秘密 | `scripts/test-mac-canary-255.sh`（8 項：搜不了要回 ERR，不能回 0）；`prov-claim-254.sh` 第 8 步與 `node/prov-p1-254.sh` 第 6 步在真節點上跑一次在 P50／P51 | sh | 有（真機 2026-12-05，47ee：節點 log 14126 行命中 0、含秘密前 16 碼的對照文字命中 1、沒有 macfile 回 ERR；`prov-claim-254.sh` 整支沒跑——bench 沒有未認領的檔案節點） |
+| P44 | §4.1 | log 洩漏檢查搬到主機端：logread 複製回主機比對，執行紀錄裡不得出現任何秘密 | `scripts/test-mac-canary-255.sh`（8 項：搜不了要回 ERR，不能回 0）；真節點上的 log 比對跟 P50／P51 一起做（原本掛在 `prov-claim-254.sh` 第 8 步與 `node/prov-p1-254.sh` 第 6 步，兩支 2026-12-14 退役，`255-v16-retire.md`） | sh | 有（真機 2026-12-05，47ee：節點 log 14126 行命中 0、含秘密前 16 碼的對照文字命中 1、沒有 macfile 回 ERR；`prov-claim-254.sh` 整支沒跑——bench 沒有未認領的檔案節點） |
 | P45 | §4.1 | preflight 讀節點的 `BATMAN_PROV_BACKEND`（沒有 = file），與這次執行預期的不同就拒絕（預期 = `DV_CHIP_NODES` 列出的是晶片節點，其餘是檔案節點；H0 沒有另建節點清單檔） | `scripts/test-dv-preflight.sh` 新增 4 項（`DV_CHIP_NODES`；晶片映像在被當成檔案節點的節點上、反過來、不認得的值、兩種並存） | sh | 有 |
 | P46 | §4.2 表 | 檔案節點上等「re-signing node_cert」的單元不受影響（那行 log 還在）；晶片節點上能跑的單元照 §4.2 表調整 | 沒有改動：`helper boot_id changed: re-signing node_cert` 這行 log 仍在（`provd/server.go`）；檔案節點的 DV 在 P50，晶片節點的在 P51 | DV | 部分（檔案節點 47ee、02 在 v2 映像上入網、自己提交；`prov-p2-254` 沒跑） |
 
@@ -93,7 +93,7 @@
 
 | # | 設計 | 要證明的 | 測試 | 層 | 狀態 |
 |---|---|---|---|---|---|
-| P50 | §9 ④＋⑤ | 檔案節點（v2 映像）：對端工具認領、登入、`claim/replay`；手機 App（v2）認領與登入 | DV 的 prov 單元 + 手動一次 | DV + 真機 | 有（真機 2026-12-05：47ee、02 經擁有者更新路徑換成 `2.0.2-wsl.2`；47ee 重設成未認領後由手機 App 認領（約 4 秒），重開後判定 valid、密碼登入關閉，技術資訊「安全晶片 沒有」。對端工具的 `claim/replay` 沒有對檔案節點跑） |
+| P50 | §9 ④＋⑤ | 檔案節點（v2 映像）：對端工具認領、登入、`claim/replay`；手機 App（v2）認領與登入 | 手動一次（原本的 DV prov 單元 2026-12-14 退役，`255-v16-retire.md`） | DV + 真機 | 有（真機 2026-12-05：47ee、02 經擁有者更新路徑換成 `2.0.2-wsl.2`；47ee 重設成未認領後由手機 App 認領（約 4 秒），重開後判定 valid、密碼登入關閉，技術資訊「安全晶片 沒有」。對端工具的 `claim/replay` 沒有對檔案節點跑） |
 | P51 | §9 ④＋⑤ | 晶片節點：第一次真的認領（QR 來自 `se-sign`）、登入、畫面顯示「安全晶片 有」；認領後重開機仍登得進 | 真機，一次 | 真機 | 有（真機 2026-12-05：手機 App 掃 `se-sign` 的 QR 認領 5B63；節點 `state=claimed owners=1`、`claim generation 1 reported ok`、重開後判定 valid、卡上只有 `node_id`；App 重開後自己連回並登入；技術資訊顯示「安全晶片 有」。對端工具經 BLE 以 bench 開發根驗過晶片憑證與 `id/prove`） |
 | P52 | §4.4 爭用 | 兩條會員連線反覆重連並送 `id/prove`，擁有者同時登入，在基準時間內成功 | 對端工具的腳本，晶片節點 | 真機 | 有（真機 2026-12-05：兩個程式不停叫 `sign.session`，230 秒 1076 次、29 次被限流、139 次被連線數上限擋下；同時手機登入 11 次，10 次成功（1977–2331 ms），1 次被以忙碌拒絕（`refusedOther`）、8 秒後自動重試成功。用的是 helper 這一層的爭用，不是會員連線——節點沒有入網） |
 | P53 | §4.4；§10 Q5 | 登入時間：同一支手機，檔案節點與晶片節點各 10 次，改動前後各一組；差異交使用者決定 | 真機量測 | 真機 | 有（真機 2026-12-05，同一支 S20、同一輪各 10 次，全部成功：檔案節點全程平均 2007 ms（1829–2315）、連上之後平均 1531 ms；晶片節點全程平均 2114 ms（1781–2427）、連上之後平均 1571 ms。沒有「改動前」那一組：舊 App 連不上新節點） |
@@ -123,7 +123,7 @@
 
 沒有做的：P52（爭用）、P54（新舊互不相通）、P55（換卡等）、T60、T59 未認領那一半、P50 的認領與登入、P53 的對照組。原因都寫在各列。
 
-`scripts/node/prov-p1-254.sh`（v1.6 的節點判定）在這些映像上 5 項 FAIL（找 `prov.meta`、`batman-config-save`）；以 #481 之前的版本在同一台跑，同樣 5 項、訊息相同——是判定本身對現在的狀態配置過時，成果二的全套驗證前要處理（#255）。
+`scripts/node/prov-p1-254.sh`（v1.6 的節點判定）在這些映像上 5 項 FAIL（找 `prov.meta`、`batman-config-save`）；以 #481 之前的版本在同一台跑，同樣 5 項、訊息相同——是判定本身對現在的狀態配置過時，成果二的全套驗證前要處理（#255）。2026-12-14 處理：這支判定退役，v2 的判定由 `chk_sl_verdict_255` 負責，見 `255-v16-retire.md`。
 
 ### 第二輪（2026-12-05，同一天）
 

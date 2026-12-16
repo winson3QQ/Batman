@@ -21,6 +21,17 @@ set -- $(lsn "$D"); [ "${1:-}" = drwxr-x--- ] && [ "${2:-}" = 0 ] && [ "${3:-}" 
 set -- $(lsn "$D/helper.sock"); [ "${1:-}" = srw-rw---- ] && [ "${2:-}" = 0 ] && [ "${3:-}" = 471 ] && ok "helper.sock root:471 0660" || no "helper.sock [$(lsn "$D/helper.sock")] (want srw-rw---- 0 471)"
 x=$(ls -A "$D" 2>/dev/null | grep -vx helper.sock | tr '\n' ' '); [ -z "$x" ] && ok "$D holds helper.sock only" || no "$D holds more: $x"
 I=/etc/batman-prov/identity
+# #255: the image's identity backend (BATMAN_PROV_BACKEND in the read-only /rom stamp; no key = file). A chip image
+# (se) keeps its keys in the 608B: its private-key files must not exist at all (255-608b-impl.md: a chip image makes
+# no node.key), and the file-backend key-perms checks below do not apply — the chip judge (/dev/i2c-1 permissions)
+# is H1. The host reads the NOTJUDGED line.
+B=$(sed -n 's/^BATMAN_PROV_BACKEND=//p' /rom/etc/batman-build 2>/dev/null); B=${B:-file}
+if [ "$B" = se ]; then
+	for f in node.key ecdh.key; do [ -e "$I/$f" ] || [ -L "$I/$f" ] && no "chip image has a private-key file $I/$f"; done
+	[ -e "$I/node.key" ] || [ -e "$I/ecdh.key" ] || ok "chip image: no node.key / ecdh.key file"
+	echo "NOTJUDGED key-perms: chip backend (BATMAN_PROV_BACKEND=se); the chip judge (/dev/i2c-1 permissions) is H1"
+	echo "PROV-SEC fails=$fails"; [ $fails = 0 ]; exit
+fi
 [ -L "$I" ] && no "$I is a symlink"
 set -- $(lsn "$I"); [ "${1:-}" = drwx------ ] && [ "${2:-}" = 0 ] && ok "$I root 0700" || no "$I [$(lsn "$I")]"
 for f in node.key ecdh.key claim.secret; do

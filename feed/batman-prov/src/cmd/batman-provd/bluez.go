@@ -335,7 +335,7 @@ func (b *bleSide) export(c *dbus.Conn) (*advProps, error) {
 		{"status", statUUID, []string{"read"}, nil},
 	}
 	if b.te.GattEncryptCtrl {
-		chars[2].flags = []string{"encrypt-read"} // prov-gatt-254's negative control (h23 §4.8.3)
+		chars[2].flags = []string{"encrypt-read"} // the v1.6 GATT unit's negative control (h23 §4.8.3)
 	}
 	om := &objMgr{b: b, objs: map[dbus.ObjectPath]map[string]map[string]dbus.Variant{}}
 	sp := map[string]*prop.Prop{"UUID": {Value: SvcUUID}, "Primary": {Value: true}}

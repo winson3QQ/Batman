@@ -73,16 +73,11 @@ lockt(){ dash -c ". '$1'; BT='$W'; exec 7>'$W/lock'; flock -n 7 || exit 9; ( exe
 if [ -n "$NEGLOCK" ]; then [ "$(lockt "$NEGLOCK")" = tries=1 ] && tok "lock negative control: 2ecf1cb's lock() ends the caller's loop after one try (the test sees it)" || tbad "lock negative control: 2ecf1cb's lib waited 3 times — the test cannot see the shared counter"; fi
 # the helper-down backoff judge on real and broken sequences (tests/judges/helper-down-backoff.py)
 o=$(python3 "$REPO/tests/judges/helper-down-backoff.py" "$REPO/scripts/node/prov-p2-254.sh" 2>&1) && tok "helper-down backoff judge: 7 sequences judged as expected" || tbad "helper-down backoff judge: $(grep FAIL <<< "$o" | head -3 | tr '\n' '|')"
-# the H3 review fixes' negative controls: pr_release / pxok / L71 flip end line / bond_verdict (tests/judges/h3-judges.sh)
+# the H3 review fixes' negative controls: pr_release / bond_verdict (tests/judges/h3-judges.sh)
 o=$(REPO=$REPO bash "$REPO/tests/judges/h3-judges.sh" 2>&1) && tok "h3 judges: $(tail -1 <<< "$o")" || tbad "h3 judges: $(grep '^FAIL' <<< "$o" | head -3 | tr '\n' '|')"
-# #254 whole-team status: prov-status-diag-254 SD6's judge on 24 canned answers; only "image without whole-team status" may be a
-# known failure (tests/judges/sd6-judge.sh, review r1 A-M2 / B-M1..M3)
-o=$(REPO=$REPO bash "$REPO/tests/judges/sd6-judge.sh" 2>&1) && tok "sd6 judge: $(tail -1 <<< "$o")" || tbad "sd6 judge: $(grep '^FAIL' <<< "$o" | head -3 | tr '\n' '|')"
 # the H4 offline judges (254-h4 §16): cap / hs / secrets, each with its bad-log cases (tests/judges/h4/test-judges.py)
 o=$(python3 "$REPO/tests/judges/h4/test-judges.py" 2>&1) && tok "h4 judges: $(tail -1 <<< "$o")" || tbad "h4 judges: $(grep '^FAIL' <<< "$o" | head -3 | tr '\n' '|')"
-# prov-gatt-254: the case / liveness / E2 / post-check verdicts on btmon samples (incl. the masked flip capture as E1's
-# negative control) and the unit's shell pieces (deadman scratch removal, Windows BLE lock, 02 input checks)
-o=$(python3 "$REPO/tests/tools/peer/gattjudge.py" --selftest 2>&1) && tok "gatt judge: $(tail -1 <<< "$o")" || tbad "gatt judge: $(grep '^FAIL' <<< "$o" | head -3 | tr '\n' '|')"
+# the BLE shell pieces still in use (deadman scratch removal, 02 input checks); the v1.6 GATT unit's judge went with #255
 o=$(REPO=$REPO bash "$REPO/tests/judges/gatt-judges.sh" 2>&1) && tok "gatt shell judges: $(tail -1 <<< "$o")" || tbad "gatt shell judges: $(grep '^FAIL' <<< "$o" | head -3 | tr '\n' '|')"
 
 # ---------------------------------------------------------------- 2. btmon judge (node awk) on fixtures

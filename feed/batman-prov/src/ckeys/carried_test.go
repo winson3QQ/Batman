@@ -154,7 +154,7 @@ var reservedGolden = map[string]string{
 	"network.ahwlan.netmask": "255.255.0.0", "network.ahwlan.ip6assign": "64", "network.ahwlan.ip6ifaceid": "eui64",
 	"network.ahwlan.ip6class": "local",
 	"dhcp.ahwlan":             "dhcp", "dhcp.ahwlan.interface": "ahwlan", "dhcp.ahwlan.start": "116", "dhcp.ahwlan.limit": "16",
-	"dhcp.ahwlan.leasetime": "12h", "dhcp.ahwlan.force": "1",
+	"dhcp.ahwlan.leasetime": "1h", "dhcp.ahwlan.force": "1", // #463 design v3 §5.2: 1h (openmanetd wrote 12h)
 	"openmanetd.config.dhcpconfigured": "1",
 }
 
@@ -288,23 +288,23 @@ func TestS8ApplyGroups(t *testing.T) {
 	}
 }
 
-// An overlay that reserved already (the marker is 1): nothing written — neither group; the differences are reported
-// (review r2 A m1: a name changed back on this slot is not overwritten by R's).
+// An overlay that reserved already (the marker is 1). #463 design v3 §5.4 replaced the S8 rule for the address: R is
+// the only source, so the address group is written back to R's values; the hostname keeps the S8 rule (review r2 A m1:
+// a name changed back on this slot is not overwritten by R's) and is reported.
 func TestS8ReservedOverlayIsKept(t *testing.T) {
 	u := node()
 	apply(t, u, withCont(carried()))
-	n := len(u.batches)
-	u.m["network.ahwlan.ipaddr"] = "10.41.99.1" // openmanetd moved after a conflict
+	u.m["network.ahwlan.ipaddr"] = "10.41.99.1" // something moved it
 	u.m["dhcp.ahwlan.start"] = "132"
 	u.m["system.@system[0].hostname"] = "BCM2711-47ee" // renamed back in the web UI
 	r := apply(t, u, withCont(carried()))
-	if len(u.batches) != n {
-		t.Fatalf("a reserved overlay was written: %q", u.batches[n:])
+	if u.m["network.ahwlan.ipaddr"] != "10.41.134.15" || u.m["dhcp.ahwlan.start"] != "116" {
+		t.Fatalf("R's address not written back: %s %s", u.m["network.ahwlan.ipaddr"], u.m["dhcp.ahwlan.start"])
 	}
-	if r.Hostname != "" {
-		t.Fatal("kernel hostname requested on a reserved overlay")
+	if u.m["system.@system[0].hostname"] != "BCM2711-47ee" || r.Hostname != "" {
+		t.Fatal("the hostname was written on a reserved overlay")
 	}
-	if strings.Join(r.ContDrift, ",") != "system.@system[0].hostname,network.ahwlan.ipaddr,dhcp.ahwlan.start" {
+	if strings.Join(r.ContDrift, ",") != "system.@system[0].hostname" {
 		t.Fatalf("drift %v", r.ContDrift)
 	}
 }

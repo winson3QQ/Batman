@@ -15,7 +15,7 @@
 #   protected set (§23.9): misc-* touch only usr/bin/batman-autocommit, the others none of batman-slot / -autocommit
 #   (+ init) / the otatrace, rundir, bootfacts, meshjoin libs, nor name one (or autoboot.txt) in an added line; no
 #   variant removes a wbox-gate line; every touched shell file parses in busybox sh (missing busybox = FAIL);
-#   scripts/dv/: `nohold` only in the unit prov-wbox-nocommit-254 (pr_ota_b() in prov-254.sh exempt).
+#   scripts/dv/: no `nohold` (an OTA trial without the hold flag) at all — its one v1.6 user went with #255.
 # No patch at all is a FAIL, never a pass.
 set -u
 R=$(cd "${1:-$(dirname "$0")/..}" && pwd)
@@ -110,20 +110,14 @@ done
 have=$(grep -v '^[[:space:]]*#' "$D/helpers.list" | sed '/^[[:space:]]*$/d' | awk '{print $1, $2, $3}' | sort)
 exp=$(sort "$want")
 if [ "$have" != "$exp" ]; then err "tests/wbox/helpers.list differs from the patches:"; diff <(echo "$exp") <(echo "$have") | sed 's/^/  /'; fi
-# nohold (§21 / §23.9): `pr_ota_b … nohold` (a trial without the hold flag) only in the unit prov-wbox-nocommit-254.
-# Exempt: the body of pr_ota_b() in scripts/dv/prov-254.sh (its definition). Any other use in scripts/dv/ FAILs; a
-# use counts as in the unit when the nearest function / case arm above it is named prov-wbox-nocommit-254, or when
-# it is in the unit's own file scripts/dv/prov-wbox-nocommit-254.sh (one file per unit).
+# nohold (§21 / §23.9): an OTA trial without the hold flag. Its only user (the v1.6 unit that proved the node never
+# commits a -wbox image, with the OTA helper that took the flag) went with #255: any use in scripts/dv/ FAILs.
 if [ -d "$R/scripts/dv" ]; then
 	nh=$(awk '
-		FNR == 1 { infn = 0; owner = "" }
-		/^[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)/ { owner = $1; if (FILENAME ~ /\/prov-254\.sh$/ && $1 ~ /^pr_ota_b/) infn = 1 }
-		/^[[:space:]]*[a-z0-9-]+\)[[:space:]]/ { owner = $1 }
-		infn && /^}/ { infn = 0; next }
 		/^[[:space:]]*#/ { next }
-		/(^|[^A-Za-z0-9_-])nohold([^A-Za-z0-9_-]|$)/ && !infn && owner !~ /^prov[-_]wbox[-_]nocommit[-_]254/ && FILENAME !~ /\/prov-wbox-nocommit-254\.sh$/ { print FILENAME ":" FNR }
+		/(^|[^A-Za-z0-9_-])nohold([^A-Za-z0-9_-]|$)/ { print FILENAME ":" FNR }
 	' "$R"/scripts/dv/*.sh 2>/dev/null)
-	[ -z "$nh" ] || err "nohold used outside the unit prov-wbox-nocommit-254: $(echo "$nh" | sed "s#$R/##" | tr '\n' ' ')"
+	[ -z "$nh" ] || err "nohold used in scripts/dv: $(echo "$nh" | sed "s#$R/##" | tr '\n' ' ')"
 fi
 if [ $bad = 0 ]; then say "ok ($n patches + test; helpers.list matches)"; exit 0; fi
 say "$bad problem(s)"; exit 1

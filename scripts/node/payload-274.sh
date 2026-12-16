@@ -75,7 +75,9 @@ crash)
 	#   A firstload latch this boot makes the tenant NON-GATING (by design), so the policy is not measurable then
 	#   (crash-274 on 1.5.8-wsl.1 ran on hold-274's held boot: the dry-run committed because of the latch).
 	if ls "$R"/batman-firstload-*.latch >/dev/null 2>&1; then no "4 precondition: a firstload latch exists this boot ($(ls "$R"/batman-firstload-*.latch | tr '\n' ' ')) — the tenant is non-gating, the trial policy is not measurable"; else
-	o=$(AUTOCOMMIT_DRYRUN=1 AUTOCOMMIT_FORCE_TRIAL=1 AUTOCOMMIT_TIMEOUT=$(( $(up) + 60 )) batman-autocommit run 2>&1)
+	# #255 batch 3: 300 s, not 60. On a v2.0 node the first verdict needs provd stable + 3 mesh samples (~86 s measured on
+	# 47ee 2026-12-16): with 60 s even a healthy node ended "last: ?" -> REVERT, so the case could not tell anything.
+	o=$(AUTOCOMMIT_DRYRUN=1 AUTOCOMMIT_FORCE_TRIAL=1 AUTOCOMMIT_TIMEOUT=$(( $(up) + 300 )) batman-autocommit run 2>&1)
 	echo "$o" | grep -q 'drift not OK' && ! echo "$o" | grep -q 'DRYRUN decision: COMMIT' \
 		&& ok "4 dry-run after a crash: not committed — '$(echo "$o" | grep -m1 -oE '(DRYRUN decision: [A-Z]+|NOT committed)[^—]*' | cut -c1-80)' (drift not OK)" \
 		|| no "4 dry-run: $(echo "$o" | tail -2 | tr '\n' ' ')"

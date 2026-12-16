@@ -28,6 +28,10 @@ func Plan(a *rstore.Auth, c *rstore.Cfg, r Rom, u UCI) error {
 	return err
 }
 
+// ErrNoMeshRadio: the node has no mesh interface on a HaLow (morse) radio — no HaLow module, or its radio is not
+// configured. It does not go away by itself; a claim refused for it carries reason 29 (219-protocol.cddl, #255).
+var ErrNoMeshRadio = errors.New("ckeys: no mesh interface on a HaLow radio")
+
 // MeshRadio names the HaLow radio the plan uses (the radio of the first mesh interface on a morse radio): the one a
 // network/leave takes down at runtime (SL-3 §4). Named uci gets only.
 func MeshRadio(u UCI) (string, error) {
@@ -42,7 +46,7 @@ func MeshRadio(u UCI) (string, error) {
 	if len(p.bad) > 0 {
 		return "", p.badErr()
 	}
-	return "", errors.New("ckeys: no mesh interface on a HaLow radio")
+	return "", ErrNoMeshRadio
 }
 
 // LiveNonMember reads the country and channel the node's HaLow radio runs now — the radio of the first mesh interface
@@ -68,5 +72,5 @@ func LiveNonMember(u UCI) (*rstore.Cfg, error) {
 	if len(p.bad) > 0 {
 		return nil, p.badErr()
 	}
-	return nil, errors.New("ckeys: no mesh interface on a HaLow radio")
+	return nil, ErrNoMeshRadio
 }

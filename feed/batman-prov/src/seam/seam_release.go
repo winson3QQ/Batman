@@ -9,9 +9,3 @@ const Marker = ""
 
 // Enabled reports whether this binary carries the test seams.
 const Enabled = false
-
-// Arm does nothing in a release build.
-func Arm(func(string, ...any)) {}
-
-// At does nothing in a release build.
-func At(Point, func(string, ...any)) {}

@@ -82,18 +82,12 @@ for q in usr/sbin/batman-slot usr/bin/batman-autocommit etc/init.d/batman-autoco
 	pmedit(){ printf ': WBOX-%s-4d4d4d4d\n' "$n" >> "$1/feed/batman-provision/files/$q"; }
 	mkpatch $R "$n" "x" "WBOX-$n-4d4d4d4d" pmedit $R; lst "test prov_test helper" "$n release same"; want "touches the protected $q" "non-misc patch edits the protected $q"
 done
-# nohold: definition exempt, the unit allowed, any other call FAILs
+# nohold: no use at all in scripts/dv/ (its one unit went with #255); a comment naming it does not count
 R=$(mkrepo nh); prot $R; mkpatch $R misc-ok "x" WBOX-misc-ok-2b2b2b2b miscok $R; lst "test prov_test helper" "misc-ok release same"; mkdir -p $R/scripts/dv
-printf 'pr_ota_b() {\n\tcase "$4" in nohold) hold=0 ;; esac\n}\n' > $R/scripts/dv/prov-254.sh
-printf 'prov_wbox_nocommit_254() {\n\tpr_ota_b "$pl" "$sha" B nohold\n}\n' > $R/scripts/dv/prov-wbox-254.sh
-want PASS "nohold in pr_ota_b() and in the unit prov_wbox_nocommit_254"
-printf 'trial() {\n\tpr_ota_b "$pl" "$sha" B nohold\n}\n' > $R/scripts/dv/prov-wbox-nocommit-254.sh
-want PASS "nohold in a function of the unit's own file prov-wbox-nocommit-254.sh"
-rm $R/scripts/dv/prov-wbox-nocommit-254.sh
-printf 'prov_other_254() {\n\tpr_ota_b "$pl" "$sha" B nohold\n}\n' > $R/scripts/dv/prov-other-254.sh
-want "nohold used outside the unit prov-wbox-nocommit-254: scripts/dv/prov-other-254.sh:2" "a second nohold call in another unit"
-rm $R/scripts/dv/prov-other-254.sh; printf 'pr_ota_b() {\n\t:\n}\nx() {\n\tpr_ota_b a b B nohold\n}\n' > $R/scripts/dv/prov-254.sh
-want "nohold used outside the unit prov-wbox-nocommit-254: scripts/dv/prov-254.sh:5" "nohold in prov-254.sh outside pr_ota_b()"
+printf '# an OTA without the hold flag (nohold) is gone\nx() {\n\t:\n}\n' > $R/scripts/dv/prov-x-254.sh
+want PASS "nohold only in a comment"
+printf 'x() {\n\tota "$pl" "$sha" B nohold\n}\n' > $R/scripts/dv/prov-x-254.sh
+want "nohold used in scripts/dv: scripts/dv/prov-x-254.sh:2" "a nohold call in scripts/dv"
 # #254 H3 (2026-11-01): a helper replaced through the package install. Since P2 the GoPackage install line also installs
 # batman-provd, so a variant installs its script OVER the Go binary (kind helper); removing that line is refused, and a
 # comment that merely names the install does not count as one

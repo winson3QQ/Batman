@@ -151,9 +151,9 @@ func ApplyUCI(u UCI, d Desired) (UCIResult, error) {
 	wireless(p, d)
 	var drift []string
 	var host string
-	mark := false
+	mark, addr := false, false
 	if d.Cont != nil {
-		drift, mark, host = continuity(p, d)
+		drift, addr, mark, host = continuity(p, d)
 	}
 	if p.err != nil {
 		return UCIResult{}, p.err
@@ -178,13 +178,19 @@ func ApplyUCI(u UCI, d Desired) (UCIResult, error) {
 	if err := errors.Join(berr, p.badErr()); err != nil {
 		return res, err
 	}
-	if _, plan := u.(interface{ planOnly() }); mark && !plan {
-		// step 2 (S8 §5): the marker only after every address key reads back; a power cut or a failure before this
-		// leaves a bootstrap overlay, and the next boot applies again
-		if err := markReserved(u, d.Cont.Addr); err != nil {
+	if _, plan := u.(interface{ planOnly() }); addr && !plan {
+		// step 2 (S8 §5; #463 design v3 §5.4: on EVERY boot, not only on a bootstrap overlay): every address key reads
+		// back; the marker only after that. A power cut or a failure before this leaves the previous values, and the
+		// next boot applies again.
+		if err := readBackAddr(u, d.Cont.Addr); err != nil {
 			return res, err
 		}
-		res.Changed = append(res.Changed, kMarker)
+		if mark {
+			if err := markReserved(u); err != nil {
+				return res, err
+			}
+			res.Changed = append(res.Changed, kMarker)
+		}
 	}
 	return res, nil
 }
@@ -203,16 +209,16 @@ func addrKeys(a *rstore.Addr) [][2]string {
 		{"dhcp.ahwlan.interface", "ahwlan"},
 		{kStart, strconv.FormatUint(a.DHCPStart, 10)},
 		{kLimit, ContDHCPLimit},
-		{"dhcp.ahwlan.leasetime", "12h"},
+		{"dhcp.ahwlan.leasetime", "1h"}, // #463 design v3 §5.2: a phone's new MAC per AP holds an address 1 h, not 12
 		{"dhcp.ahwlan.force", "1"},
 	}
 }
 
 const kIP6Class = "network.ahwlan.ip6class"
 
-// markReserved reads every address key back while the overlay is still a bootstrap one, then writes the marker and
-// reads it back. An error names a key, never a value.
-func markReserved(u UCI, a *rstore.Addr) error {
+// readBackAddr reads every address key back (and that lan's two sections are gone). An error names a key, never a
+// value.
+func readBackAddr(u UCI, a *rstore.Addr) error {
 	want := append(addrKeys(a), [2]string{kIP6Class, "local"})
 	for _, kv := range want {
 		v, ok, err := u.Get(kv[0])
@@ -230,6 +236,11 @@ func markReserved(u UCI, a *rstore.Addr) error {
 			return fmt.Errorf("ckeys: carried address read-back: %s still there", k)
 		}
 	}
+	return nil
+}
+
+// markReserved writes the marker (after readBackAddr) and reads it back.
+func markReserved(u UCI) error {
 	if err := u.Batch("set " + kMarker + "='1'\ncommit openmanetd\n"); err != nil {
 		return err
 	}
@@ -393,39 +404,31 @@ func delSecretsExcept(p *uciPlan, s, keep string) {
 	}
 }
 
-// continuity (S8 §5): on a bootstrap overlay (the marker missing or 0 — a new overlay, before openmanetd reserved
-// anything) R's carried settings are put back: the hostname, and the whole result of the address reservation except
-// the marker (mark = true: ApplyUCI writes it after the read-back). An address group that fails AddrOK is treated as
-// absent (the overlay stays bootstrap and openmanetd reserves again; an address is not a door). On an overlay that
-// reserved already nothing is written; the keys that differ from R are reported (the helper's carried commit makes R
-// follow the running overlay).
-func continuity(p *uciPlan, d Desired) (drift []string, mark bool, host string) {
+// continuity (S8 §5; #463 design v3 §5.4): R is the only source of the node's address. On every boot the whole address
+// group of R (AddrOK) is written over whatever the overlay holds — a bootstrap overlay or one reserved already — and
+// read back by ApplyUCI (addr = true); the marker is written after that when it is not 1 yet (mark = true). An address
+// group that fails AddrOK is treated as absent: nothing is written (the helper's back-fill derives one; an address is
+// not a door). The hostname keeps the S8 rule: put back on a bootstrap overlay only; on a reserved one a difference is
+// reported (the carried commit makes R's hostname follow the running overlay).
+func continuity(p *uciPlan, d Desired) (drift []string, addr, mark bool, host string) {
 	c := d.Cont
 	dh, ok := p.get(kMarker)
 	if p.stop("openmanetd") {
-		return nil, false, ""
+		return nil, false, false, ""
 	}
-	if ok && dh != "0" {
-		pairs := [][2]string{}
-		if c.Hostname != "" {
-			pairs = append(pairs, [2]string{kHostname, c.Hostname})
-		}
-		if c.Addr != nil {
-			pairs = append(pairs, [2]string{kIPAddr, c.Addr.IPAddr}, [2]string{kStart, strconv.FormatUint(c.Addr.DHCPStart, 10)})
-		}
-		for _, kv := range pairs {
-			if v, ok := p.get(kv[0]); !ok || v != kv[1] {
-				drift = append(drift, kv[0])
-			}
-		}
-		return drift, false, ""
-	}
+	reserved := ok && dh != "0"
 	if c.Hostname != "" {
-		p.set(kHostname, c.Hostname)
-		host = c.Hostname
+		if reserved {
+			if v, ok := p.get(kHostname); !ok || v != c.Hostname {
+				drift = append(drift, kHostname)
+			}
+		} else {
+			p.set(kHostname, c.Hostname)
+			host = c.Hostname
+		}
 	}
 	if !AddrOK(c.Addr) {
-		return nil, false, host
+		return drift, false, false, host
 	}
 	for _, kv := range addrKeys(c.Addr) {
 		p.set(kv[0], kv[1])
@@ -433,7 +436,7 @@ func continuity(p *uciPlan, d Desired) (drift []string, mark bool, host string) 
 	p.setList(kIP6Class, "local")
 	p.del(kLanNet)
 	p.del(kLanDHCP)
-	return nil, true, host
+	return drift, true, dh != "1", host
 }
 
 // RealUCI runs /sbin/uci with a clean environment and a deadline.

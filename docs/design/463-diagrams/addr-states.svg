@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" font-family="sans-serif" font-size="13">
+  <rect width="980" height="560" fill="#ffffff"/>
+  <text x="20" y="26" font-size="16" font-weight="bold">#463 address states, design v2 (black = today, blue = this design)</text>
+  <!-- states -->
+  <ellipse cx="110" cy="110" rx="90" ry="38" fill="#f4f4f4" stroke="#000"/>
+  <text x="110" y="105" text-anchor="middle">A0 unpowered /</text><text x="110" y="122" text-anchor="middle">unclaimed (F1)</text>
+  <ellipse cx="400" cy="110" rx="120" ry="40" fill="#f4f4f4" stroke="#000"/>
+  <text x="400" y="100" text-anchor="middle">A1 bootstrap</text><text x="400" y="117" text-anchor="middle">10.41.254.x, R has no addr</text>
+  <ellipse cx="760" cy="110" rx="150" ry="40" fill="#e8f0ff" stroke="#1f5fbf"/>
+  <text x="760" y="100" text-anchor="middle" fill="#1f5fbf">A2 claimed, addr in R</text><text x="760" y="117" text-anchor="middle" fill="#1f5fbf">= uci (derived from eth0 MAC)</text>
+  <ellipse cx="760" cy="320" rx="150" ry="40" fill="#e8f0ff" stroke="#1f5fbf"/>
+  <text x="760" y="312" text-anchor="middle" fill="#1f5fbf">A3 re-pick written to R,</text><text x="760" y="329" text-anchor="middle" fill="#1f5fbf">uci still old (apply pending)</text>
+  <ellipse cx="400" cy="320" rx="130" ry="40" fill="#f4f4f4" stroke="#000"/>
+  <text x="400" y="312" text-anchor="middle">A4 claimed, R has no addr</text><text x="400" y="329" text-anchor="middle">(upgraded old node)</text>
+  <ellipse cx="400" cy="480" rx="130" ry="36" fill="#f4f4f4" stroke="#000"/>
+  <text x="400" y="476" text-anchor="middle">A5 F5 / F6 (locked / reset):</text><text x="400" y="493" text-anchor="middle">R not used</text>
+  <!-- arrows -->
+  <defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#000"/></marker>
+  <marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#1f5fbf"/></marker></defs>
+  <line x1="200" y1="110" x2="278" y2="110" stroke="#000" marker-end="url(#a)"/>
+  <text x="205" y="98" font-size="11">[power on] / 99-halow-identity</text>
+  <line x1="520" y1="110" x2="608" y2="110" stroke="#1f5fbf" marker-end="url(#b)"/>
+  <text x="522" y="92" font-size="11" fill="#1f5fbf">[claim ok] / helper derives addr,</text><text x="522" y="106" font-size="11" fill="#1f5fbf">writes R with the claim; S11 applies</text>
+  <path d="M700,148 C680,220 680,250 700,284" stroke="#1f5fbf" fill="none" marker-end="url(#b)"/>
+  <text x="560" y="210" font-size="11" fill="#1f5fbf">[owner verb addr/repick] /</text><text x="560" y="224" font-size="11" fill="#1f5fbf">helper writes new addr to R</text>
+  <path d="M820,282 C840,230 840,190 820,150" stroke="#1f5fbf" fill="none" marker-end="url(#b)"/>
+  <text x="850" y="210" font-size="11" fill="#1f5fbf">[apply in place ok, or next boot:</text><text x="850" y="224" font-size="11" fill="#1f5fbf">S11 writes R every boot] / uci = R</text>
+  <line x1="530" y1="310" x2="640" y2="135" stroke="#1f5fbf" marker-end="url(#b)"/>
+  <text x="532" y="352" font-size="11" fill="#1f5fbf">[valid, not trial] / one-time migration of</text><text x="532" y="366" font-size="11" fill="#1f5fbf">the overlay value into R (then A2)</text>
+  <line x1="400" y1="150" x2="400" y2="278" stroke="#000" marker-end="url(#a)"/>
+  <text x="408" y="220" font-size="11">today only: [openmanetd reserves] / reboot once</text><text x="408" y="234" font-size="11" fill="#1f5fbf">v2: never (worker always deferred)</text>
+  <line x1="400" y1="360" x2="400" y2="442" stroke="#000" marker-end="url(#a)"/>
+  <text x="408" y="404" font-size="11">[verdict not valid / factory reset]</text>
+  <line x1="270" y1="470" x2="150" y2="148" stroke="#000" marker-end="url(#a)"/>
+  <text x="120" y="330" font-size="11">[reset done] / R gone</text>
+  <text x="20" y="545" font-size="11">Every state: [power cut] -&gt; unpowered -&gt; boot -&gt; S11 puts R's addr back (A2/A4) or bootstrap (A1). No cycle without a person: A2-&gt;A3-&gt;A2 needs an owner verb each time.</text>
+</svg>

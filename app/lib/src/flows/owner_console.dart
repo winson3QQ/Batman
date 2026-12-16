@@ -71,6 +71,11 @@ const sshUnclearLine = '[REQ_FAIL] 結果不明 — 可以再送一次同一組�
 /// flow::Reset::NoReply and the same 150 s as flow::RESET_DOWN_DEFAULT_S (test/flows/reset_src_test.dart holds both).
 const resetUnclearLine = '[RESET_UNSURE] 不確定有沒有完成，請靠近節點再確認一次';
 /// #174: time/set was written, no answer — the next status read shows what the node has (a re-send is harmless)
+/// #255 radio silence: the request was written and no answer came — the node may have changed (Rust silence::UNSURE)
+const silenceUnclearLine = '[REQ_FAIL] 結果不明 — 重新連上後會顯示這台現在的狀態';
+
+/// #463: an `addr/repick` that was written and got no answer.
+const repickUnclearLine = '[REQ_FAIL] 換位址的結果不明（沒有收到節點的回覆）— 請重新整理看節點的位址';
 const timeUnclearLine = '[TIME] 校正時間送出了，但沒有收到回應；下次讀取狀態時會再確認';
 const resetDownDefault = Duration(seconds: 150);
 
@@ -544,8 +549,10 @@ class OwnerConsole {
     final (_, plain) = await platform.readRecord(rel);
     if (plain == null) return _reply(ReplyKind.notSent, recordUnopenedLine);
     final keys = await platform.publicKeys();
+    // #255 §10b: the answer's value = seconds until the node is back from the reboot it announced for the switch
+    // (-1: none; Rust bounds it)
     return _ask((s) => s.requestSendUpdate(recordPlain: plain, member: member, adminPub: keys['admin']!),
-        wait: joinWait, unclear: sendUnclearLine);
+        wait: joinWait, unclear: sendUnclearLine, derive: (s, st) => s.updateAwayS().toInt());
   }
 
   // ---- #329 PR 5 §2.3: the member's join request, the member's join, info ---------------------------------------
@@ -632,6 +639,30 @@ class OwnerConsole {
   Future<ConsoleReply> timeSet() {
     _keyError = false;
     return _ask((s) => s.requestTimeSet(), wait: const Duration(seconds: 30), unclear: timeUnclearLine, endedAfterSent: true);
+  }
+
+  /// The silence switch (#255 silence design v3 §5.4, §5.5): the owner-op `silence/enter` ([on]) or `silence/exit`,
+  /// never re-sent. A write that got no answer is 「結果不明」. The answer says nothing about where the node stands:
+  /// [silenceState] reads that.
+  Future<ConsoleReply> silence(bool on) {
+    _keyError = false;
+    return _ask((s) => s.requestSilence(silent: on),
+        wait: const Duration(seconds: 20), unclear: silenceUnclearLine, endedAfterSent: true);
+  }
+
+  /// 「換一個位址」 (#463 design v3 §5.5): the owner-op `addr/repick`, never re-sent. [ConsoleReply.value] is Rust's
+  /// `repick_result` (a [RepickResult]: the address the node took and how long to wait). A write that got no answer is
+  /// 「結果不明」. The result is the status read-back ([statusPage]'s `StatusView.addr`), never this reply.
+  Future<ConsoleReply> repick() {
+    _keyError = false;
+    return _ask((s) => s.requestRepick(),
+        wait: const Duration(seconds: 20), unclear: repickUnclearLine, endedAfterSent: true, derive: (s, st) => s.repickResult());
+  }
+
+  /// One status-page read; [ConsoleReply.value] is Rust's `silence_result` against that read (a [SilenceResult]).
+  Future<ConsoleReply> silenceState() {
+    _keyError = false;
+    return _ask((s) => s.requestStatusPage(), read: true, derive: (s, st) => s.silenceResult());
   }
 
   /// 「恢復出廠設定」 (255-owner-reset.md §3.6): the owner-op `reset`, never re-sent. An answer's value is the number of

@@ -11,7 +11,8 @@ import '../say.dart' show SayLine;
 import '../src/nodelink/app_link.dart';
 import '../src/nodelink/core.dart' as nl;
 import '../src/nodelink/node_link.dart' show TeamRead;
-import 'home_logic.dart' show hhmm, hhmmss, last4;
+import 'home_logic.dart' show addrClash, addrClashLine, hhmm, hhmmss, last4;
+import 'home_page.dart' show nodeInfo;
 import 'theme.dart';
 import 'ui_state.dart';
 import 'widgets.dart';
@@ -80,6 +81,7 @@ class _TeamPageState extends State<TeamPage> {
     final ink = fresh ? t.ink : Look.unk.ink(t);
     final small = TextStyle(fontSize: Fs.meta, height: 1.5, color: fresh ? t.sub : ink);
     final open = _tech.contains(id);
+    final clash = addrClash(nodeInfo(a, id, widget.ui), [for (final o in a.link.core.states.keys) nodeInfo(a, o, widget.ui)]);
     return Container(
       key: Key('teamSection-$id'),
       decoration: BoxDecoration(
@@ -100,6 +102,9 @@ class _TeamPageState extends State<TeamPage> {
             Text('讀取於 ${hhmmss(tr.readWall)}', key: const Key('teamFresh'), style: small)
           else
             Text('上次讀取 ${hhmm(tr.readWall)}', key: const Key('teamOld'), style: small),
+          // #255 ⑦: this node and another of this phone report the same address
+          if (clash.isNotEmpty)
+            Text(addrClashLine(clash), key: const Key('teamAddrClash'), style: TextStyle(fontSize: Fs.body, color: t.warnInk)),
           const SizedBox(height: 6),
           // review pr6 B-4: Rust's `only` and cards are split like every sentence (a technical part never shows raw)
           if (v.only.isNotEmpty) SayLine(v.only, key: const Key('teamOnly'), style: TextStyle(fontSize: Fs.body, color: ink)),

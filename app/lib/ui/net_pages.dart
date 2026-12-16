@@ -94,6 +94,7 @@ FlowDeps flowDeps(AppLink a, Lease lease, {required AskUser askCountry, required
       },
       blocked: () => a.link.core.blocked,
       leaseValid: () => lease.valid,
+      switched: (id, awayS, net) => a.keySwitched?.call(id, awayS, net),
     );
 
 /// The old console's questions (nodes.dart:280-292, :656-663), as the new pages' dialogs.
@@ -242,7 +243,8 @@ class _NetFormPageState extends State<NetFormPage> {
     };
     for (final id in _ids) {
       final v = nodeInfo(a, id, widget.ui).view;
-      if (v != null && v.nodeState.toInt() == 1 && !members.contains(id)) _ticked.add(id);
+      // #255 silence: a silenced node is not offered for a join
+      if (v != null && v.nodeState.toInt() == 1 && v.silent != true && !members.contains(id)) _ticked.add(id);
     }
     _ticked.addAll(widget.ticked.where(a.link.core.states.containsKey));
     final t = widget.todo;

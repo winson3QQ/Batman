@@ -268,6 +268,8 @@ pub const ONLY_NONE: &str = "看不到全隊狀態（節點軟體太舊，或暫
 pub const ONLY_NOT_JOINED: &str = "這台還沒連上網路，看不到隊員";
 /// key 5 with cards and none of them online (§6 (b))
 pub const LEAD_NOT_JOINED: &str = "這台目前沒連上網路，下面是最後看到的狀態";
+/// status key 16: the node keeps radio silence (#255 silence design v3 §3.4) — it hears nobody on purpose
+pub const ONLY_SILENT: &str = "這台在無線電靜默，看不到隊員";
 /// no key 5, no card (v2.4 R6-3 / R6-7)
 pub const ONLY_NO_NET: &str = "這台不在你建立或加入的網路裡，看不到隊員";
 pub const ONLY_NO_LIST: &str = "這支手機沒有這個網路的名單，看不到隊員名稱";
@@ -306,6 +308,10 @@ pub fn team_view_with(enabled: bool, status: Option<&Value>, names: &Names, own_
         None => own_dac.and_then(|d| list.iter().find(|l| &l.dac_pub_hash == d)).map(|l| shown(&l.name)).unwrap_or_else(|| "這台節點".into()),
     };
     let mut v = TeamView { visible: true, title: format!("全隊（僅供參考；由『{title_name}』看到）"), note: NOTE.into(), ..Default::default() };
+    if crate::statuspage::silence_of(crate::statuspage::Answer::Body(st)).is_some_and(|s| s.want) {
+        v.only = ONLY_SILENT.into();
+        return v;
+    }
     let not_joined = st.get(5).is_some();
     let peers = match peers_of(st) {
         Peers::List(p) => p,
