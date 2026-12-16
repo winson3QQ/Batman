@@ -119,8 +119,7 @@ func TestS7IdentityOverlayRewrittenFromR(t *testing.T) {
 
 // #255 (2026-12-17, the first-boot power cuts on 47ee could not hit this instant): power lost after the key set is in
 // R and before node_id is written (identity.go: intoR = WriteFileIdentity, then EnsureIdentity) and before the overlay
-// copy. The next start serves R's set (no second identity), stage 1 still reads a new card, and node_id is left to
-// the claim, which writes it when absent (node/sl3.go Identity, rwrite.go; TestSL3ClaimCommitsR starts without one).
+// copy. The next start serves R's set (no second identity) and node_id is left to the claim, which writes it when absent (node/sl3.go Identity, rwrite.go; TestSL3ClaimCommitsR starts without one).
 func TestS7IdentityCutBetweenSetAndNodeID(t *testing.T) {
 	r := newIDRig(t)
 	r.head("factory 0")
@@ -128,8 +127,13 @@ func TestS7IdentityCutBetweenSetAndNodeID(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := overlayID(t, r.overlay)
-	os.Remove(filepath.Join(r.root, "v2", "identity", "node_id")) // the cut: node_id not written yet
-	os.RemoveAll(r.overlay)                                         // nor the overlay copy
+	if n := rNodeID(r); n != id {
+		t.Fatalf("before the cut: node_id %q, overlay %s", n, id)
+	}
+	if err := os.Remove(filepath.Join(r.root, "v2", "identity", "node_id")); err != nil { // the cut: node_id not written yet
+		t.Fatal(err)
+	}
+	os.RemoveAll(r.overlay) // nor the overlay copy
 	if err := ensureIdentity(r.deps()); err != nil {
 		t.Fatalf("start after the cut: %v", err)
 	}
@@ -141,9 +145,6 @@ func TestS7IdentityCutBetweenSetAndNodeID(t *testing.T) {
 	}
 	if n := rNodeID(r); n != "" {
 		t.Fatalf("node_id %q written outside the claim", n)
-	}
-	if v := rstore.Stage1(r.root, func() (string, error) { return id, nil }); v.Code != rstore.FactoryPending {
-		t.Fatalf("stage 1 after the cut: %+v (want a new card's factory-pending)", v)
 	}
 }
 

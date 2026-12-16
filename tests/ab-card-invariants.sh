@@ -247,10 +247,12 @@ sed -i "s#/usr/lib/batman/#$SLIB/#g" "$SLIB/p6.sh"
 # On a node that is the card's own history; on a build host the loop devices are reused, and an old
 # "I/O error, dev loop0" from an earlier job made the repair cases FAIL (36/40; clearing dmesg alone gave 40/40).
 # The copy under test reads only the kernel log written after this point (test-only edit, like the path above).
-DMESG_T0=$(sudo dmesg 2>/dev/null | tail -n 1 | sed -n 's/^\[ *\([0-9.]*\)\].*/\1/p'); DMESG_T0=${DMESG_T0:-0}
+# A case may add lines of its own in $SLIB/dmesg-extra (they go through the same filter) instead of writing to the
+# host's kernel log, which other suites on the same host (tests/sl4/p6-255.sh) read whole.
+DMESG_T0=$(sudo dmesg 2>/dev/null | sed -n 's/^\[ *\([0-9.]*\)\].*/\1/p' | tail -n 1); DMESG_T0=${DMESG_T0:-0}
 cat > "$SLIB/dmesg-since" <<EOS
 #!/bin/sh
-dmesg "\$@" | awk -v t0="$DMESG_T0" '{ t = \$0; sub(/^\[ */, "", t); sub(/\].*/, "", t); if (t + 0 > t0 + 0) print }'
+{ dmesg "\$@"; cat "$SLIB/dmesg-extra" 2>/dev/null; } | awk -v t0="$DMESG_T0" '{ t = \$0; sub(/^\[ */, "", t); sub(/\].*/, "", t); if (t + 0 > t0 + 0) print }'
 EOS
 chmod +x "$SLIB/dmesg-since"
 sed -i "s#dmesg 2>/dev/null | grep -qE \"I/O error#$SLIB/dmesg-since 2>/dev/null | grep -qE \"I/O error#" "$SLIB/p6.sh"
@@ -398,11 +400,12 @@ grep -q 'REFUSING: .* rootfs GUID' "$WORK/95fs.log" && ok "p6 carrying the rootA
 sudo sgdisk -u "2:$G2" -u "6:$G6" "$LOOP" >/dev/null; sudo partx -u "$LOOP" 2>/dev/null || true
 
 # #255 (2026-12-17): the copy under test reads only this run's kernel log — an I/O error for the card's disk logged
-# NOW must still stop the repair (e2fsck -y over unreliable reads destroys what is left). Last p6 case: the line it
-# writes would otherwise stand for the cases after it.
+# NOW must still stop the repair (e2fsck -y over unreliable reads destroys what is left). The line is fed through the
+# shim's dmesg-extra with a time after T0 (it passes the same filter), never written to the host's kernel log.
 fresh_p6; zero_primary
-echo "<3>I/O error, dev ${LOOP##*/}, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 2 (ab-card-invariants #255)" | sudo tee /dev/kmsg >/dev/null
-runfs
+printf '[%s] I/O error, dev %s, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 2\n' \
+  "$(awk -v t="$DMESG_T0" 'BEGIN { printf "%.6f", t + 1 }')" "${LOOP##*/}" > "$SLIB/dmesg-extra"
+runfs; rm -f "$SLIB/dmesg-extra"
 formatted && bad "card I/O error this run -> p6 was FORMATTED" || ok "card I/O error this run -> not formatted"
 grep -q 'reported I/O errors' "$WORK/95fs.log" && ok "card I/O error this run -> repair refused" || bad "card I/O error this run -> repair not refused: $(tail -2 "$WORK/95fs.log")"
 
