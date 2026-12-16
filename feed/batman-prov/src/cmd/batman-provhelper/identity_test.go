@@ -119,7 +119,8 @@ func TestS7IdentityOverlayRewrittenFromR(t *testing.T) {
 
 // #255 (2026-12-17, the first-boot power cuts on 47ee could not hit this instant): power lost after the key set is in
 // R and before node_id is written (identity.go: intoR = WriteFileIdentity, then EnsureIdentity) and before the overlay
-// copy. The next start serves R's set (no second identity) and node_id is left to the claim, which writes it when absent (node/sl3.go Identity, rwrite.go; TestSL3ClaimCommitsR starts without one).
+// copy. The next start serves R's set (no second identity) and node_id is left to the claim, which writes it when
+// absent (node/sl3.go Identity, rwrite.go; TestSL3ClaimCommitsR starts without one).
 func TestS7IdentityCutBetweenSetAndNodeID(t *testing.T) {
 	r := newIDRig(t)
 	r.head("factory 0")

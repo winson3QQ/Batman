@@ -249,10 +249,12 @@ sed -i "s#/usr/lib/batman/#$SLIB/#g" "$SLIB/p6.sh"
 # The copy under test reads only the kernel log written after this point (test-only edit, like the path above).
 # A case may add lines of its own in $SLIB/dmesg-extra (they go through the same filter) instead of writing to the
 # host's kernel log, which other suites on the same host (tests/sl4/p6-255.sh) read whole.
-DMESG_T0=$(sudo dmesg 2>/dev/null | sed -n 's/^\[ *\([0-9.]*\)\].*/\1/p' | tail -n 1); DMESG_T0=${DMESG_T0:-0}
+# A kernel log without timestamps (none found): no filter, the copy reads the whole log as p6.sh does.
+DMESG_T0=$(sudo dmesg 2>/dev/null | sed -n 's/^\[ *\([0-9.]*\)\].*/\1/p' | tail -n 1)
+[ -n "$DMESG_T0" ] || { DMESG_T0=-1; echo "note: the host's kernel log has no timestamps — repair cases read it whole"; }
 cat > "$SLIB/dmesg-since" <<EOS
 #!/bin/sh
-{ dmesg "\$@"; cat "$SLIB/dmesg-extra" 2>/dev/null; } | awk -v t0="$DMESG_T0" '{ t = \$0; sub(/^\[ */, "", t); sub(/\].*/, "", t); if (t + 0 > t0 + 0) print }'
+{ dmesg "\$@"; cat "$SLIB/dmesg-extra" 2>/dev/null; } | awk -v t0="$DMESG_T0" 't0 < 0 { print; next } { t = \$0; sub(/^\[ */, "", t); sub(/\].*/, "", t); if (t + 0 > t0 + 0) print }'
 EOS
 chmod +x "$SLIB/dmesg-since"
 sed -i "s#dmesg 2>/dev/null | grep -qE \"I/O error#$SLIB/dmesg-since 2>/dev/null | grep -qE \"I/O error#" "$SLIB/p6.sh"
