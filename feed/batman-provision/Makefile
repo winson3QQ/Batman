@@ -25,7 +25,7 @@ PKG_NAME:=batman-provision
 PKG_VERSION:=1.0.0
 PKG_RELEASE:=21
 PKG_MAINTAINER:=Batman project
-PKG_LICENSE:=GPL-2.0-or-later
+PKG_LICENSE:=MIT
 
 include $(INCLUDE_DIR)/package.mk
 

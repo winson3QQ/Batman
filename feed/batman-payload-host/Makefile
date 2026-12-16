@@ -51,7 +51,7 @@ PKG_NAME:=batman-payload-host
 PKG_VERSION:=1.0.0
 PKG_RELEASE:=8
 PKG_MAINTAINER:=Batman project
-PKG_LICENSE:=GPL-2.0-or-later
+PKG_LICENSE:=MIT
 
 include $(INCLUDE_DIR)/package.mk
 
