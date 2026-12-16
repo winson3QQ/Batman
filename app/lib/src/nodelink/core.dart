@@ -167,6 +167,11 @@ class NodeLinkCore {
   Page page = Page.other;
   String? pageNode;
   bool fg = true, lease = false, bt = true, perm = true, keys = true, started = false;
+
+  /// #255 cold start (`255-coldstart-hint-design-v2.md`): true while the app's FIRST advertiser resolver is being
+  /// built (bounded by NodeLink). Read only by [next]: unknown addresses wait; known and 「像 Y」 ones do not. `tick`'s
+  /// pending and `_conclude` never read it (design §4, review r1 A-M2).
+  bool hintsPending = false;
   final List<(int, Set<String>)> _fullEnds = [];
   int? fullDue, earlyDue, leaseDue;
   Set<String> _earlyTargets = {};
@@ -475,7 +480,7 @@ class NodeLinkCore {
   /// The addresses this target may still try this round, in order (§4.3.3-6). A target with a 「是 Y」 memo waits for
   /// that address during the first 30 s window and only then looks at unknown addresses (its address may have changed);
   /// its 「像 Y」 addresses are not waited for, and come first.
-  List<String> _candidates(_Round r, String id, {required bool lookOk}) {
+  List<String> _candidates(_Round r, String id, {required bool lookOk, bool holdUnknown = false}) {
     final t = r.t[id]!;
     if (t.body || t.why != null) return const [];
     if (_keptIds.contains(id)) return const [];
@@ -486,7 +491,7 @@ class NodeLinkCore {
       for (final a in order)
         if (_likes(r, a, id) && !r.exhausted.contains(a) && _canTry(r, a, id)) a
     ];
-    if (!lookOk && isY.containsValue(id)) return like;
+    if ((!lookOk && isY.containsValue(id)) || holdUnknown) return like;
     return [
       ...like,
       for (final a in order)
@@ -503,7 +508,9 @@ class NodeLinkCore {
     final known = <String>[], look = <String>[];
     final pick = <String, String>{};
     for (final id in r.targets) {
-      final cands = _candidates(r, id, lookOk: now - r.start >= p.window).where((a) => _open(r, a, now)).toList();
+      final cands = _candidates(r, id, lookOk: now - r.start >= p.window, holdUnknown: hintsPending)
+          .where((a) => _open(r, a, now))
+          .toList();
       if (cands.isEmpty) continue;
       pick[id] = cands.first;
       (_knownAddr(r, id) != null || _likes(r, pick[id]!, id) ? known : look).add(id);

@@ -271,4 +271,85 @@ void main() {
     expect(rig.prober.probes, ['B×Y1'], reason: 'tried as an unknown address (Y1 has no memo)');
     expect(rig.nl.core.log.where((l) => l.contains(' like ')), isEmpty);
   });
+
+
+  // ---- #255 cold start (design 255-coldstart-hint-design-v2.md §16) ------------------------------------------------
+  // Two records; B is Y2's, C is Y1's. The scan reports B at 100 ms and C at 300 ms and NEVER again: the hints can
+  // only come from re-feeding what was scanned when the resolver is installed (round-1 B1 of the design review).
+  Future<(Rig, List<String>)> coldStart({required int buildMs, bool fail = false, bool never = false}) async {
+    final built = Completer<void>();
+    final rig = Rig([const Rec('Y1', 1), const Rec('Y2', 1)], owner: {'B': 'Y2', 'C': 'Y1'}, build: (ids) async {
+      await built.future;
+      if (fail) throw StateError('keystore');
+      return byFirstByte(ids);
+    });
+    rig.radio.mfr['B'] = adv(2);
+    rig.radio.mfr['C'] = adv(1);
+    if (!never) rig.clock.after(Duration(milliseconds: buildMs), built.complete);
+    await rig.nl.start(Page.home);
+    await rig.clock.run(100);
+    rig.radio.scanCtl.add('B');
+    await rig.clock.run(200);
+    rig.radio.scanCtl.add('C');
+    return (rig, rig.prober.probes);
+  }
+
+  test('#255 T1: the resolver arrives at 500 ms; the addresses seen before it are re-fed -> no wrong pair is tried',
+      () async {
+    final (rig, probes) = await coldStart(buildMs: 500);
+    await rig.clock.run(6000);
+    expect(probes, isNotEmpty, reason: rig.nl.core.log.join('\n'));
+    expect(probes.where((p) => p == 'B×Y1' || p == 'C×Y2'), isEmpty, reason: 'a guess was tried:\n${rig.nl.core.log.join('\n')}');
+    expect(rig.nl.core.states['Y1']!.kind, Kind.read);
+    expect(rig.nl.core.states['Y2']!.kind, Kind.read);
+  });
+
+  test('#255 T2: the resolver never comes: unknown addresses wait for the bound (600 + 300 x 2 = 1200 ms), then as today',
+      () async {
+    final (rig, probes) = await coldStart(buildMs: 0, never: true);
+    await rig.clock.run(700); // t = 1000
+    expect(probes, isEmpty, reason: 'inside the bound no unknown address is tried');
+    await rig.clock.run(3000);
+    expect(probes, isNotEmpty, reason: 'after the bound the scheduler tries unknown addresses as today');
+  });
+
+  test('#255 T3: the build fails: the wait ends at once', () async {
+    final (rig, probes) = await coldStart(buildMs: 400, fail: true);
+    await rig.clock.run(300); // t = 600: failed at 400, well inside the 1200 ms bound
+    expect(probes, isNotEmpty, reason: 'a failed build ends the wait (fail-open to today)\n${rig.nl.core.log.join('\n')}');
+  });
+
+  test('#255 T5: dispose while waiting cancels the wait timer (no pump after dispose)', () async {
+    final (rig, probes) = await coldStart(buildMs: 0, never: true);
+    await rig.nl.dispose();
+    await rig.clock.run(3000);
+    expect(probes, isEmpty);
+  });
+
+  test('#255 T3b: a failed first build ends the wait; the rebuild after a record re-read never waits', () async {
+    final (rig, probes) = await coldStart(buildMs: 400, fail: true);
+    await rig.clock.run(300);
+    expect(rig.nl.core.hintsPending, isFalse);
+    expect(probes, isNotEmpty);
+  });
+
+  test('#255 T8: a page flow\'s own login (loginFor) is not held by the cold-start wait', () async {
+    final built = Completer<void>(); // never completes: the wait lasts its whole bound (1200 ms for two records)
+    final rig = Rig([const Rec('Y1', 1), const Rec('Y2', 1)], login: {'B': 'ok'}, build: (ids) async {
+      await built.future;
+      return byFirstByte(ids);
+    });
+    await rig.nl.start(Page.other);
+    await rig.clock.run(100);
+    final lease = (await rig.nl.acquire('建立網路', LeaseKind.session))!;
+    LoginForResult? r;
+    unawaited(rig.nl.loginFor(lease, 'Y1').then((x) => r = x));
+    await rig.clock.run(300); // the flow's scan is listening
+    rig.radio.scanCtl.add('B');
+    await rig.clock.run(400); // t = 800, inside the wait
+    expect(rig.nl.core.hintsPending, isTrue);
+    expect(rig.loginProber.probes, ['B'], reason: 'loginFor tries the unknown address without waiting');
+    expect(r?.end, LoginForEnd.ok);
+    await r!.handoff!.close();
+  });
 }

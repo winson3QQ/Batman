@@ -4,6 +4,7 @@
 // prober.dart; tests use fakes). Pages and the app lifecycle tell it what is on screen; the lease registry tells it
 // when an operation holds Bluetooth.
 import 'dart:async';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -152,6 +153,11 @@ class NodeLink implements LeaseListener {
   final ResolverBuilder? buildResolver;
   Resolver? _resolve; // null until the first build finished: every hint is null
   int _builds = 0, _built = 0; // the last build started / the newest one installed
+  // #255 cold start (255-coldstart-hint-design-v2.md): the last Manufacturer Data of each address this scan reported
+  // (public advertising data, never logged; cleared when the scan stops) — re-fed whenever a resolver is installed, so
+  // addresses seen before it get their hint without waiting for the next report (review r1 B1)
+  final Map<String, Uint8List?> _lastMfr = {};
+  Cancel? _hintTimer; // the wait's own timer: _pump cancels _timer on every call (review r2 m-timer)
 
   void _rebuildResolver() {
     final b = buildResolver;
@@ -159,6 +165,12 @@ class NodeLink implements LeaseListener {
     final n = ++_builds;
     final ids = [for (final r in _recs) r.id];
     final t0 = now();
+    if (n == 1) {
+      // the first build only: unknown addresses wait for it, at most 600 ms + 300 ms per record, capped at 8 s
+      // (two records measured 502 ms on the S20, coldread-wrong-node-1215.txt); then as today (fail-open, design §4)
+      core.hintsPending = true;
+      _hintTimer = after(Duration(milliseconds: min(8000, 600 + 300 * ids.length)), _endHintWait);
+    }
     () async {
       try {
         final r = await b(ids);
@@ -172,10 +184,32 @@ class NodeLink implements LeaseListener {
         _resolve = r;
         _close(old);
         trace?.call('adv resolver $n: ${r.opened ?? '?'} of ${ids.length} record(s) opened, ${now() - t0} ms');
+        _refeed(); // every install, also a later rebuild or a first build that came after the wait (review r2 m3)
       } catch (e) {
         trace?.call('adv resolver $n failed (${e.runtimeType}): the last one stays'); // never the error's text
       }
+      if (n == 1) _endHintWait();
     }();
+  }
+
+  /// The addresses this scan reported, with the hint of the resolver just installed (design §4: before the wait ends).
+  void _refeed() {
+    if (_disposed || _lastMfr.isEmpty) return;
+    final t = now();
+    var news = false;
+    for (final e in _lastMfr.entries.toList()) {
+      if (core.onScan(t, e.key, hint: _hint(e.value))) news = true;
+    }
+    if (news && _attempt == null && !core.hintsPending) _pump();
+  }
+
+  /// The first build ended (installed or failed) or its bound passed: unknown addresses may be tried again.
+  void _endHintWait() {
+    _hintTimer?.call();
+    _hintTimer = null;
+    if (!core.hintsPending) return;
+    core.hintsPending = false;
+    if (!_disposed) _pump();
   }
 
   static void _close(Resolver? r) {
@@ -983,6 +1017,7 @@ class NodeLink implements LeaseListener {
       final s = _scan!;
       _scan = null;
       s.stop();
+      _lastMfr.clear(); // the round's addresses go with its scan
     }
     _forwardLog();
     _changed.add(null);
@@ -1018,6 +1053,7 @@ class NodeLink implements LeaseListener {
     try {
       s = await gate.scan(reg.nodeLinkToken, (address, mfr) {
         if (_disposed) return;
+        _lastMfr[address] = mfr;
         if (core.onScan(now(), address, hint: _hint(mfr)) && _attempt == null) _pump();
       }, ended: (_) {
         // the radio ended the scan (Bluetooth off, no permission): the round goes on without one; the status
@@ -1221,6 +1257,8 @@ class NodeLink implements LeaseListener {
     if (c != null && !c.isCompleted) c.complete();
     reg.listeners.remove(this);
     _timer?.call();
+    _hintTimer?.call();
+    _hintTimer = null;
     _readWake?.call();
     // #329 UX plan §4.5: a lent link is its holder's (forgotten: never parked on return); any other is closed
     for (final e in _kept.entries.toList()) {

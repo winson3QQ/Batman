@@ -194,6 +194,9 @@ void main() {
     expect(find.widgetWithText(FilledButton, Btn.start), findsOneWidget);
     expect(identical(a.reg.current, other), isTrue);
     await t.runAsync(other.release);
+    // #255 cold start: the advertiser resolver of this AppLink fails only now (inside runAsync), which ends the
+    // cold-start wait and lets the round start its first attempt; let it run before the link is disposed
+    await settle(t);
     await finish(t, a);
   });
 
