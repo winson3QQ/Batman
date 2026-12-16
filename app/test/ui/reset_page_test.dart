@@ -243,6 +243,16 @@ void main() {
     expect(find.textContaining('這一版沒有「恢復出廠設定」'), findsNothing);
   });
 
+  testWidgets('#255 owner 2026-12-16: the lost-phone page covers the leader\'s own phone and the way back per kind of node', (t) async {
+    await t.pumpWidget(host(const PhoneLostPage()));
+    expect(find.textContaining('隊長的手機遺失：這一版只有隊長一位管理員'), findsOneWidget);
+    expect(find.textContaining('有安全晶片的節點，機身上的 QR 燒錄後仍然可以用'), findsOneWidget);
+    expect(find.textContaining('沒有晶片的節點燒錄後是新的身分'), findsOneWidget);
+    expect(find.textContaining('之後的版本會加上多位管理員'), findsOneWidget);
+    // the old sentence said every reflashed node gets a new QR — wrong for a node with the chip
+    expect(find.textContaining('燒完是新的身分和新的 QR'), findsNothing);
+  });
+
   for (final why in [Why.notFound, Why.refused]) {
     testWidgets('node page: 「再確認一次」 ${why == Why.notFound ? 'when the node is not found' : 'not for another reason'}', (t) async {
       final a = app();
