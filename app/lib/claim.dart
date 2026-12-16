@@ -78,8 +78,17 @@ const devSoftEncTitle = '這支手機只能用於開發';
 const devSoftEncText = '這支手機的復原／隊員金鑰是軟體保護，只能用於開發，不可用於實際部署。\n\n'
     '之後換手機、或改用 field 版／硬體 owner_enc，這支手機認領的每個節點都要重燒卡回收。';
 
+/// #255 §10b: a re-claim of a node this phone holds, asked while that node reboots or applies a change
+const reclaimBusyLine = '[CLAIM_FAIL] 這台節點是這支手機的，正在套用變更 — 等它回來再看；這次不認領，手機裡的紀錄沒有改動';
+
 class ClaimPage extends StatefulWidget {
-  const ClaimPage({super.key, this.ble, this.findFor = const Duration(seconds: 60), this.recoveryBle, this.use, this.goneNote});
+  const ClaimPage(
+      {super.key, this.ble, this.findFor = const Duration(seconds: 60), this.recoveryBle, this.use, this.goneNote, this.busy});
+
+  /// #255 radio owner design v3 §10b: is this node (device id) rebooting or applying a change this app sent
+  /// (`UiState.busyLeft`)? A node the phone already holds is not claimed again while that runs — the node is the
+  /// phone's and is about to answer. null: never (tests of the page alone).
+  final bool Function(String deviceId)? busy;
 
   /// #329 PR 3 §2.7 (F41): a line said after the page was closed (a claim keeps running after 返回); the home page
   /// shows the last one once.
@@ -428,6 +437,10 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
         return _ask('要改用這張 QR 碼嗎？', otherQrText, '改用這張 QR 碼', '沒有改用這張 QR 碼，手機裡的紀錄沒有改動');
       case ClaimTarget.node:
       case ClaimTarget.nodeAndPending:
+        if (widget.busy?.call(q.deviceId) == true) {
+          _say(reclaimBusyLine);
+          return false;
+        }
         return _ask('節點 …${q.deviceId.substring(14).toUpperCase()} 已經認領過', reclaimText(pending: t == ClaimTarget.nodeAndPending), '重新認領',
             '沒有重新認領，手機裡的紀錄沒有改動');
     }
@@ -677,14 +690,8 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
   }
 
   /// #329 PR 7 (p1p2-check 3.4_refused): what to do after a failed run — only buttons this page shows (§3.4 rule 3).
-  String? _failNext(String line) {
-    if (line.contains('[KEY_LEVEL]')) return '這支手機的金鑰現在不能用來新增節點，請找維修人員。';
-    if (_qr != null && !_failFromPending) {
-      return line.contains('[NOT_FOUND]') ? '確認之後再按「認領」。' : '可以再按「認領」試一次；仍然如此，把節點重新開機後再試。';
-    }
-    if (_pending.isNotEmpty) return '可以再按「從認領暫存恢復」試一次，或按「掃描 QR」重新認領。';
-    return '請按「掃描 QR」，重新掃這台節點的 QR 碼。';
-  }
+  String? _failNext(String line) =>
+      claimFailNext(line, qr: _qr != null, fromPending: _failFromPending, pending: _pending.isNotEmpty);
 
   /// #329 PR 3 §2.7 (D1): the new screens' look; the claim, its search and its recovery are unchanged.
   @override
@@ -765,3 +772,17 @@ class _ClaimPageState extends State<ClaimPage> with RawBusy<ClaimPage> {
 
 /// A device id's last four as the screens show them (upper case).
 String _tail4(String id) => (id.length > 4 ? id.substring(id.length - 4) : id).toUpperCase();
+
+/// What to do after a failed claim run ([_ClaimPageState._failNext]): only buttons the page shows (#329 PR 7 §3.4
+/// rule 3). [qr]: a QR is at hand; [fromPending]: the run came from a pending claim; [pending]: pending claims exist.
+/// #255 (reason 29): a node without a HaLow mesh interface gets no retry hint — its line says trying again will not help.
+String? claimFailNext(String line, {required bool qr, required bool fromPending, required bool pending}) {
+  if (line.contains('\u001eNoHalow')) return null;
+  if (line.contains('[KEY_LEVEL]')) return '這支手機的金鑰現在不能用來新增節點，請找維修人員。';
+  if (qr && !fromPending) {
+    return line.contains('[NOT_FOUND]') ? '確認之後再按「認領」。' : '可以再按「認領」試一次；仍然如此，把節點重新開機後再試。';
+  }
+  if (pending) return '可以再按「從認領暫存恢復」試一次，或按「掃描 QR」重新認領。';
+  return '請按「掃描 QR」，重新掃這台節點的 QR 碼。';
+}
+

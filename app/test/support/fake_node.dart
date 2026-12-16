@@ -117,7 +117,7 @@ class FakeSession implements OwnerSession {
       rateNote: '',
       unfinished: '',
       unfinishedUnderVerdict: false,
-      maintNote: '', canLeave: false, timeAuto: false, timeLines: const []);
+      maintNote: '', canLeave: false, timeAuto: false, timeLines: const [], silentUnsaved: false, silentOnAir: false, op: '', addr: '');
   @override
   UpdateHint updateHint({required List<int> recordPlain, required bool member}) => const UpdateHint(line: 'hint', button: true);
   // 254-app-team-status §6: the status page also asks for the team section (hidden, as in version N)
@@ -137,6 +137,11 @@ class FakeSession implements OwnerSession {
     rust.sends.add(member ? 'member' : 'admin');
     return step(OwnerKind.write, frame: fSend);
   }
+
+  /// #255 §10b: what the node's answer to the switch said about a reboot (-1: none)
+  int awayS = -1;
+  @override
+  int updateAwayS() => awayS;
 
   @override
   dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
@@ -226,6 +231,20 @@ class FakeRust implements RustLibApi {
       const ['t', 'b'];
   @override
   String crateApiOwnerStatusMembershipLine({required int nodeState, required String netId, String? name}) => 'm';
+  // #463: the re-pick's confirm sentence (Rust batman-proto `addr::REPICK_CONFIRM`; pinned in tests/addr463.rs)
+  @override
+  String crateApiOwnerRepickConfirm() => '這台節點會換一個新的位址，連著它的手機會短暫斷線。如果這台跑著 TAK 伺服器，隊員的 TAK 要改成新的位址。';
+  // #255 radio silence: the words of the switch (Rust batman-proto `silence`; pinned there in tests/silence.rs)
+  @override
+  SilenceWords crateApiOwnerSilenceWords() => const SilenceWords(
+      confirmTitle: '進入無線電靜默？',
+      confirmBody: '這台會停止 HaLow 與手機 Wi-Fi 的發射並離開隊伍網路。藍牙仍開著。要結束靜默，手機必須在這台旁邊。',
+      confirmMaint: '進行中的軟體更新會中止。',
+      locked: '先關掉無線電靜默',
+      closing: '正在關閉無線電…',
+      wifiNote: '無線電靜默中，結束後才會出現',
+      unsure: '[REQ_FAIL] 結果不明 — 重新連上後會顯示這台現在的狀態',
+      limitS: 15);
 
   // T19: the admin's removal
   @override

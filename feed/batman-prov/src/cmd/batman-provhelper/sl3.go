@@ -135,7 +135,8 @@ type sl3ReportDeps struct {
 }
 
 // sl3Report watches up to 120 s for the ok condition, then commits the result once. A p5 that cannot be written
-// leaves last_op pending (the next boot reports again) and records storage-ro in RUNDIR.
+// leaves last_op as it was (pending, or an earlier boot's failed(reboot); the next boot reports again) and records
+// storage-ro in RUNDIR.
 func sl3Report(d sl3ReportDeps) {
 	lo, ok := d.rep.Awaiting()
 	if !ok {
@@ -378,6 +379,18 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 		Access:          ckeys.Node.ApplyAccess,
 		EndRootSessions: nodeProcs.endRootSessions,
 		RadioDown:       radioDown,
+		// #255 radio silence (255-silence-design-v3 §3.2): the close's gate, read-back and second try
+		RadioClosed: func(on bool, why string) error {
+			if !on {
+				return converge.ReopenRadioGate(rundir)
+			}
+			return converge.CloseRadioGate(rundir, bootID(), why)
+		},
+		OnAir:     func() bool { return silenceOnAir("/") },
+		// #463: the claim's address input; status key 17 (the kernel's br-ahwlan addresses, the applier's reader)
+		EthMAC:   ethMAC,
+		KernAddr: nodeRadioSys().kernAddr,
+		LinksDown: func() error { return silenceLinksDown(nodeRadioSys().linkDown, "/", silenceRadios(ckeys.NodeUCI.Get)) },
 		PowerOK:         powerOK, // S6 §10: batman-slot power-ok
 		Uptime:          func() uint64 { return uint64(uptime()) },
 		Boot:            bootID,
@@ -398,6 +411,8 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 		go runApplier(nodeApply(n, st, lk, rundir, rom, ks), kind, op, start) // its own state per apply
 	})
 	go runCC(nodeCC(rundir, st, trial, n.InMaint)) // S8: the carried commit, once per boot
+	// #463 design v3 §5.6: an address in the zones, once per boot (written to R; S11 applies it at the next boot)
+	go runBackfill(nodeBF(rundir, st, trial, n.InMaint), time.Sleep)
 	// S7 D3: p6 prov-state fields 4 / 6 from R (boot.Run and 99zz wrote them from the v1 record)
 	state := ""
 	if a, _ := st.Effective(); a != nil {
@@ -415,10 +430,14 @@ func wireR(n *node.Node, rundir string, trial func() bool, ks any) {
 	if err := writeProvState(provstore.Default().State, bootID(), v, me); err != nil {
 		logf("sl3: %v", err)
 	}
-	if st.Degraded() { // I9: unpersisted.cbor was broken — this boot only silences
-		if err := radioDown(true); err != nil {
-			logf("sl3: silence after a broken unpersisted.cbor: %v", err)
-		}
+	// 255-silence-design-v3 §5.3: the node should be silent (R, a held close, or I9 — unpersisted.cbor was broken:
+	// this boot only silences) and a radio is or may be up: do the close again (gate, radios down, read-back)
+	want, _, serr := st.SilenceFacts()
+	if serr != nil {
+		logf("sl3: silence at start: R not readable for the check: %v", serr)
+	}
+	if serr == nil && silenceRedoAtStart(want, code, silenceOnAir("/"), st.Degraded()) {
+		n.SilenceRedo("sl3: silence at start")
 	}
 	sl3Report(sl3ReportDeps{rep: st, rundir: rundir, boot: bootID(), log: logf, sleep: time.Sleep,
 		judge: func(lo *rstore.LastOp) string {

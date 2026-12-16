@@ -1,0 +1,109 @@
+%% #255 靜默入口 — 階梯圖 L1–L6。元件：手機 App、provd、helper、joinwatch/meshled（讀 RUNDIR/closed）
+%% 邊界：手機↔provd = B5（BLE，擁有者連線）；provd↔helper = B6（本機 socket）；helper→RUNDIR 檔 = 同一信任區（root）
+%% 上限：status 1 次/秒（provd/session.go:941-949）；套用中 EBusy（node/node.go:257-258）；silence.enter 回覆後 3 s 關電台（sl3verbs.go:29-30）；
+%%       結束靜默的就地套用上限＝回覆鍵 8＋鍵 6，夾在 30–900 s（flow.rs:348,363-368）；joinwatch t_reboot 3600 s（joinwatch:37）
+
+sequenceDiagram
+    title L1 進入靜默（正常）
+    participant A as 手機 App
+    participant P as provd
+    participant H as helper
+    participant J as joinwatch / meshled
+    A->>P: [B5] status
+    P->>H: [B6] status.get(full)
+    H-->>A: {1 member, 16:{1:false}}  → 開關顯示「關」
+    Note over A: 使用者打開開關 → 確認框 → 「進入靜默」
+    A->>P: [B5] op/nonce → silence/enter（擁有者簽章）
+    P->>H: [B6] silence.enter
+    H->>J: 寫 RUNDIR/closed "<boot_id> silence"；刪 RUNDIR/wireless-verified（閘門從此拒絕 setup）
+    H->>H: R：auth.emcon=true（存不下 → unpersisted）；log 一行（簽署者雜湊）
+    H-->>A: {7: persisted}
+    Note over A: 開關變「不確定」
+    A->>P: [B5] status（回覆後立刻）
+    H-->>A: {16:{1:true, 3:true}}（電台還有最多 3 s）→ 紅：「應該靜默，但仍在發射」
+    Note over H: 3 s 後 wifi down → 以核心讀回；還有 UP 的介面就 link down 再讀
+    A->>P: [B5] status（回覆後第 5 秒）
+    H-->>A: {16:{1:true}}（沒有 3）→ 開關「開」；「無線電靜默中」
+    Note over A,J: 結束時：App 以為＝靜默中；節點＝emcon 真、電台 3 s 內關；封印不在：電台再次被啟動也帶不回來；meshled 顯示 locked。相符
+
+sequenceDiagram
+    title L2 結束靜默（正常，就地套用）
+    participant A as 手機 App
+    participant P as provd
+    participant H as helper
+    participant J as joinwatch / meshled
+    A->>P: [B5] op/nonce → silence/exit
+    P->>H: [B6] silence.exit
+    H->>H: R：emcon=false、last_op={pending, silence-exit}
+    H-->>A: {4 op, 6, 8 apply_max_s}（沒有鍵 5）
+    H->>J: 刪 RUNDIR/closed
+    H->>H: 執行中交易：寫 uci → reload → 逐支 wifi up → 讀回 → 寫回 wireless-verified → 判定
+    loop 每 2 s，最多 鍵8＋鍵6 秒
+        A->>P: [B5] status
+        H-->>A: {10:{1:"pending"|"ok"|"isolated"|"failed(...)"} , 16:{1:false}}
+    end
+    Note over A,J: ok → 開關「關」＋一般狀態句；isolated → 開關「關」＋「附近沒有收到其他節點」；failed(*)／逾時 → 既有的「請將節點斷電重開」
+
+sequenceDiagram
+    title L3 不回答（送出後連線斷）
+    participant A as 手機 App
+    participant P as provd
+    participant H as helper
+    A->>P: [B5] silence/enter
+    P->>H: [B6] silence.enter
+    H->>H: R 已寫
+    H--xA: 回覆沒到（BLE 斷）
+    Note over A: 顯示「結果不明」；開關「不確定」（不可按）；請求之前的讀取不算
+    A->>P: [B5] 重新連線 → status
+    H-->>A: {16:{1:true}} → 開關「開」
+    Note over A,H: App 不從自己的動作推斷；以鍵 16 為準。相符（重新連上之後）
+
+sequenceDiagram
+    title L4 拒絕
+    participant A as 手機 App
+    participant P as provd
+    participant H as helper
+    A->>P: [B5] silence/enter 或 silence/exit
+    P->>H: [B6]
+    alt 套用中／試用槽
+        H-->>A: E_BUSY(7) → 「節點正在處理別的變更，等一下再試」
+    else E_REJECTED(11)（不在靜默、判定不是 valid、恢復出廠等重開——同一個碼）
+        H-->>A: 11 → App 重讀 status：exit 而 16.1 已是假 → 不出句子；否則「這台現在不能改無線電靜默，請看上面的狀態」
+    else exit 而 p5 寫不了
+        H-->>A: E_STORAGE(10) → 「這台現在存不了設定，靜默解不開 — 請重新開機」
+    else 舊節點不認得
+        P-->>A: E_UNKNOWN_TYPE／E_UNSUPPORTED → 開關那一列本來就不出現（沒有鍵 16）
+    end
+    Note over A,H: 開關一律回到讀到的值。相符
+
+sequenceDiagram
+    title L5 對話中途重開（節點重開／helper 重啟／App 被關）
+    participant A as 手機 App
+    participant H as helper
+    participant J as joinwatch / meshled
+    A->>H: silence/enter（已提交）
+    Note over H: 節點重開（斷電、使用者重開）
+    H->>H: 開機：R 有 emcon → converge 把每支電台寫成 disabled；RUNDIR 是新的（closed 不在）
+    Note over J: uci 是 disabled：電台不起來；meshled 判成故意關（meshled:241）
+    A->>H: 重新連線（BLE）→ status
+    H-->>A: {16:{1:true}} → 「開」
+    Note over A,H: 沒存下來（鍵 7 false）的靜默在重開後消失：鍵 16 是 false，App 顯示「關」＝實情。App 在送出當下已顯示「沒存下來」那一句
+    Note over H: helper 重啟（同一次開機）：emcon 讀回；有電台 UP 才重做關（§5.3），否則不動
+    Note over H: 同一次開機內電台再次被啟動：封印不在 → 閘門拒絕 → 電台不起來
+
+sequenceDiagram
+    title L6 對方有惡意或被接管
+    participant X as 惡意的一方
+    participant P as provd
+    participant H as helper
+    participant A as 手機 App
+    Note over X,P: [B5] 沒有擁有者金鑰的連線（成員、匿名、候選）
+    X->>P: silence/enter 或 silence/exit
+    P-->>X: E_FORBIDDEN（session.go:79-82,664-665）
+    Note over X,H: [B5] 重放一則舊的擁有者請求
+    X->>P: 舊的 silence/exit（含舊 nonce）
+    H-->>X: nonce 不符 → 拒絕（owner-op 綁一次性 nonce）
+    Note over H,A: 被接管的節點謊報鍵 16
+    H-->>A: {16:{1:true}} 而電台其實在發射
+    Note over A: App 無法分辨（殘餘 R13；燈號是不經 provd 的確認，但被接管的節點也能假造）
+    Note over A: 靜默中藍牙是唯一出口：藍牙通道的可用性見 R47（殘餘；細節在私有紀錄）

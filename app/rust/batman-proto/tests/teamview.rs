@@ -147,6 +147,20 @@ fn t_a3_absent_or_bad_key9() {
         e.push((V::Uint(5), V::Map(vec![(V::Uint(1), V::Uint(7))])));
     }
     assert_eq!(view(&nj, &m).only, tv::ONLY_NOT_JOINED);
+    // #255 silence design v3 §3.4 (T-Q1): a silenced node says so, with or without key 5; key 16 {1: false} changes nothing
+    let k16 = |want: bool| (V::Uint(16), V::Map(vec![(V::Uint(1), V::Bool(want))]));
+    let mut sil = nj.clone();
+    if let V::Map(e) = &mut sil {
+        e.push(k16(true));
+    }
+    let v = view(&sil, &m);
+    assert_eq!((v.only.as_str(), v.cards.len()), (tv::ONLY_SILENT, 0));
+    assert_eq!(tv::ONLY_SILENT, "這台在無線電靜默，看不到隊員");
+    let mut not = nj.clone();
+    if let V::Map(e) = &mut not {
+        e.push(k16(false));
+    }
+    assert_eq!(view(&not, &m).only, tv::ONLY_NOT_JOINED);
     assert!(!tv::team_view_with(true, None, &tv::Names::List(tv::listed(&m)), None, None).visible, "a failed status read shows no team section");
 }
 

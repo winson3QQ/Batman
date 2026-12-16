@@ -11,8 +11,9 @@ while IFS= read -r f; do
 	grep -qF 'SIGN\ *|MAC\ *)' "$f" || { echo "FAIL $f: no SIGN|MAC branch"; rc=1; }
 	grep -q 'mac_arg ' "$f" || { echo "FAIL $f: the signer is started without mac_arg"; rc=1; }
 	grep -q 'mac_done ' "$f" || { echo "FAIL $f: no mac_done after the call"; rc=1; }
-	grep -qE 'mac-255\.sh|/fresh-254\.sh"' "$f" || { echo "FAIL $f: mac-255.sh is not sourced (directly or through fresh-254.sh)"; rc=1; }
+	grep -qE 'mac-255\.sh' "$f" || { echo "FAIL $f: mac-255.sh is not sourced"; rc=1; }
 done < <(grep -rlE 'provclient-amd64" sign ' scripts tests --include='*.sh' | grep -v 'lint-mac-255' | sort)
-[ "$n" -ge 4 ] || { echo "FAIL only $n signer loops found (4 known: prov-lib-254, prov-254, fresh-254, prov-bench-s0-254)"; rc=1; }
+# the loops known: owner-reset-255 (the v1.6 ones — the prov harness's provclient wrapper, the claim / chain-1 / bench-S0 tools — went with #255)
+[ "$n" -ge 1 ] || { echo "FAIL only $n signer loops found (1 known: owner-reset-255)"; rc=1; }
 [ "$rc" = 0 ] && echo "ok   lint-mac-255: $n signer loops, each passes MAC lines"
 exit $rc

@@ -112,14 +112,14 @@
 
 ### B3 `load-soak-247`(release gate:只在 `AB_MODE=--destructive` 時跑)
 - `SOAK_MIN` 預設 30,**< 30 拒絕**(前後兩個 10 分鐘窗口需要不重疊,而且要涵蓋心跳斷線的週期)。
-- 負載:BENCH_NODE、MESH_NODE 各起 `dv-web`(python http.server,256m,image 由 `SOAK_HTTP_IMAGE` 指定,預設 `meshtastic-cli:arm64`);每台每秒 3 次 64 KiB GET,**本機 GET 和走 mesh 的 GET 分開計**;BENCH_NODE 對 OTS_NODE 送 CoT 5 筆/秒,沿用原型的 5 個固定 uid(帶 dest、短 stale),不會累積 9000 個標記。
+- 負載:BENCH_NODE、MESH_NODE 各起 `dv-web`(python http.server,256m,image 由 `SOAK_HTTP_IMAGE` 指定,預設 `meshtastic-cli:arm64`);每台每秒 3 次 64 KiB GET,**本機 GET 和走 mesh 的 GET 分開計**;BENCH_NODE 對 OTS_NODE 送 CoT 5 筆/秒,沿用原型的 5 個固定 uid(帶 dest、短 stale),不會累積 9000 個標記。（#255 第 3 批：預設改為 `batman/ots:1.7.13-arm64`——任何有 python3 的 image 都行，從 mkdtemp 目錄提供檔案；meshtastic-cli 不在任何 v2.0 節點上。現在只有 OTS 節點有這個 image，下面「02、04 有、03 沒有」是舊資料）
 - 暖機 2 分鐘後才取基準。
 - 拆成多個 suite(一個 suite 只有一種狀態):
   - `soak-daemon-mem`:每台 dockerd、containerd、shims RSS:最後 10 分鐘平均 ≤ 前 10 分鐘平均 × 1.15 + 8 MB;
   - `soak-memavail`:每台 MemAvailable 最低值 ≥ 基準 × 85%;
   - `soak-containers`:所有容器 RestartCount 不增加;所有 docker cgroup 的 `memory.events oom_kill` 差值 = 0;
   - `soak-http-local`:本機 GET fail = 0(必須);
-  - `soak-http-mesh`:走 mesh 的 GET fail = 0(mesh 抖動也算 FAIL,不放寬;分開是為了讓人看得出是容器問題還是無線問題);
+  - `soak-http-mesh`:走 mesh 的 GET fail = 0(mesh 抖動也算 FAIL,不放寬;分開是為了讓人看得出是容器問題還是無線問題);　**（#255 第 3 批退役：#439 之後節點防火牆只放行 22/53/8095，承載的 port 經 #167 仲裁才開，這個臨時的 :8098 依設計被擋——2026-12-16 實測 0/168。沒有替代：soak-cot-289 的流量不離開 OTS_NODE，v2.0 的 soak 不測 mesh 上的負載，要沒有共用網路線的 bench）**
   - 某台沒有 `SOAK_HTTP_IMAGE` → 該台的兩個 http suite 記 SKIP(SKIP-REASON)。實測:02、04 有,**03 目前沒有任何 image**;
   - `soak-cot-264`:stored == sent;已知特徵(`missed heartbeats` 或 `Failed to parse`)→ #264。
 - trap 清理:停產生器、刪 `dv-web`、刪 DV CoT 列並驗 0。

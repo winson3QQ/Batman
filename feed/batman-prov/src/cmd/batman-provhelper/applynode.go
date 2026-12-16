@@ -51,6 +51,14 @@ func runT(limit time.Duration, name string, args ...string) (string, error) {
 // the phy's device (netifd's own rule; "" = none) and the phy's network devices that are UP. Anything that cannot be
 // read is an error: this is what "the radio is off" is decided from.
 func nodeKernPhys(sysRoot string, st map[string]*radioStatus) ([]kernPhy, error) {
+	// Glob gives no error for a directory it cannot read: a sysfs that is not there must not read as "no radio up"
+	// (code review MINOR-2). No ieee80211 class at all = no wireless driver loaded = no phy.
+	if _, err := os.ReadDir(filepath.Join(sysRoot, "sys/class/net")); err != nil {
+		return nil, err
+	}
+	if _, err := os.ReadDir(filepath.Join(sysRoot, "sys/class/ieee80211")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	phys, err := filepath.Glob(filepath.Join(sysRoot, "sys/class/ieee80211/*"))
 	if err != nil {
 		return nil, err
@@ -77,8 +85,9 @@ func nodeKernPhys(sysRoot string, st map[string]*radioStatus) ([]kernPhy, error)
 		for _, n := range nets {
 			l, err := filepath.EvalSymlinks(filepath.Join(n, "phy80211"))
 			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					continue // not a wireless device
+				// not a wireless device; ENOTDIR: a plain file of a driver (bonding_masters), not a device at all
+				if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+					continue
 				}
 				return nil, err
 			}
@@ -88,6 +97,9 @@ func nodeKernPhys(sysRoot string, st map[string]*radioStatus) ([]kernPhy, error)
 			b, err := os.ReadFile(filepath.Join(n, "flags"))
 			if err != nil {
 				return nil, err
+			}
+			if _, perr := strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(string(b)), "0x"), 16, 32); perr != nil {
+				return nil, fmt.Errorf("%s: flags %q: %v", filepath.Base(n), strings.TrimSpace(string(b)), perr)
 			}
 			if linkFlagsUp(string(b)) {
 				k.UpDevs = append(k.UpDevs, filepath.Base(n))
@@ -143,6 +155,17 @@ func nodeRadioSys() radioSys {
 		status: nodeWirelessStatus,
 		reload: func() error { _, err := runT(applyRadioFor, "/bin/ubus", "call", "network", "reload"); return err },
 		wifiUp: func(r string) error { _, err := runT(applyRadioFor, "/sbin/wifi", "up", r); return err },
+		// #463 (design v3 §5.5): dnsmasq takes the new phone range; the kernel's addresses are the applied truth
+		dhcpReload: func() error { _, err := runT(applyRadioFor, "/etc/init.d/dnsmasq", "reload"); return err },
+		kernAddr: func() ([]string, error) {
+			out, err := runT(applyExecFor, "/sbin/ip", "-4", "-o", "addr", "show", "dev", "br-ahwlan")
+			if err != nil {
+				return nil, err
+			}
+			return parseKernAddr(out)
+		},
+		apKick: nodeAPKick, // #463 trace L2
+		log:    logf,
 		ifSSID: func(dev string) (string, error) {
 			out, err := runT(applyExecFor, "/usr/sbin/iw", "dev", dev, "info")
 			return iwSSID(out), err
@@ -322,6 +345,9 @@ func nodeApply(n *node.Node, st *rwrite.Store, lk *helperLock, rundir string, ro
 				p, err := buildRadioPlan(in)
 				if err != nil {
 					return err
+				}
+				if p.NetChanged && d.Cont != nil && ckeys.AddrOK(d.Cont.Addr) {
+					p.WantAddr = d.Cont.Addr.IPAddr // #463: the step passes only when the kernel has R's address
 				}
 				logf("apply: radio step: reload %v, enabled [%s], AP %v, mesh %v", p.FileChanged, strings.Join(p.Enabled, " "),
 					p.APRadio != "", p.MeshRadio != "")

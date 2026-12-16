@@ -263,7 +263,7 @@ undo_run() {	# <run> <mode> -> rc 0 = nothing left; 1 = something left / failed 
 	fi
 	useg1 "$_ur"; [ $_s1 = 0 ] || _rc=1
 	if [ -e "$BT/restoring.$_ur" ]; then
-		ulog "$_ur" "restoring marker: segment 2 left to pr_restore"
+		ulog "$_ur" "restoring marker: segment 2 left to the restore"
 	else
 		_slot=$(uslot); _res=$(mktemp "$UJT.res.XXXXXX") || { ulog "$_ur" "FAIL mktemp"; return 1; }
 		for _j in $(ujournals "$_ur"); do awk -v j="$_j" '$2=="todo" && $4!="kill-pg" {print $1, j}' "$_j"; done | sort -rn > "$_res.ids"

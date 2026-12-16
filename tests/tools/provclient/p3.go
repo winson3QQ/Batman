@@ -364,7 +364,7 @@ func fmtStatus(r cmap) string {
 		sort.Strings(names)
 		s += " f15=" + strings.Join(names, ",")
 		// key 15 "trust" (#254 S5, 254-p3-impl §3.7.1): the image's root key — "none", "bad" or 16 hex (the
-		// fingerprint's first 8 bytes); its value is printed (prov-update-254 UD-T1 reads it), anything else as "?"
+		// fingerprint's first 8 bytes); its value is printed (the v1.6 update unit read it), anything else as "?"
 		for _, e := range m {
 			if k, _ := e.k.(string); k == "trust" {
 				v, _ := e.v.(string)
@@ -375,7 +375,7 @@ func fmtStatus(r cmap) string {
 			}
 		}
 		// key 15 "uci_staged" (node/status.go: the packages with a staged uci change): their names, so a reader can tell
-		// which package (prov-settings-254 ST13 "status key 15 names wireless"; until 2026-11-28 only the key was printed)
+		// which package (the v1.6 settings unit's ST13 "status key 15 names wireless"; until 2026-11-28 only the key was printed)
 		for _, e := range m {
 			if k, _ := e.k.(string); k == "uci_staged" {
 				var pk []string

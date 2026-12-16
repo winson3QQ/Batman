@@ -4,6 +4,7 @@
 //! Modules are added in the order of the design's test plan (§8), each checked byte-for-byte against
 //! `tests/vectors/219-protocol/vectors.json`.
 
+pub mod addr;
 pub mod cbor;
 pub mod conn;
 pub mod approve;
@@ -29,6 +30,7 @@ pub mod rekey;
 pub mod resetprobe;
 pub mod replayflow;
 pub mod status;
+pub mod silence;
 pub mod statuspage;
 pub mod swupd;
 pub mod teamview;

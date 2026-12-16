@@ -114,7 +114,7 @@ o=$(run "$LIB" 'undo_run r1 deadman; echo "rc=$?"')
 reset
 run "$LIB" 'undo_add r1 test-count a' >/dev/null; touch /tmp/run/batman-dv/bt/restoring.r1
 o=$(run "$LIB" 'undo_run r1 deadman; echo "rc=$?"')
-[ "$(count ' a$')" = 0 ] && grep -q 'restoring marker: segment 2 left to pr_restore' <<< "$o" && grep -q 'SEG1 r1' /tmp/ut.trace \
+[ "$(count ' a$')" = 0 ] && grep -q 'restoring marker: segment 2 left to the restore' <<< "$o" && grep -q 'SEG1 r1' /tmp/ut.trace \
 	&& grep -q '^1 todo ' /tmp/run/batman-dv/undo/r1/journal && ok "restoring: segment 1 only" || no "restoring: $o"
 
 # 9. stuck host executor: deadman STOPs it, waits for its tool, TERMs + CONTs its group, then does both segments;

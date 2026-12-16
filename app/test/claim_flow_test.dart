@@ -235,6 +235,42 @@ void main() {
     expect(find.textContaining('重開'), findsNothing, reason: 'the page is gone before anyone could read it');
   });
 
+  // #255 radio owner design v3 §10b (checklist 「期間鎖住…重新認領」): a node this phone holds is not claimed again
+  // while it reboots or applies a change the app sent. No question, nothing sent, nothing written.
+  // Negative control: the tests below (busy not given) ask 「重新認領」 and go through.
+  testWidgets('#255: a re-claim of a held node that is rebooting or applying: refused, nothing sent or written', (t) async {
+    final ble = FakeBle();
+    mockPlatform(t);
+    final asked = <String>[];
+    await t.pumpWidget(MaterialApp(
+        home: ClaimPage(ble: ble, busy: (d) {
+      asked.add(d);
+      return true;
+    })));
+    await t.tap(find.text('掃描 QR'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('認領'));
+    await t.pumpAndSettle();
+    expect(asked, [deviceId]);
+    expect(find.text('重新認領'), findsNothing, reason: 'no question');
+    expect(find.textContaining('正在套用變更'), findsOneWidget);
+    expect(ble.written, isEmpty);
+    expect(rust.calls.where((c) => c.startsWith('write') || c.startsWith('remove')), isEmpty);
+  });
+
+  testWidgets('#255: a held node that is not busy is asked about as before', (t) async {
+    final ble = FakeBle();
+    mockPlatform(t);
+    await t.pumpWidget(MaterialApp(home: ClaimPage(ble: ble, busy: (_) => false)));
+    await t.tap(find.text('掃描 QR'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('認領'));
+    await t.pumpAndSettle();
+    expect(find.text('重新認領'), findsOneWidget);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+  });
+
   testWidgets('T7 / T3: a confirmed re-claim goes through; records in R1 order; after [CLAIMED] 認領 is off', (t) async {
     rust
       ..calls.clear()

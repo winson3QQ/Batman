@@ -1,7 +1,0 @@
-# tests/prov-p1/overlay-allow.txt — paths of slot A's overlay that may differ between the S0 snapshot and a later
-# compare (prov-base-254.sh compare, 254-p1-impl.md §4.5.5). One line per rule: "<kind> <ERE on the path> # evidence".
-#   content = may differ in content/mode but must exist on both sides      exists = may appear or vanish
-# Every entry needs evidence from a real node; nothing goes here to make a run pass.
-content ^etc/openmanetd/openmanetd\.db(-wal|-shm)?$  # openmanetd's SQLite store is rewritten at runtime: 04 2026-10-23 recover3 compare, 6 DIFFs all these three files, nothing else (F30 runtime churn)
-content ^etc/board\.json$  # /bin/board_detect rewrites it at every preinit; the wlan.phy1 (brcmfmac) HT/VHT capability fields vary with the probe timing: 04 2026-10-23 one boot had NOHT only, a plain reboot committed restored the snapshot sha 6dc275aaf914 (flip test, bj-flip.log). OpenWrt reads it only to generate a missing wireless config.
-exists ^etc/bat-hosts$  # a symlink to /tmp/bat-hosts (the mesh-wide bat-hosts from gossip) that appears at runtime once the node meshes: 04 2026-10-26, chain-1 recovery compare, symlink and /tmp/bat-hosts both mtime 18:50:00 (a minute boundary), absent right after the restore boot. Writer not identified (not in the rootfs scripts; the user chose not to chase it) — the symlink only, never its content

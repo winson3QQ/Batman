@@ -202,6 +202,10 @@ impl ClaimStep {
 const BROKEN: &str = "連線或資料出錯，這次的紀錄先保留";
 /// #255 owner reset §3.6: claim/begin answered E_REJECTED by a node that advertises as unclaimed
 pub(crate) const NOT_READY_TEXT: &str = "節點還沒準備好，約一分鐘後再試；一直不行請拔電再上電";
+/// #255 (reason 29): the node has no mesh interface on a HaLow radio — it does not get better by waiting
+/// (the page puts 「認領沒有完成：」 in front of every ended line, lib/claim.dart — not here; the device run of 2026-12-14
+/// showed it twice)
+pub(crate) const NO_HALOW_TEXT: &str = "這台節點的 HaLow 無線電沒有啟動，再試也不會好 — 請找維修人員";
 
 #[flutter_rust_bridge::frb(opaque)]
 pub struct ClaimSession {
@@ -353,6 +357,7 @@ impl ClaimSession {
                     // #255 owner reset §5 (R1: reset committed, the reboot has not happened): claim/finish gets
                     // E_REJECTED (seen on a node, 2026-12-06: this showed the Unknown line)
                     ClaimFinish::NotReady => NOT_READY_TEXT,
+                    ClaimFinish::NoHalow => NO_HALOW_TEXT,
                 };
                 let code = match &f {
                     ClaimFinish::Claimed(_) => "Claimed".to_string(),
@@ -539,6 +544,20 @@ mod tests {
         let st = s.step(Some(Action::Done(End::Finished(batman_proto::flow::claim_finish(&o))))).unwrap();
         assert!(st.kind == StepKind::Ended);
         assert!(st.detail.starts_with("節點還沒準備好，約一分鐘後再試；一直不行請拔電再上電"), "{}", st.detail);
+    }
+
+    /// #255 (45d7, 2026-12-14): claim/finish refused with reason 29 says the node's HaLow radio is not running and that
+    /// trying again will not help — never 「約一分鐘後再試」. Negative control: the NoHalow line removed -> FAILS.
+    #[test]
+    fn finish_no_halow_says_so() {
+        let q = ClaimQr { device_id: "e61551410cfd538e24".into(), k: vec![7; 32] };
+        let (mut s, _) = ClaimSession::start(&q, vec![4; 65], vec![4; 65], vec![1; 64], 244, false).unwrap();
+        let o = batman_proto::envelope::Outcome::Err { code: 11, detail: Value::Map(vec![(Value::Uint(2), Value::Uint(29))]) };
+        let st = s.step(Some(Action::Done(End::Finished(batman_proto::flow::claim_finish(&o))))).unwrap();
+        assert!(st.kind == StepKind::Ended);
+        assert!(st.detail.starts_with(NO_HALOW_TEXT), "{}", st.detail);
+        assert!(!st.detail.contains("一分鐘"), "{}", st.detail);
+        assert!(!st.detail.starts_with("認領沒有完成"), "the page adds that prefix itself: {}", st.detail);
     }
 
     // D16 (Rust): finish answered 7 -> no T1, and the words ask for another 「認領」 (it may have committed, N5)

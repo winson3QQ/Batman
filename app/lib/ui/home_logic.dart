@@ -19,6 +19,9 @@ class NodeInfo {
     this.readWall,
     this.prev,
     this.downLeft = 0,
+    this.busyLeft = 0,
+    this.overdue = false,
+    this.settling = false,
   });
   final String id;
   final String name; // the nickname (UiState) or 「節點 XXXX」
@@ -33,7 +36,38 @@ class NodeInfo {
   /// not hand the user back to 「正在找節點…」 while that is still running.
   final int downLeft;
 
-  bool get notInNetwork => view != null && view!.nodeState.toInt() == 1; // §5.1 row 6 (F46)
+  /// #255 §10b: seconds the node is still rebooting or applying a change this app sent (`UiState.busyLeft`): its
+  /// reset and removal are closed for that long.
+  final int busyLeft;
+
+  /// #255 §8: that time passed and the node was not read again (`UiState.overdue`).
+  final bool overdue;
+
+  /// #255 §10b (owner 2026-12-13): the node's network is changing its key — this phone switched one of its nodes
+  /// (`UiState.settling`), and this read was taken after that.
+  final bool settling;
+
+  /// The node's verdict rows that only say "no other node is linked" (statuspage.rs Row::label: heard none / heard
+  /// but not linked / linking / lost / not linked). While the network's key is changing that is what is expected — the
+  /// nodes on the old and the new key cannot link — so for that while the row says [settleLine] in yellow, not
+  /// 「請找維修人員」 in red.
+  /// Every other verdict (the radio is off, no key, a fault, silence…) is said as it is.
+  static const _aloneRows = {'6', '7', '8a', '8', '9a', '9c'};
+  bool get settled => fresh && settling && view != null && _aloneRows.contains(view!.row) && view!.op != 'stuck';
+
+  /// The verdict's colour and sentence as the pages show them.
+  String get color => settled ? 'yellow' : state.view;
+  String get sentence => settled ? settleLine : (view?.sentence ?? '');
+
+  /// The countdown and [overdue] stand in for "not read" and "cannot find it" only — never for a reason that is not
+  /// about reach (Bluetooth, the keys, an identity mismatch, a refused login).
+  bool get _awayApplies => !fresh && (shownWhy == null || shownWhy == Why.notFound);
+  bool get rebooting => downLeft > 0 && _awayApplies;
+  bool get notBack => overdue && _awayApplies;
+
+  // §5.1 row 6 (F46). #255 silence design v3 §3.4: a node that keeps radio silence is shown as silent, not as a node
+  // waiting to be joined (joining it now can only fail: its radios stay off)
+  bool get notInNetwork => view != null && view!.nodeState.toInt() == 1 && view!.silent != true;
 }
 
 /// 329-takeover.md §1.3: the node's one line on its own pages: the ⚠️ line, else its note ("" = none).
@@ -143,13 +177,20 @@ HomeHero decideHome(HomeInputs i) {
     return HomeHero(6, Look.warn, _many(notIn, 'X還沒加入隊伍網路', '有 N 台節點還沒加入隊伍網路'),
         action: act, second: second, node: notIn.first.id);
   }
-  final red = fresh.where((n) => n.state.view == 'red').toList();
+  final red = fresh.where((n) => n.color == 'red').toList();
   if (red.isNotEmpty) {
     return HomeHero(7, Look.bad,
-        red.length == 1 ? '${red.first.name}：${red.first.view!.sentence}' : '有 ${red.length} 台節點有問題',
+        red.length == 1 ? '${red.first.name}：${red.first.sentence}' : '有 ${red.length} 台節點有問題',
         action: red.length == 1 ? HomeAction.seeNode : HomeAction.showList, node: red.first.id);
   }
-  final unreach = ns.where((n) => n.shownWhy != null && n.shownWhy != Why.identity).toList();
+  // #255 §8 (S5′): the node says its change failed and so did the reboot — the one thing to do is a power cycle
+  final stuck = fresh.where((n) => n.view?.op == 'stuck').toList();
+  if (stuck.isNotEmpty) {
+    return HomeHero(7, Look.bad, stuck.length == 1 ? '${stuck.first.name}：$needsPowerCycle' : '有 ${stuck.length} 台節點要斷電重開',
+        action: stuck.length == 1 ? HomeAction.seeNode : HomeAction.showList, node: stuck.first.id);
+  }
+  // a node the app knows is rebooting is not 「手機連不到」 for that window (it falls to the 重開中 rule below)
+  final unreach = ns.where((n) => n.shownWhy != null && n.shownWhy != Why.identity && !n.rebooting).toList();
   if (unreach.isNotEmpty) {
     return HomeHero(8, Look.warn, _many(unreach, '手機連不到X', '手機連不到 N 台節點'),
         next: '可能沒開機、還在開機、離太遠，或另一支手機正在連它。',
@@ -163,7 +204,7 @@ HomeHero decideHome(HomeInputs i) {
     // that, and the node says for how long), this is not 「還沒讀到…」 — the page before this one said the change
     // succeeded. Verified on the phone the same day: the row below already said 重開中 while this line still said
     // 還沒讀到, which is the very sentence the owner complained about.
-    final rebooting = stale.where((n) => n.downLeft > 0).toList();
+    final rebooting = stale.where((n) => n.rebooting).toList();
     if (rebooting.length == stale.length) {
       return HomeHero(
           10,
@@ -181,15 +222,15 @@ HomeHero decideHome(HomeInputs i) {
     return HomeHero(10, Look.unk, text, action: HomeAction.refresh);
   }
   if (i.todos > 0) return HomeHero(11, Look.warn, '有 ${i.todos} 件事要你處理');
-  final yellow = fresh.where((n) => n.state.view == 'yellow' || (n.view?.warning.isNotEmpty ?? false)).toList();
+  final yellow = fresh.where((n) => n.color == 'yellow' || (n.view?.warning.isNotEmpty ?? false)).toList();
   if (yellow.isNotEmpty) {
     final s = yellow.first.view!;
-    return HomeHero(12, Look.warn, '${yellow.first.name}：${s.warning.isNotEmpty ? s.warning : s.sentence}',
+    return HomeHero(12, Look.warn, '${yellow.first.name}：${s.warning.isNotEmpty ? s.warning : yellow.first.sentence}',
         action: HomeAction.seeNode, node: yellow.first.id);
   }
-  final gray = fresh.where((n) => n.state.view != 'green').toList();
+  final gray = fresh.where((n) => n.color != 'green').toList();
   if (gray.isNotEmpty) {
-    return HomeHero(13, Look.unk, '${gray.first.name}：${gray.first.view!.sentence}',
+    return HomeHero(13, Look.unk, '${gray.first.name}：${gray.first.sentence}',
         action: HomeAction.seeNode, node: gray.first.id);
   }
   // a fresh read without screen data never reads as 「一切正常」 (PR 2 review A-M2)
@@ -227,6 +268,10 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   // 「讀取於」 only for a fresh read; an older one is 「上次讀取」 (review r3 F-m6)
   final meta = when != null
       ? withTail('${n.fresh ? '讀取於' : '上次讀取'} ${hhmm(when)}') : (before != null ? withTail(before) : tail);
+  // #255 §10b / §8: a reboot the node told the app about is not "we cannot find it", and not 「上次讀取…」 either
+  // (a settings change reboots a node the phone has read). Only for that window; after it, say that it is not back.
+  if (n.rebooting) return (Look.busy, '重開中，約 ${n.downLeft} 秒後回來', meta);
+  if (n.notBack) return (Look.warn, overdueRow, meta);
   final why = n.shownWhy;
   if (why != null) {
     return switch (why) {
@@ -240,20 +285,30 @@ String hhmmss(DateTime t) => '${hhmm(t)}:${t.second.toString().padLeft(2, '0')}'
   }
   final v = n.view;
   if (n.fresh && v != null) {
+    if (v.op == 'stuck') return (Look.bad, needsPowerCycle, meta); // S5′
     if (n.notInNetwork) return (Look.warn, '還沒加入隊伍網路', meta);
-    final look = switch (n.state.view) { 'green' => Look.ok, 'yellow' => Look.warn, 'red' => Look.bad, _ => Look.unk };
-    return (look, v.sentence, meta);
+    final look = switch (n.color) { 'green' => Look.ok, 'yellow' => Look.warn, 'red' => Look.bad, _ => Look.unk };
+    return (look, n.sentence, meta);
   }
   if (n.state.kind == Kind.read && when != null) return (Look.unk, '上次讀取 ${hhmm(when)}${wasTail(n)}', tail);
   if (n.state.responded) return (Look.unk, '有回應，還沒拿到狀態', meta);
   if (n.state.last == Concl.notYet && !firstRounds) return (Look.unk, '附近有還沒認出來的裝置，還在找', meta);
-  // #255 (owner, 2026-12-06): the node told the app it was rebooting (a claim does). Until that window passes this
-  // is not "we cannot find it" — the page before this one said the change succeeded, so say what is happening and
-  // how long it should take. Only after the window do the ordinary 「找不到」 words apply.
-  if (n.downLeft > 0) return (Look.busy, '重開中，約 ${n.downLeft} 秒後回來', meta);
   if (before != null && !firstRounds) return (Look.unk, before, tail);
   return (Look.busy, '正在找節點…', meta);
 }
+
+/// #255 (255-app-switch-design-v3.md §19, known shortcoming 1; owner 2026-12-13): the row of a node with no link while
+/// its network's key is changing (`UiState.settling`) — expected until every node has changed, whether this one has
+/// changed already or not yet.
+const settleLine = '正在換新密碼 — 全部節點都換好之後才會連上';
+
+/// #255 radio owner design v3 §8 (S5′) / §10b: the node cannot recover by itself.
+const needsPowerCycle = '請將節點斷電重開';
+
+/// The row of a node that was expected back (a reboot, or a change it was applying) and was not read again, and the
+/// line under it. The phone cannot tell a node that is stuck from one that is out of reach, so it says what it knows.
+const overdueRow = '重開後還沒回來';
+const overdueNext = '節點就在旁邊仍然如此：$needsPowerCycle。';
 
 /// Under [whyNext] of [Why.notFound] when [NodeState.strangers]: a device nearby answered and does not know this
 /// phone's record. It may be this node after a reset or a new card, or somebody else's.
@@ -329,3 +384,17 @@ String? heroTime(List<NodeInfo> ns, {String? about, required DateTime now}) {
   }
   return o == null ? null : older(o, tail: false);
 }
+
+/// #255 ⑦ (#463 design v3 §5.5, the way out of an address clash is 「換一個位址」): the other nodes of THIS phone that,
+/// in a fresh read, report the same address (status key 17) as [n], by name. Only this phone's own reads count: it
+/// cannot see another phone's nodes; an old read may be from before a re-pick. Nothing is probed (#463's limit).
+List<String> addrClash(NodeInfo n, Iterable<NodeInfo> all) {
+  final a = n.view?.addr ?? '', net = n.view?.netId ?? '';
+  // an address clashes only inside one network: this phone may own nodes of two meshes (security review 2026-12-14 M1)
+  if (!n.fresh || a.isEmpty || net.isEmpty) return const [];
+  return [for (final o in all) if (o.id != n.id && o.fresh && o.view?.addr == a && o.view?.netId == net) o.name];
+}
+
+/// The line for [addrClash]'s names.
+String addrClashLine(List<String> others) => '這台的位址和${others.map((n) => '『$n』').join('、')}重複 — 到「更多」按「換一個位址」'; // both in Btn (T-C4b)
+

@@ -169,10 +169,15 @@ func TestStatusFirstRequestStale(t *testing.T) {
 	if d := time.Since(t0); d > 2500*time.Millisecond {
 		t.Fatalf("waited %v", d)
 	}
-	for _, e := range m { // keys 12 / 13 are R's own (owner), not halow-status's
-		if k := fmt.Sprint(e.K); k != "1" && k != "15" && k != "12" && k != "13" {
+	for _, e := range m { // keys 12 / 13 / 16 are R's own (owner), not halow-status's
+		if k := fmt.Sprint(e.K); k != "1" && k != "15" && k != "12" && k != "13" && k != "16" {
 			t.Fatalf("stale reply %v", m)
 		}
+	}
+	// #255 silence design v3 §3.1 (T-N1): the stale reply carries key 16 too — a silenced node's halow-status cache
+	// is the one most likely to be stale, and that is when the owner needs it
+	if _, ok := key(m, 16); !ok {
+		t.Fatalf("stale reply without key 16: %v", m)
 	}
 	v, _ := key(m, 15)
 	if s, _ := v.(cbor.Map).Get("stale"); s != true {

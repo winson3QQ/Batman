@@ -419,7 +419,7 @@ func cmdSign(keyPath, macPath string) {
 // isCoseSigStructure: the only "cose" messages the signer signs are a COSE Sig_structure for a net_config, a
 // net_secrets or a member_list object (["Signature1", protected, "batman-netcfg-v1" | "batman-secrets-v1" |
 // "batman-members-v1", payload]). member_list was added to network/update in 508dcb6 (2026-11-13) without this rule:
-// every update unit got "signer refused" since (found 2026-11-22, prov-powerloss-txn4-254 on wsl.35)
+// every update unit got "signer refused" since (found 2026-11-22 by a v1.6 power-loss unit on wsl.35)
 func isCoseSigStructure(msg []byte) bool {
 	x, rest, err := cDec(msg)
 	a, ok := x.([]any)
@@ -463,11 +463,19 @@ func (cl *client) call(verb string, args cmap) (uint64, cmap) {
 	cl.id++
 	req := cEnc(cmap{{uint64(1), verb}, {uint64(2), cl.id}, {uint64(3), args}})
 	cl.c.SetDeadline(time.Now().Add(callTimeout()))
-	if _, err := cl.c.Write(req); err != nil {
-		die("write: %v", err)
-	}
+	n, err := 0, error(nil)
 	buf := make([]byte, 1<<17)
-	n, err := cl.c.Read(buf)
+	if _, werr := cl.c.Write(req); werr != nil {
+		// a connection the helper already closed (a refused peer uid closes at accept, before our request: the retry
+		// below races that close) fails on the write, not the read — the same "closed" outcome, never a tool error
+		// (#255 batch 2: prov-sock-254 on 47ee printed "write: broken pipe" for the refused uid 65534 gid 471)
+		if !errors.Is(werr, syscall.EPIPE) && !errors.Is(werr, syscall.ECONNRESET) {
+			die("write: %v", werr)
+		}
+		err = werr
+	} else {
+		n, err = cl.c.Read(buf)
+	}
 	var ne net.Error
 	timedOut := errors.As(err, &ne) && ne.Timeout()
 	if (err != nil || n == 0) && !timedOut && cl.id == 1 && !cl.retried {

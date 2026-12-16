@@ -43,11 +43,14 @@ void main() {
     }
   }
 
+  // #255 §10b: the UiState of the page opened last (what the app waits for from the node is recorded there)
+  late UiState pageUi;
+
   Future<Fx> openWifi(WidgetTester t, {int logins = 2}) async {
     await allowSecure(t);
     final f = Fx(rust, logins: logins);
     final a = app();
-    await t.pumpWidget(host(WifiPage(app: a, ui: UiState(MemStore()), id: id, deps: f.d)));
+    await t.pumpWidget(host(WifiPage(app: a, ui: pageUi = UiState(MemStore()), id: id, deps: f.d)));
     await settle(t, f);
     return f;
   }
@@ -131,7 +134,28 @@ void main() {
 
     // #255 (bench, 2026-12-05): a node that applies the change at a reboot answers settings/set with the reboot and
     // no setting. The page said 「手機請用新的名稱「」和密碼連線」 and took the empty answer for the current values.
-    const rebooting = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: 5, applyS: -1, apSsid: '');
+    const rebooting = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: 5, applyS: -1, downS: 155, apSsid: '');
+    testWidgets('a node that reboots to apply: the countdown, here and for the other pages', (t) async {
+      final f = await openWifi(t);
+      (f.rigs[1].session as P4Session).setView = rebooting;
+      await t.enterText(find.byKey(const Key('wifi-ssid')), 'team-7');
+      await t.enterText(find.byKey(const Key('wifi-pass')), secret);
+      await t.pump();
+      await t.tap(find.widgetWithText(FilledButton, '送出'));
+      await settle(t, f);
+      expect(pageUi.downLeft(id), inInclusiveRange(140, 155), reason: 'key 5 + key 6');
+      expect(find.byKey(const Key('away-line')), findsOneWidget);
+      // negative control: an ordinary answer starts nothing
+      final g = await openWifi(t);
+      await t.enterText(find.byKey(const Key('wifi-ssid')), 'team-7');
+      await t.enterText(find.byKey(const Key('wifi-pass')), secret);
+      await t.pump();
+      await t.tap(find.widgetWithText(FilledButton, '送出'));
+      await settle(t, g);
+      expect((pageUi.downLeft(id), pageUi.busyLeft(id), pageUi.overdue(id)), (0, 0, false));
+      expect(find.byKey(const Key('away-line')), findsNothing);
+    });
+
     testWidgets('a node that reboots to apply: the line says so, with the name that was sent; no memo, no 重新讀取',
         (t) async {
       final f = await openWifi(t);
@@ -148,9 +172,9 @@ void main() {
     });
 
     test('apSetLine: never an empty name', () {
-      const read = SettingsView(read: true, name: 'n', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'node-ap');
-      const noName = SettingsView(read: true, name: 'n', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: '');
-      const unread = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: -1, apSsid: '');
+      const read = SettingsView(read: true, name: 'n', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, downS: -1, apSsid: 'node-ap');
+      const noName = SettingsView(read: true, name: 'n', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, downS: -1, apSsid: '');
+      const unread = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: -1, downS: -1, apSsid: '');
       expect(apSetLine(read, 'sent'), '已更新。手機請用新的名稱「node-ap」和密碼連線。');
       expect(apSetLine(noName, 'sent'), '已更新。手機請用新的名稱「sent」和密碼連線。');
       expect(apSetLine(unread, 'sent'), '已更新；目前的名稱要重新讀取才看得到。');
@@ -250,7 +274,7 @@ void main() {
         {int nodeState = 1, bool fresh = true, bool push = false, String cc = 'TW'}) async {
       final f = Fx(rust);
       (f.rigs[0].session as P4Session).now =
-          SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'node-ap');
+          SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, downS: -1, apSsid: 'node-ap');
       final a = app();
       final s = a.link.core.states[id]!;
       {
@@ -261,7 +285,7 @@ void main() {
           ..extra = sv('yellow', nodeState: nodeState)
           ..last = Concl.read;
       }
-      final page = CountryPage(app: a, ui: UiState(MemStore()), id: id, deps: f.d);
+      final page = CountryPage(app: a, ui: pageUi = UiState(MemStore()), id: id, deps: f.d);
       if (push) {
         await pushed(t, page);
       } else {
@@ -304,10 +328,26 @@ void main() {
       expect(find.text('已更新。'), findsOneWidget);
     });
 
+    // #255 §10b 「倒數只在重開時出現」: the reboot answer starts the countdown (key 5 + key 6 = 155 s here), on this
+    // page and — through UiState — on the node's row everywhere. Negative control: markDown removed from
+    // setAndReadBack -> FAILS.
+    testWidgets('#255: a node that reboots to apply the country: the countdown', (t) async {
+      final (f, _) = await openCountry(t);
+      expect(find.byKey(const Key('away-line')), findsNothing);
+      (f.rigs[1].session as P4Session).setView =
+          const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: 5, applyS: -1, downS: 155, apSsid: '');
+      await t.tap(find.byKey(const Key('country-US')));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, '改'));
+      await settle(t, f);
+      expect(pageUi.downLeft(id), inInclusiveRange(140, 155));
+      expect(find.textContaining(RegExp(r'^重開中，約 1[45]\d 秒後回來$')), findsOneWidget);
+    });
+
     testWidgets('#255: a node that reboots to apply the country says so', (t) async {
       final (f, _) = await openCountry(t);
       (f.rigs[1].session as P4Session).setView =
-          const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: 5, applyS: -1, apSsid: '');
+          const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: 5, applyS: -1, downS: 155, apSsid: '');
       await t.tap(find.byKey(const Key('country-US')));
       await t.pumpAndSettle();
       await t.tap(find.widgetWithText(FilledButton, '改'));
@@ -319,8 +359,8 @@ void main() {
     // spins with the old value, the menu is off, and the value shown afterwards is the one READ BACK from the node.
     // Negative control: the in-place branch disabled in CountryPage -> both FAIL.
     group('#255 in place', () {
-      const live = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 483, apSsid: '');
-      const after = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'node-ap');
+      const live = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 483, downS: 150, apSsid: '');
+      const after = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, downS: -1, apSsid: 'node-ap');
       setUp(() => applyPollEvery = const Duration(milliseconds: 50));
       tearDown(() => applyPollEvery = const Duration(seconds: 2));
 
@@ -480,7 +520,7 @@ void main() {
   // 329-takeover.md §1.2 / §7 W1–W6: the last value read in this app run (SettingsMemo) as a label only.
   group('329-takeover: the last value read', () {
     SettingsView view({String ap = 'old-ap', String cc = 'US'}) =>
-        SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: ap);
+        SettingsView(read: true, name: 'BCM2711-6c89', country: cc, channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, downS: -1, apSsid: ap);
 
     /// The Wi-Fi page with [memo] put first; the page's read waits for [slow] when given.
     Future<Fx> wifi(WidgetTester t, {SettingsView? memo, Completer<void>? slow, LoginForEnd end = LoginForEnd.ok}) async {
@@ -653,8 +693,8 @@ void main() {
   // with neither a reboot nor the settings. The page waits on the node's own report (status key 10) in the same
   // session, then shows the name READ BACK from the node. No 「已更新」, no 「重新讀取」, no second reminder.
   group('#255 in place', () {
-    const live = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 483, apSsid: '');
-    const after = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, apSsid: 'new-ap');
+    const live = SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 483, downS: 150, apSsid: '');
+    const after = SettingsView(read: true, name: 'BCM2711-6c89', country: 'US', channel: 42, bwMhz: 2, rebootS: -1, applyS: -1, downS: -1, apSsid: 'new-ap');
     setUp(() => applyPollEvery = const Duration(milliseconds: 50));
     tearDown(() => applyPollEvery = const Duration(seconds: 2));
 
@@ -692,6 +732,64 @@ void main() {
       expect(s.asked.where((a) => a == 'settings/get').length, 1, reason: 'not before');
       expect(f.d.memo[id]!.apSsid, 'new-ap');
       expect(f.reg.current, isNull, reason: 'the lease is given back');
+    });
+
+    // #255 §10b / §8 (checklist 「套用退回重開時的倒數與鎖定」): what the app waits for is recorded in UiState, so the
+    // other pages close the node's reset / removal and, for a reboot, count down.
+    //   in place: closed, NO countdown; the result ends it.
+    //   the link goes while the node applies: it is on its fallback reboot -> the countdown, at most key 6 (150 s).
+    //   stuck, or nothing within the limit: overdue.
+    // Negative controls: `ui: widget.ui` removed from WifiPage's call -> all four FAIL.
+    testWidgets('in place: the node is closed for the others, no countdown; the result ends it', (t) async {
+      final (f, s) = await sendWifi(t, ['pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending']);
+      await settle(t, f);
+      expect(pageUi.busyLeft(id), inInclusiveRange(470, 483));
+      expect(pageUi.downLeft(id), 0);
+      expect(find.byKey(const Key('away-line')), findsNothing, reason: 'an apply in place has no countdown');
+      s.applyStates = ['ok'];
+      await settle(t, f);
+      expect(row(t).right, 'new-ap');
+      expect((pageUi.busyLeft(id), pageUi.overdue(id)), (0, false));
+    });
+
+    testWidgets('the link goes while the node applies: the countdown of its fallback reboot, then the value read back', (t) async {
+      final (f, _) = await sendWifi(t, ['pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending'], logins: 3);
+      await settle(t, f);
+      expect(find.byKey(const Key('away-line')), findsNothing);
+      f.loginEnd = LoginForEnd.notFound; // the node is away
+      f.rigs[1].radio.drop();
+      await settle(t, f);
+      await t.pump(const Duration(seconds: 1));
+      expect(pageUi.downLeft(id), inInclusiveRange(130, 150), reason: 'key 6, not the whole wait of 483 s');
+      expect(pageUi.busyLeft(id), inInclusiveRange(460, 483), reason: 'the node stays closed for the apply\'s own limit');
+      expect(find.textContaining(RegExp(r'^重開中，約 1[345]\d 秒後回來$')), findsOneWidget);
+      expect(row(t).busy, isTrue);
+      expect(row(t).right, 'node-ap', reason: 'the old value stays');
+      // it is back
+      (f.rigs[2].session as P4Session)
+        ..now = after
+        ..applyStates = ['ok'];
+      f.loginEnd = LoginForEnd.ok;
+      await settle(t, f);
+      await settle(t, f);
+      expect(row(t).right, 'new-ap');
+      expect(row(t).busy, isFalse);
+      expect(find.byKey(const Key('away-line')), findsNothing);
+      expect((pageUi.busyLeft(id), pageUi.overdue(id)), (0, false));
+    });
+
+    testWidgets('S5′: the node is overdue for the other pages', (t) async {
+      final (f, _) = await sendWifi(t, ['pending', 'stuck']);
+      await settle(t, f);
+      expect(find.text(stuckLine), findsOneWidget);
+      expect((pageUi.busyLeft(id), pageUi.overdue(id)), (0, true));
+    });
+
+    testWidgets('no result within the limit: the node is overdue for the other pages', (t) async {
+      final (g, _) = await sendWifi(t, ['pending'],
+          answer: const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 0, downS: 0, apSsid: ''));
+      await settle(t, g);
+      expect((pageUi.busyLeft(id), pageUi.overdue(id)), (0, true));
     });
 
     testWidgets('S5′ (failed(reboot)): one line, the old name stays', (t) async {
@@ -744,7 +842,7 @@ void main() {
 
     testWidgets('no result within the limit the node gave: the same line', (t) async {
       final (f, s) = await sendWifi(t, ['pending'],
-          answer: const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 0, apSsid: ''));
+          answer: const SettingsView(read: false, name: '', country: '', channel: -1, bwMhz: -1, rebootS: -1, applyS: 0, downS: 0, apSsid: ''));
       await settle(t, f);
       expect(find.text(stuckLine), findsOneWidget);
       expect(row(t).busy, isFalse);

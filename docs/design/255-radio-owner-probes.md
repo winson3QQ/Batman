@@ -430,3 +430,86 @@ claim committed to R generation 49; rebooting in 5s
 
 有手機連在 AP 上時換密碼（舊連線被踢、新密碼連得上）、改國碼（App 只給 US）、mesh 那支電台（入網、換金鑰，要兩台）、結束靜默、F1 的注入、套用中斷電或 helper 被殺、檔案映像、非 bench rom。
 
+
+## T2：每個失敗類注入一次（2026-12-14，47ee 檔案節點，完整映像 `2.0.2-wsl.20`，手機 S20 上的 App 經 adb 操作）
+
+每次都用 App 的「換一個位址」觸發一次就地套用；注入用 root，不改產品程式。工具在維護者的本機筆記（`fi255.sh`：在節點上追 log、對到那一行就在節點本機動手；節點的 log 先寫到 overlay 上的檔案，重開回來讀完刪掉）。
+
+| 類 | 注入（對準的 log 行） | 節點的紀錄 | 重開後 |
+|---|---|---|---|
+| F0 | `applying it in this boot`：`uci set system.@system[0].fi255=…`（不 commit） | `runtime apply: f0: before the keys: staged uci changes [system]` → `apply settings: f0: rebooting` | 新的開機、`valid`，S11 寫入 R 的新位址（`drift: … rewritten: uci [network.ahwlan.ipaddr dhcp.ahwlan.start]`），`settings generation 214 reported ok` |
+| F1 | 同一行：SIGTERM `batman-provhelper --stage1` 子行程 | `stage 1 failed: signal: terminated` → `runtime apply: f1: stage 1: verdict f5 internal` → `rebooting` | `valid`、root 沒有被鎖、`218 reported ok` |
+| F2 | `apply: radio step`：同一個暫存 | `runtime apply: f2: before publishing: (e) staged uci changes [system]` → `rebooting` | `valid`、`224 reported ok`（S11 沒有 drift：位址在 A6／A8 已寫好，§5.2 的 F2 列） |
+| helper 被停 | `applying it in this boot`：SIGTERM helper | procd 約 5 s 後重啟 → `rwrite: this boot committed a change that has not rebooted yet: rebooting again` | `valid`、`226 reported ok` |
+| 對照 | 不注入（第一次 F1 沒打中：比對寫錯，停到的是自己的 shell） | `apply settings: published without a reboot` | 同一次開機、`reported ok` |
+
+每次重開都清掉了暫存（tmpfs）；套用中斷電在 2026-12-14 做過兩次（#463 追溯表 L5）。
+
+**App 的畫面（真機發現，修在 #255 的同一個 PR）**：修之前，四種失敗都讓換位址頁說「換位址的結果不明（沒有收到節點的回覆）」，節點頁與首頁仍是「正常」，沒有倒數，恢復出廠／移除也沒關——其實回覆收到了（頁面已顯示「節點正在換位址…」）。修之後（F0，2026-12-14 03:50）：換位址頁「節點重新開機後會換到 10.41.51.154」；「更多」裡換位址／恢復出廠／移除都關著（「等節點套用完變更」）；節點頁「重開中，約 137 秒後回來」、首頁那一列「重開中，約 131 秒後回來」；節點回來後讀到新狀態，倒數結束、位址顯示新的、三項重新打開。
+
+**`last_op` 的時序**：pending 與這一代同一次提交，提交完才產生回覆（`rwrite.go:239-269`）。真機上（03:50:19 提交、03:50:22 F0、約 03:50:35 重開）App 在回覆之後每 2 秒讀一次，沒有一次讀到舊的結果（讀到的話 App 會提早結束，顯示「還沒看到新位址」），與原始碼一致；n=1，是從畫面推得的，沒有直接看每一次讀取的內容。
+
+### 還沒量的
+
+- F1 之後到重開前那約 12 秒，存取檔是否真的上鎖（只看到沒有「上鎖失敗」的紀錄）。
+- 晶片節點（6c89）沒有注入。
+- 「套用中」的 `time/set` 忙碌（換位址頁在套用時鎖住整個畫面，同一支手機送不進去）；App 對 code 7 的靜默重送用 `time.lock` 造成的 code 7 在 6c89 驗過。
+
+## E2／E4、T2、位址重複與 code 21 的真機（2026-12-14，6c89 晶片節點與 47ee，手機 S20 上的 App 經 adb 操作）
+
+**E2（換主機金鑰）**：6c89 離網 → 恢復出廠（82 s，f1）→ 同一次開機認領：`carried keys … files [etc/dropbear/dropbear_ed25519_host…`、`apply claim: published without a reboot`、`apply: start dropbear`、`reported ok`。PC 的 `ssh-keyscan` 指紋換成新的一把，ssh 照常。dropbear 的監聽行程**沒有重啟**（同一個 PID，`start` 對已在跑的服務不重起）：這版 dropbear 每條連線讀一次金鑰檔，新金鑰立刻生效。
+
+**T2（執行中重設電台）**：App「加入網路」（就地套用）後立刻「離開網路」×3，同一次開機；節點每秒取樣：提交後約 5 s 有 mesh 介面與 batman 介面、約 9 s 有鄰居，離網後 1–2 s 內 mesh 介面消失；三次 `reported ok`。（v1.6 的單元 `prov-leave-after-join-254` 會把 1.5 版映像寫進 B 槽、走 `halow-setkey`，在 #255 映像上不適用，沒有跑。）
+
+**E4（熱點運作中套用）**：47ee 熱點上連著手機（BSSID 是 47ee 的 AP），47ee 離網再就地入網：hostapd 行程不變、熱點連著的一台一直在、手機全程連著（BSSID、IP 不變，COMPLETED）。這次的電台步驟是 `reload false`：入網只動 mesh 電台。**沒量到**：radio0（熱點）本身在執行中重設時正好有手機連著——只有改熱點名稱／密碼或國碼會這樣，要改擁有者設的熱點密碼，沒做。
+
+**位址重複的顯示**：6c89 上用一支會自己還原的腳本把 47ee 的位址暫時放在 br-ahwlan 的第一個（120 s，原本的位址留作第二個）。App：6c89 的節點頁「位址 10.41.60.115 / 這台的位址和『節點 A1E1』重複 — 到「更多」按「換一個位址」」，47ee 的節點頁「…和『節點 5B63』重複…」；還原後兩頁讀到新狀態時這一行消失。全隊狀態頁真機沒看到：兩台的讀取都沒有帶回可顯示的全隊資料，首頁沒有那個入口（畫面測試有）。
+
+**code 21 → reason 29**：6c89 恢復出廠後，暫存（不 commit）`wireless.@wifi-iface[1].mode=sta`，讓認領讀不到 HaLow 的 mesh 介面：節點 `verb claim.verify refused: code 21 (ckeys: no mesh interface on a HaLow radio)`。新的 helper＋新的 provd：App「有問題 / 沒有新增節點 …5B63 / 認領沒有完成：這台節點的 HaLow 無線電沒有啟動，再試也不會好 — 請找維修人員」，下面沒有「再試一次」的提示。只換 helper、provd 還是映像裡的舊版時：App 照舊顯示「節點還沒準備好，約一分鐘後再試」（新 App 配舊 provd 的相容路徑）。之後撤銷暫存、真的認領、再入網；helper 與 provd 換回映像裡的版本。
+
+## 第 1 批（2026-12-14，47ee 檔案節點與 6c89 晶片節點，映像 `2.0.2-wsl.20`，手機 S20 上的 App 經 adb 操作）
+
+工具：`probes/app255/fi255.sh`（多了 `f1r`：F1 之後每秒讀一次判定、root 欄的類別、`authorized_keys` 的行數與雜湊前 8 碼，不印雜湊與金鑰）、`dfault.sh`（只放在 `/tmp` 的 `batman-slot` 包裝：`reboot` 回 1、其他照轉；setsid 守衛到時卸掉包裝、用真的 `batman-slot` 重開）、`cutwatch.sh`（看到節點離開就讓 47ee 的插座斷電 N 秒，插座自己 `toggle_after` 復電）。插座 10.0.1.13 先用 CPU 負載再認一次：閒置 3.5 W、四核忙 5.0 W、停了回 3.1 W。
+
+**F1 之後、重開之前的存取檔（47ee）**：
+
+```
+07:45:24 batman-provhelper: runtime apply: f1: stage 1: verdict f5 internal
+07:45:24 batman-provhelper: apply settings: f1: rebooting (the next boot applies and reports it)
+07:45:24 fi255: READ t=0 verdict=[valid] root=locked ak=1/5bda8113     （注入前：root=hash ak=1/5bda8113）
+…（每秒一行，到 t=12 都一樣）
+07:46:08 batconverge: drift: carried keys for valid rewritten: uci [network.ahwlan.ipaddr dhcp.ahwlan.start] files [etc/shadow]
+07:46:21 batman-provhelper: sl3: settings generation 237 reported ok
+```
+
+✅ root 欄在失敗的同一秒就鎖上，到重開（13 秒後）都鎖著；下一次開機 S11 把它寫回。⚠️ `authorized_keys` 前後一樣（1 行），因為這台 bench rom 上 F5 允許的就是 lab 公鑰，這次分不出「鎖了」與「沒動」。RUNDIR 的判定檔在視窗內仍是 `valid`（f5 是 stage 1 的結論，沒有公布）。
+
+**晶片節點的注入（6c89，F0）**：`runtime apply: f0: before the keys: staged uci changes [system]` 07:51:49 → 重開 → 07:51:55 `converge: verdict valid` → 07:52:07 `settings generation 133 reported ok`。App 換位址頁「節點重新開機後會換到 10.41.13.166」。✅
+
+**雙重故障 S5′（47ee）**：包裝放好後 F0：
+
+```
+07:56:51 runtime apply: f0: before the keys: staged uci changes [system]
+07:56:56 fi255: batman-slot reboot REFUSED by the test wrapper (reboot committed sl3 change)
+07:56:56 rwrite: reboot: exit status 1; retrying in 10s
+07:57:06 fi255: batman-slot reboot REFUSED by the test wrapper (reboot committed sl3 change)
+07:57:06 rwrite: the scheduled reboot failed: last_op failed(reboot)
+```
+
+App：換位址頁、節點頁、首頁都是「請將節點斷電重開」（07:57:09 起）；節點同一次開機、判定 valid、`converged` 不在。✅ 守衛 08:03:08 卸掉包裝並重開，節點 08:03:52 回來（valid、`converged` 在）。
+
+**真機發現（已修）**：回來之後 App 仍寫「請將節點斷電重開」，而且是新讀到的（讀取於 16:07:47）。原因在節點：`failed(reboot)` 寫進 R 之後，下一次開機的回報只認 `pending`（`rwrite/report.go` 的 `Awaiting`、`Report`），S11 已套用那一代卻沒有人把結果寫回，`last_op` 永遠是 `failed(reboot)`，App 的 `op_state`（`flow.rs:426`）就一直判成 S5′。修正：前一次開機寫的 `failed(reboot)` 跟 `pending` 一樣由下一次開機回報（`owed`）；寫的那一次開機不回報。單元 `TestFailedRebootIsReportedAtTheNextBoot`（修之前失敗：`the boot after failed(reboot) does not owe the report: false`）。真機：47ee 換上修好的 helper（`0f7c5d10…`），一啟動 `sl3: settings generation 239 reported ok`，App 重新整理後 A1E1 由「請將節點斷電重開」變「已連上隊伍網路」；之後換回映像的 helper（`abb8767c…`）。開 PR 前的獨立審查再找到一處：回報寫回之前（S89 最多判 120 秒），狀態鍵 10 仍是 `failed(reboot)`，剛斷電重開的節點會再叫人斷電；改成那段期間說 `pending`，`Facts` 也一併算成等回報（單元 `TestFailedRebootAsSeenAcrossTheReboot`；47ee 那次一判就 ok，真機沒有看到這段，⚠️ 只有單元）。
+
+**「重開後還沒回來」（47ee）**：F0 退回重開時插座斷電。第一次斷 240 秒：倒數 134 → 2 秒，之後到節點回來前是「手機連不到這台節點」，沒有出現「重開後還沒回來」——這是 #556 的既定行為：倒數結束後，節點自己的套用上限（這次 333 秒）還沒到之前不叫人斷電（`reboot_window_test.dart`「still closed, not overdue」），所以那一列要等上限過了才出現；我的斷電太短。第二次斷 420 秒：08:23:47「手機連不到這台節點」→ 08:26:25「重開後還沒回來 / 節點就在旁邊仍然如此：請將節點斷電重開。」→ 08:29:28 節點回來「正常」（新位址 10.41.1.139，`settings generation 244 reported ok`）。✅ 兩次斷電後 p6 的備份雜湊不變（`95d8262c517250ba…`），容器 5 個都在。
+
+**燈號能不能分計畫重開與故障（只查，實體燈號是 #256）**：不能。`meshled` 收到 TERM 一律 `restore`（紅燈 wink、綠燈熄，`meshled:306-310`），不管是 `batman-slot reboot`、恢復出廠、OTA 還是退回重開；開機後一律 lamp test → BOOTING 1 Hz → 依判定。唯一分得出的是「沒有 wink」＝斷電或當機。執行中套用本身不會讓燈變故障：6c89 的認領（06:46:51 → 06:46:55 published）與入網（06:47:48 → 06:47:54）期間 meshled 只記了 `LOCKED DARK` → `OK RF_DEAD` → `OK LINKED`（取樣 5 秒，套用 4–6 秒；取樣剛好落在視窗內會短暫是 2.5 Hz 故障，`sl2_led` 讀到 `wireless-verified` 與檔案雜湊不符）。要分得出就要在下重開之前留一個原因給 meshled，屬於 #256。
+
+**上鎖（f5）時 BLE**：原始碼：provd 不在判定閘門的表上（`gate.sh:8`），廣播的條件是 health 與 helper 回 `info.state`（`provd/server.go:579-596`、`readyLocked` `:564-575`），都不看判定；所以檔案映像上 f5 時照樣廣播。晶片映像在 S-helper-idle（身分沒載入）時 helper 不服務 → 不廣播。⚠️ 只有原始碼：47ee 上找不到安全、會自己回到 valid 的長時間 f5（F1 的視窗只有 13 秒、而且判定檔沒有公布 f5）。
+
+**E14（6c89 晶片）**：登入證明的路徑只用直通 nonce：`SignPurpose` → `SignDigest` = `NoncePassthrough`（模式 0x03）+ `SignExternal(槽 0)`（`se608/cmds.go:178-186`）。真機用 `provclient node prove`（helper 的 `sign.session`，唯讀）：間隔 1 秒 15 次全部 `RESULT prove step=verify code=0 backend=se … ok=1`，79–90 ms（含行程啟動、nonce、`info.cert`、簽章與驗章，所以是上限）。連續不間隔時每第 6 次約 1.08 秒：helper 每秒只收 5 條新連線，provclient 被關掉後等 1 秒再試（`provclient/main.go:473-482`）；翻轉測試（只加 1 秒間隔）→ 15 次都 ≤ 90 ms。✅ 一次證明 ≤ 200 ms。
+
+**crit 退回的原因**：留不下來，依 D6 記成已知限制。`batman-autocommit` 的 `aclog` 只在 p6 掛著時寫（`:69-70`），而 crit 就是 p6 沒掛上（`95-batman-storage:609-613,759`）；`log`（syslog）與 `otalog_k`（kmsg）都在退回那次重開後消失（47ee `/sys/fs/pstore` 是空的）。看得到的是：如果 p6 在已提交的槽上也壞，下一次開機 halow-status 與紅燈照樣報 p6；如果只有試用那次壞，什麼都不留。
+
+**N65 移除開啟者**：`provclient` 有 `owner-add`／`owner-remove`（`tests/tools/provclient/net.go:351-360`），但用它自己的金鑰簽，所以只能用在 provclient 自己認領的節點；手機的金鑰拿不出來、App 沒有加擁有者的畫面。要做就得把 6c89 恢復出廠、改由 provclient 認領、做完再恢復出廠讓手機重新認領與入網——這批沒有做，排到之後。
+
+**`time.set: batclock [rebind]: rc 1`**（6c89，07:49:55，App 開節點頁時自動校時）再出現一次，校時本身成功；❓ 未歸因。

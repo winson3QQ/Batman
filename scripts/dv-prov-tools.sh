@@ -65,7 +65,7 @@ n=0; m=0; seen=" "; seenac=" "
 # the list on fd 3: wsl.exe reads stdin, and on fd 0 it ate the rest of the list (wsl.9 run 2, 2026-10-28: variants=1, fails=0)
 while read -r name tag kind <&3; do
 	case "$name" in ''|\#*) continue ;; esac
-	case "$name" in misc-*)	# dry-run only: never installed, no helper pushed (§19.3); its autocommit is bound in prov-misc-254
+	case "$name" in misc-*)	# dry-run only: never installed, no helper pushed (§19.3); the v1.6 misc unit bound its autocommit (gone with #255)
 		# derived on the host from V's autocommit + the repo patch (g4 §2); the old files go first, so a variant whose
 		# patch does not fit V leaves nothing behind (prov-misc then reports INVALID up front)
 		m=$((m + 1)); rm -f "$DEST/$V/$name/batman-autocommit" "$DEST/$V/$name/SHA256SUMS" "$DEST/$V/$name/PROVENANCE"

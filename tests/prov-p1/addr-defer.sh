@@ -55,22 +55,23 @@ reset(){ rm -f "$T/run"/* "$T/starts" "$T/hang" "$T/nornd" "$T/logger.out"; echo
 marker(){ case "$1" in absent) : > "$T/uci.val" ;; nofile) rm -f "$T/omcfg" ;; *) echo "$1" > "$T/uci.val" ;; esac; }
 
 # --- decision
-reset; tryboot 00000000; "$D" >/dev/null 2>&1; [ $? = 1 ] && ok "tryboot=0 -> stock" || no "tryboot=0 should be stock"
+# #463 (docs/design/463-address-plan-design-v3.md §5.7): the reservation is deferred in EVERY state (why "ours")
+reset; tryboot 00000000; "$D" >/dev/null 2>&1; [ $? = 0 ] && ok "463 tryboot=0 -> defer" || no "463 tryboot=0 should defer"
 reset; tryboot 00000001; e=$("$D" 2>&1 >/dev/null); rc=$?; [ $rc = 0 ] && ok "tryboot=1 -> defer" || no "tryboot=1 should defer"
 [ -z "$e" ] && [ "$(grep -c deferring "$T/logger.out" 2>/dev/null)" = 1 ] && ok "decision logged once via logger, nothing on stderr (procd relays stderr)" || no "decision logging: stderr=[$e] logger=$(grep -c deferring "$T/logger.out" 2>/dev/null)"
-reset; tryboot 00000001; : > "$T/run/slot-committed"; "$D" >/dev/null 2>&1; [ $? = 1 ] && ok "tryboot=1 + slot-committed -> stock" || no "slot-committed should make it stock"
+reset; tryboot 00000001; : > "$T/run/slot-committed"; "$D" >/dev/null 2>&1; [ $? = 0 ] && ok "463 tryboot=1 + slot-committed -> defer" || no "463 slot-committed should still defer"
 reset; tryboot 00000001; : > "$T/nornd"; "$D" >/dev/null 2>&1; [ $? = 0 ] && ok "tryboot=1, run dir unusable -> defer (fail-closed)" || no "unusable run dir should defer"
-reset; tryboot ""; "$D" >/dev/null 2>&1; [ $? = 1 ] && ok "no DT node -> stock (an ordinary boot)" || no "missing DT should be stock"
+reset; tryboot ""; "$D" >/dev/null 2>&1; [ $? = 0 ] && ok "463 no DT node -> defer" || no "463 missing DT should defer"
 # --- #439 (docs/design/439-web-services.md §4.6): a node that has its address defers too
 dec(){ "$D" >/dev/null 2>&1; [ $? = 0 ] && echo defer || echo stock; }
-for c in "00000000 0 stock -" "00000000 absent stock -" "00000000 1 defer reserved" "00000000 2 stock -" \
+for c in "00000000 0 defer ours" "00000000 absent defer ours" "00000000 1 defer reserved" "00000000 2 defer ours" \
 	"00000001 0 defer trial" "00000001 1 defer trial" "00000000 nofile defer unreadable" "00000001 nofile defer trial"; do
 	# shellcheck disable=SC2086
 	set -- $c; reset; tryboot "$1"; marker "$2"
 	[ "$(dec)" = "$3" ] && [ "$("$D" why)" = "$4" ] && ok "439 tryboot=$1 marker=$2 -> $3 (why $4)" || no "439 tryboot=$1 marker=$2: got $(dec) / $("$D" why), want $3 / $4"
 done
 reset; tryboot 00000001; marker 1; : > "$T/run/slot-committed"; [ "$(dec) $("$D" why)" = "defer reserved" ] && ok "439 trial committed, address reserved -> still defer (no restart of openmanetd at commit)" || no "439 committed + reserved: $(dec) $("$D" why)"
-reset; tryboot 00000001; marker 0; : > "$T/run/slot-committed"; [ "$(dec)" = stock ] && ok "439 trial committed, nothing reserved -> stock (reserves once)" || no "439 committed + unreserved: $(dec)"
+reset; tryboot 00000001; marker 0; : > "$T/run/slot-committed"; [ "$(dec) $("$D" why)" = "defer ours" ] && ok "463 trial committed, nothing reserved -> defer (ours; openmanetd never reserves)" || no "463 committed + unreserved: $(dec) $("$D" why)"
 reset; tryboot 00000000; marker 1; "$D" >/dev/null 2>&1; [ ! -s "$T/logger.out" ] && ok "439 the ordinary reserved defer logs nothing" || no "439 reserved defer logged: $(cat "$T/logger.out")"
 reset; tryboot 00000000; marker nofile; "$D" >/dev/null 2>&1; [ "$(grep -c 'cannot be read' "$T/logger.out" 2>/dev/null)" = 1 ] && ok "439 unreadable config: logged" || no "439 unreadable config not logged"
 reset; tryboot 00000000; marker 1; envp present; [ "$("$D" status)" = "want=defer env=present openmanetd=up" ] && ok "439 status of a node with its address: the line's format is unchanged" || no "439 status: $("$D" status)"
@@ -81,26 +82,15 @@ sed "s/#.*//" "$DEC" | grep -qE "(^|[^a-z-])(mount|umount|batman-slot)([^a-z-]|$
 
 # --- status
 reset; tryboot 00000001; envp present; [ "$("$D" status)" = "want=defer env=present openmanetd=up" ] && ok "status trial+deferred" || no "status: $("$D" status)"
-reset; tryboot 00000000; envp present; echo 1 > "$T/pidof.rc"; [ "$("$D" status)" = "want=stock env=present openmanetd=down" ] && ok "status committed+deferred+down" || no "status: $("$D" status)"
-reset; tryboot 00000000; envp absent; : > "$T/ubus.fail"; [ "$("$D" status)" = "want=stock env=unknown openmanetd=up" ] && ok "status ubus failure -> env=unknown" || no "status: $("$D" status)"
-reset; tryboot 00000000; envp noinst; [ "$("$D" status)" = "want=stock env=absent openmanetd=up" ] && ok "status no instance -> env=absent" || no "status: $("$D" status)"
+reset; tryboot 00000000; envp present; echo 1 > "$T/pidof.rc"; [ "$("$D" status)" = "want=defer env=present openmanetd=down" ] && ok "status committed+deferred+down" || no "status: $("$D" status)"
+reset; tryboot 00000000; envp absent; : > "$T/ubus.fail"; [ "$("$D" status)" = "want=defer env=unknown openmanetd=up" ] && ok "status ubus failure -> env=unknown" || no "status: $("$D" status)"
+reset; tryboot 00000000; envp noinst; [ "$("$D" status)" = "want=defer env=absent openmanetd=up" ] && ok "status no instance -> env=absent" || no "status: $("$D" status)"
 
 # --- reconcile
 starts(){ if [ -f "$T/starts" ]; then wc -l < "$T/starts"; else echo 0; fi; }
-reset; tryboot 00000000; envp present; "$D" reconcile >/dev/null 2>&1; r=$?; sleep 1; [ "$r" = 0 ] && [ "$(starts)" = 1 ] && ok "stock+present -> one start (rc 0)" || no "stock+present: rc=$r starts=$(starts)"
-"$D" reconcile >/dev/null 2>&1; sleep 1; [ "$(starts)" = 2 ] && ok "second tick, previous start finished -> second start" || no "second start: starts=$(starts)"
-reset; tryboot 00000000; envp present; : > "$T/hang"; "$D" reconcile >/dev/null 2>&1; sleep 1; "$D" reconcile >/dev/null 2>&1; r=$?; "$D" reconcile >/dev/null 2>&1; sleep 1
-[ "$(starts)" = 1 ] && [ "$r" = 0 ] && ok "singleton: a hung start is not stacked (still within its time, rc 0)" || no "singleton: starts=$(starts) rc=$r"
-# the same start, pretended to have been sent long ago -> HUNG rc 2, logged ONCE (B12-m1, A12-m7)
-u=$(cut -d. -f1 /proc/uptime); [ "$u" -lt 61 ] && sleep $((61 - u))   # the decider measures from /proc/uptime (a fresh WSL VM is young)
-read -r hp _ < "$T/run/addr-defer.start.pid"; echo "$hp 1" > "$T/run/addr-defer.start.pid"
-"$D" reconcile >/dev/null 2>&1; r1=$?; "$D" reconcile >/dev/null 2>&1; r2=$?; sleep 1
-[ "$r1" = 2 ] && [ "$r2" = 2 ] && [ "$(starts)" = 1 ] && ok "a start still running after 60 s -> HUNG rc 2, no new start" || no "hung start: rc=$r1/$r2 starts=$(starts)"
-[ "$(grep -c HUNG "$T/logger.out" 2>/dev/null)" = 1 ] && ok "HUNG logged once per boot (two ticks, one line)" || no "HUNG log lines: $(grep -c HUNG "$T/logger.out" 2>/dev/null)"
-rm -f "$T/hang"; sleep 2
-grep -q 'LEAK=none' "$T/starts" && ok "reconcile start: caller environment not leaked (env -i)" || no "reconcile env leak: $(cat "$T/starts")"
-reset; tryboot 00000000; envp present; for i in 1 2 3; do "$D" reconcile >/dev/null 2>&1; sleep 1; done; "$D" reconcile >/dev/null 2>&1; r=$?; sleep 1
-[ "$r" = 2 ] && [ "$(starts)" = 3 ] && ok "cap: 3 starts per boot, 4th -> HUNG rc 2" || no "cap: rc=$r starts=$(starts)"
+# #463: want is never "stock" any more, so the reconcile's start path (one start, singleton, HUNG after 60 s, cap 3)
+# cannot be reached; it stays in the decider unchanged (necessary changes only). tests/463/addr-defer-463.sh checks
+# that reconcile starts nothing in any state.
 reset; tryboot 00000001; envp absent; "$D" reconcile >/dev/null 2>&1; "$D" reconcile >/dev/null 2>&1
 [ "$(grep -c 'reservation ON' "$T/logger.out" 2>/dev/null)" = 1 ] && ok "trial without the deferral: WARN once per boot" || no "trial WARN lines: $(grep -c 'reservation ON' "$T/logger.out" 2>/dev/null)"
 reset; tryboot 00000001; envp present; "$D" reconcile >/dev/null 2>&1; r=$?; sleep 1; [ "$r" = 0 ] && [ "$(starts)" = 0 ] && ok "defer+present -> nothing" || no "defer+present: rc=$r starts=$(starts)"

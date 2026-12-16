@@ -4,9 +4,9 @@ package se608
 
 import "sync/atomic"
 
-// The se-fail seam (255-608b-impl.md §2.2, review v5set-B m12): only in prov_test builds. The white-box chip image
-// of PR 2 reads `se-fail=<N>` from the killpoint file (seam.Arm) and calls FailSequences(N); this is the driver's
-// half of it.
+// The se-fail seam (255-608b-impl.md §2.2, review v5set-B m12): only in prov_test builds. The helper's prov_test
+// build reads a count from the one-shot file <seam.Dir>/se-fail (cmd/batman-provhelper/sefail_s11_provtest.go
+// armSEFail) and calls FailSequences(count); this is the driver's half of it.
 var failSeq atomic.Int32
 
 // FailSequences makes the next n command sequences (Do calls) fail with ErrNoResponse without touching the bus, as

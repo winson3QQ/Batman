@@ -57,3 +57,34 @@ func TestSSHUnpersistedReasonOnTheWire(t *testing.T) {
 		}
 	}
 }
+
+// #255 (45d7, 2026-12-14): claim.verify's EApply with reason 29 (no mesh interface on a HaLow radio) reaches the app
+// as E_REJECTED{2: 29}, so it can say the claim will not work by waiting; EApply without a reason stays E_REJECTED
+// without one (what the app already reads as "not ready"). Negative control: claim/finish through mapHelper (main
+// 290a333f) drops the reason -> FAILS.
+func TestClaimFinishPassesTheReason(t *testing.T) {
+	for _, tc := range []struct {
+		body cbor.Map
+		want any
+	}{{cbor.M(1, uint64(29)), uint64(29)}, {cbor.M(), nil}} {
+		f := newFakeHelper(t)
+		s := startServer(t, f, TestEnv{})
+		p := dial(t, s)
+		p.handshake(devID, nil)
+		body := tc.body
+		f.set(func(f *fakeHelper) {
+			f.handler = func(v string, a cbor.Map) (int, cbor.Map, bool) {
+				if v == "claim.verify" {
+					return hEApply, body, true
+				}
+				return 0, nil, false
+			}
+		})
+		_, pub := ownerKey(t)
+		p.do("claim/begin", cbor.M(1, pub))
+		code, det := p.do("claim/finish", cbor.M(1, randB(32), 2, randB(65), 3, randB(64)))
+		if r, _ := det.Get(2); code != ERejected || r != tc.want {
+			t.Fatalf("helper EApply %v: %d %v (want E_REJECTED{2: %v})", tc.body, code, det, tc.want)
+		}
+	}
+}

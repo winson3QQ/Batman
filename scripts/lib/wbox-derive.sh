@@ -5,7 +5,7 @@
 #
 #   derive_misc <V-autocommit> <patch> <outdir>
 #     -> <outdir>/batman-autocommit, <outdir>/SHA256SUMS (exactly one line "<sha>  batman-autocommit", checked by
-#        prov-misc-254.sh `sha256sum -c`), <outdir>/PROVENANCE (base sha, patch path, patch blob id); rc 0.
+#        `sha256sum -c`, as the v1.6 misc unit did), <outdir>/PROVENANCE (base sha, patch path, patch blob id); rc 0.
 #     Any failure: a "derive_misc: FAIL ..." line, rc 1, and none of the three files left in <outdir> (a stale mutant
 #     of an earlier run must not survive a failed derive: prov-misc then reports INVALID up front).
 #

@@ -174,7 +174,7 @@ func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Ma
 	case "ssh_keys.set":
 		return n.sshKeysR(rec, body)
 	case "silence.enter":
-		return n.silenceEnterR()
+		return n.silenceEnterR(sh[:])
 	case "silence.exit":
 		return n.silenceExitR(body, sh[:])
 	case "maint.enter":
@@ -185,6 +185,8 @@ func (n *Node) ownerOpR(verb string, rec *provstore.Record, a cbor.Map) (cbor.Ma
 		return n.resetR(rec, body)
 	case "time.set":
 		return n.timeSetR(body, sh[:])
+	case "addr.repick":
+		return n.repickR(body, sh[:])
 	case "diag.bundle":
 		b, err := n.Sys.DiagBundle()
 		if err != nil {
@@ -400,6 +402,16 @@ func (n *Node) silenceExitR(body cbor.Map, signer []byte) (cbor.Map, *Error) {
 	if e != nil {
 		return nil, e
 	}
+	// committed: the radio is no longer closed on purpose (§5.2) — before the runtime transaction opens it, and on the
+	// reboot path too (a reboot that fails must not leave the node looking closed on purpose). Not when the node is
+	// silenced again: a repeated request is answered from the change that already waits (C9) and commits nothing —
+	// the owner may have entered silence once more in between (code review MINOR-3).
+	// (a boot that only silences keeps the effective state silent until its reboot: a committed exit still drops it)
+	if want, _, err := n.r.Store.SilenceFacts(); n.r.RadioClosed != nil && (!rep.Dup || err != nil || !want) {
+		if err := n.r.RadioClosed(false, ""); err != nil {
+			n.Log("silence.exit: %v", err)
+		}
+	}
 	return openReply(op, rep), nil
 }
 
@@ -515,6 +527,15 @@ func (n *Node) closeR(cl rwrite.Close, endRoot bool) (bool, error) {
 			case "leave":
 				if n.r.RadioDown != nil {
 					errs = append(errs, n.r.RadioDown(false))
+				}
+			case "silence":
+				// 255-silence-design-v3 §5.1 step 2: closed + the seal dropped under the store's lock, after the
+				// trial check and before R is committed — from here no radio setup passes the gate this boot. A
+				// failure is logged and the close goes on (§14: the radios still go down; key 16.3 tells the owner).
+				if n.r.RadioClosed != nil {
+					if err := n.r.RadioClosed(true, "silence"); err != nil {
+						n.Log("silence.enter: closing the radio gate: %v", err)
+					}
 				}
 			}
 		}
@@ -635,8 +656,82 @@ func (n *Node) ownerRemoveR(rec *provstore.Record, body cbor.Map, signer []byte)
 	return cbor.M(7, persisted), nil
 }
 
-// silenceEnterR: emcon into R (or unpersisted), the reply, then every radio down (I12).
-func (n *Node) silenceEnterR() (cbor.Map, *Error) {
+// RadiosOff takes every radio down and reads the kernel back (255-silence-design-v3 §3.2): the kernel's links, then
+// netifd, then a look — an interface still up, or a kernel that cannot be read, gets one more link-down and a second
+// look; what is left is logged (status key 16.3 reports it). The helper calls it at start too (§5.3).
+//
+// It runs under the node's mutex and only while the node should still be silent: silence.enter calls it 3 s after its
+// reply, and an exit accepted in between must not get its radios taken down by that late step (code review MAJOR-1;
+// the verbs run under the same mutex, so an exit either commits before this looks or waits until it is done). When
+// R cannot be read the radios go down all the same — never the other way round.
+func (n *Node) RadiosOff(who string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.r == nil || !n.stillSilent(who) {
+		return
+	}
+	n.radiosOffLocked(who)
+}
+
+// stillSilent: R says the node should be silent — or R cannot be read (the radios then go down all the same).
+func (n *Node) stillSilent(who string) bool {
+	if n.r.Store == nil {
+		return true
+	}
+	if want, _, err := n.r.Store.SilenceFacts(); err == nil && !want {
+		n.Log("%s: the node is not silenced — the radios are left alone", who)
+		return false
+	}
+	return true
+}
+
+// radiosOffLocked: the caller holds n.mu.
+func (n *Node) radiosOffLocked(who string) {
+	// The kernel's links first: that needs nothing but sysfs and uci, so the node is off the air within a second
+	// also when netifd does not answer (47ee 2026-12-13: `wifi down` then waits out its limit while the radios
+	// transmit). Then netifd is told (its own state must say "down" too, or it would bring them back), then the kernel
+	// is looked at, and a link that is still up gets one more try.
+	links := func() {
+		if n.r.LinksDown != nil {
+			if err := n.r.LinksDown(); err != nil {
+				n.Log("%s: link down: %v", who, err)
+			}
+		}
+	}
+	links()
+	if n.r.RadioDown != nil {
+		if err := n.r.RadioDown(true); err != nil {
+			n.Log("%s: radios down: %v", who, err)
+		}
+	}
+	if n.r.OnAir == nil || !n.r.OnAir() {
+		return
+	}
+	links()
+	if n.r.OnAir() {
+		n.Log("%s: a wireless interface is still up (or the kernel could not be read) — the node is NOT silent", who)
+	}
+}
+
+// SilenceRedo is §5.3's close at helper start, as one step under the node's mutex: the radio gate, then the radios —
+// no verb runs between the two. A node that is not (or no longer) to be silent is left alone.
+func (n *Node) SilenceRedo(who string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.r == nil || !n.stillSilent(who) {
+		return
+	}
+	if n.r.RadioClosed != nil {
+		if err := n.r.RadioClosed(true, "silence"); err != nil {
+			n.Log("%s: closing the radio gate: %v", who, err)
+		}
+	}
+	n.radiosOffLocked(who)
+}
+
+// silenceEnterR: the radio gate closed and emcon into R (or unpersisted), the reply, then every radio down and the
+// kernel read back (I12; 255-silence-design-v3 §5.1).
+func (n *Node) silenceEnterR(signer []byte) (cbor.Map, *Error) {
 	persisted, err := n.closeR(rwrite.Close{Kind: "silence"}, false)
 	if errors.Is(err, rwrite.ErrBusy) {
 		return nil, rErr(err)
@@ -644,14 +739,8 @@ func (n *Node) silenceEnterR() (cbor.Map, *Error) {
 	if err != nil {
 		n.Log("silence.enter: %v (R: persisted %v)", err, persisted)
 	}
-	down := func() {
-		if n.r.RadioDown == nil {
-			return
-		}
-		if err := n.r.RadioDown(true); err != nil {
-			n.Log("silence.enter: radios down: %v", err)
-		}
-	}
+	n.Log("silence.enter: signer %x (R: persisted %v)", signer, persisted)
+	down := func() { n.RadiosOff("silence.enter") }
 	if n.r.AfterReply != nil {
 		n.r.AfterReply(down)
 	} else {

@@ -1,7 +1,7 @@
 #!/bin/sh
 # soak-node.sh — node side of the release-gate load soak (#268 B3; from the #247-2 30-min dogfood).
 #   ssh root@node "ROLE=<role> [vars] sh -s" < this
-#   ROLE=web-up   IMG=<image with python3>        start dv-web (host net :8098, 256m) serving a 64 KiB blob
+#   ROLE=web-up   IMG=<image with python3; any user: it serves from a mkdtemp dir, #255 batch 3>        start dv-web (host net :8098, 256m) serving a 64 KiB blob
 #   ROLE=httpgen  TARGET=<ip> LABEL=<l> DUR=<s>   3 GET/s of the blob, counters in $H/dv-http-<l>.cnt
 #   ROLE=cotgen   TARGET=<ots ip> RUN=<id> DUR=<s> 5 CoT/s on one long connection (reconnects counted),
 #                                                 5 fixed uids <RUN>-S-0..4, dest'd to nobody (no fan-out)
@@ -17,7 +17,7 @@ web-up)
 	docker image inspect "$IMG" >/dev/null 2>&1 || { echo "NOIMAGE $IMG"; exit 3; }
 	docker rm -f dv-web >/dev/null 2>&1
 	docker run -d --name dv-web --network host --memory 256m --entrypoint python3 "$IMG" -c \
-		"import os,http.server,functools; os.makedirs('/srv',exist_ok=True); open('/srv/blob','wb').write(os.urandom(65536)); h=functools.partial(http.server.SimpleHTTPRequestHandler,directory='/srv'); http.server.ThreadingHTTPServer(('',8098),h).serve_forever()" >/dev/null 2>$H/dv-web.err \
+		"import os,http.server,functools,tempfile; d=tempfile.mkdtemp(); open(d+'/blob','wb').write(os.urandom(65536)); h=functools.partial(http.server.SimpleHTTPRequestHandler,directory=d); http.server.ThreadingHTTPServer(('',8098),h).serve_forever()" >/dev/null 2>$H/dv-web.err \
 		|| { echo "ERR dv-web did not start: $(tail -2 $H/dv-web.err)"; exit 1; }   # stderr kept aside: docker warns about swap limits on every run
 	for i in 1 2 3 4 5 6 7 8 9 10; do wget -q -T 3 -O /dev/null http://127.0.0.1:8098/blob && { echo "OK dv-web up"; exit 0; }; sleep 2; done
 	echo "ERR dv-web not answering on :8098"; exit 1 ;;
