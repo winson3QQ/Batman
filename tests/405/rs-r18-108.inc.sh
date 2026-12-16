@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # rs-r18-108.inc.sh — sourced by release-sign-405.sh: #108 RS-R18 and the sixth file (trace docs/design/108-trace.md
 # section 5, rows RS-*). Uses fx, go, refused, ok, no, $PY, $LIB, $T, $X_* from the caller. Written before the code.
 

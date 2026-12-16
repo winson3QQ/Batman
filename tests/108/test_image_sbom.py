@@ -152,6 +152,8 @@ class Fixture:
         sq = os.path.join(root, "rootfs.sqfs")
         cmd = ["mksquashfs", r, sq, "-noappend", "-quiet", "-no-progress", "-all-root", "-comp", "xz"]
         for p in self.pseudo:
+            # squashfs-tools 4.7 (ubuntu-26.04) wants the parent of a pseudo file to exist; 4.6 made it
+            os.makedirs(os.path.join(r, os.path.dirname(p.split()[0])), exist_ok=True)
             cmd += ["-p", p]
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
         bi = os.path.join(root, "boot.img")
