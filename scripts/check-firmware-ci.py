@@ -6,15 +6,20 @@ The firmware repository is a fork, and GitHub has stopped its Actions twice for 
 with no check at all, and nobody saw it for weeks. This check runs from this repository (not a fork),
 once a day, and is red when the newest pin on the firmware main branch has no passed whole build.
 
-A pin is the newest commit on the branch that changes batman-release.env or feeds.conf.default. It is
-covered when one run of the PR workflow
-  * finished with success,
-  * was made on a commit that is the pin or comes after it (so the build contains the pin), and
-  * has a job whose name starts with the build job's name and that itself succeeded (a run that only
-    made the short checks has that job skipped, and does not count).
+A pin is the newest commit on the branch that changes batman-release.env or feeds.conf.default. The
+check lists the newest 100 completed runs of the PR workflow (completed, not success: since #108 a run
+whose build passed and whose SBOM job failed is a failed run, and must still be found), newest first,
+passes over the runs made on a commit that does not contain the pin, and judges the first run whose
+build job (found by its full name, "Build ekh-bcm2711 / Build ekh-bcm2711": a prefix would also match
+"Build ekh-bcm2711 / SBOM ekh-bcm2711") passed. Its SBOM job (#108 design v9 §2a, table C9a):
+  * success                      -> covered
+  * absent (a run from before the firmware had the job) -> covered, said so
+  * failure / cancelled          -> not covered: the build passed but the SBOM job did not
+  * skipped                      -> not covered: a whole build never skips it
+A run whose build job failed, was cancelled or skipped (the short checks only) is passed over.
 
 Exit 0 = covered. Exit 1 = not covered, or anything could not be read: an answer that is missing,
-empty or malformed is never a pass.
+empty or malformed is never a pass. firmware-ci-watch.yml reads only this exit code.
 
 Reads GitHub through `gh api`. Environment: FW_REPO, FW_BRANCH, FW_WORKFLOW, FW_BUILD_JOB; FW_GH is
 the gh command (scripts/test-firmware-ci-watch.py puts a fake there).
@@ -28,10 +33,11 @@ import sys
 REPO = os.environ.get("FW_REPO", "winson3QQ/firmware")
 BRANCH = os.environ.get("FW_BRANCH", "main")
 WORKFLOW = os.environ.get("FW_WORKFLOW", "build-pr-bcm2711.yml")
-BUILD_JOB = os.environ.get("FW_BUILD_JOB", "Build ekh-bcm2711")
+BUILD_JOB = os.environ.get("FW_BUILD_JOB", "Build ekh-bcm2711 / Build ekh-bcm2711")  # the full name
+SBOM_JOB = os.environ.get("FW_SBOM_JOB", "Build ekh-bcm2711 / SBOM ekh-bcm2711")  # #108
 GH = shlex.split(os.environ.get("FW_GH", "gh"))  # the test puts a fake here
 PIN_FILES = ("batman-release.env", "feeds.conf.default")
-RUNS = 50  # how many of the newest passed runs to look through
+RUNS = 100  # how many of the newest completed runs to look through
 
 
 class Unreadable(Exception):
@@ -83,40 +89,59 @@ def contains(pin, sha):
     return status in ("ahead", "identical")
 
 
-def build_job_passed(run_id):
+def job_conclusion(jobs, run_id, name):
+    """The conclusion of the one job with exactly this name, None when the run has no such job."""
+    found = [j for j in jobs if isinstance(j, dict) and j.get("name") == name]
+    if len(found) > 1:
+        raise Unreadable(f"run {run_id}: {len(found)} jobs named '{name}'")
+    return str(field(found[0], "conclusion")) if found else None
+
+
+def run_jobs(run_id):
+    """(build job conclusion, SBOM job conclusion), each None when the run has no such job."""
     jobs = field(api(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100"), "jobs")
     if not isinstance(jobs, list):
         raise Unreadable(f"run {run_id}: jobs is not a list")
-    return any(
-        str(j.get("name", "")).startswith(BUILD_JOB) and j.get("conclusion") == "success" for j in jobs
-    )
+    return job_conclusion(jobs, run_id, BUILD_JOB), job_conclusion(jobs, run_id, SBOM_JOB)
 
 
 def main():
     pin, date, pin_file = newest_pin()
     print(f"newest pin on {REPO} {BRANCH}: {pin} ({date}, {pin_file})")
-    answer = api(f"repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page={RUNS}")
+    answer = api(f"repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=completed&per_page={RUNS}")
     if not isinstance(answer, dict) or not isinstance(answer.get("workflow_runs"), list):
         raise Unreadable("the list of runs has no 'workflow_runs'")
     runs = answer["workflow_runs"]
-    print(f"passed runs of {WORKFLOW}: {answer.get('total_count')} (looking at the newest {len(runs)})")
+    print(f"completed runs of {WORKFLOW}: {answer.get('total_count')} (looking at the newest {len(runs)})")
     for r in runs:
         run_id, sha = field(r, "id"), field(r, "head_sha")
         if not contains(pin, sha):
             continue
-        if not build_job_passed(run_id):
-            print(f"  run {run_id} on {sha[:12]} contains the pin but made no whole build")
+        build, sbom = run_jobs(run_id)
+        if build != "success":
+            print(f"  run {run_id} on {sha[:12]} contains the pin but made no whole build (build job: {build})")
             continue
-        print(f"OK: run {run_id} ({r.get('event')}, {r.get('created_at')}) built {sha[:12]}, which contains the pin")
-        return 0
+        where = f"run {run_id} ({r.get('event')}, {r.get('created_at')}) on {sha[:12]}"
+        if sbom == "success":
+            print(f"OK: {where} built {sha[:12]}, which contains the pin, and its SBOM")
+            return 0
+        if sbom is None:
+            print(f"OK: {where} built {sha[:12]}, which contains the pin (no SBOM job in this run: before #108)")
+            return 0
+        if sbom == "skipped":
+            print(f"FAIL: {where}: SBOM job skipped on a whole build.")
+            return 1
+        print(f"FAIL: {where}: the build passed but the SBOM job ended '{sbom}'.")
+        return 1
     newest = api(f"repos/{REPO}/actions/runs?per_page=1")
-    last = "none"
+    last = None
     if isinstance(newest, dict) and newest.get("workflow_runs"):
         last = str(newest["workflow_runs"][0].get("created_at"))
     print(f"FAIL: no passed whole build contains the pin {pin[:12]}.")
-    print(f"      The newest run of any workflow in {REPO} is from: {last}.")
-    print("      If that is older than the pin, GitHub may have stopped the fork's Actions: look for the")
-    print(f"      banner on https://github.com/{REPO}/actions (the API does not show it).")
+    print(f"      The newest run of any workflow in {REPO} is from: {last or 'none'}.")
+    if last is None or last < date:
+        print("      That is older than the pin: GitHub may have stopped the fork's Actions. Look for the")
+        print(f"      banner on https://github.com/{REPO}/actions (the API does not show it).")
     return 1
 
 

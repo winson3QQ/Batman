@@ -382,6 +382,21 @@ jobs:
           command -v xxd >/dev/null || sudo apt-get install -y -qq xxd
           FW_SRC="$PWD/fwsrc" PYTHON=python bash tests/405/release-sign-405.sh
 
+  sbom-108:
+    # #108 the image SBOM (docs/design/108-sbom-design-v9.md; trace docs/design/108-trace.md §2, §6): the generator on
+    # real squashfs / FAT fixtures, rules 1-8, interruptions, the CycloneDX 1.6 schema (T-G5, schema files pinned in
+    # tests/108/schema), and sbom-record's payload and JSON rules. Every case also fails when the tool is missing.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: deps
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools dosfstools mtools python3-jsonschema
+      - name: "#108 image_sbom.py: generator rules, interruptions, schema (G-*, C11, I1, I2, T-G5)"
+        run: bash tests/108/image-sbom-108.sh
+      - name: "#108 sbom-record.py: field records, payload limits, C1 JSON rules (REC-*)"
+        run: bash tests/108/sbom-record-108.sh
+
   dv-sbx:
     # 254-h23 §4.4 / p1-impl §4.10, §5.1: the provisioning sandbox — root on a native arm64 runner (unshare + capsh +
     # chroot into the pinned base rootfs with this checkout's product laid over it). Its own escape negatives first, then

@@ -142,6 +142,7 @@ sequenceDiagram
     Note over A,F: end: autocommit keeps no record of boot-tidy; it asks at every boot, so it never believes "disabled" when it is not.
 
 %% ---------------------------------------------------------------- L5: CI -> the owner's computer (crosses B14 upstream)
+%% #108 (frozen 2026-12-14): the same path carries a sixth file, sbom.cdx.json, checked by release_sign row RS-R18 - see 108-ladders.mmd L8.
 sequenceDiagram
     autonumber
     participant CI as firmware release-build.yml (GitHub-hosted)<br/>artifacts kept 5 days (build-firmware.yml:328); Actions were stopped twice
