@@ -406,7 +406,7 @@ void main() {
       await open(t, leader([], {}), (a) => PersonPage(app: a, netId: 'nn', person: all[0], all: all));
       expect(find.textContaining('排除 …'), findsNWidgets(2));
       expect(find.textContaining('加入中'), findsOneWidget, reason: 'the joining node\'s row starts its line with 加入中 (#255: the reasons follow)');
-      expect(find.textContaining('遺失、被抓、恢復出廠、換板或報廢'), findsNWidgets(2));
+      expect(find.textContaining('遺失被抓、恢復出廠、換晶片板、報廢'), findsNWidgets(2));
       expect(find.textContaining('，全隊換密碼'), findsNothing, reason: 'no remove button for me');
     });
 

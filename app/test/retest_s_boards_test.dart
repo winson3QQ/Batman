@@ -370,7 +370,7 @@ void main() {
         check: (t) {
           expect(find.text('排除 …7D2C（換全隊密碼）'), findsOneWidget); // P1-3
           // #255: the row says every case the action serves (lost, seized, reset as a member, board swap, scrapped)
-          expect(find.textContaining('遺失、被抓、恢復出廠、換板或報廢'), findsWidgets);
+          expect(find.textContaining('遺失被抓、恢復出廠、換晶片板、報廢'), findsWidgets);
         }),
     '8.3_remove': B((ui) => RemoveConfirmPage(
         app: app(sv('green')), netId: 'nn', person: people[1], owner: 'OWNERBOB', node: '', same: const ['另有同名的一組：aaaa1111'])),
