@@ -225,23 +225,23 @@
 
 | 列 | 條件 | 不符的案例 | 狀態 |
 |---|---|---|---|
-| R1 | commit == 本機 main 的 HEAD；清單起點取自本機日誌，等於私有紀錄與上一份 S 的版本字串；起點是祖先 | 起點被往後挪、不是祖先、日誌不見、三者不一致 | 待寫 |
-| R2 | `sourceRepositoryDigest` | 別的 commit | 待寫（負對照已在探測分支實測，§2.7） |
-| R3 | `buildConfigURI`、`sourceRepositoryRef`、`buildTrigger` 逐欄比；只給 `--repo` 不夠 | 分支上 push 觸發的那一份（實測：只給 `--repo` 會驗過） | 待寫 |
-| R4 | `--deny-self-hosted-runners` | 自架 runner 的樣本 | 待寫 |
-| R5 | `runInvocationURI` 是指定的 run 與嘗試 | 別的 run | 待寫 |
-| R6 | 四個檔的 sha256 對 subject | 差一個位元組 | 待寫 |
-| R7 | `SHA256SUMS` 恰好三個名字；燒卡工具的輸入是簽過的包 | 第四個名字 | 待寫 |
-| R8 | feed commit 是本機 Batman `origin/main` 的祖先 | 分支上的 commit | 待寫 |
-| R9 | rootfs 戳記與 R1、R8 一致；通道 `rel`；不是 bench / wbox / dirty | 各一例 | 待寫 |
-| R10 | 版本往前走、沒簽過 | 同版、舊版 | 待寫 |
-| R11 | 內容檢查重跑（G1–G8、key 8 常數、`eeprom-verified` 超集合、開機鑰匙照參數檔）；工作流的寫法（`uses:` 全 40 hex、沒有快取、沒有 `continue-on-error`、工具不從網址抓、pin 40 hex） | 各一例；同一組 lint 也在 CI 跑 | 待寫 |
+| R1 | commit == 本機 main 的 HEAD；清單起點取自本機日誌，等於私有紀錄與上一份 S 的版本字串；起點是祖先 | 起點被往後挪、不是祖先、日誌不見、三者不一致 | 已寫（RS，§19k） |
+| R2 | `sourceRepositoryDigest` | 別的 commit | 已寫（RS，§19k） |
+| R3 | `buildConfigURI`、`sourceRepositoryRef`、`buildTrigger` 逐欄比；只給 `--repo` 不夠 | 分支上 push 觸發的那一份（實測：只給 `--repo` 會驗過） | 已寫（RS，§19k） |
+| R4 | `--deny-self-hosted-runners` | 自架 runner 的樣本 | 已寫（RS，§19k） |
+| R5 | `runInvocationURI` 是指定的 run 與嘗試 | 別的 run | 已寫（RS，§19k） |
+| R6 | 四個檔的 sha256 對 subject | 差一個位元組 | 已寫（RS，§19k） |
+| R7 | `SHA256SUMS` 恰好三個名字；燒卡工具的輸入是簽過的包 | 第四個名字 | 已寫（RS，§19k） |
+| R8 | feed commit 是本機 Batman `origin/main` 的祖先 | 分支上的 commit | 已寫（RS，§19k） |
+| R9 | rootfs 戳記與 R1、R8 一致；通道 `rel`；不是 bench / wbox / dirty | 各一例 | 已寫（RS，§19k） |
+| R10 | 版本往前走、沒簽過 | 同版、舊版 | 已寫（RS，§19k） |
+| R11 | 內容檢查重跑（G1–G8、key 8 常數、`eeprom-verified` 超集合、開機鑰匙照參數檔）；工作流的寫法（`uses:` 全 40 hex、沒有快取、沒有 `continue-on-error`、工具不從網址抓、pin 40 hex） | 各一例；同一組 lint 也在 CI 跑 | 已寫（RS，§19k） |
 | R12 | YubiKey 9c 每次簽章要碰（A13） | 擁有者在場實測 | 待寫（要擁有者） |
 | R13 | `release-build.yml` 只收 `refs/heads/main`、只有 `workflow_dispatch`、不還原快取、每個 action 釘 SHA；舊的 `build-release.yml` 拿掉或改名（§17 #12） | 推一個 tag → 沒有 workflow 有寫入權；在分支上觸發 → 第一步拒絕 | 待寫 |
 | R14 | 版本與 build 號進 git（`batman-release.env`） | stamp 的既有測試加一例 | 待寫 |
 | R15 | firmware `.gitignore` 只解除兩個鑰匙檔（§17 #13） | `git check-ignore keys/lab-authorized-keys` 仍成立 | 待寫 |
 | R16 | 演練期的 K 和演練根一起作廢 | 演練期的 S 加真根的背書 → 拒絕 | 待寫 |
-| R17 | 開機鑰匙：參數檔預設拒絕開發鑰匙；v2.0 只在根是演練根時允許並記 `boot-key=dev`；有量產鑰匙後 `rel` 加開發鑰匙 → 拒簽 | RS 三例 | 待寫 |
+| R17 | 開機鑰匙：參數檔預設拒絕開發鑰匙；v2.0 只在根是演練根時允許並記 `boot-key=dev`；有量產鑰匙後 `rel` 加開發鑰匙 → 拒簽 | RS 三例 | 已寫（RS，§19k） |
 
 ## 13. 安全主張（§11）
 
@@ -482,3 +482,45 @@ WSL（root）上：SW 45/45、SI 46/46、T15 24/24、ST 18/18、CD 25/25、BY 10
 - T5 只做了 ssh sysupgrade。App 那一條需要已認領的節點與手機進維護模式，還沒做。W13 的負對照（不冪等的版本在這條路 FAIL）沒有在真機上跑，離線的 SI 有。
 - T12 只做了「沒有 `BOOT.IMG`」的槽；`I – B`（S8／D6，核心重開回預設槽）沒有在真機上做。
 - 沒做：T5 的 App 路徑、T-B4（p1 開機磁區清 0，需要拔卡用燒卡工具「只修 p1」）、T7（#114 的治具）。
+
+## §19k `release-sign.sh` 與 RS（2026-12-14，#405 第二個實作 PR）
+
+`scripts/release-sign.sh` → `scripts/lib/release_sign.py`；參數檔 `scripts/release-sign.params`（預設不列任何開機鑰匙 = 全部拒簽）；測試 `tests/405/release-sign-405.sh`（RS），夾具 `tests/405/rs_fixture.py`，假 `gh` `tests/405/rs-fake-gh.py`（模板是探測分支抓下來的真實來源證明 `tests/405/fixtures/att-probe-branch-push.json`，run 48946606207）。
+
+RS：**66 passed, 0 failed**（WSL；2026-12-14 第二版：加 R11l、R13a、R13b、R14、L1–L3）。每個拒簽案例都跑負對照：同一次執行只把那一列的拒絕吞掉（該檢查照跑、狀態照存），結果要嘛簽出來，要嘛被後面的另一列擋下（RS 的輸出標「reaches Rn」：R1a→R2、R9a／R9c→R11、R17b→R12）。
+
+和設計文字不同的地方（擁有者要知道）：
+1. **來源證明是五個檔，不是四個**：多了 `kernel.config`。§2.5 的 gate 第 G7 條（`CONFIG_PANIC_TIMEOUT=1`）要核心設定，而核心沒有 `CONFIG_IKCONFIG`（`target/linux/generic/config-6.6:2594`），不從 CI 拿就無法在擁有者電腦重跑。`release-build.yml`（firmware 那一輪）要對五個檔各做一次。
+2. **第 1 列的確認**是讀標準輸入的一行 `sign <版本>`，不是 TTY 提示。
+3. **`--signer test`** 只在映像信任的根是公開測試根 T 時才肯簽（否則 R12 拒絕）；`--signer piv`（YubiKey 9c，`yubico-piv-tool`）**還沒在真的 YubiKey 上跑過**（R12／A13 要擁有者在場）。
+4. 簽章紀錄：私有 repo（`winson3QQ/Batman-P`，擁有者 2026-12-14 確認）clone 裡的 `sign-records.jsonl` 與 `releases/<版本>/`（manifest、eeprom 清單、根、紀錄、五份來源證明）；先寫私有紀錄、最後才寫本機日誌，中途斷掉 → 兩者不一致 → 下一次 R1 拒簽，要擁有者手動對齊。工具不推送，推送是擁有者的事。
+
+假 `gh` 不擋而真服務會擋的：Sigstore 簽章與憑證鏈、透明日誌時間戳；`--source-digest` 等旗標的過濾（假的一律不過濾，是最壞情況）；`--repo` 的查詢。RS 驗的是工具自己逐欄比對（G6 確認每次呼叫都帶齊旗標）。
+
+順帶修正：`tests/tools/peer/signrel.py` 對新格式的包把 key 9 簽成 0、沒有 key 8（節點會在 `boot.img` 拒絕：boot members exceed the signed total）；給 45d7 App 測試的 manifest 已重簽（`bfb080d4…`）。
+
+不在這個 PR：R12（擁有者在場測 YubiKey）、R13–R15（firmware 的 `release-build.yml`、`batman-release.env`、`.gitignore`，下一輪）、R16（演練期的 K 與演練根一起作廢）、真 `gh` 對發行 run 的來源證明（A12，`release-build.yml` 第一次試跑時）。CI 用的 firmware gate 釘在 firmware#48 的 `d217881`，firmware#48 合併後要改釘 main。
+
+**第二版（同日）**：工作流檢查抽成 `lint_workflows`，release-sign 第 11 列與 firmware CI（`release_sign.py --lint-workflows <樹>`）共用一份。規則：`release-build.yml` 只有 `workflow_dispatch`、沒有輸入、檢查 `refs/heads/main`、以 `release: true` 呼叫建置；發行路徑上每個 `uses:` 釘 40 hex；快取步驟只在帶 `if: ${{ !inputs.checks_only && !inputs.release }}` 時允許；沒有 `continue-on-error`；註解不算、apt 的 `wget` 套件名不算，`curl`／`wget` 當指令才算。負對照：firmware main 1 項（沒有 `release-build.yml`）；main 加上新的 `release-build.yml` 8 項（6 個沒釘的 action、快取、curl）；firmware#49 分支加新 `release-build.yml` 7 項；新分支 0 項。`scripts/dev-boot-key.fpr`（開發鑰匙的禁用名單）加在這個 PR。
+
+
+## §19l 真機補做：I – B 落槽與 W13 的負對照（第三塊 Pi 4，2026-12-14）
+
+| 測項 | 做法 | 結果 | 證據 |
+|---|---|---|---|
+| T12（I – B，S8／D6） | B 槽：root 開頭 64 KiB 清 0、外層寫 `BATMAN-BAD`、**不改檔名**（照 `invalidate_405` 的 kernel-only），設 tryboot 指向 B 重開 | 通過 | pstore 存下的 B 核心 dmesg：cmdline `root=PARTUUID=…0004 batman_slot=B`，`Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(179,4)`；`panic=10` 後重開，回到 A（`partition=1 tryboot=0`），開機紀錄 `prev=PANIC (1 pstore record(s))`；從下 reboot 到 ssh 回來 64 秒（平常約 45 秒） |
+| W13 負對照 | overlay 上放一份 `begin_write_405` 改成每次都停用的 `batman-slot`（只改一行），跑 ssh sysupgrade 寫 B | 如預期失敗 | `S2 STAGE-ROOT rc=0` → `APPLY-BEGIN … streamed=yes` → `VERIFY slot=B result=rootfs` → `DIE cmd=apply rc=13 … slot stays off, tryboot NOT armed, default slot untouched`；節點回到 A |
+| W13 正式版（再一次） | 放回 rom 的 `batman-slot`（`cmp` 相同）後再跑一次，從 I – B 狀態寫 B | 通過 | 寫入、開進 B 的 trial、autocommit `up=121` commit B（`[all]=2`） |
+
+說明：
+- I – B 的 `BATMAN-BAD` 原因是手寫的 bench 文字，不是 `below-floor`，所以規則 5 不補 ①，B 在下一次更新前一直是 I – B。這符合設計：只有 `below-floor` 會補 ①。
+- 測完 A 的 overlay 上的 `batman-slot` 與 rom 相同（`cmp`）。板子現在的預設槽是 B，兩槽都是 wsl.19。
+
+## §19m `build-gpt-ab-card.sh` 新格式分支的卡片不變式（T1 的一部分，2026-12-14）
+
+`tests/405/gpt-card-405.sh`（root，loop 卡；CI `signed-boot-405`）：**4 passed, 0 failed**（WSL）。
+- N1–N6：分割區起點 4 132 1668 1796 3504 4016 MiB、兩個外層各 `boot_mib`；p2／p4 的 PARTUUID 是 `ab-layout` 的 guid_a／guid_b；外層 FAT16、4 KiB 叢集；`CONFIG.TXT` 逐位元組是 `boot_ramdisk=1\n`；`BOOT.IMG`／`BOOT.SIG` 是給的那兩個；沒有散檔；p1 的 `autoboot.txt` 號碼等於 `fw_a`／`fw_b`、p3 沒有；兩個 root 是同一份 squashfs。
+- N7：`boot.img` 不是 `img_bytes`、帶 `ab-layout` 的 rootfs 卻沒有 `boot.img` → 在動卡之前拒絕（哨兵分割區還在）。
+- 負對照：同一棵來源樹做成散檔卡，同一組斷言 16 條失敗（包含 N3 叢集、N4 `CONFIG.TXT`）。
+N7 的兩個拒絕在 #547 就已存在，這裡沒有對它們做「拿掉就通過」的負對照。
+

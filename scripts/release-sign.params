@@ -1,0 +1,7 @@
+# release-sign.params — which boot keys release-sign.sh accepts (#405 design §2.4 / §2.7 row 11, trace R17).
+# Changed only by a PR to Batman main. Lines:
+#   boot-key dev|prod <sha256 of the boot public key, DER SubjectPublicKeyInfo>
+#   dev-allowed-root <sha256 of the 65 B release root point>  — the only root a dev-key boot.img may be signed under
+# Default: no boot key at all, so every boot.img is refused. v2.0: the dev key, only under the rehearsal root, gets
+# its line here when both exist (firmware dev-boot-key.fpr, the rehearsal root's scripts/release-root.fpr); once a
+# prod line exists, a dev-key boot.img is refused whatever the root.

@@ -73,13 +73,24 @@ def read_payload(path):
                     if "=" in line:
                         k, v = line.split("=", 1)
                         meta[k.strip()] = v.strip()
-            elif m.name.startswith("boot/") and m.isreg():
+            elif (m.name.startswith("boot/") or m.name in ("boot.img", "boot.sig")) and m.isreg():
+                # #405 §2.3: the new format's boot members are boot.img + boot.sig at the top level
                 # ⚠️ design: key 9 counted as the sum of every regular `boot/` member's tar size (P3 §3.7.5 step 4 only
                 # says "boot 成員累計 ≤ key 9"); not restricted to the ones listed in SHA256SUMS.
                 boot_total += m.size
     if sums is None:
         raise SystemExit("signrel: payload has no SHA256SUMS member")
     return sums, meta, boot_total
+
+
+def is_format405(path):
+    """#405 §2.3: a payload carrying boot.img at the top level is the new format."""
+    with tarfile.open(path, "r:gz") as tf:
+        return any(m.name == "boot.img" and m.isreg() for m in tf.getmembers())
+
+
+# #405 §2.3 / design B-m12: key 8 of a new-format release is exactly this one constant, sha256(outer CONFIG.TXT)
+K8_FORMAT405 = netobj.H(b"boot_ramdisk=1\n")
 
 
 def unparsable(version):
@@ -170,8 +181,17 @@ def build(args):
     # --size-of FILE (254-v16-ud §3.2, UD8 (3)): key 3 is FILE's size while SUMS / metadata / boot total come from the
     # given payload — the clean twin is parsed, so tarfile never reads the trailing bytes of FILE
     size = os.path.getsize(args.size_of) if args.size_of else os.path.getsize(args.payload)
+    bootcfg = [bytes.fromhex(h) for h in args.bootcfg_sha]
+    if is_format405(args.payload):
+        # the release tools enforce key 8 == the constant for the new format (405 design §2.3, B-m12); a test that
+        # wants another key 8 says so with --any-bootcfg
+        if not bootcfg:
+            bootcfg = [K8_FORMAT405]
+        elif bootcfg != [K8_FORMAT405] and not args.any_bootcfg:
+            raise SystemExit("signrel: a #405-format payload's key 8 must be exactly sha256('boot_ramdisk=1\\n') "
+                             "(pass --any-bootcfg for a negative object)")
     fields = release_fields(version, board, size, netobj.H(sums), boot_total,
-                            args.downgrade_from, args.min_from, [bytes.fromhex(h) for h in args.bootcfg_sha])
+                            args.downgrade_from, args.min_from, bootcfg)
     # --unsafe-serial N (254-v16-ud §3.2, UD7): E's serial without the ">= 1" guard of --serial (a negative object)
     e = endorse(args.unsafe_serial if args.unsafe_serial is not None else args.serial)
     s = release(args.key, fields)
@@ -365,6 +385,30 @@ def selftest():
                 check("image_trusts_t: a real squashfs with %s -> %s" % (name, want), image_trusts_t(pl) is want)
         else:
             check("image_trusts_t on a real squashfs (needs mksquashfs / unsquashfs on this host)", False)
+        # #405 §2.3: a new-format payload (boot.img + boot.sig at the top level) — key 9 counts both, key 8 = constant
+        import io
+        d405 = pathlib.Path(d) / "f405"
+        d405.mkdir()
+        files = {"boot.img": bytes(4096), "boot.sig": b"sig\n", "root.squashfs": b"hsqs" + bytes(60)}
+        sums405 = "".join("%s  %s\n" % (netobj.H(v).hex(), k) for k, v in sorted(files.items())).encode()
+        meta405 = b"board=ekh-bcm2711\nformat=2\nrelease=2.0.3-rel.1+abcdef0.fw1234567\n"
+        p405 = d405 / "payload.tar.gz"
+        with tarfile.open(p405, "w:gz") as tf:
+            for name, data in [("SHA256SUMS", sums405), ("metadata", meta405)] + sorted(files.items()):
+                ti = tarfile.TarInfo(name)
+                ti.size, ti.mtime = len(data), 0
+                tf.addfile(ti, io.BytesIO(data))
+        _, _, m405, f405 = build(_args(p405, board="ekh-bcm2711"))
+        check("#405 format: key 9 = size(boot.img) + size(boot.sig)", f405[9] == 4096 + 4)
+        check("#405 format: key 8 = [sha256('boot_ramdisk=1\\n')] without --bootcfg-sha", f405.get(8) == [K8_FORMAT405])
+        try:
+            build(_args(p405, board="ekh-bcm2711", bootcfg_sha=[netobj.H(b"cfg").hex()]))
+            check("#405 format: another key 8 -> refused", False)
+        except SystemExit as x:
+            check("#405 format: another key 8 -> refused", "key 8" in str(x))
+        _, _, _, fany = build(_args(p405, board="ekh-bcm2711", bootcfg_sha=[netobj.H(b"cfg").hex()], any_bootcfg=True))
+        check("#405 format: --any-bootcfg signs another key 8 (negative object)", fany.get(8) == [netobj.H(b"cfg")])
+        check("#405 format: the old format keeps key 8 as given", f.get(8) == [netobj.H(b"cfg")])
         if (KEYS_DIR / "T.pub").exists():
             check("tests/keys/T.pub = derived T", read_pub(KEYS_DIR / "T.pub") == pub("T"))
             check("tests/keys/K_test.pub = derived K_test", read_pub(KEYS_DIR / "K_test.pub") == pub("K_test"))
@@ -384,6 +428,7 @@ def parse(argv):
     ap.add_argument("--downgrade-from", nargs="*", default=[], metavar="V")
     ap.add_argument("--min-from", metavar="V")
     ap.add_argument("--bootcfg-sha", nargs="*", default=[], metavar="HEX")
+    ap.add_argument("--any-bootcfg", action="store_true", help="#405 negative object: allow key 8 != the constant")
     ap.add_argument("--key", choices=["K_test", "other"], default="K_test")
     ap.add_argument("--bad-sig", action="store_true")
     ap.add_argument("--mismatch-size", type=int, metavar="N")
