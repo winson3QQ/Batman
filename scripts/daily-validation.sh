@@ -675,7 +675,9 @@ chk_tput() { fssh "$1" 170 '                                   # sustained-ish m
 # Path integrity (do NOT trust the caller to point at a mesh peer): a HaLow link physically cannot
 # exceed ~15 Mbps (4MHz soak max 11.3; 8MHz ~2x), whereas an eth/mgmt path is 100-1000 Mbps. So we
 # assert a BAND [floor..ceil]: a result ABOVE ceil means the traffic did not cross HaLow (wrong
-# IPERF_PEER / shared eth switch) and is a FAIL, not a fake mesh PASS. IPERF_PEER has no default so
+# IPERF_PEER / shared eth switch) and is never a mesh PASS: with positive evidence of a wired path (#255 batch 3: the
+# sink's br-ahwlan learned the client's MAC on eth0, not on bat0) it is a SKIP (HaLow not measured on this bench);
+# without that evidence it stays a FAIL (a wrong IPERF_PEER must not hide behind a SKIP). IPERF_PEER has no default so
 # the suite never silently measures the wrong node (unset => SKIP at the call site).
 # iperf2 auto-scales its unit (Kbits/Mbits/Gbits), so force Kbits/sec (-f k) and parse that — a
 # sub-1-Mbps degraded link would otherwise print "Kbits/sec", miss a Mbits grep, and mis-FAIL as
@@ -708,11 +710,18 @@ chk_iperf() {
   fssh "$srv" 10 "p=\$(cat $HD/iperf-s.pid 2>/dev/null); [ -n \"\$p\" ] && grep -qs iperf \"/proc/\$p/cmdline\" && kill \"\$p\" 2>/dev/null; rm -f $HD/iperf-s.pid $HD/iperf-s.log; $fwclose"
   [ -n "$kbps" ] && [ "$kbps" -gt 0 ] || { echo "no iperf result — sink/link down or connection refused"; return 1; }
   echo "iperf TCP $cli -> $srv: ${kbps} Kbits/sec over ${dur}s [band ${floor}..${ceil} Kbps; mesh single-dir baseline ~9300]"
-  # #255 batch 3: above the ceiling the traffic did not cross HaLow (a wired path between the two nodes, or the wrong
-  # IPERF_PEER): nothing about the mesh was measured, so it is "could not test" (SKIP, still a non-zero run), not a
-  # product FAIL. Measured 930455 Kbit/s on 2026-12-16 with both nodes cabled to one LAN (br-ahwlan bridges eth0 and
-  # the mesh, so binding an address cannot force the radio path). Needs a bench where the two share no wired link.
-  [ "$kbps" -le "$ceil" ] || { echo "SKIP-REASON: traffic took a wired path (${kbps} Kbit/s > ceiling ${ceil}): HaLow throughput not measured — needs a bench where $cli and $srv share no wired link (or check IPERF_PEER)"; return 3; }
+  # #255 batch 3: above the ceiling the traffic did not cross HaLow. SKIP only with positive evidence of the wired path —
+  # the sink's bridge learned the client's br-ahwlan MAC on eth0 (both nodes cabled to one LAN; br-ahwlan bridges eth0
+  # and the mesh, so no address binding can force the radio). Measured 930455 Kbit/s on 2026-12-16 with that fdb entry.
+  # No such evidence (e.g. a wrong IPERF_PEER) stays a FAIL. HaLow throughput then needs a bench with no shared wire.
+  if [ "$kbps" -gt "$ceil" ]; then
+    local cmac via; cmac=$(fssh "$cli" 8 'cat /sys/class/net/br-ahwlan/address' | tr -d ' \r')
+    via=$(fssh "$srv" 8 "bridge fdb show br br-ahwlan 2>/dev/null | grep -i '^$cmac ' | grep -o 'dev [a-z0-9-]*' | head -1" | tr -d '\r')
+    if [ -n "$cmac" ] && [ "$via" = "dev eth0" ]; then
+      echo "SKIP-REASON: traffic took a wired path (${kbps} Kbit/s > ceiling ${ceil}; $srv's br-ahwlan learned $cli's MAC $cmac on eth0): HaLow throughput not measured — needs a bench where the two share no wired link"; return 3
+    fi
+    echo "ABOVE CEILING — traffic did NOT cross HaLow and no wired path was shown ($cli MAC [$cmac] on $srv: [${via:-not learned}]): wrong IPERF_PEER?"; return 1
+  fi
   [ "$kbps" -ge "$floor" ]
 }
 chk_socgate_209() { fssh "$1" 12 '                              # #209 review
@@ -1971,10 +1980,10 @@ SQL
   fssh "$ots" 10 "$RDR"'grep -q "\"status\":\"OK\"" "$R"/batman-payload-opentakserver-drift.json' && echo "tenant verdict back to OK" || { echo "FAIL tenant verdict not OK 700 s after the test"; rc=1; }
   return $rc; }
 # #268 B3: release-gate load soak (AB_MODE=--destructive only). All three nodes under real load at once for
-# SOAK_MIN (>= 30) minutes: an HTTP tenant on BENCH_NODE and MESH_NODE (GET locally and over the mesh), CoT
+# SOAK_MIN (>= 30) minutes: an HTTP tenant on BENCH_NODE and MESH_NODE (GET locally; over the mesh retired in #255 batch 3), CoT
 # into the OTS. soak-run drives the load and records one sample per node per minute in $DIR/soak.samples;
 # the soak-* suites then judge it, one property each (one suite = one state).
-SOAK_MIN=${SOAK_MIN:-30}; SOAK_HTTP_IMAGE=${SOAK_HTTP_IMAGE:-meshtastic-cli:arm64}
+SOAK_MIN=${SOAK_MIN:-30}; SOAK_HTTP_IMAGE=${SOAK_HTTP_IMAGE:-batman/ots:1.7.13-arm64}   # #255 batch 3: any image with python3; the OTS one is on every OTS node (meshtastic-cli is on no v2.0 node)
 SOAK_RUN=""; SOAK_WEB=""
 soak_ssh() { local n=$1 vars=$2; timeout 60 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8 "root@$n" "$vars sh -s" < "$REPO/scripts/node/soak-node.sh" 2>&1 | tr -d '\r'; }
 soak_nodes() { local n out=""; for n in "$BENCH_NODE" "$MESH_NODE" "$OTS_NODE"; do case " $out " in *" $n "*) ;; *) out="$out $n";; esac; done; echo $out; }
@@ -1988,8 +1997,11 @@ chk_soak_run() { local n o dur rc=0 m peer other
   done
   for n in $SOAK_WEB; do
     o=$(soak_ssh "$n" "ROLE=httpgen TARGET=127.0.0.1 LABEL=local DUR=$dur"); echo "$n: $o"
-    for other in "$BENCH_NODE" "$MESH_NODE"; do [ "$other" = "$n" ] && continue
-      o=$(soak_ssh "$other" "ROLE=httpgen TARGET=$n LABEL=mesh DUR=$dur"); echo "$other -> $n: $o"; done
+    # #255 batch 3: no GET over the mesh any more. Since #439 a node's firewall admits 22/53/8095 only and a tenant port
+    # opens through the #167 arbiter; this ad-hoc :8098 is refused by design (measured 2026-12-16: ok=0 fail=168).
+    # NOTE: no other soak load crosses the mesh either (soak-cot-289's generator runs inside OTS_NODE and talks to its
+    # own :8089), and on a bench whose nodes share a wired LAN nothing could: load over the mesh is NOT tested in v2.0
+    # (an open item in #255, for a bench with no shared wire).
   done
   if [ "$OTS_EUD" = gateway ]; then
     # #289: 8088 is closed on the gateway build; the generator is a stream client inside ots_cot_parser over 8089
@@ -2818,12 +2830,11 @@ elif [ "$BENCH_NODE" = "$OTS_NODE" ]; then
 elif ! soak_ready; then
   suite load-soak "load soak (#268 B3) — node(s) [$SOAK_MISS] did not answer within 300 s" ""
 else
-  suite soak-run        "${SOAK_MIN}-min load on $(soak_nodes): HTTP tenant + GETs local/mesh, CoT 5/s into OTS; setup and cleanup must succeed (#268 B3)" "chk_soak_run"
+  suite soak-run        "${SOAK_MIN}-min load on $(soak_nodes): HTTP tenant + local GETs, CoT 5/s into OTS; setup and cleanup must succeed (#268 B3)" "chk_soak_run"
   suite soak-daemon-mem "dockerd/containerd/shims RSS: last 10 min <= first 10 min x1.15 + 8 MB, every node (leak)" "chk_soak_mem"
   suite soak-memavail   "MemAvailable never below 85% of the post-warm-up baseline, every node" "chk_soak_avail"
   suite soak-containers "no container restart and no cgroup oom_kill during the soak, every node" "chk_soak_ctr"
   suite soak-http-local "HTTP tenant answered every local GET (container stack)" "chk_soak_http local"
-  suite soak-http-mesh  "HTTP tenant answered every GET over the mesh (container + radio; judged separately)" "chk_soak_http mesh"
   if [ "$OTS_EUD" = gateway ]; then
     suite soak-cot-289  "every CoT sent over the soak (8089, mTLS, 5/s from inside ots_cot_parser) stored at least once (distinct (uid,time) >= sent; duplicates reported; #289 M1/M6 under load)" "chk_soak_cot"
     na soak-cot-264 "overlay-only generator (8088 is closed on the gateway build); replaced by soak-cot-289"
