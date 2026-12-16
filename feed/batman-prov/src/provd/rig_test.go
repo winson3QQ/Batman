@@ -191,9 +191,12 @@ func (f *fakeHelper) set(fn func(f *fakeHelper)) { f.mu.Lock(); fn(f); f.mu.Unlo
 
 func randB(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
 
-// TestMain shortens the timings once, before any Server runs (changing them later races the loops)
+// TestMain shortens the timings once, before any Server runs (changing them later races the loops). HelperWait is
+// 5 s, not 2 s (#255, 2026-12-16): the real helper's factory reset took longer than 2 s once on a slow CI runner
+// (TestRealHelperResetThenClaimRefused, "reset unanswered after 2s", then the helper committed it); the product's
+// value is 330 s (server.go). phone.do waits HelperWait + 3 s, so a reply at HelperWait still arrives.
 func TestMain(m *testing.M) {
-	PollEvery, HandshakeMax, IdleAnon, HelperWait = 100*time.Millisecond, 2*time.Second, 3*time.Second, 2*time.Second
+	PollEvery, HandshakeMax, IdleAnon, HelperWait = 100*time.Millisecond, 2*time.Second, 3*time.Second, 5*time.Second
 	FallbackAfter, FallbackClear, uploadRateWindow = 1500*time.Millisecond, 300*time.Millisecond, 500*time.Millisecond
 	HTTPFieldMax = time.Second
 	os.Exit(m.Run())
@@ -212,7 +215,7 @@ func startServer(t *testing.T, f *fakeHelper, te TestEnv) *Server {
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	end := time.Now().Add(5 * time.Second)
+	end := time.Now().Add(HelperWait + 3*time.Second) // above HelperWait, like phone.do (review of #564, MINOR-2)
 	for time.Now().Before(end) {
 		if cond() {
 			return
@@ -368,7 +371,7 @@ func (p *phone) resp(wait time.Duration) cbor.Map {
 func (p *phone) do(typ string, body cbor.Map, extra ...any) (int, cbor.Map) {
 	p.t.Helper()
 	p.sendEnv(p.env(typ, body, extra...))
-	r := p.resp(5 * time.Second)
+	r := p.resp(HelperWait + 3*time.Second)
 	if r == nil {
 		p.t.Fatalf("%s: connection ended", typ)
 	}

@@ -194,7 +194,7 @@ func TestCaptureAppWire(t *testing.T) {
 	}
 
 	// provd's own answers: update/check twice on one connection (E_RATE), the helper not answering in time
-	// (E_BUSY "outcome unknown", HelperWait is 2 s in this package's TestMain)
+	// (E_BUSY "outcome unknown", HelperWait is 5 s in this package's TestMain)
 	setReply(0, cbor.M(1, true, 3, uint64(9)), 0)
 	p := owner()
 	send(p, "update/check")
