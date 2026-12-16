@@ -177,6 +177,7 @@ class NodeLink implements LeaseListener {
         // two builds may overlap: the one of the newer record list stays
         if (_disposed || n < _built) {
           _close(r);
+          if (n == 1) _endHintWait(); // a newer resolver is already installed: no reason to keep waiting (code review m2)
           return;
         }
         _built = n;
@@ -1239,6 +1240,7 @@ class NodeLink implements LeaseListener {
     _scanWait = null;
     final s = _scan;
     _scan = null;
+    _lastMfr.clear(); // the scan's addresses go with it on this path too (code review M1)
     await s?.stop();
     // §4.2 斷線完成: the gate counts a link until the stack says it is gone, or 5 s
     // (#329 UX plan §4.6: the parked kept links stay and are not waited for)

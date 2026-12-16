@@ -352,4 +352,21 @@ void main() {
     expect(r?.end, LoginForEnd.ok);
     await r!.handoff!.close();
   });
+
+  test('#255 code review M1: addresses of the scan before a lease are not re-fed into the round after it', () async {
+    final rig = Rig([const Rec('Y1', 1)], owner: {'B': 'Y1'});
+    rig.radio.mfr['B'] = adv(1);
+    await rig.nl.start(Page.home);
+    await rig.clock.run(100);
+    rig.radio.scanCtl.add('B');
+    await rig.clock.run(3000); // B read through its hint
+    expect(rig.prober.probes, ['B×Y1']);
+    final seenAt = rig.nl.core.lastSeen['B'];
+    final lease = (await rig.nl.acquire('新增節點', LeaseKind.session))!; // the scan stops (_dropAll)
+    await lease.release(); // records re-read -> a rebuild installs a resolver -> re-feed
+    await rig.clock.run(200);
+    expect(rig.nl.core.lastSeen['B'], seenAt, reason: 'a re-feed of the old scan would make B look seen now (its memo would not age)');
+    await rig.clock.run(8000);
+    expect(rig.prober.probes, ['B×Y1'], reason: 'B was not reported again after the lease: nothing may try it\n${rig.nl.core.log.join('\n')}');
+  });
 }
