@@ -1,0 +1,72 @@
+%% #108 v9 (frozen) ladders L8-L9 (core; OTS and card burning moved to #405, owner 2026-12-14). One vertical line per component; limits are written on the line they belong to, with their
+%% source. Each ladder ends with what each side believes against what is true. Design §10 has the table.
+%% L8 continues 405-ladders.mmd L5 (CI -> the owner's computer, boundary B14 upstream): the same path, one more file.
+
+%% ---------------------------------------------------------------- L8: the image SBOM from CI to the signer (B14 upstream)
+sequenceDiagram
+    autonumber
+    participant BJ as build job (holds key-build)<br/>job output sums = sha256 of the five files; artifacts kept 5 days (build-firmware.yml:359)
+    participant SJ as "SBOM ekh-bcm2711" job (contents: read only - probe P5/P6; no secrets)<br/>generator from the feed pin (git fetch by commit)
+    participant AT as release-build attest job<br/>attest: up to 1024 subjects (actions/attest README)
+    participant O as owner's computer: release_sign.py (JSON only for #108; <= 16 MB)
+    BJ->>BJ: build; go version -m before rm witness-root; sums -> $GITHUB_OUTPUT
+    BJ->>SJ: artifacts (root.squashfs, boot.img, go-version-m.txt)
+    SJ->>SJ: generator twice -> cmp; go set + -m lines; committed fixture == expected
+    alt any differs / rc != 0
+        Note over SJ: red: the PR gate is red (ci-pr-verdict gate); release: attest finds no sbom artifact, nothing attested
+    else ok
+        SJ->>AT: artifact sbom-ekh-bcm2711 (exactly one file)
+    end
+    AT->>AT: check-release-attest-inputs.sh: sums exactly 5 lines, fixed name set, == out/ sha256 (probe P1-P3); sbom/ holds only sbom.cdx.json
+    alt mismatch (another job overwrote an artifact - hostile but well-formed)
+        Note over AT: stop, nothing attested
+    else ok
+        AT->>O: [B14 upstream] six files + provenance
+    end
+    O->>O: R2-R6 per file (Ctx keeps the SBOM bytes); RS-R18: bytes once, no duplicate keys, depth <= 64, exactly one sha256 == R6 root.squashfs, exactly one boot.img child == R6 boot.img, version == R9, generator commit == R8 pin
+    alt all pass
+        O->>O: sign S; record() as in #405 plus two files (releases/<v>/sbom.cdx.json from the kept bytes, attestation-sbom.cdx.json.json) and one more sha256 key in the three records (owner commits/pushes Batman-P)
+    else artifacts expired (no answer)
+        Note over O: rc 2
+    else the run was cancelled, or this computer restarts in the middle
+        Note over O: nothing new is written by #108; what an interrupted signing leaves is #405's (moved there by the owner)
+    else R18 mismatch (refusal)
+        Note over O: rc 1 "R18: ..." (repr)
+    else hostile but well-formed: an SBOM naming another file or version
+        Note over O: R18 refuses
+    else hostile: the whole run lies (rootfs AND its SBOM)
+        Note over O: every row passes - residual R-a (#73)
+    end
+    Note over BJ,O: end: release_sign believes "this SBOM is that run's and names these exact files"; that is what it can actually prove, not that the build was faithful (R-a).
+
+%% ---------------------------------------------------------------- L9: field records and the CVE report (Batman-P, private; F-108b, F-108c)
+sequenceDiagram
+    autonumber
+    participant S as sbom-record.py on the owner's computer (owner's user; no gh, no extraction)<br/>JSON <= 16 MB; payload <= 1 GB, <= 2 GB unpacked, <= 16 members; version ^[0-9A-Za-z.+_-]{1,80}$
+    participant R as Batman-P working tree (releases/, field/, sign-records.jsonl; owner commits)
+    participant C as cve-report collect job (contents: read; checkout pinned 40 hex, sparse, persist-credentials false)<br/>runs only checkout + our Python
+    participant SC as cve-report scan job (permissions: {} - probe P7b: token reading the repo = HTTP 403)
+    participant DB as grype DB server<br/>no signature, checksum from the same server; age self-declared (residual S-g)
+    S->>S: [B14 upstream data, F-108b] payload: first member regular SHA256SUMS; stream root.squashfs / boot.img hashes; metadata release= == SBOM version; no duplicates, links, '..'
+    alt hashes and version match, key is new, path resolves under field/
+        S->>R: tmp dir -> rename field/<version>-<sha12>/ (sbom.cdx.json + record.json: provenance owner-declared, unattested)
+    else mismatch, old-format or fast-build payload, bad version string, existing key, odd tar member (hostile but well-formed)
+        Note over S: refuse, nothing written
+    end
+    C->>R: sparse checkout (releases/, field/, sign-records.jsonl, canary, grype config)
+    alt nothing stored
+        Note over C: red "nothing to scan"
+    else
+        C->>C: releases/<v>/sbom.cdx.json kept only if jsonl has <v> and its sha256 == jsonl sha256["sbom.cdx.json"]; no key -> "no SBOM"; bad record -> that one red
+        C->>SC: artifact: kept SBOMs + canary + config + list (version, sha12, provenance)
+        SC->>DB: [F-108c, outside -> private workflow] fetch the DB (timeout)
+        alt DB fetched
+            SC->>SC: canary must show its CVEs; per SBOM: components, identified, not scannable, vulns by severity; covered versions
+            SC->>SC: upload the report artifact (90 days) + job summary (upload from a permissions {} job: T-CVE7)
+        else DB unreachable / slow (no answer)
+            Note over SC: red
+        end
+    end
+    SC->>SC: cancelled / runner restarts in the middle -> no report; next day starts fresh
+    Note over C,DB: hostile DB (well-formed): targeted entries removed -> those CVEs missing, the canary cannot tell (S-g). A compromised scan job can only falsify the report: no token rights (S-h narrowed). A compromised checkout action or runner image in collect can read the token (S-h).
+    Note over S,DB: end: the owner may believe "no CVE = clean"; actually a snapshot - not scannable components, unrecorded field versions and unpushed records are unknown (the summary says so).

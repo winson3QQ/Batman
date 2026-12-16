@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" font-family="Noto Sans CJK TC, Microsoft JhengHei, sans-serif" font-size="14">
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <defs>
+    <marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f5fbf"/></marker>
+  </defs>
+  <text x="20" y="28" font-size="17" font-weight="bold" fill="#222">#108 SBOM v8：一次發版的產物停在哪裡（黑 = #405 已有，藍 = 本單新增）</text>
+  <!-- states -->
+  <ellipse cx="140" cy="270" rx="95" ry="48" fill="#f4f4f4" stroke="#222" stroke-width="2"/>
+  <text x="140" y="263" text-anchor="middle" font-weight="bold">P0 初始</text>
+  <text x="140" y="283" text-anchor="middle" font-size="12">還沒建置（無產物）</text>
+
+  <ellipse cx="470" cy="270" rx="120" ry="58" fill="#f4f4f4" stroke="#222" stroke-width="2"/>
+  <text x="470" y="258" text-anchor="middle" font-weight="bold">P1 建好</text>
+  <text x="470" y="278" text-anchor="middle" font-size="12">產物 6 檔（含 <tspan fill="#1f5fbf">sbom.cdx.json</tspan>）</text>
+  <text x="470" y="296" text-anchor="middle" font-size="12">與來源證明</text>
+
+  <ellipse cx="840" cy="140" rx="130" ry="48" fill="#f4f4f4" stroke="#222" stroke-width="2"/>
+  <text x="840" y="133" text-anchor="middle" font-weight="bold">P3 已簽（終點）</text>
+  <text x="840" y="153" text-anchor="middle" font-size="12">紀錄含 <tspan fill="#1f5fbf">SBOM 雜湊；Batman-P 存那份</tspan></text>
+
+  <ellipse cx="840" cy="420" rx="110" ry="48" fill="#f4f4f4" stroke="#222" stroke-width="2"/>
+  <text x="840" y="413" text-anchor="middle" font-weight="bold">P2 過期（死路）</text>
+  <text x="840" y="433" text-anchor="middle" font-size="12">產物刪了，證明還在</text>
+
+  <!-- P0 -> P1 -->
+  <line x1="235" y1="262" x2="348" y2="262" stroke="#222" stroke-width="2" marker-end="url(#k)"/>
+  <text x="215" y="176" font-size="12" fill="#222">[建置成功</text>
+  <text x="215" y="192" font-size="12" fill="#1f5fbf">＋SBOM job 兩次相同＋sums 相符]</text>
+  <text x="215" y="208" font-size="12" fill="#222">/ 上傳、做來源證明</text>
+  <!-- P0 self loop -->
+  <path d="M95,226 C60,150 220,150 185,226" fill="none" stroke="#1f5fbf" stroke-width="2" marker-end="url(#b)"/>
+  <text x="40" y="140" font-size="12" fill="#1f5fbf">[產生器 rc≠0 / 兩次不同 / 自我測試不同]</text>
+  <text x="40" y="156" font-size="12" fill="#1f5fbf">/ 建置紅、不上傳（上限：人修 PR）</text>
+  <!-- P1 -> P3 -->
+  <line x1="565" y1="232" x2="740" y2="165" stroke="#222" stroke-width="2" marker-end="url(#k)"/>
+  <text x="560" y="175" font-size="12" fill="#222">[R1–R18（<tspan fill="#1f5fbf">R18 雜湊相符</tspan>）</text>
+  <text x="560" y="191" font-size="12" fill="#222">＋擁有者確認＋YubiKey] / 簽 S、寫紀錄</text>
+  <!-- P1 self loop (refuse) -->
+  <path d="M392,312 C330,400 270,340 352,292" fill="none" stroke="#222" stroke-width="2" marker-end="url(#k)"/>
+  <text x="20" y="372" font-size="12" fill="#222">[任一列不過，<tspan fill="#1f5fbf">含 RS-R18 不符</tspan>] / 拒簽</text>
+  <text x="20" y="388" font-size="12" fill="#222">（上限：人；不自動重試）</text>
+  <!-- P1 -> P2 -->
+  <line x1="570" y1="305" x2="745" y2="392" stroke="#222" stroke-width="2" marker-end="url(#k)"/>
+  <text x="620" y="318" font-size="12" fill="#222">[5 天過去] / GitHub 刪產物</text>
+  <!-- P2 -> P1 rebuild -->
+  <path d="M740,445 C640,520 500,470 480,331" fill="none" stroke="#222" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#k)"/>
+  <text x="520" y="553" font-size="12" fill="#222">[擁有者重建] / 新的 run（另一份 rootfs，從頭驗）</text>
+  <!-- P2 self -->
+  <path d="M905,460 C960,520 990,430 948,425" fill="none" stroke="#1f5fbf" stroke-width="2" marker-end="url(#b)"/>
+  <text x="870" y="515" font-size="12" fill="#1f5fbf">[要簽] / rc 2</text>
+  <!-- legend -->
+  <text x="20" y="470" font-size="12" fill="#222">每個轉換只由人或 CI 一次事件觸發；沒有自動重試，</text>
+  <text x="20" y="486" font-size="12" fill="#222">所以沒有無上限的迴圈。v4 起簽章電腦只讀 JSON，</text>
+  <text x="20" y="502" font-size="12" fill="#222">沒有容器、沒有「映像在不在」那條軸。</text>
+  <text x="20" y="518" font-size="12" fill="#222">節點不在圖上，</text>
+  <text x="20" y="534" font-size="12" fill="#222">lifecycle-states.md 不改。</text>
+</svg>

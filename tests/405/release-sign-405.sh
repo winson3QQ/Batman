@@ -114,12 +114,13 @@ if fx; then
 		[ "$f" = "$k8 $k9 $(stat -c %s "$X_art/payload.tar.gz")" ] && ok "G2 S key 8 = [K8], key 9 = boot.img + boot.sig, key 3 = payload size" || no "G2 S fields: $f (want $k8 $k9 …)"
 		[ "$(tail -1 "$X_log")" = "$(tail -1 "$X_records/sign-records.jsonl")" ] && grep -q "\"version\": \"$X_version\"" "$X_log" \
 			&& ok "G3 the log and the private records got the same new line" || no "G3 log / records lines differ or missing"
-		for f in manifest.cbor eeprom-verified release-root.pub record.json attestation-payload.tar.gz.json attestation-kernel.config.json; do
+		for f in manifest.cbor eeprom-verified release-root.pub record.json attestation-payload.tar.gz.json attestation-kernel.config.json \
+				sbom.cdx.json attestation-sbom.cdx.json.json; do
 			[ -s "$X_records/releases/$X_version/$f" ] || { no "G4 records/releases/<v>/$f missing"; f=x; break; }; done
-		[ "$f" != x ] && ok "G4 the release's record dir holds manifest, eeprom list, root, record, attestations"
+		[ "$f" != x ] && ok "G4 the release's record dir holds manifest, eeprom list, root, record, attestations, the SBOM (#108)"
 		grep -q '"boot_key": "dev:' "$X_log" && ok "G5 the record names the boot key as dev (R17)" || no "G5 boot_key not dev in the record"
 		n=$(grep -c -- "--source-digest $X_C --source-ref refs/heads/main --signer-workflow winson3QQ/firmware/.github/workflows/release-build.yml --deny-self-hosted-runners --format json" "$T/gh.log")
-		[ "$n" = 5 ] && ok "G6 gh is asked once per file, with --repo, --source-digest, --source-ref, --signer-workflow, --deny-self-hosted-runners" || no "G6 gh flags on $n of 5 calls: $(head -1 "$T/gh.log")"
+		[ "$n" = 6 ] && ok "G6 gh is asked once per file (six with the SBOM, #108), with --repo, --source-digest, --source-ref, --signer-workflow, --deny-self-hosted-runners" || no "G6 gh flags on $n of 6 calls: $(head -1 "$T/gh.log")"
 		rm -rf "$T/w/out"; go; [ $RC = 1 ] && grep -q "REFUSE R1:" <<< "$OUT" && ok "G7 signing the same run again: refused (the log now exists, --first-start given)" || no "G7 second run: rc $RC $(tail -1 <<< "$OUT")"
 	fi
 	# a second release after the first: seed it, sign the next build
@@ -198,6 +199,8 @@ fx && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$T/nowhere" 2>&1); [ $?
 fx && { printf '# empty\n' > "$X_params"; refused "R17a the boot key is not in the params (the default params: none)" R17 r17; }
 fx root=other && refused "R17b dev boot key under a root the params do not allow it with" R17 r17
 fx && { printf 'boot-key prod %064d\n' 0 >> "$X_params"; refused "R17c dev boot key once a production key exists" R17 r17; }
+# ================= R18 (#108): the SBOM, JSON only =================
+. "$BM/tests/405/rs-r18-108.inc.sh"
 # ================= nothing to check =================
 fx && { rm "$X_art/kernel.config"; go; [ $RC = 2 ] && ! [ -e "$T/w/out/manifest.cbor" ] && ok "N1 a missing artifact: rc 2, nothing signed" || no "N1 rc $RC"; }
 fx && { go_params=$X_params; X_params=$T/none; go; [ $RC = 2 ] && ok "N2 a missing params file: rc 2" || no "N2 rc $RC"; X_params=$go_params; }

@@ -9,7 +9,8 @@ Makes, under <workdir>:
                   gates copied from the firmware checkout (scripts/check-boot-img-405.sh, check-release-key-gate.sh)
   bm.git + bm/    a Batman repo: main = m0 -> F (the pinned feed: scripts/release-root.fpr = fpr(T), tests/keys/T.pub,
                   the real ab-layout); branch `side` with x1 (not on main)
-  art/            the five attested files: payload.tar.gz, boot.img, boot.sig, root.squashfs, kernel.config
+  art/            the six attested files: payload.tar.gz, boot.img, boot.sig, root.squashfs, kernel.config and
+                  (#108) sbom.cdx.json, a CycloneDX SBOM naming root.squashfs, boot.img, the version and the pin
   keys/           boot RSA keys (dev.pem / dev.pub / other.pem), E.cbor (T endorses K_test, serial 1)
   params          release-sign.params: the dev boot key, allowed with root T (T plays the rehearsal root)
   records/ log    an empty private-records clone and no signing log (a first release)
@@ -53,6 +54,7 @@ KNOBS = {
     "wf_cache": "0",          # 1: an unguarded actions/cache step; guarded: the build-firmware.yml form (allowed)
     "wf_coe": "0", "wf_curl": "0", "wf_on": "dispatch",
     "wf_refcheck": "1", "wf_release": "1", "wf_input": "0",
+    "sbom": "good",           # #108: "none" = no art/sbom.cdx.json (a build from before #108)
 }
 
 
@@ -235,6 +237,20 @@ def build(w, fwsrc, k):
             ti = tarfile.TarInfo(name)
             ti.size, ti.mtime = len(data), 0
             tf.addfile(ti, io.BytesIO(data))
+    # ---- #108: the SBOM as scripts/lib/image_sbom.py writes it (the fields RS-R18 reads, plus one package)
+    if k["sbom"] == "good":
+        rsha = hashlib.sha256((art / "root.squashfs").read_bytes()).hexdigest()
+        bsha = hashlib.sha256((art / "boot.img").read_bytes()).hexdigest()
+        sb = {"bomFormat": "CycloneDX", "specVersion": "1.6",
+              "serialNumber": "urn:uuid:00000000-0000-5000-8000-000000000000",
+              "metadata": {"timestamp": "2026-12-14T00:00:00Z",
+                           "component": {"type": "operating-system", "name": "batman", "version": version,
+                                         "hashes": [{"alg": "SHA-256", "content": rsha}],
+                                         "components": [{"type": "file", "name": "boot.img",
+                                                         "hashes": [{"alg": "SHA-256", "content": bsha}]}]},
+                           "tools": {"components": [{"type": "application", "name": "image_sbom.py", "version": pin}]}},
+              "components": [{"type": "library", "name": "dropbear", "version": "2024.86-r2", "bom-ref": "pkg:dropbear"}]}
+        (art / "sbom.cdx.json").write_text(json.dumps(sb, sort_keys=True, separators=(",", ":")) + "\n")
     # ---- params, records, attestation
     (w / "params").write_text("# RS fixture params\nboot-key dev %s\ndev-allowed-root %s\n" % (dev_fpr, t_fpr))
     (w / "records").mkdir()

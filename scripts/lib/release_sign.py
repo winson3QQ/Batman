@@ -30,6 +30,9 @@ Rows (each one function, run in order; any failure refuses):
       workflow_dispatch only)
   R17 the boot key that verifies boot.sig is in the params file; a dev key only while the image root is the one the
       params allow it with, and never once a production key is listed
+  R18 (#108) the SBOM, JSON only (scripts/lib/sbom_json.py, the same reader as sbom-record): its rootfs and boot.img
+      hashes are the R6-verified root.squashfs and boot.img, its version is R9's, exactly one image_sbom.py tool
+      at the R8 pin; the bytes are read once (at most 16 MB) and record() keeps those bytes
 Then: S is signed (key 8 = the #405 constant, key 9 = boot.img + boot.sig), verified against E and the image root,
 written with E as out/manifest.cbor, recorded in the private records, then appended to the signing log.
 """
@@ -46,6 +49,8 @@ import sys
 import tarfile
 import tempfile
 
+import sbom_json
+
 try:  # the signing path needs these; --lint-workflows (the firmware CI) does not
     import cbor2
     from cryptography.hazmat.primitives import hashes, serialization
@@ -57,7 +62,8 @@ except ImportError as _x:  # noqa: F841
 FW_REPO = "winson3QQ/firmware"
 RELEASE_WF = ".github/workflows/release-build.yml"
 WF_URI = "https://github.com/%s/%s@refs/heads/main" % (FW_REPO, RELEASE_WF)
-FILES = ("payload.tar.gz", "boot.img", "boot.sig", "root.squashfs", "kernel.config")
+SBOM = "sbom.cdx.json"  # #108
+FILES = ("payload.tar.gz", "boot.img", "boot.sig", "root.squashfs", "kernel.config", SBOM)
 MEMBERS = {"SHA256SUMS", "metadata", "boot.img", "boot.sig", "root.squashfs"}
 SUMS_NAMES = {"boot.img", "boot.sig", "root.squashfs"}
 BOARD = "ekh-bcm2711"
@@ -227,11 +233,19 @@ class Ctx:
         if not self.records.is_dir():
             raise Nothing("records dir %s missing" % self.records)
         self.sha = {}
+        self.sbom = None  # the SBOM's bytes, read once; R6 checks their hash, R18 and record() use only these
         for f in FILES:
             p = self.art / f
             if not p.is_file() or p.is_symlink():
                 raise Nothing("artifact %s missing (or not a regular file)" % p)
-            self.sha[f] = sha256f(p)
+            if f == SBOM:
+                with open(p, "rb") as fo:
+                    raw = fo.read(sbom_json.MAX_BYTES + 1)
+                if len(raw) <= sbom_json.MAX_BYTES:
+                    self.sbom = raw
+                    self.sha[f] = hashlib.sha256(raw).hexdigest()
+                    continue
+            self.sha[f] = sha256f(p)  # an SBOM over the limit is hashed for R6 and refused by R18
         if not H40.match(a.commit):
             refuse("R1", "--commit '%s' is not 40 hex" % a.commit)
         self.C = a.commit
@@ -658,6 +672,30 @@ def r11_workflows(c):
         refuse("R11", "; ".join(bad))
 
 
+# ---- R18 (#108) ----
+
+def r18_sbom(c):
+    if c.sbom is None:
+        refuse("R18", "%s is larger than %d bytes" % (SBOM, sbom_json.MAX_BYTES))
+    try:
+        bom, root, boot, ver = sbom_json.load(c.sbom)
+    except sbom_json.SbomError as x:
+        refuse("R18", "%s: %s" % (SBOM, x))
+    if root != c.sha["root.squashfs"]:
+        refuse("R18", "the SBOM describes rootfs %s, not the attested root.squashfs %s" % (root[:12], c.sha["root.squashfs"][:12]))
+    if boot != c.sha["boot.img"]:
+        refuse("R18", "the SBOM describes boot.img %s, not the attested boot.img %s" % (boot[:12], c.sha["boot.img"][:12]))
+    if ver != c.version:
+        refuse("R18", "the SBOM's version %r is not the stamp's %r" % (ver, c.version))
+    tools = bom["metadata"].get("tools")
+    comps = tools.get("components") if isinstance(tools, dict) else None
+    gens = [t for t in comps if isinstance(t, dict) and t.get("name") == "image_sbom.py"] if isinstance(comps, list) else []
+    if len(gens) != 1:
+        refuse("R18", "the SBOM names %d image_sbom.py tools, want 1" % len(gens))
+    if gens[0].get("version") != c.pin:
+        refuse("R18", "the SBOM was written by image_sbom.py %r, not the pinned Batman %s" % (str(gens[0].get("version"))[:45], c.pin[:12]))
+
+
 def r1_confirm(c):
     # c.start is None only when r1_start was removed (RS's negative control): then the whole history, what a tool
     # without the start rule would show
@@ -684,7 +722,8 @@ def r1_confirm(c):
 CHECKS = {
     "r1_main": r1_main, "r1_start": r1_start, "r2_r6": r2_r6_attestations, "r7": r7_payload, "r8": r8_feed,
     "r9": r9_stamp, "r10": r10_version, "r17": r17_boot_key, "r11_boot_gate": r11_boot_gate,
-    "r11_key_gate": r11_key_gate, "r11_eeprom": r11_eeprom, "r11_workflows": r11_workflows, "r1_confirm": r1_confirm,
+    "r11_key_gate": r11_key_gate, "r11_eeprom": r11_eeprom, "r11_workflows": r11_workflows, "r18": r18_sbom,
+    "r1_confirm": r1_confirm,
 }
 
 
@@ -723,6 +762,8 @@ def sign(c):
 
 
 def record(c, m):
+    if c.sbom is None:  # nothing written yet: record only SBOM bytes that were read within the limit (#108)
+        refuse("R18", "no SBOM bytes within %d bytes to record" % sbom_json.MAX_BYTES)
     out = pathlib.Path(c.a.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.cbor").write_bytes(m)
@@ -737,6 +778,7 @@ def record(c, m):
     (rd / "eeprom-verified").write_text("".join(l + "\n" for l in c.eeprom))
     (rd / "release-root.pub").write_text(c.root65.hex() + "\n")
     (rd / "record.json").write_text(line + "\n")
+    (rd / SBOM).write_bytes(c.sbom)  # the bytes R6 and R18 checked, never the file read again (#108)
     for f, a in c.att.items():
         (rd / ("attestation-%s.json" % f)).write_text(json.dumps(a))
     with open(c.records / "sign-records.jsonl", "a", encoding="utf-8") as fo:

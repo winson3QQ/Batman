@@ -1,0 +1,977 @@
+
+## 1. Callers of the reusable build-firmware.yml (and each caller's permissions and trigger)
+$ git -C firmware grep -n -e uses: *\./\.github/workflows/build-firmware\.yml origin/main -- .github/workflows
+origin/main:.github/workflows/build-pr-bcm2710.yml:32:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-bcm2711.yml:57:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-bcm2711.yml:69:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-halowlink2.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-hd01v2.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-venice.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:20:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:32:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:44:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:56:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:68:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/repro-108.yml:15:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/repro-108.yml:24:    uses: ./.github/workflows/build-firmware.yml
+- .github/workflows/build-pr-bcm2710.yml @ origin/main: on: pull_request: paths: - 'boards/ekh-bcm2710/**' - 'boards/common/**' - 'include/kernel*' - 'package/kernel/**' - 'target/linux/bcm27xx/**' - 'feeds.conf.default' - 'patches/ekh-bcm2710/**' - 'scrip
+
+  permissions: 3:permissions: 4- contents: read 5- 6-on: 
+
+- .github/workflows/build-pr-bcm2711.yml @ origin/main: on: pull_request: workflow_dispatch: 
+
+  permissions: 16:permissions: 17- contents: read 18- 19-on: 
+
+- .github/workflows/build-pr-halowlink2.yml @ origin/main: on: pull_request: paths: - 'boards/halowlink2/**' - 'include/kernel*' - 'package/kernel/**' - 'target/linux/ramips/**' - 'feeds.conf.default' - 'patches/halowlink2/**' - 'scripts/openmanet_setup.sh' -
+
+  permissions: 3:permissions: 4- contents: read 5- 6-on: 
+
+- .github/workflows/build-pr-hd01v2.yml @ origin/main: on: pull_request: paths: - 'boards/ht-hd01-v2/**' - 'include/kernel*' - 'package/kernel/**' - 'target/linux/ramips/**' - 'feeds.conf.default' - 'patches/ht-hd01-v2/**' - 'scripts/openmanet_setup.sh' -
+
+  permissions: 3:permissions: 4- contents: read 5- 6-on: 
+
+- .github/workflows/build-pr-venice.yml @ origin/main: on: pull_request: paths: - 'boards/venice/**' - 'include/kernel*' - 'package/kernel/**' - 'target/linux/imx/**' - 'feeds.conf.default' - 'patches/venice/**' - 'scripts/openmanet_setup.sh' - 'scripts/c
+
+  permissions: 3:permissions: 4- contents: read 5- 6-on: 
+
+- .github/workflows/build-release.yml @ origin/main: on: push: tags: - "*" workflow_dispatch: inputs: tag: description: 'Create and push a new tag (e.g., 1.7.0-rc1). Leave empty to build without creating a tag.' required: false type: string 
+
+  permissions: 3:permissions: 4- contents: write 5- 6-on: 
+
+- .github/workflows/repro-108.yml @ origin/main: on: workflow_dispatch: 
+
+  permissions: 
+$ git -C firmware grep -n -e uses: *\./\.github/workflows/build-firmware\.yml origin/test/405-release-build -- .github/workflows
+origin/test/405-release-build:.github/workflows/build-pr-bcm2710.yml:32:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:57:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:69:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-halowlink2.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-hd01v2.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-venice.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/release-build.yml:28:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/repro-108.yml:15:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/repro-108.yml:24:    uses: ./.github/workflows/build-firmware.yml
+- .github/workflows/build-pr-bcm2710.yml @ origin/test/405-release-build: on: pull_request: paths: - 'boards/ekh-bcm2710/**' - 'boards/common/**' - 'include/kernel*' - 'package/kernel/**' - 'target/linux/bcm27xx/**' - 'feeds.conf.default' - 'patches/ekh-bcm2710/**' - 'scrip
+
+  permissions: 3:permissions: 4- contents: read 5- 6-on: 
+
+- .github/workflows/build-pr-bcm2711.yml @ origin/test/405-release-build: on: pull_request: workflow_dispatch: 
+
+  permissions: 16:permissions: 17- contents: read 18- 19-on: 
+
+- .github/workflows/build-pr-halowlink2.yml @ origin/test/405-release-build: on: pull_request: paths: - 'boards/halowlink2/**' - 'include/kernel*' - 'package/kernel/**' - 'target/linux/ramips/**' - 'feeds.conf.default' - 'patches/halowlink2/**' - 'scripts/openmanet_setup.sh' -
+
+  permissions: 3:permissions: 4- contents: read 5- 6-on: 
+
+- .github/workflows/build-pr-hd01v2.yml @ origin/test/405-release-build: on: pull_request: paths: - 'boards/ht-hd01-v2/**' - 'include/kernel*' - 'package/kernel/**' - 'target/linux/ramips/**' - 'feeds.conf.default' - 'patches/ht-hd01-v2/**' - 'scripts/openmanet_setup.sh' -
+
+  permissions: 3:permissions: 4- contents: read 5- 6-on: 
+
+- .github/workflows/build-pr-venice.yml @ origin/test/405-release-build: on: pull_request: paths: - 'boards/venice/**' - 'include/kernel*' - 'package/kernel/**' - 'target/linux/imx/**' - 'feeds.conf.default' - 'patches/venice/**' - 'scripts/openmanet_setup.sh' - 'scripts/c
+
+  permissions: 3:permissions: 4- contents: read 5- 6-on: 
+
+- .github/workflows/release-build.yml @ origin/test/405-release-build: on: workflow_dispatch: 
+
+  permissions: 13:permissions: 14- contents: read 15- 16-jobs: -- 40: permissions: 41- contents: read 42- id-token: write 43- attestations: write 
+
+- .github/workflows/repro-108.yml @ origin/test/405-release-build: on: workflow_dispatch: 
+
+  permissions: 
+
+## 2. Readers of the build job's result or name (needs.<job>.result, 'Build ekh-bcm2711', 'Build ${{ inputs.board }}')
+$ git -C firmware grep -n -e needs\.[a-z0-9_-]*\.result -e Build [$][{][{] inputs[.]board origin/main -- .github scripts
+origin/main:.github/workflows/build-firmware.yml:47:    name: Build ${{ inputs.board }}
+origin/main:.github/workflows/build-pr-bcm2711.yml:88:          CHANGES: ${{ needs.changes.result }}
+origin/main:.github/workflows/build-pr-bcm2711.yml:90:          CHECKS: ${{ needs.checks.result }}
+origin/main:.github/workflows/build-pr-bcm2711.yml:91:          BUILD: ${{ needs.build-ekh-bcm2711.result }}
+$ git -C firmware grep -n -e needs\.[a-z0-9_-]*\.result -e Build [$][{][{] inputs[.]board origin/test/405-release-build -- .github scripts
+origin/test/405-release-build:.github/workflows/build-firmware.yml:52:    name: Build ${{ inputs.board }}
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:88:          CHANGES: ${{ needs.changes.result }}
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:90:          CHECKS: ${{ needs.checks.result }}
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:91:          BUILD: ${{ needs.build-ekh-bcm2711.result }}
+$ git -C Batman grep -n -e Build ekh-bcm2711 -e FW_BUILD_JOB -e BUILD_JOB origin/main -- .github scripts tests tools
+origin/main:.github/workflows/firmware-ci-watch.yml:11:# ("Build ekh-bcm2711"): a rename there must be made here too (scripts/check-firmware-ci.py).
+origin/main:scripts/check-firmware-ci.py:19:Reads GitHub through `gh api`. Environment: FW_REPO, FW_BRANCH, FW_WORKFLOW, FW_BUILD_JOB; FW_GH is
+origin/main:scripts/check-firmware-ci.py:31:BUILD_JOB = os.environ.get("FW_BUILD_JOB", "Build ekh-bcm2711")
+origin/main:scripts/check-firmware-ci.py:91:        str(j.get("name", "")).startswith(BUILD_JOB) and j.get("conclusion") == "success" for j in jobs
+origin/main:scripts/test-firmware-ci-watch.py:46:BUILD = "Build ekh-bcm2711 / Build ekh-bcm2711"
+origin/main:scripts/test-firmware-ci-watch.py:47:CHECKS = "Checks ekh-bcm2711 / Build ekh-bcm2711"
+origin/main:scripts/test-firmware-ci-watch.py:73:        env = dict(os.environ, FW_REPO=R, FW_BRANCH="main", FW_WORKFLOW="w.yml", FW_BUILD_JOB="Build ekh-bcm2711",
+$ git -C Batman grep -n -e Build ekh-bcm2711 -e FW_BUILD_JOB -e BUILD_JOB origin/main -- .github scripts tests tools
+origin/main:.github/workflows/firmware-ci-watch.yml:11:# ("Build ekh-bcm2711"): a rename there must be made here too (scripts/check-firmware-ci.py).
+origin/main:scripts/check-firmware-ci.py:19:Reads GitHub through `gh api`. Environment: FW_REPO, FW_BRANCH, FW_WORKFLOW, FW_BUILD_JOB; FW_GH is
+origin/main:scripts/check-firmware-ci.py:31:BUILD_JOB = os.environ.get("FW_BUILD_JOB", "Build ekh-bcm2711")
+origin/main:scripts/check-firmware-ci.py:91:        str(j.get("name", "")).startswith(BUILD_JOB) and j.get("conclusion") == "success" for j in jobs
+origin/main:scripts/test-firmware-ci-watch.py:46:BUILD = "Build ekh-bcm2711 / Build ekh-bcm2711"
+origin/main:scripts/test-firmware-ci-watch.py:47:CHECKS = "Checks ekh-bcm2711 / Build ekh-bcm2711"
+origin/main:scripts/test-firmware-ci-watch.py:73:        env = dict(os.environ, FW_REPO=R, FW_BRANCH="main", FW_WORKFLOW="w.yml", FW_BUILD_JOB="Build ekh-bcm2711",
+
+## 3. Producers and readers of the firmware artifact names (firmware-<board>, release-<board>, ab-payload)
+$ git -C firmware grep -n -e firmware-[$][{][{] -e firmware-ekh -e release-ekh -e ab-payload origin/main -- .github scripts
+origin/main:.github/workflows/build-firmware.yml:308:          #    case-insensitive, so build-ab-payload.sh finds KERNEL8.IMG etc via its lowercase names).
+origin/main:.github/workflows/build-firmware.yml:314:          curl -fsSL "https://raw.githubusercontent.com/winson3QQ/Batman/${PIN}/scripts/build-ab-payload.sh" -o build-ab-payload.sh
+origin/main:.github/workflows/build-firmware.yml:315:          chmod +x build-ab-payload.sh
+origin/main:.github/workflows/build-firmware.yml:322:          ./build-ab-payload.sh root.squashfs /mnt/abboot "${{ inputs.board }}" "artifacts/${{ inputs.board }}/ab-payload-${{ inputs.board }}.tar.gz"
+origin/main:.github/workflows/build-firmware.yml:331:          name: firmware-${{ inputs.board }}
+origin/main:.github/workflows/fast-build.yml:173:          curl -fsSL "https://raw.githubusercontent.com/winson3QQ/Batman/${PIN}/scripts/build-ab-payload.sh" -o build-ab-payload.sh
+origin/main:.github/workflows/fast-build.yml:174:          chmod +x build-ab-payload.sh
+origin/main:.github/workflows/fast-build.yml:176:          ./build-ab-payload.sh root.squashfs /mnt/abboot "${{ inputs.board }}" "artifacts/${{ inputs.board }}/ab-payload-${{ inputs.board }}.tar.gz"
+origin/main:scripts/build-board.sh:252:	cp "$BT/ab-payload-$BOARD.tar.gz" "$OUTD/batman-$VERK-$BOARD-ab-payload.tar.gz"
+origin/main:scripts/build-board.sh:255:	tar xzf "$OUTD/batman-$VERK-$BOARD-ab-payload.tar.gz" -O root.squashfs | cmp -s - "$ROOTSQ" \
+origin/main:scripts/local-ab-tar.sh:8:# then hand both to the batman feed's build-ab-payload.sh. The result is a `sysupgrade -n`-able
+origin/main:scripts/local-ab-tar.sh:23:PAYLOAD_SH="$TOP/feeds/batman/scripts/build-ab-payload.sh"
+origin/main:scripts/local-ab-tar.sh:26:[ -f "$PAYLOAD_SH" ] || { echo "build-ab-payload.sh not found: $PAYLOAD_SH (feed installed?)" >&2; exit 1; }
+origin/main:scripts/local-ab-tar.sh:81:# FAT may surface names 8.3-uppercase; build-ab-payload.sh matches lowercase (kernel8.img, *.dtb, overlays/).
+origin/main:scripts/local-ab-tar.sh:92:OUT="$BT/ab-payload-$BOARD.tar.gz"
+$ git -C firmware grep -n -e firmware-[$][{][{] -e firmware-ekh -e release-ekh -e ab-payload origin/test/405-release-build -- .github scripts
+origin/test/405-release-build:.github/workflows/build-firmware.yml:322:          #    case-insensitive, so build-ab-payload.sh finds KERNEL8.IMG etc via its lowercase names).
+origin/test/405-release-build:.github/workflows/build-firmware.yml:330:          [ -f "$FEED/scripts/build-ab-payload.sh" ] || { echo "no $FEED/scripts/build-ab-payload.sh (feeds not updated?)"; exit 1; }
+origin/test/405-release-build:.github/workflows/build-firmware.yml:347:          bash "$FEED/scripts/build-ab-payload.sh" root.squashfs "$BOOTDIR" "${{ inputs.board }}" "artifacts/${{ inputs.board }}/ab-payload-${{ inputs.board }}.tar.gz"
+origin/test/405-release-build:.github/workflows/build-firmware.yml:356:          name: firmware-${{ inputs.board }}
+origin/test/405-release-build:.github/workflows/fast-build.yml:173:          curl -fsSL "https://raw.githubusercontent.com/winson3QQ/Batman/${PIN}/scripts/build-ab-payload.sh" -o build-ab-payload.sh
+origin/test/405-release-build:.github/workflows/fast-build.yml:174:          chmod +x build-ab-payload.sh
+origin/test/405-release-build:.github/workflows/fast-build.yml:176:          ./build-ab-payload.sh root.squashfs /mnt/abboot "${{ inputs.board }}" "artifacts/${{ inputs.board }}/ab-payload-${{ inputs.board }}.tar.gz"
+origin/test/405-release-build:.github/workflows/release-build.yml:47:          name: firmware-ekh-bcm2711
+origin/test/405-release-build:.github/workflows/release-build.yml:52:          [ -f ab-payload-ekh-bcm2711.tar.gz ] || { echo "no payload"; exit 1; }
+origin/test/405-release-build:.github/workflows/release-build.yml:53:          mv ab-payload-ekh-bcm2711.tar.gz payload.tar.gz
+origin/test/405-release-build:.github/workflows/release-build.yml:68:          name: release-ekh-bcm2711
+origin/test/405-release-build:scripts/build-board.sh:252:	cp "$BT/ab-payload-$BOARD.tar.gz" "$OUTD/batman-$VERK-$BOARD-ab-payload.tar.gz"
+origin/test/405-release-build:scripts/build-board.sh:255:	tar xzf "$OUTD/batman-$VERK-$BOARD-ab-payload.tar.gz" -O root.squashfs | cmp -s - "$ROOTSQ" \
+origin/test/405-release-build:scripts/local-ab-tar.sh:8:# then hand both to the batman feed's build-ab-payload.sh. The result is a `sysupgrade -n`-able
+origin/test/405-release-build:scripts/local-ab-tar.sh:23:PAYLOAD_SH="$TOP/feeds/batman/scripts/build-ab-payload.sh"
+origin/test/405-release-build:scripts/local-ab-tar.sh:26:[ -f "$PAYLOAD_SH" ] || { echo "build-ab-payload.sh not found: $PAYLOAD_SH (feed installed?)" >&2; exit 1; }
+origin/test/405-release-build:scripts/local-ab-tar.sh:81:# FAT may surface names 8.3-uppercase; build-ab-payload.sh matches lowercase (kernel8.img, *.dtb, overlays/).
+origin/test/405-release-build:scripts/local-ab-tar.sh:102:OUT="$BT/ab-payload-$BOARD.tar.gz"
+$ git -C Batman grep -n -e firmware-ekh -e release-ekh -e ab-payload- origin/main -- scripts tests tools .github docs/flashing-and-recovery.md
+(none)
+$ git -C Batman grep -n -e firmware-ekh -e release-ekh -e ab-payload- origin/main -- scripts tests tools .github docs/flashing-and-recovery.md
+(none)
+
+## 4. The release file list (payload.tar.gz boot.img boot.sig root.squashfs kernel.config) and its readers
+$ git -C firmware grep -n -e kernel\.config origin/main -- .github
+(none)
+$ git -C firmware grep -n -e kernel\.config origin/test/405-release-build -- .github
+origin/test/405-release-build:.github/workflows/build-firmware.yml:344:            cp "$KCONF" "artifacts/${{ inputs.board }}/kernel.config"
+origin/test/405-release-build:.github/workflows/release-build.yml:54:          for f in payload.tar.gz boot.img boot.sig root.squashfs kernel.config; do
+origin/test/405-release-build:.github/workflows/release-build.yml:57:          sha256sum payload.tar.gz boot.img boot.sig root.squashfs kernel.config | tee SHA256SUMS.release
+origin/test/405-release-build:.github/workflows/release-build.yml:65:            out/kernel.config
+origin/test/405-release-build:.github/workflows/release-build.yml:74:            out/kernel.config
+$ git -C Batman grep -n -e FILES\b -e "kernel\.config" -e kernel\.config origin/main -- scripts/lib/release_sign.py scripts/release-sign.sh tests/405
+origin/main:scripts/lib/release_sign.py:12:  root.squashfs kernel.config. The clones are the owner's own, fetched by the owner (`git fetch`); nothing here
+origin/main:scripts/lib/release_sign.py:60:FILES = ("payload.tar.gz", "boot.img", "boot.sig", "root.squashfs", "kernel.config")
+origin/main:scripts/lib/release_sign.py:230:        for f in FILES:
+origin/main:scripts/lib/release_sign.py:364:    for f in FILES:
+origin/main:scripts/lib/release_sign.py:527:            "--layout", str(layout), "--kconfig", str(c.art / "kernel.config"), check=False)
+origin/main:tests/405/release-sign-405.sh:117:		for f in manifest.cbor eeprom-verified release-root.pub record.json attestation-payload.tar.gz.json attestation-kernel.config.json; do
+origin/main:tests/405/release-sign-405.sh:157:fx && { export RS_GH_FAIL=kernel.config; refused "R2 gh finds no attestation for one file" R2 -; unset RS_GH_FAIL; }
+origin/main:tests/405/release-sign-405.sh:202:fx && { rm "$X_art/kernel.config"; go; [ $RC = 2 ] && ! [ -e "$T/w/out/manifest.cbor" ] && ok "N1 a missing artifact: rc 2, nothing signed" || no "N1 rc $RC"; }
+origin/main:tests/405/rs_fixture.py:12:  art/            the five attested files: payload.tar.gz, boot.img, boot.sig, root.squashfs, kernel.config
+origin/main:tests/405/rs_fixture.py:44:    "kconfig_panic": "1",     # CONFIG_PANIC_TIMEOUT=1 in kernel.config (G7)
+origin/main:tests/405/rs_fixture.py:191:    # ---- boot.img / boot.sig / kernel.config
+origin/main:tests/405/rs_fixture.py:196:    (art / "kernel.config").write_text("CONFIG_ARM64=y\n" + ("CONFIG_PANIC_TIMEOUT=1\n" if k["kconfig_panic"] == "1" else "CONFIG_PANIC_TIMEOUT=0\n"))
+$ git -C Batman grep -n -e FILES\b -e "kernel\.config" -e kernel\.config origin/main -- scripts/lib/release_sign.py scripts/release-sign.sh tests/405
+origin/main:scripts/lib/release_sign.py:12:  root.squashfs kernel.config. The clones are the owner's own, fetched by the owner (`git fetch`); nothing here
+origin/main:scripts/lib/release_sign.py:60:FILES = ("payload.tar.gz", "boot.img", "boot.sig", "root.squashfs", "kernel.config")
+origin/main:scripts/lib/release_sign.py:230:        for f in FILES:
+origin/main:scripts/lib/release_sign.py:364:    for f in FILES:
+origin/main:scripts/lib/release_sign.py:527:            "--layout", str(layout), "--kconfig", str(c.art / "kernel.config"), check=False)
+origin/main:tests/405/release-sign-405.sh:117:		for f in manifest.cbor eeprom-verified release-root.pub record.json attestation-payload.tar.gz.json attestation-kernel.config.json; do
+origin/main:tests/405/release-sign-405.sh:157:fx && { export RS_GH_FAIL=kernel.config; refused "R2 gh finds no attestation for one file" R2 -; unset RS_GH_FAIL; }
+origin/main:tests/405/release-sign-405.sh:202:fx && { rm "$X_art/kernel.config"; go; [ $RC = 2 ] && ! [ -e "$T/w/out/manifest.cbor" ] && ok "N1 a missing artifact: rc 2, nothing signed" || no "N1 rc $RC"; }
+origin/main:tests/405/rs_fixture.py:12:  art/            the five attested files: payload.tar.gz, boot.img, boot.sig, root.squashfs, kernel.config
+origin/main:tests/405/rs_fixture.py:44:    "kconfig_panic": "1",     # CONFIG_PANIC_TIMEOUT=1 in kernel.config (G7)
+origin/main:tests/405/rs_fixture.py:191:    # ---- boot.img / boot.sig / kernel.config
+origin/main:tests/405/rs_fixture.py:196:    (art / "kernel.config").write_text("CONFIG_ARM64=y\n" + ("CONFIG_PANIC_TIMEOUT=1\n" if k["kconfig_panic"] == "1" else "CONFIG_PANIC_TIMEOUT=0\n"))
+
+## 5. Readers of the payload's SHA256SUMS member
+$ git -C Batman grep -n -e SHA256SUMS origin/main -- scripts feed tests :!tests/108
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:6://	batman-relverify <manifest.cbor> <trust dir> <SHA256SUMS>
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:13:// <SHA256SUMS>; rc 1 with the reason on stderr otherwise; rc 2 on a usage error.
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:37:		fmt.Fprintln(stderr, "usage: batman-relverify <manifest.cbor> <trust dir> <SHA256SUMS>")
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:47:		fmt.Fprintf(stderr, "batman-relverify: SHA256SUMS: %v\n", err)
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:62:		fmt.Fprintln(stderr, "batman-relverify: S key 4 is not sha256(SHA256SUMS): this S belongs to another payload")
+origin/main:feed/batman-prov/src/node/update405_test.go:10://   G2 the worker's payload walk: SHA256SUMS, metadata, boot.img (exactly 48 MiB), boot.sig (1..4096 bytes),
+origin/main:feed/batman-prov/src/node/update405_test.go:167:	if got := strings.Join(d.seen, ","); got != "SHA256SUMS,boot.img,boot.sig,metadata" {
+origin/main:feed/batman-prov/src/node/update405_test.go:168:		t.Fatalf("work dir handed to batman-slot write: [%s] (want SHA256SUMS,boot.img,boot.sig,metadata, no boot/)", got)
+origin/main:feed/batman-prov/src/node/updwork.go:463:// scan reads the tar.gz once (§3.7.5-2..5). root == nil: the first pass (writes SHA256SUMS, metadata and the boot
+origin/main:feed/batman-prov/src/node/updwork.go:465:// streams root.squashfs into root). sums is the first pass's SHA256SUMS (the second must be byte-identical).
+origin/main:feed/batman-prov/src/node/updwork.go:492:	s, we := readSmall("SHA256SUMS", maxSums)
+origin/main:feed/batman-prov/src/node/updwork.go:497:		return bad("sha256(SHA256SUMS) != the signed key 4")
+origin/main:feed/batman-prov/src/node/updwork.go:500:		return bad("SHA256SUMS changed between the passes")
+origin/main:feed/batman-prov/src/node/updwork.go:504:		return bad("SHA256SUMS names refused")
+origin/main:feed/batman-prov/src/node/updwork.go:528:		if os.WriteFile(filepath.Join(wd, "SHA256SUMS"), s, 0o600) != nil || os.WriteFile(filepath.Join(wd, "metadata"), meta, 0o600) != nil {
+origin/main:feed/batman-prov/src/node/updwork.go:566:				return bad("root.squashfs does not match SHA256SUMS")
+origin/main:feed/batman-prov/src/node/updwork.go:601:			return bad("member " + h.Name + " does not match SHA256SUMS")
+origin/main:feed/batman-prov/src/node/updwork_test.go:76:	members  []member // in tar order (after SHA256SUMS and metadata)
+origin/main:feed/batman-prov/src/node/updwork_test.go:141:	head := []member{{name: "SHA256SUMS", data: sums}, {name: "metadata", data: meta}}
+origin/main:feed/batman-prov/src/node/updwork_test.go:238:		s, _ := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+origin/main:feed/batman-prov/src/node/updwork_test.go:789:	p2.members[2].data = append([]byte("hsqs"), bytes.Repeat([]byte{8}, 5000)...) // another release: another SHA256SUMS
+origin/main:feed/batman-prov/src/node/updwork_test.go:1125:		os.WriteFile(filepath.Join(d, "SHA256SUMS"), sums, 0o644)
+origin/main:feed/batman-prov/src/node/updwork_test.go:1130:			"SHA256SUMS", "metadata", "boot/kernel8.img", "root.squashfs").CombinedOutput(); err != nil {
+origin/main:feed/batman-prov/src/release/release.go:136:	SumsSha       []byte // sha256(SHA256SUMS)
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:12:#   SHA256SUMS          # sha256 of root.squashfs and every boot/ file (#209 v4.3 D5)
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:160:	grep -qx 'SHA256SUMS' "$list"    || { echo "A/B image has no SHA256SUMS — rebuild it with the current scripts/build-ab-payload.sh (#209)"; rm -f "$list"; return 1; }
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:163:	if [ "$(batman-slot layout 2>/dev/null)" = pi4 ] && [ "$(LC_ALL=C sort "$list" | tr '\n' ' ')" != "SHA256SUMS boot.img boot.sig metadata root.squashfs " ]; then
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:164:		echo "REFUSING: not a #405 payload (members: $(tr '\n' ' ' < "$list")) — this node takes SHA256SUMS metadata boot.img boot.sig root.squashfs"
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:217:	# Every payload that can still pass the SHA256SUMS check above comes from the #209
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:219:	# (board=rpi4-mm6108-spi) already fail on the missing SHA256SUMS. So nothing legitimate is lost,
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:335:	[ -f "$dir/SHA256SUMS" ] && [ -f "$dir/metadata" ] || { echo "image lacks SHA256SUMS/metadata"; otalog S2 REFUSE why=no-sums-or-metadata; return 1; }
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:380:	# 3) boot files, uncached read-back of rootfs + boot against SHA256SUMS, then arm + read back
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:14:#                                         payload's SHA256SUMS, then arm one-shot tryboot.
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:20:#                                         helper-verified SHA256SUMS + metadata + boot/; writes BATMAN-VERIFIED
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:494:# #254 S5 (254-p3-impl §3.7.3): every SHA256SUMS line is "<64 hex>  <name>", every name is root.squashfs or a plain
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:510:# the boot files a slot write copies = listed in SHA256SUMS AND in this class allow-list (never bootcode.bin — Pi 3:
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:520:sum_of() { awk -v f="$2" '$2==f{print $1; exit}' "$1/SHA256SUMS"; }
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:604:	awk '$2 == "boot.img"' "$PAYLOAD/SHA256SUMS" 2>/dev/null | grep -q . && die_c 18 "a new-format payload (boot.img) on a Pi 3 card — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:610:	[ -f "$PAYLOAD/SHA256SUMS" ] || die_c 13 "payload has no SHA256SUMS — refusing an unverifiable write"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:611:	why=$(sums_check "$PAYLOAD/SHA256SUMS") || die_c 13 "payload SHA256SUMS refused: $why"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:619:	for f in $(awk '$2 ~ /^boot\//{print $2}' "$PAYLOAD/SHA256SUMS"); do
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:620:		[ -f "$PAYLOAD/$f" ] || die_c 13 "payload is missing $f (listed in SHA256SUMS)"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:621:		[ "$(sha256sum "$PAYLOAD/$f" | cut -d' ' -f1)" = "$(sum_of "$PAYLOAD" "$f")" ] || die_c 13 "payload $f does not match SHA256SUMS — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:623:	RSUM=$(sum_of "$PAYLOAD" root.squashfs); [ -n "$RSUM" ] || die_c 13 "SHA256SUMS has no root.squashfs entry"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:628:		[ "$(sha256sum "$SQ" | cut -d' ' -f1)" = "$RSUM" ] || die_c 13 "payload root.squashfs does not match SHA256SUMS — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:670:# record BATMAN-VERIFIED = "<sha256(SHA256SUMS)> <boot_id>" (#254 S5: `arm` only trusts a VERIFIED of this boot).
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:679:	# only what SHA256SUMS lists AND the class allow-list admits (#254 S5 B8-M1: a signed payload that lists
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:681:	for f in $(awk '$2 ~ /^boot\//{print $2}' "$PAYLOAD/SHA256SUMS"); do
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:700:	for f in $(awk '$2 ~ /^boot\//{print $2}' "$PAYLOAD/SHA256SUMS"); do
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:718:	PSUM=$(sha256sum "$PAYLOAD/SHA256SUMS" | cut -d' ' -f1)
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:722:	echo "batman-slot: slot $T verified (rootfs + boot files match SHA256SUMS, read back uncached)"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:802:# $1 = sha256(SHA256SUMS) the owner approved, $2 = file of allowed boot-config sums (one hex per line; empty = no check)
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1021:# §2.3: exactly three names in SHA256SUMS
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1033:	[ -f "$PAYLOAD/SHA256SUMS" ] || die_c 13 "payload has no SHA256SUMS — refusing an unverifiable write"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1034:	why=$(sums_check_405 "$PAYLOAD/SHA256SUMS") || die_c 13 "payload SHA256SUMS refused: $why"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1038:		[ "$(sha256sum < "$PAYLOAD/$f" | cut -d' ' -f1)" = "$(sum_of "$PAYLOAD" "$f")" ] || die_c 13 "payload $f does not match SHA256SUMS — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1047:		[ "$(sha256sum "$SQ" | cut -d' ' -f1)" = "$RSUM" ] || die_c 13 "payload root.squashfs does not match SHA256SUMS — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1099:	# 5. read back uncached, against SHA256SUMS
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1129:	PSUM=$(sha256sum "$PAYLOAD/SHA256SUMS" | cut -d' ' -f1)
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1133:	echo "batman-slot: slot $T verified (rootfs, boot.img, boot.sig match SHA256SUMS, read back uncached)"
+origin/main:scripts/build-ab-payload.sh:6:# `batman-slot apply`, which verifies everything it wrote against SHA256SUMS.
+origin/main:scripts/build-ab-payload.sh:22:# is — gives the new format: members SHA256SUMS metadata boot.img boot.sig root.squashfs, SHA256SUMS exactly those three
+origin/main:scripts/build-ab-payload.sh:119:# SHA256SUMS: root.squashfs + every boot/ file, relative paths (batman-slot verifies before AND after writing)
+origin/main:scripts/build-ab-payload.sh:121:	( cd "$T" && sha256sum boot.img boot.sig root.squashfs ) | sed 's/ \*/  /' > "$T/SHA256SUMS"
+origin/main:scripts/build-ab-payload.sh:122:	tar -C "$T" -czf "$OUT" SHA256SUMS metadata boot.img boot.sig root.squashfs
+origin/main:scripts/build-ab-payload.sh:126:( cd "$T" && sha256sum root.squashfs && find boot -type f | sort | while read -r f; do sha256sum "$f"; done ) > "$T/SHA256SUMS"
+origin/main:scripts/build-ab-payload.sh:128:# §3.7.2 / F27: SHA256SUMS and metadata first (the node's worker verifies them before it reads the rest), the rootfs
+origin/main:scripts/build-ab-payload.sh:130:tar -C "$T" -czf "$OUT" SHA256SUMS metadata boot root.squashfs
+origin/main:scripts/build-ab-payload.sh:131:echo "wrote $OUT ($(wc -c < "$OUT") bytes): board=$BOARD soc=$SOC squashfs=$SQ_BYTES bytes, $(grep -c ' boot/' "$T/SHA256SUMS") boot files"
+origin/main:scripts/daily-validation.sh:19:#                SHA256SUMS (scripts/dv-bt-tools.sh), DV_PY = a Python with `cryptography` (scripts/lib/ble-254.sh).
+origin/main:scripts/dv-bt-tools.sh:3:# own fixed directory, with SHA256SUMS (#254 PR-H1 §2). They are test tools: never part of an image.
+origin/main:scripts/dv-bt-tools.sh:12:if [ -f "$dst/SHA256SUMS" ]; then
+origin/main:scripts/dv-bt-tools.sh:14:	old=$(awk '{print $1}' "$dst/SHA256SUMS" | tr '\n' ' ')
+origin/main:scripts/dv-bt-tools.sh:19:(cd "$dst" && sha256sum btmgmt btmon > SHA256SUMS && cat SHA256SUMS)
+origin/main:scripts/dv-bt305-tools.sh:3:# SHA256SUMS (docs/design/305-mini-uart-flow.md §8 / §8a). They are test tools: never part of an image.
+origin/main:scripts/dv-bt305-tools.sh:54:(cd "$W/out" && sha256sum btprobe hciflood r305raw.ko hci_uart-noP2.ko FWCOMMIT > SHA256SUMS)
+origin/main:scripts/dv-bt305-tools.sh:58:if [ -f "$dst/SHA256SUMS" ]; then
+origin/main:scripts/dv-bt305-tools.sh:59:	cmp -s "$dst/SHA256SUMS" "$W/out/SHA256SUMS" && { echo "ok   $dst already holds these tools (firmware $fwc)"; exit 0; }
+origin/main:scripts/dv-bt305-tools.sh:63:cat "$dst/SHA256SUMS"; echo "ok   #305 tools for firmware $fwc in $dst"
+origin/main:scripts/dv-dbus-tools.sh:3:# harness's own fixed directory, with SHA256SUMS (#254 254-h23 §4 prov-sec-dbus-254; F16: the image has no dbus-send,
+origin/main:scripts/dv-dbus-tools.sh:18:if [ -f "$dst/SHA256SUMS" ]; then
+origin/main:scripts/dv-dbus-tools.sh:19:	old=$(awk '$2 == "dbus-send" {print $1}' "$dst/SHA256SUMS")
+origin/main:scripts/dv-dbus-tools.sh:24:(cd "$dst" && sha256sum dbus-send > SHA256SUMS && sha256sum -c --quiet SHA256SUMS && cat SHA256SUMS)
+origin/main:scripts/dv-preflight.sh:130:			elif [ -f "$d/SHA256SUMS" ] && [ "$(tr -d '\r\n' < "$d/FWCOMMIT" 2>/dev/null)" = "$fw" ]; then ok "P6 #305 tools for $n's firmware $fw present"
+origin/main:scripts/dv-prov-tools.sh:5:#   SHA256SUMS; its rootfs's usr/bin/batman-provhelper is read (WSL unsquashfs; F44: needs a seekable file);
+origin/main:scripts/dv-prov-tools.sh:6:#     kind helper -> written to $DEST/<V>/<name>/batman-provhelper + SHA256SUMS, and its sha must differ from the
+origin/main:scripts/dv-prov-tools.sh:11:#     $DEST/<V>/<name>/batman-autocommit + SHA256SUMS + PROVENANCE; it must carry its witness WBOX-<name>- and differ
+origin/main:scripts/dv-prov-tools.sh:47:	[ -f "$p" ] && [ -f "$d/SHA256SUMS" ] || { no "$v: no payload / SHA256SUMS in $d"; return 1; }
+origin/main:scripts/dv-prov-tools.sh:49:	grep -q "^$s  batman-$v-ekh-bcm2711-ab-payload\.tar\.gz\$" "$d/SHA256SUMS" || { no "$v: payload does not match its SHA256SUMS"; return 1; }
+origin/main:scripts/dv-prov-tools.sh:71:		m=$((m + 1)); rm -f "$DEST/$V/$name/batman-autocommit" "$DEST/$V/$name/SHA256SUMS" "$DEST/$V/$name/PROVENANCE"
+origin/main:scripts/dv-prov-tools.sh:79:		mkdir -p "$DEST/$V/$name" && cp "$T/$name.d/batman-autocommit" "$T/$name.d/SHA256SUMS" "$T/$name.d/PROVENANCE" "$DEST/$V/$name/" \
+origin/main:scripts/dv-prov-tools.sh:80:			&& (cd "$DEST/$V/$name" && sha256sum -c --quiet SHA256SUMS) \
+origin/main:scripts/dv-prov-tools.sh:92:				&& (cd "$DEST/$V/$name" && sha256sum batman-provhelper > SHA256SUMS && sha256sum -c --quiet SHA256SUMS) \
+origin/main:scripts/dv-provclient-tools.sh:5:# + SHA256SUMS + SOURCE (the commit and tree state they were built from) to both:
+origin/main:scripts/dv-provclient-tools.sh:25:(cd "$T" && sha256sum provclient-amd64 provclient-arm64 $p SOURCE > SHA256SUMS)
+origin/main:scripts/dv-provclient-tools.sh:28:	cp "$T"/provclient-amd64 "$T"/provclient-arm64 ${p:+"$T/$p"} "$T"/SOURCE "$T"/SHA256SUMS "$o"/
+origin/main:scripts/dv-provclient-tools.sh:29:	(cd "$o" && sha256sum -c --quiet SHA256SUMS) || { echo "FAIL copy to $o does not verify"; exit 1; }
+origin/main:scripts/dv-provclient-tools.sh:32:echo "provclient tools: $(cut -c1-16 "$T/SHA256SUMS" | tr '\n' ' ') -> $OUTW, $OUTH ($(cat "$T/SOURCE" | tr '\n' ' '))"
+origin/main:scripts/dv/bt-uart-305.sh:9:# Tools: scripts/dv-bt305-tools.sh <firmware tree> -> $DV_BT305_TOOLS_ROOT/bt305-<fwcommit>/ (SHA256SUMS). Kernel
+origin/main:scripts/dv/bt-uart-305.sh:30:	[ -f "$d/SHA256SUMS" ] && go=$d
+origin/main:scripts/dv/bt-uart-305.sh:32:	if [ -f "$d/SHA256SUMS" ]; then
+origin/main:scripts/dv/bt-uart-305.sh:33:		(cd "$d" && sha256sum -c --quiet SHA256SUMS) || { echo "FAIL $d does not match its SHA256SUMS"; return 1; }
+origin/main:scripts/dv/eh12-push-provd-254.sh:7:# -wbox test payload of $WBOX_V (default 1.5.14-wsl.21+2270e1e.fw45de3ea; payload sha checked against its SHA256SUMS);
+origin/main:scripts/dv/eh12-push-provd-254.sh:24:[ -f "$p" ] && grep -q "^$(sha256sum < "$p" | cut -c1-64)  $(basename "$p")\$" "$d/SHA256SUMS" \
+origin/main:scripts/dv/eh12-push-provd-254.sh:25:	&& ok "wbox test payload matches its SHA256SUMS" || { no "wbox test payload missing / sha mismatch ($p)"; exit 1; }
+origin/main:scripts/dv/owner-reset-255.sh:88:# or_tools_ok: the tool directory verifies against its own SHA256SUMS; prints the arm64 binary's hash
+origin/main:scripts/dv/owner-reset-255.sh:90:	(cd "$OR_TOOLS" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || return 1
+origin/main:scripts/dv/owner-reset-255.sh:127:	s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; return 1; }
+origin/main:scripts/dv/owner-reset-255.sh:248:	s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; return 1; }
+origin/main:scripts/dv/prov-254.sh:203:# against the tools' SHA256SUMS. tmpfs: again after every reboot.
+origin/main:scripts/dv/prov-254.sh:206:	(cd "$TOOLS" && sha256sum -c --quiet SHA256SUMS) || { no "$TOOLS/SHA256SUMS does not verify"; return 1; }
+origin/main:scripts/dv/prov-provd-254.sh:168:		if [ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ]; then j adv-data "$PCD/btmon" 120
+origin/main:scripts/dv/prov-provd-254.sh:204:	[ -f "$BTT/btmon" ] && (cd "$BTT" && sha256sum -c --quiet --ignore-missing SHA256SUMS) >/dev/null 2>&1 || { no "no verified btmon in $BTT (scripts/dv-bt-tools.sh)"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:207:	[ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ] || { no "btmon sha on 04"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:226:	[ -f "$DBT/dbus-send" ] && (cd "$DBT" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { no "no verified dbus-send in $DBT (run scripts/dv-dbus-tools.sh in WSL)"; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:230:	[ "$(qr "sha256sum < $PCD/dbus-send | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "dbus-send" {print $1}' "$DBT/SHA256SUMS")" ] || { no "dbus-send sha on 04"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:276:	[ -f "$BTT/btmon" ] && (cd "$BTT" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { inv "no verified btmon in $BTT"; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:281:	[ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ] || { no "btmon sha on 04"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:350:	[ -f "$BTT/btmon" ] && (cd "$BTT" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { inv "no verified btmon in $BTT"; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:354:	[ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ] || { no "btmon sha on 04"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/timeset-kill-174.sh:21:s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; exit 1; }
+origin/main:scripts/dv/timeset-owner-174.sh:23:s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; exit 1; }
+origin/main:scripts/fault-injection.sh:137:    want=$(tar -xzOf "$P" SHA256SUMS 2>/dev/null | awk "\$2==\"root.squashfs\"{print \$1}")
+origin/main:scripts/fault-injection.sh:141:    [ -n "$want" ] || { echo "ERR SHA256SUMS has no root.squashfs"; exit 1; }
+origin/main:scripts/fault-injection.sh:143:    [ "$got" = "$want" ] || { echo "ERR payload root.squashfs $got != its SHA256SUMS $want (corrupt payload)"; exit 1; }
+origin/main:scripts/lib/ble-254.sh:4:# Env: DV_BT_TOOLS (dir with btmgmt, btmon, SHA256SUMS; default ~/batman-dv-tools/bluez-5.72),
+origin/main:scripts/lib/ble-254.sh:37:# tools: SHA256SUMS in the tools dir must match both files (preflight P6 prints them)
+origin/main:scripts/lib/ble-254.sh:40:	[ -f "$d/btmgmt" ] && [ -f "$d/btmon" ] && [ -f "$d/SHA256SUMS" ] || { echo "FAIL DV_BT_TOOLS=$d lacks btmgmt / btmon / SHA256SUMS (scripts/dv-bt-tools.sh <bluez build dir>)"; return 1; }
+origin/main:scripts/lib/ble-254.sh:41:	(cd "$d" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { echo "FAIL $d/SHA256SUMS does not match its files"; return 1; }
+origin/main:scripts/lib/ble-254.sh:47:	echo "ok   tools: $(cd "$d" && tr '\n' ' ' < SHA256SUMS | cut -c1-200)"
+origin/main:scripts/lib/card405.sh:10:#   - the payload is exactly SHA256SUMS metadata boot.img boot.sig root.squashfs, every listed sha256 matches,
+origin/main:scripts/lib/card405.sh:49:want="SHA256SUMS metadata boot.img boot.sig root.squashfs"
+origin/main:scripts/lib/card405.sh:53:for f in boot.img boot.sig root.squashfs metadata SHA256SUMS; do [ -f "$TMP/p/$f" ] && [ ! -L "$TMP/p/$f" ] || die "$f is not a regular file"; done
+origin/main:scripts/lib/card405.sh:54:n=$(awk 'END{print NR}' "$TMP/p/SHA256SUMS")
+origin/main:scripts/lib/card405.sh:55:names=$(awk '{print $2}' "$TMP/p/SHA256SUMS" | LC_ALL=C sort | tr '\n' ' ')
+origin/main:scripts/lib/card405.sh:56:[ "$n" = 3 ] && [ "$names" = "boot.img boot.sig root.squashfs " ] || die "SHA256SUMS does not list exactly boot.img, boot.sig, root.squashfs"
+origin/main:scripts/lib/card405.sh:57:( cd "$TMP/p" && sha256sum -c --quiet --strict SHA256SUMS ) >/dev/null 2>&1 || die "a payload file does not match SHA256SUMS"
+origin/main:scripts/lib/card405.sh:88:	out=$("$RELVERIFY" "$MANIFEST" "$TD" "$TMP/p/SHA256SUMS" 2>&1) || die "S: $out"
+origin/main:scripts/lib/release_sign.py:22:  R7  payload.tar.gz = exactly SHA256SUMS metadata boot.img boot.sig root.squashfs; SHA256SUMS names exactly the three,
+origin/main:scripts/lib/release_sign.py:61:MEMBERS = {"SHA256SUMS", "metadata", "boot.img", "boot.sig", "root.squashfs"}
+origin/main:scripts/lib/release_sign.py:400:        if not {"SHA256SUMS", "metadata"} <= have or not SUMS_NAMES <= have:
+origin/main:scripts/lib/release_sign.py:402:        data = {n: tf.extractfile(n).read() for n in ("SHA256SUMS", "metadata")}
+origin/main:scripts/lib/release_sign.py:410:    c.sums_bytes = data["SHA256SUMS"]
+origin/main:scripts/lib/release_sign.py:419:    for line in data["SHA256SUMS"].decode(errors="replace").splitlines():
+origin/main:scripts/lib/release_sign.py:422:            refuse("R7", "SHA256SUMS line not understood: %r" % line)
+origin/main:scripts/lib/release_sign.py:425:        refuse("R7", "SHA256SUMS names %s, not exactly %s" % (sorted(sums), sorted(SUMS_NAMES)))
+origin/main:scripts/lib/release_sign.py:428:            refuse("R7", "SHA256SUMS says %s for %s, the member is %s" % (sums[n][:12], n, hs[n][:12]))
+origin/main:scripts/lib/wbox-derive.sh:7:#     -> <outdir>/batman-autocommit, <outdir>/SHA256SUMS (exactly one line "<sha>  batman-autocommit", checked by
+origin/main:scripts/lib/wbox-derive.sh:26:	mkdir -p "$out" && rm -f "$out/batman-autocommit" "$out/SHA256SUMS" "$out/PROVENANCE" || { echo "derive_misc: FAIL cannot prepare $out"; return 1; }
+origin/main:scripts/lib/wbox-derive.sh:58:			&& printf '%s  batman-autocommit\n' "$so" > "$out/SHA256SUMS" \
+origin/main:scripts/lib/wbox-derive.sh:59:			&& (cd "$out" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 \
+origin/main:scripts/lib/wbox-derive.sh:65:	[ "$rc" = 0 ] || rm -f "$out/batman-autocommit" "$out/batman-autocommit.new" "$out/SHA256SUMS" "$out/PROVENANCE"
+origin/main:scripts/test-dv-preflight.sh:39:	rm -rf "$W/bt"; mkdir -p "$W/bt/bt305-abc1234"; echo abc1234 > "$W/bt/bt305-abc1234/FWCOMMIT"; : > "$W/bt/bt305-abc1234/SHA256SUMS"
+origin/main:tests/405/card-405.main-13f5b61.txt:12:FAIL C11 bench payload, a valid S of ANOTHER payload (SHA256SUMS differs): refused — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+origin/main:tests/405/card-405.sh:42:	( cd "$d" && sha256sum boot.img boot.sig root.squashfs | sed 's/ \*/  /' > SHA256SUMS )
+origin/main:tests/405/card-405.sh:44:	tar -C "$d" -czf "$d.tar.gz" SHA256SUMS metadata boot.img boot.sig root.squashfs; rm -rf "$r"; }
+origin/main:tests/405/card-405.sh:102:expect "C11 bench payload, a valid S of ANOTHER payload (SHA256SUMS differs): refused" "$noimg"
+origin/main:tests/405/card-405.sh:150:( cd "$T/pwr" && sha256sum boot.img boot.sig root.squashfs | sed 's/ \*/  /' > SHA256SUMS && printf 'board=ekh-bcm2711\nrelease=1.5.22-wsl.1+n\nsize=%s\nformat=2\n' "$(stat -c %s root.squashfs)" > metadata && tar -czf "$T/pwr.tar.gz" SHA256SUMS metadata boot.img boot.sig root.squashfs )
+origin/main:tests/405/go-units-405.sh:4:#   G1 TestParseSums405              SHA256SUMS of the new format: exactly boot.img, boot.sig, root.squashfs
+origin/main:tests/405/lib-card.sh:159:	( cd "$d" && sha256sum boot.img boot.sig | sed 's/ \*/  /'; echo "$(sha256sum < "$T/new.sq" | cut -d' ' -f1)  root.squashfs" ) > "$d/SHA256SUMS"
+origin/main:tests/405/lib-card.sh:160:	[ "${2:-}" = fourth ] && { echo "x" > "$d/extra.txt"; echo "$(sha256sum < "$d/extra.txt" | cut -d' ' -f1)  extra.txt" >> "$d/SHA256SUMS"; }
+origin/main:tests/405/lib-card.sh:161:	[ "${2:-}" = oldfmt ] && { mkdir -p "$d/boot"; echo k > "$d/boot/kernel8.img"; printf '%s  boot/kernel8.img\n%s  root.squashfs\n' "$(sha256sum < "$d/boot/kernel8.img" | cut -d' ' -f1)" "$(sha256sum < "$T/new.sq" | cut -d' ' -f1)" > "$d/SHA256SUMS"; }
+origin/main:tests/405/lib-card.sh:163:PSHA(){ sha256sum < "$1/SHA256SUMS" | cut -d' ' -f1; }
+origin/main:tests/405/platform-405.branch-and-main.txt:4:ok   Y1 SHA256SUMS lists exactly boot.img boot.sig root.squashfs
+origin/main:tests/405/platform-405.sh:5:#      SHA256SUMS metadata boot.img boot.sig root.squashfs in that order, SHA256SUMS exactly those three, format=2
+origin/main:tests/405/platform-405.sh:34:	[ "$l" = "SHA256SUMS metadata boot.img boot.sig root.squashfs " ] && ok "Y1 new payload: members in order" || no "Y1 new payload members: [$l]"
+origin/main:tests/405/platform-405.sh:35:	s=$(tar -xzOf "$T/new.tar.gz" SHA256SUMS | awk '{print $2}' | tr '\n' ' ')
+origin/main:tests/405/platform-405.sh:36:	[ "$s" = "boot.img boot.sig root.squashfs " ] && ok "Y1 SHA256SUMS lists exactly boot.img boot.sig root.squashfs" || no "Y1 SHA256SUMS names: [$s]"
+origin/main:tests/405/platform-405.sh:39:	(cd "$T/x" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 && ok "Y1 every sum matches" || no "Y1 a sum does not match"
+origin/main:tests/405/platform-405.sh:46:	tar -C "$T/six" -czf "$T/six.tar.gz" SHA256SUMS metadata boot.img boot.sig extra.txt root.squashfs; fi
+origin/main:tests/405/release-sign-405.sh:52:    for n, data in [("SHA256SUMS", b"0" * 64 + b"  root.squashfs\n"), ("metadata", ("board=ekh-bcm2711\nrelease=%s\n" % ver).encode())]:
+origin/main:tests/405/release-sign-405.sh:160:fx sums_bad=1 && refused "R7b SHA256SUMS does not match a member" R7 r7
+origin/main:tests/405/rs_fixture.py:49:    "sums_bad": "0",          # SHA256SUMS line for root.squashfs is wrong
+origin/main:tests/405/rs_fixture.py:234:        for name, data in [("SHA256SUMS", sums), ("metadata", meta)] + sorted(members.items()) + sorted(extra.items()):
+origin/main:tests/405/slot-write-405.main-13f5b61.txt:15:FAIL P1/P2 write B, payload 'oldfmt': rc 13, slot untouched (counts only if the valid write X5 succeeded) — rc=0 out=[batman-slot: slot B verified (rootfs + boot files match SHA256SUMS, read back uncached)|batman-slot: slot B written and verified, NOT armed (batman-slot arm <sha> <key8-file>)|] err=[]
+origin/main:tests/405/slot-write-405.sh:16:#   payload dir for `write <dir>` (rootfs on stdin, as today): SHA256SUMS (exactly boot.img, boot.sig, root.squashfs),
+origin/main:tests/prov-p1/batman-slot-stage-root.sh:55:# the streamed payload stage-root expects: boot files + SHA256SUMS (with a root.squashfs entry) + metadata, no rootfs
+origin/main:tests/prov-p1/batman-slot-stage-root.sh:60:( cd "$P" && sha256sum boot.img boot.sig | sed 's/ \*/  /' > SHA256SUMS && echo "$(sha256sum < "$T/src/p2-rootfs-squashfs.img" | cut -c1-64)  root.squashfs" >> SHA256SUMS )
+origin/main:tests/prov-p1/s5-payload.sh:3:# the node's worker reads: SHA256SUMS first, metadata second, root.squashfs last; metadata release = the rootfs's own
+origin/main:tests/prov-p1/s5-payload.sh:24:ck "first member SHA256SUMS" "$(sed -n 1p $T/list)" SHA256SUMS
+origin/main:tests/prov-p1/s5-payload.sh:31:mkdir $T/x && tar -C $T/x -xzf $T/p.tar.gz && (cd $T/x && sha256sum -c --quiet SHA256SUMS) && ck "SHA256SUMS verifies" ok ok || ck "SHA256SUMS verifies" bad ok
+origin/main:tests/prov-p1/s5-slot-lock.sh:4:# 4 times 1 s apart (rc 14), no flock = rc 18; SHA256SUMS names (sums_check) and the copy set (boot_class).
+origin/main:tests/prov-p1/sbx/base.env:2:# a public Batman release payload, pinned by the sha of its SHA256SUMS line (2026-10-28: equal to the GitHub asset
+origin/main:tests/rtc174/bench/t22-ota-174.sh:19:s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; exit 1; }
+origin/main:tests/tools/peer/signrel.py:14:      size, 4 sha256(SHA256SUMS), ?6 downgrade-from, ?7 min_from, ?8 bootcfg sums, 9 boot total}
+origin/main:tests/tools/peer/signrel.py:65:    """SHA256SUMS bytes, metadata dict, boot members' total size — via tarfile, members taken by name (P3 F57)."""
+origin/main:tests/tools/peer/signrel.py:69:            if m.name == "SHA256SUMS" and m.isreg():
+origin/main:tests/tools/peer/signrel.py:79:                # says "boot 成員累計 ≤ key 9"); not restricted to the ones listed in SHA256SUMS.
+origin/main:tests/tools/peer/signrel.py:82:        raise SystemExit("signrel: payload has no SHA256SUMS member")
+origin/main:tests/tools/peer/signrel.py:282:        for name, data in [("SHA256SUMS", sums), ("metadata", meta)] + sorted(files.items()):
+origin/main:tests/tools/peer/signrel.py:321:        check("S key 4 = sha256(SHA256SUMS)", s_pl[4] == netobj.H(sums))
+origin/main:tests/tools/peer/signrel.py:397:            for name, data in [("SHA256SUMS", sums405), ("metadata", meta405)] + sorted(files.items()):
+origin/main:tests/tools/provclient/p3.go:16://	update-prepare <owner_pub> <sha-hex>  update.prepare   yes       {1: sha256(SHA256SUMS)}
+origin/main:tests/tools/provclient/p3.go:17://	update-apply <owner_pub> <sha-hex>    update.apply     yes       {1: sha256(SHA256SUMS)}
+origin/main:tests/tools/provclient/p3.go:19://	bulk-open <owner_pub> <sha-hex>       bulk.open        yes       {1: 0, 2: sha256(SHA256SUMS)}  purpose 0 = software update
+origin/main:tests/tools/provclient/p3.go:175:// bulkOpenBody: bulk.open {1: purpose 0, 2: sha256(SHA256SUMS)} (bulk.go:42-51 requires key 2, 32 bytes)
+origin/main:tests/tools/provclient/p3.go:299:// sha = the first 16 hex of key 4 (sha256(SHA256SUMS), not a secret); a version outside the version charset prints "?"
+origin/main:tests/wbox/test-derive-misc.sh:51:		# SHA256SUMS is checked with sha256sum -c (as the v1.6 misc unit did): exactly one line "<sha>  batman-autocommit"; provenance apart
+origin/main:tests/wbox/test-derive-misc.sh:52:		[ "$(cat "$T/out/$name/SHA256SUMS")" = "$(sha256sum < "$T/out/$name/batman-autocommit" | cut -c1-64)  batman-autocommit" ] \
+origin/main:tests/wbox/test-derive-misc.sh:55:			|| { echo "FAIL $name: SHA256SUMS / PROVENANCE not as specified: [$(cat "$T/out/$name/SHA256SUMS" "$T/out/$name/PROVENANCE" 2>&1 | tr '\n' '|')]"; bad=$((bad + 1)); continue; }
+$ git -C Batman grep -n -e SHA256SUMS origin/main -- scripts feed tests :!tests/108
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:6://	batman-relverify <manifest.cbor> <trust dir> <SHA256SUMS>
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:13:// <SHA256SUMS>; rc 1 with the reason on stderr otherwise; rc 2 on a usage error.
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:37:		fmt.Fprintln(stderr, "usage: batman-relverify <manifest.cbor> <trust dir> <SHA256SUMS>")
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:47:		fmt.Fprintf(stderr, "batman-relverify: SHA256SUMS: %v\n", err)
+origin/main:feed/batman-prov/src/cmd/batman-relverify/main.go:62:		fmt.Fprintln(stderr, "batman-relverify: S key 4 is not sha256(SHA256SUMS): this S belongs to another payload")
+origin/main:feed/batman-prov/src/node/update405_test.go:10://   G2 the worker's payload walk: SHA256SUMS, metadata, boot.img (exactly 48 MiB), boot.sig (1..4096 bytes),
+origin/main:feed/batman-prov/src/node/update405_test.go:167:	if got := strings.Join(d.seen, ","); got != "SHA256SUMS,boot.img,boot.sig,metadata" {
+origin/main:feed/batman-prov/src/node/update405_test.go:168:		t.Fatalf("work dir handed to batman-slot write: [%s] (want SHA256SUMS,boot.img,boot.sig,metadata, no boot/)", got)
+origin/main:feed/batman-prov/src/node/updwork.go:463:// scan reads the tar.gz once (§3.7.5-2..5). root == nil: the first pass (writes SHA256SUMS, metadata and the boot
+origin/main:feed/batman-prov/src/node/updwork.go:465:// streams root.squashfs into root). sums is the first pass's SHA256SUMS (the second must be byte-identical).
+origin/main:feed/batman-prov/src/node/updwork.go:492:	s, we := readSmall("SHA256SUMS", maxSums)
+origin/main:feed/batman-prov/src/node/updwork.go:497:		return bad("sha256(SHA256SUMS) != the signed key 4")
+origin/main:feed/batman-prov/src/node/updwork.go:500:		return bad("SHA256SUMS changed between the passes")
+origin/main:feed/batman-prov/src/node/updwork.go:504:		return bad("SHA256SUMS names refused")
+origin/main:feed/batman-prov/src/node/updwork.go:528:		if os.WriteFile(filepath.Join(wd, "SHA256SUMS"), s, 0o600) != nil || os.WriteFile(filepath.Join(wd, "metadata"), meta, 0o600) != nil {
+origin/main:feed/batman-prov/src/node/updwork.go:566:				return bad("root.squashfs does not match SHA256SUMS")
+origin/main:feed/batman-prov/src/node/updwork.go:601:			return bad("member " + h.Name + " does not match SHA256SUMS")
+origin/main:feed/batman-prov/src/node/updwork_test.go:76:	members  []member // in tar order (after SHA256SUMS and metadata)
+origin/main:feed/batman-prov/src/node/updwork_test.go:141:	head := []member{{name: "SHA256SUMS", data: sums}, {name: "metadata", data: meta}}
+origin/main:feed/batman-prov/src/node/updwork_test.go:238:		s, _ := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+origin/main:feed/batman-prov/src/node/updwork_test.go:789:	p2.members[2].data = append([]byte("hsqs"), bytes.Repeat([]byte{8}, 5000)...) // another release: another SHA256SUMS
+origin/main:feed/batman-prov/src/node/updwork_test.go:1125:		os.WriteFile(filepath.Join(d, "SHA256SUMS"), sums, 0o644)
+origin/main:feed/batman-prov/src/node/updwork_test.go:1130:			"SHA256SUMS", "metadata", "boot/kernel8.img", "root.squashfs").CombinedOutput(); err != nil {
+origin/main:feed/batman-prov/src/release/release.go:136:	SumsSha       []byte // sha256(SHA256SUMS)
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:12:#   SHA256SUMS          # sha256 of root.squashfs and every boot/ file (#209 v4.3 D5)
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:160:	grep -qx 'SHA256SUMS' "$list"    || { echo "A/B image has no SHA256SUMS — rebuild it with the current scripts/build-ab-payload.sh (#209)"; rm -f "$list"; return 1; }
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:163:	if [ "$(batman-slot layout 2>/dev/null)" = pi4 ] && [ "$(LC_ALL=C sort "$list" | tr '\n' ' ')" != "SHA256SUMS boot.img boot.sig metadata root.squashfs " ]; then
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:164:		echo "REFUSING: not a #405 payload (members: $(tr '\n' ' ' < "$list")) — this node takes SHA256SUMS metadata boot.img boot.sig root.squashfs"
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:217:	# Every payload that can still pass the SHA256SUMS check above comes from the #209
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:219:	# (board=rpi4-mm6108-spi) already fail on the missing SHA256SUMS. So nothing legitimate is lost,
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:335:	[ -f "$dir/SHA256SUMS" ] && [ -f "$dir/metadata" ] || { echo "image lacks SHA256SUMS/metadata"; otalog S2 REFUSE why=no-sums-or-metadata; return 1; }
+origin/main:feed/batman-provision/files/usr/lib/batman/platform-ab.sh:380:	# 3) boot files, uncached read-back of rootfs + boot against SHA256SUMS, then arm + read back
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:14:#                                         payload's SHA256SUMS, then arm one-shot tryboot.
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:20:#                                         helper-verified SHA256SUMS + metadata + boot/; writes BATMAN-VERIFIED
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:494:# #254 S5 (254-p3-impl §3.7.3): every SHA256SUMS line is "<64 hex>  <name>", every name is root.squashfs or a plain
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:510:# the boot files a slot write copies = listed in SHA256SUMS AND in this class allow-list (never bootcode.bin — Pi 3:
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:520:sum_of() { awk -v f="$2" '$2==f{print $1; exit}' "$1/SHA256SUMS"; }
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:604:	awk '$2 == "boot.img"' "$PAYLOAD/SHA256SUMS" 2>/dev/null | grep -q . && die_c 18 "a new-format payload (boot.img) on a Pi 3 card — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:610:	[ -f "$PAYLOAD/SHA256SUMS" ] || die_c 13 "payload has no SHA256SUMS — refusing an unverifiable write"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:611:	why=$(sums_check "$PAYLOAD/SHA256SUMS") || die_c 13 "payload SHA256SUMS refused: $why"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:619:	for f in $(awk '$2 ~ /^boot\//{print $2}' "$PAYLOAD/SHA256SUMS"); do
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:620:		[ -f "$PAYLOAD/$f" ] || die_c 13 "payload is missing $f (listed in SHA256SUMS)"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:621:		[ "$(sha256sum "$PAYLOAD/$f" | cut -d' ' -f1)" = "$(sum_of "$PAYLOAD" "$f")" ] || die_c 13 "payload $f does not match SHA256SUMS — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:623:	RSUM=$(sum_of "$PAYLOAD" root.squashfs); [ -n "$RSUM" ] || die_c 13 "SHA256SUMS has no root.squashfs entry"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:628:		[ "$(sha256sum "$SQ" | cut -d' ' -f1)" = "$RSUM" ] || die_c 13 "payload root.squashfs does not match SHA256SUMS — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:670:# record BATMAN-VERIFIED = "<sha256(SHA256SUMS)> <boot_id>" (#254 S5: `arm` only trusts a VERIFIED of this boot).
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:679:	# only what SHA256SUMS lists AND the class allow-list admits (#254 S5 B8-M1: a signed payload that lists
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:681:	for f in $(awk '$2 ~ /^boot\//{print $2}' "$PAYLOAD/SHA256SUMS"); do
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:700:	for f in $(awk '$2 ~ /^boot\//{print $2}' "$PAYLOAD/SHA256SUMS"); do
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:718:	PSUM=$(sha256sum "$PAYLOAD/SHA256SUMS" | cut -d' ' -f1)
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:722:	echo "batman-slot: slot $T verified (rootfs + boot files match SHA256SUMS, read back uncached)"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:802:# $1 = sha256(SHA256SUMS) the owner approved, $2 = file of allowed boot-config sums (one hex per line; empty = no check)
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1021:# §2.3: exactly three names in SHA256SUMS
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1033:	[ -f "$PAYLOAD/SHA256SUMS" ] || die_c 13 "payload has no SHA256SUMS — refusing an unverifiable write"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1034:	why=$(sums_check_405 "$PAYLOAD/SHA256SUMS") || die_c 13 "payload SHA256SUMS refused: $why"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1038:		[ "$(sha256sum < "$PAYLOAD/$f" | cut -d' ' -f1)" = "$(sum_of "$PAYLOAD" "$f")" ] || die_c 13 "payload $f does not match SHA256SUMS — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1047:		[ "$(sha256sum "$SQ" | cut -d' ' -f1)" = "$RSUM" ] || die_c 13 "payload root.squashfs does not match SHA256SUMS — refusing"
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1099:	# 5. read back uncached, against SHA256SUMS
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1129:	PSUM=$(sha256sum "$PAYLOAD/SHA256SUMS" | cut -d' ' -f1)
+origin/main:feed/batman-provision/files/usr/sbin/batman-slot:1133:	echo "batman-slot: slot $T verified (rootfs, boot.img, boot.sig match SHA256SUMS, read back uncached)"
+origin/main:scripts/build-ab-payload.sh:6:# `batman-slot apply`, which verifies everything it wrote against SHA256SUMS.
+origin/main:scripts/build-ab-payload.sh:22:# is — gives the new format: members SHA256SUMS metadata boot.img boot.sig root.squashfs, SHA256SUMS exactly those three
+origin/main:scripts/build-ab-payload.sh:119:# SHA256SUMS: root.squashfs + every boot/ file, relative paths (batman-slot verifies before AND after writing)
+origin/main:scripts/build-ab-payload.sh:121:	( cd "$T" && sha256sum boot.img boot.sig root.squashfs ) | sed 's/ \*/  /' > "$T/SHA256SUMS"
+origin/main:scripts/build-ab-payload.sh:122:	tar -C "$T" -czf "$OUT" SHA256SUMS metadata boot.img boot.sig root.squashfs
+origin/main:scripts/build-ab-payload.sh:126:( cd "$T" && sha256sum root.squashfs && find boot -type f | sort | while read -r f; do sha256sum "$f"; done ) > "$T/SHA256SUMS"
+origin/main:scripts/build-ab-payload.sh:128:# §3.7.2 / F27: SHA256SUMS and metadata first (the node's worker verifies them before it reads the rest), the rootfs
+origin/main:scripts/build-ab-payload.sh:130:tar -C "$T" -czf "$OUT" SHA256SUMS metadata boot root.squashfs
+origin/main:scripts/build-ab-payload.sh:131:echo "wrote $OUT ($(wc -c < "$OUT") bytes): board=$BOARD soc=$SOC squashfs=$SQ_BYTES bytes, $(grep -c ' boot/' "$T/SHA256SUMS") boot files"
+origin/main:scripts/daily-validation.sh:19:#                SHA256SUMS (scripts/dv-bt-tools.sh), DV_PY = a Python with `cryptography` (scripts/lib/ble-254.sh).
+origin/main:scripts/dv-bt-tools.sh:3:# own fixed directory, with SHA256SUMS (#254 PR-H1 §2). They are test tools: never part of an image.
+origin/main:scripts/dv-bt-tools.sh:12:if [ -f "$dst/SHA256SUMS" ]; then
+origin/main:scripts/dv-bt-tools.sh:14:	old=$(awk '{print $1}' "$dst/SHA256SUMS" | tr '\n' ' ')
+origin/main:scripts/dv-bt-tools.sh:19:(cd "$dst" && sha256sum btmgmt btmon > SHA256SUMS && cat SHA256SUMS)
+origin/main:scripts/dv-bt305-tools.sh:3:# SHA256SUMS (docs/design/305-mini-uart-flow.md §8 / §8a). They are test tools: never part of an image.
+origin/main:scripts/dv-bt305-tools.sh:54:(cd "$W/out" && sha256sum btprobe hciflood r305raw.ko hci_uart-noP2.ko FWCOMMIT > SHA256SUMS)
+origin/main:scripts/dv-bt305-tools.sh:58:if [ -f "$dst/SHA256SUMS" ]; then
+origin/main:scripts/dv-bt305-tools.sh:59:	cmp -s "$dst/SHA256SUMS" "$W/out/SHA256SUMS" && { echo "ok   $dst already holds these tools (firmware $fwc)"; exit 0; }
+origin/main:scripts/dv-bt305-tools.sh:63:cat "$dst/SHA256SUMS"; echo "ok   #305 tools for firmware $fwc in $dst"
+origin/main:scripts/dv-dbus-tools.sh:3:# harness's own fixed directory, with SHA256SUMS (#254 254-h23 §4 prov-sec-dbus-254; F16: the image has no dbus-send,
+origin/main:scripts/dv-dbus-tools.sh:18:if [ -f "$dst/SHA256SUMS" ]; then
+origin/main:scripts/dv-dbus-tools.sh:19:	old=$(awk '$2 == "dbus-send" {print $1}' "$dst/SHA256SUMS")
+origin/main:scripts/dv-dbus-tools.sh:24:(cd "$dst" && sha256sum dbus-send > SHA256SUMS && sha256sum -c --quiet SHA256SUMS && cat SHA256SUMS)
+origin/main:scripts/dv-preflight.sh:130:			elif [ -f "$d/SHA256SUMS" ] && [ "$(tr -d '\r\n' < "$d/FWCOMMIT" 2>/dev/null)" = "$fw" ]; then ok "P6 #305 tools for $n's firmware $fw present"
+origin/main:scripts/dv-prov-tools.sh:5:#   SHA256SUMS; its rootfs's usr/bin/batman-provhelper is read (WSL unsquashfs; F44: needs a seekable file);
+origin/main:scripts/dv-prov-tools.sh:6:#     kind helper -> written to $DEST/<V>/<name>/batman-provhelper + SHA256SUMS, and its sha must differ from the
+origin/main:scripts/dv-prov-tools.sh:11:#     $DEST/<V>/<name>/batman-autocommit + SHA256SUMS + PROVENANCE; it must carry its witness WBOX-<name>- and differ
+origin/main:scripts/dv-prov-tools.sh:47:	[ -f "$p" ] && [ -f "$d/SHA256SUMS" ] || { no "$v: no payload / SHA256SUMS in $d"; return 1; }
+origin/main:scripts/dv-prov-tools.sh:49:	grep -q "^$s  batman-$v-ekh-bcm2711-ab-payload\.tar\.gz\$" "$d/SHA256SUMS" || { no "$v: payload does not match its SHA256SUMS"; return 1; }
+origin/main:scripts/dv-prov-tools.sh:71:		m=$((m + 1)); rm -f "$DEST/$V/$name/batman-autocommit" "$DEST/$V/$name/SHA256SUMS" "$DEST/$V/$name/PROVENANCE"
+origin/main:scripts/dv-prov-tools.sh:79:		mkdir -p "$DEST/$V/$name" && cp "$T/$name.d/batman-autocommit" "$T/$name.d/SHA256SUMS" "$T/$name.d/PROVENANCE" "$DEST/$V/$name/" \
+origin/main:scripts/dv-prov-tools.sh:80:			&& (cd "$DEST/$V/$name" && sha256sum -c --quiet SHA256SUMS) \
+origin/main:scripts/dv-prov-tools.sh:92:				&& (cd "$DEST/$V/$name" && sha256sum batman-provhelper > SHA256SUMS && sha256sum -c --quiet SHA256SUMS) \
+origin/main:scripts/dv-provclient-tools.sh:5:# + SHA256SUMS + SOURCE (the commit and tree state they were built from) to both:
+origin/main:scripts/dv-provclient-tools.sh:25:(cd "$T" && sha256sum provclient-amd64 provclient-arm64 $p SOURCE > SHA256SUMS)
+origin/main:scripts/dv-provclient-tools.sh:28:	cp "$T"/provclient-amd64 "$T"/provclient-arm64 ${p:+"$T/$p"} "$T"/SOURCE "$T"/SHA256SUMS "$o"/
+origin/main:scripts/dv-provclient-tools.sh:29:	(cd "$o" && sha256sum -c --quiet SHA256SUMS) || { echo "FAIL copy to $o does not verify"; exit 1; }
+origin/main:scripts/dv-provclient-tools.sh:32:echo "provclient tools: $(cut -c1-16 "$T/SHA256SUMS" | tr '\n' ' ') -> $OUTW, $OUTH ($(cat "$T/SOURCE" | tr '\n' ' '))"
+origin/main:scripts/dv/bt-uart-305.sh:9:# Tools: scripts/dv-bt305-tools.sh <firmware tree> -> $DV_BT305_TOOLS_ROOT/bt305-<fwcommit>/ (SHA256SUMS). Kernel
+origin/main:scripts/dv/bt-uart-305.sh:30:	[ -f "$d/SHA256SUMS" ] && go=$d
+origin/main:scripts/dv/bt-uart-305.sh:32:	if [ -f "$d/SHA256SUMS" ]; then
+origin/main:scripts/dv/bt-uart-305.sh:33:		(cd "$d" && sha256sum -c --quiet SHA256SUMS) || { echo "FAIL $d does not match its SHA256SUMS"; return 1; }
+origin/main:scripts/dv/eh12-push-provd-254.sh:7:# -wbox test payload of $WBOX_V (default 1.5.14-wsl.21+2270e1e.fw45de3ea; payload sha checked against its SHA256SUMS);
+origin/main:scripts/dv/eh12-push-provd-254.sh:24:[ -f "$p" ] && grep -q "^$(sha256sum < "$p" | cut -c1-64)  $(basename "$p")\$" "$d/SHA256SUMS" \
+origin/main:scripts/dv/eh12-push-provd-254.sh:25:	&& ok "wbox test payload matches its SHA256SUMS" || { no "wbox test payload missing / sha mismatch ($p)"; exit 1; }
+origin/main:scripts/dv/owner-reset-255.sh:88:# or_tools_ok: the tool directory verifies against its own SHA256SUMS; prints the arm64 binary's hash
+origin/main:scripts/dv/owner-reset-255.sh:90:	(cd "$OR_TOOLS" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || return 1
+origin/main:scripts/dv/owner-reset-255.sh:127:	s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; return 1; }
+origin/main:scripts/dv/owner-reset-255.sh:248:	s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; return 1; }
+origin/main:scripts/dv/prov-254.sh:203:# against the tools' SHA256SUMS. tmpfs: again after every reboot.
+origin/main:scripts/dv/prov-254.sh:206:	(cd "$TOOLS" && sha256sum -c --quiet SHA256SUMS) || { no "$TOOLS/SHA256SUMS does not verify"; return 1; }
+origin/main:scripts/dv/prov-provd-254.sh:168:		if [ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ]; then j adv-data "$PCD/btmon" 120
+origin/main:scripts/dv/prov-provd-254.sh:204:	[ -f "$BTT/btmon" ] && (cd "$BTT" && sha256sum -c --quiet --ignore-missing SHA256SUMS) >/dev/null 2>&1 || { no "no verified btmon in $BTT (scripts/dv-bt-tools.sh)"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:207:	[ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ] || { no "btmon sha on 04"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:226:	[ -f "$DBT/dbus-send" ] && (cd "$DBT" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { no "no verified dbus-send in $DBT (run scripts/dv-dbus-tools.sh in WSL)"; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:230:	[ "$(qr "sha256sum < $PCD/dbus-send | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "dbus-send" {print $1}' "$DBT/SHA256SUMS")" ] || { no "dbus-send sha on 04"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:276:	[ -f "$BTT/btmon" ] && (cd "$BTT" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { inv "no verified btmon in $BTT"; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:281:	[ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ] || { no "btmon sha on 04"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:350:	[ -f "$BTT/btmon" ] && (cd "$BTT" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { inv "no verified btmon in $BTT"; pr_result; exit 1; }
+origin/main:scripts/dv/prov-provd-254.sh:354:	[ "$(qr "sha256sum < $PCD/btmon | cut -c1-64")" = "$(awk '{sub(/^\*/, "", $2)} $2 == "btmon" {print $1}' "$BTT/SHA256SUMS")" ] || { no "btmon sha on 04"; pr_release; pr_result; exit 1; }
+origin/main:scripts/dv/timeset-kill-174.sh:21:s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; exit 1; }
+origin/main:scripts/dv/timeset-owner-174.sh:23:s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; exit 1; }
+origin/main:scripts/fault-injection.sh:137:    want=$(tar -xzOf "$P" SHA256SUMS 2>/dev/null | awk "\$2==\"root.squashfs\"{print \$1}")
+origin/main:scripts/fault-injection.sh:141:    [ -n "$want" ] || { echo "ERR SHA256SUMS has no root.squashfs"; exit 1; }
+origin/main:scripts/fault-injection.sh:143:    [ "$got" = "$want" ] || { echo "ERR payload root.squashfs $got != its SHA256SUMS $want (corrupt payload)"; exit 1; }
+origin/main:scripts/lib/ble-254.sh:4:# Env: DV_BT_TOOLS (dir with btmgmt, btmon, SHA256SUMS; default ~/batman-dv-tools/bluez-5.72),
+origin/main:scripts/lib/ble-254.sh:37:# tools: SHA256SUMS in the tools dir must match both files (preflight P6 prints them)
+origin/main:scripts/lib/ble-254.sh:40:	[ -f "$d/btmgmt" ] && [ -f "$d/btmon" ] && [ -f "$d/SHA256SUMS" ] || { echo "FAIL DV_BT_TOOLS=$d lacks btmgmt / btmon / SHA256SUMS (scripts/dv-bt-tools.sh <bluez build dir>)"; return 1; }
+origin/main:scripts/lib/ble-254.sh:41:	(cd "$d" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 || { echo "FAIL $d/SHA256SUMS does not match its files"; return 1; }
+origin/main:scripts/lib/ble-254.sh:47:	echo "ok   tools: $(cd "$d" && tr '\n' ' ' < SHA256SUMS | cut -c1-200)"
+origin/main:scripts/lib/card405.sh:10:#   - the payload is exactly SHA256SUMS metadata boot.img boot.sig root.squashfs, every listed sha256 matches,
+origin/main:scripts/lib/card405.sh:49:want="SHA256SUMS metadata boot.img boot.sig root.squashfs"
+origin/main:scripts/lib/card405.sh:53:for f in boot.img boot.sig root.squashfs metadata SHA256SUMS; do [ -f "$TMP/p/$f" ] && [ ! -L "$TMP/p/$f" ] || die "$f is not a regular file"; done
+origin/main:scripts/lib/card405.sh:54:n=$(awk 'END{print NR}' "$TMP/p/SHA256SUMS")
+origin/main:scripts/lib/card405.sh:55:names=$(awk '{print $2}' "$TMP/p/SHA256SUMS" | LC_ALL=C sort | tr '\n' ' ')
+origin/main:scripts/lib/card405.sh:56:[ "$n" = 3 ] && [ "$names" = "boot.img boot.sig root.squashfs " ] || die "SHA256SUMS does not list exactly boot.img, boot.sig, root.squashfs"
+origin/main:scripts/lib/card405.sh:57:( cd "$TMP/p" && sha256sum -c --quiet --strict SHA256SUMS ) >/dev/null 2>&1 || die "a payload file does not match SHA256SUMS"
+origin/main:scripts/lib/card405.sh:88:	out=$("$RELVERIFY" "$MANIFEST" "$TD" "$TMP/p/SHA256SUMS" 2>&1) || die "S: $out"
+origin/main:scripts/lib/release_sign.py:22:  R7  payload.tar.gz = exactly SHA256SUMS metadata boot.img boot.sig root.squashfs; SHA256SUMS names exactly the three,
+origin/main:scripts/lib/release_sign.py:61:MEMBERS = {"SHA256SUMS", "metadata", "boot.img", "boot.sig", "root.squashfs"}
+origin/main:scripts/lib/release_sign.py:400:        if not {"SHA256SUMS", "metadata"} <= have or not SUMS_NAMES <= have:
+origin/main:scripts/lib/release_sign.py:402:        data = {n: tf.extractfile(n).read() for n in ("SHA256SUMS", "metadata")}
+origin/main:scripts/lib/release_sign.py:410:    c.sums_bytes = data["SHA256SUMS"]
+origin/main:scripts/lib/release_sign.py:419:    for line in data["SHA256SUMS"].decode(errors="replace").splitlines():
+origin/main:scripts/lib/release_sign.py:422:            refuse("R7", "SHA256SUMS line not understood: %r" % line)
+origin/main:scripts/lib/release_sign.py:425:        refuse("R7", "SHA256SUMS names %s, not exactly %s" % (sorted(sums), sorted(SUMS_NAMES)))
+origin/main:scripts/lib/release_sign.py:428:            refuse("R7", "SHA256SUMS says %s for %s, the member is %s" % (sums[n][:12], n, hs[n][:12]))
+origin/main:scripts/lib/wbox-derive.sh:7:#     -> <outdir>/batman-autocommit, <outdir>/SHA256SUMS (exactly one line "<sha>  batman-autocommit", checked by
+origin/main:scripts/lib/wbox-derive.sh:26:	mkdir -p "$out" && rm -f "$out/batman-autocommit" "$out/SHA256SUMS" "$out/PROVENANCE" || { echo "derive_misc: FAIL cannot prepare $out"; return 1; }
+origin/main:scripts/lib/wbox-derive.sh:58:			&& printf '%s  batman-autocommit\n' "$so" > "$out/SHA256SUMS" \
+origin/main:scripts/lib/wbox-derive.sh:59:			&& (cd "$out" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 \
+origin/main:scripts/lib/wbox-derive.sh:65:	[ "$rc" = 0 ] || rm -f "$out/batman-autocommit" "$out/batman-autocommit.new" "$out/SHA256SUMS" "$out/PROVENANCE"
+origin/main:scripts/test-dv-preflight.sh:39:	rm -rf "$W/bt"; mkdir -p "$W/bt/bt305-abc1234"; echo abc1234 > "$W/bt/bt305-abc1234/FWCOMMIT"; : > "$W/bt/bt305-abc1234/SHA256SUMS"
+origin/main:tests/405/card-405.main-13f5b61.txt:12:FAIL C11 bench payload, a valid S of ANOTHER payload (SHA256SUMS differs): refused — rc=1 out=[|=== loop-mount source image <unset> for boot files ===|need BOOTDIR or a valid SRC_IMG for boot files|]
+origin/main:tests/405/card-405.sh:42:	( cd "$d" && sha256sum boot.img boot.sig root.squashfs | sed 's/ \*/  /' > SHA256SUMS )
+origin/main:tests/405/card-405.sh:44:	tar -C "$d" -czf "$d.tar.gz" SHA256SUMS metadata boot.img boot.sig root.squashfs; rm -rf "$r"; }
+origin/main:tests/405/card-405.sh:102:expect "C11 bench payload, a valid S of ANOTHER payload (SHA256SUMS differs): refused" "$noimg"
+origin/main:tests/405/card-405.sh:150:( cd "$T/pwr" && sha256sum boot.img boot.sig root.squashfs | sed 's/ \*/  /' > SHA256SUMS && printf 'board=ekh-bcm2711\nrelease=1.5.22-wsl.1+n\nsize=%s\nformat=2\n' "$(stat -c %s root.squashfs)" > metadata && tar -czf "$T/pwr.tar.gz" SHA256SUMS metadata boot.img boot.sig root.squashfs )
+origin/main:tests/405/go-units-405.sh:4:#   G1 TestParseSums405              SHA256SUMS of the new format: exactly boot.img, boot.sig, root.squashfs
+origin/main:tests/405/lib-card.sh:159:	( cd "$d" && sha256sum boot.img boot.sig | sed 's/ \*/  /'; echo "$(sha256sum < "$T/new.sq" | cut -d' ' -f1)  root.squashfs" ) > "$d/SHA256SUMS"
+origin/main:tests/405/lib-card.sh:160:	[ "${2:-}" = fourth ] && { echo "x" > "$d/extra.txt"; echo "$(sha256sum < "$d/extra.txt" | cut -d' ' -f1)  extra.txt" >> "$d/SHA256SUMS"; }
+origin/main:tests/405/lib-card.sh:161:	[ "${2:-}" = oldfmt ] && { mkdir -p "$d/boot"; echo k > "$d/boot/kernel8.img"; printf '%s  boot/kernel8.img\n%s  root.squashfs\n' "$(sha256sum < "$d/boot/kernel8.img" | cut -d' ' -f1)" "$(sha256sum < "$T/new.sq" | cut -d' ' -f1)" > "$d/SHA256SUMS"; }
+origin/main:tests/405/lib-card.sh:163:PSHA(){ sha256sum < "$1/SHA256SUMS" | cut -d' ' -f1; }
+origin/main:tests/405/platform-405.branch-and-main.txt:4:ok   Y1 SHA256SUMS lists exactly boot.img boot.sig root.squashfs
+origin/main:tests/405/platform-405.sh:5:#      SHA256SUMS metadata boot.img boot.sig root.squashfs in that order, SHA256SUMS exactly those three, format=2
+origin/main:tests/405/platform-405.sh:34:	[ "$l" = "SHA256SUMS metadata boot.img boot.sig root.squashfs " ] && ok "Y1 new payload: members in order" || no "Y1 new payload members: [$l]"
+origin/main:tests/405/platform-405.sh:35:	s=$(tar -xzOf "$T/new.tar.gz" SHA256SUMS | awk '{print $2}' | tr '\n' ' ')
+origin/main:tests/405/platform-405.sh:36:	[ "$s" = "boot.img boot.sig root.squashfs " ] && ok "Y1 SHA256SUMS lists exactly boot.img boot.sig root.squashfs" || no "Y1 SHA256SUMS names: [$s]"
+origin/main:tests/405/platform-405.sh:39:	(cd "$T/x" && sha256sum -c --quiet SHA256SUMS) >/dev/null 2>&1 && ok "Y1 every sum matches" || no "Y1 a sum does not match"
+origin/main:tests/405/platform-405.sh:46:	tar -C "$T/six" -czf "$T/six.tar.gz" SHA256SUMS metadata boot.img boot.sig extra.txt root.squashfs; fi
+origin/main:tests/405/release-sign-405.sh:52:    for n, data in [("SHA256SUMS", b"0" * 64 + b"  root.squashfs\n"), ("metadata", ("board=ekh-bcm2711\nrelease=%s\n" % ver).encode())]:
+origin/main:tests/405/release-sign-405.sh:160:fx sums_bad=1 && refused "R7b SHA256SUMS does not match a member" R7 r7
+origin/main:tests/405/rs_fixture.py:49:    "sums_bad": "0",          # SHA256SUMS line for root.squashfs is wrong
+origin/main:tests/405/rs_fixture.py:234:        for name, data in [("SHA256SUMS", sums), ("metadata", meta)] + sorted(members.items()) + sorted(extra.items()):
+origin/main:tests/405/slot-write-405.main-13f5b61.txt:15:FAIL P1/P2 write B, payload 'oldfmt': rc 13, slot untouched (counts only if the valid write X5 succeeded) — rc=0 out=[batman-slot: slot B verified (rootfs + boot files match SHA256SUMS, read back uncached)|batman-slot: slot B written and verified, NOT armed (batman-slot arm <sha> <key8-file>)|] err=[]
+origin/main:tests/405/slot-write-405.sh:16:#   payload dir for `write <dir>` (rootfs on stdin, as today): SHA256SUMS (exactly boot.img, boot.sig, root.squashfs),
+origin/main:tests/prov-p1/batman-slot-stage-root.sh:55:# the streamed payload stage-root expects: boot files + SHA256SUMS (with a root.squashfs entry) + metadata, no rootfs
+origin/main:tests/prov-p1/batman-slot-stage-root.sh:60:( cd "$P" && sha256sum boot.img boot.sig | sed 's/ \*/  /' > SHA256SUMS && echo "$(sha256sum < "$T/src/p2-rootfs-squashfs.img" | cut -c1-64)  root.squashfs" >> SHA256SUMS )
+origin/main:tests/prov-p1/s5-payload.sh:3:# the node's worker reads: SHA256SUMS first, metadata second, root.squashfs last; metadata release = the rootfs's own
+origin/main:tests/prov-p1/s5-payload.sh:24:ck "first member SHA256SUMS" "$(sed -n 1p $T/list)" SHA256SUMS
+origin/main:tests/prov-p1/s5-payload.sh:31:mkdir $T/x && tar -C $T/x -xzf $T/p.tar.gz && (cd $T/x && sha256sum -c --quiet SHA256SUMS) && ck "SHA256SUMS verifies" ok ok || ck "SHA256SUMS verifies" bad ok
+origin/main:tests/prov-p1/s5-slot-lock.sh:4:# 4 times 1 s apart (rc 14), no flock = rc 18; SHA256SUMS names (sums_check) and the copy set (boot_class).
+origin/main:tests/prov-p1/sbx/base.env:2:# a public Batman release payload, pinned by the sha of its SHA256SUMS line (2026-10-28: equal to the GitHub asset
+origin/main:tests/rtc174/bench/t22-ota-174.sh:19:s=$(or_tools_ok) || { echo "FAIL $OR_TOOLS/SHA256SUMS does not verify"; exit 1; }
+origin/main:tests/tools/peer/signrel.py:14:      size, 4 sha256(SHA256SUMS), ?6 downgrade-from, ?7 min_from, ?8 bootcfg sums, 9 boot total}
+origin/main:tests/tools/peer/signrel.py:65:    """SHA256SUMS bytes, metadata dict, boot members' total size — via tarfile, members taken by name (P3 F57)."""
+origin/main:tests/tools/peer/signrel.py:69:            if m.name == "SHA256SUMS" and m.isreg():
+origin/main:tests/tools/peer/signrel.py:79:                # says "boot 成員累計 ≤ key 9"); not restricted to the ones listed in SHA256SUMS.
+origin/main:tests/tools/peer/signrel.py:82:        raise SystemExit("signrel: payload has no SHA256SUMS member")
+origin/main:tests/tools/peer/signrel.py:282:        for name, data in [("SHA256SUMS", sums), ("metadata", meta)] + sorted(files.items()):
+origin/main:tests/tools/peer/signrel.py:321:        check("S key 4 = sha256(SHA256SUMS)", s_pl[4] == netobj.H(sums))
+origin/main:tests/tools/peer/signrel.py:397:            for name, data in [("SHA256SUMS", sums405), ("metadata", meta405)] + sorted(files.items()):
+origin/main:tests/tools/provclient/p3.go:16://	update-prepare <owner_pub> <sha-hex>  update.prepare   yes       {1: sha256(SHA256SUMS)}
+origin/main:tests/tools/provclient/p3.go:17://	update-apply <owner_pub> <sha-hex>    update.apply     yes       {1: sha256(SHA256SUMS)}
+origin/main:tests/tools/provclient/p3.go:19://	bulk-open <owner_pub> <sha-hex>       bulk.open        yes       {1: 0, 2: sha256(SHA256SUMS)}  purpose 0 = software update
+origin/main:tests/tools/provclient/p3.go:175:// bulkOpenBody: bulk.open {1: purpose 0, 2: sha256(SHA256SUMS)} (bulk.go:42-51 requires key 2, 32 bytes)
+origin/main:tests/tools/provclient/p3.go:299:// sha = the first 16 hex of key 4 (sha256(SHA256SUMS), not a secret); a version outside the version charset prints "?"
+origin/main:tests/wbox/test-derive-misc.sh:51:		# SHA256SUMS is checked with sha256sum -c (as the v1.6 misc unit did): exactly one line "<sha>  batman-autocommit"; provenance apart
+origin/main:tests/wbox/test-derive-misc.sh:52:		[ "$(cat "$T/out/$name/SHA256SUMS")" = "$(sha256sum < "$T/out/$name/batman-autocommit" | cut -c1-64)  batman-autocommit" ] \
+origin/main:tests/wbox/test-derive-misc.sh:55:			|| { echo "FAIL $name: SHA256SUMS / PROVENANCE not as specified: [$(cat "$T/out/$name/SHA256SUMS" "$T/out/$name/PROVENANCE" 2>&1 | tr '\n' '|')]"; bad=$((bad + 1)); continue; }
+
+## 7. Uses of release-sign row names R18..R20 (collision check) and of threat-model R18
+$ git -C Batman grep -n -e "R18" -e "R19" -e "R20" origin/main -- scripts tests
+(none)
+$ git -C Batman grep -n -e "R18" -e "R19" -e "R20" origin/main -- scripts tests
+(none)
+
+## 8. Workflow permission ceilings in the firmware repo (top-level permissions of every workflow)
+- .github/workflows/build-firmware.yml @ origin/main: 
+- .github/workflows/build-pr-bcm2710.yml @ origin/main: permissions: contents: read 
+- .github/workflows/build-pr-bcm2711.yml @ origin/main: permissions: contents: read 
+- .github/workflows/build-pr-halowlink2.yml @ origin/main: permissions: contents: read 
+- .github/workflows/build-pr-hd01v2.yml @ origin/main: permissions: contents: read 
+- .github/workflows/build-pr-venice.yml @ origin/main: permissions: contents: read 
+- .github/workflows/build-release.yml @ origin/main: permissions: contents: write 
+- .github/workflows/fast-build.yml @ origin/main: 
+- .github/workflows/formal.yml @ origin/main: permissions: contents: read 
+- .github/workflows/github-release.yml @ origin/main: permissions: contents: write 
+- .github/workflows/issue-labeller.yml @ origin/main: 
+- .github/workflows/kernel.yml @ origin/main: permissions: contents: read 
+- .github/workflows/label-kernel.yml @ origin/main: 
+- .github/workflows/label-target.yml @ origin/main: 
+- .github/workflows/labeler.yml @ origin/main: permissions: contents: read 
+- .github/workflows/push-containers.yml @ origin/main: permissions: contents: read 
+- .github/workflows/repro-108.yml @ origin/main: 
+- .github/workflows/toolchain.yml @ origin/main: permissions: contents: read 
+- .github/workflows/tools.yml @ origin/main: permissions: contents: read 
+- .github/workflows/build-firmware.yml @ origin/test/405-release-build: 
+- .github/workflows/build-pr-bcm2710.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/build-pr-bcm2711.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/build-pr-halowlink2.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/build-pr-hd01v2.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/build-pr-venice.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/fast-build.yml @ origin/test/405-release-build: 
+- .github/workflows/formal.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/issue-labeller.yml @ origin/test/405-release-build: 
+- .github/workflows/kernel.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/label-kernel.yml @ origin/test/405-release-build: 
+- .github/workflows/label-target.yml @ origin/test/405-release-build: 
+- .github/workflows/labeler.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/push-containers.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/release-build.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/repro-108.yml @ origin/test/405-release-build: 
+- .github/workflows/toolchain.yml @ origin/test/405-release-build: permissions: contents: read 
+- .github/workflows/tools.yml @ origin/test/405-release-build: permissions: contents: read 
+
+## 9. Batman release-scan.yml and other SBOM producers
+$ git -C Batman grep -n -e sbom -e syft -e grype origin/main -- .github
+origin/main:.github/workflows/ci.yml:408:      - name: Install grype (parses requirements.txt; OSV+NVD+GHSA)
+origin/main:.github/workflows/ci.yml:410:          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh \
+origin/main:.github/workflows/ci.yml:412:      - name: Grype CVE scan (gate on critical; backlog VEX-suppressed in .grype.yaml)
+origin/main:.github/workflows/ci.yml:415:          "$RUNNER_TEMP/bin/grype" dir:. --by-cve -o table | tee grype.txt
+origin/main:.github/workflows/ci.yml:416:      - name: Upload grype report
+origin/main:.github/workflows/ci.yml:420:          name: grype-cve-report
+origin/main:.github/workflows/ci.yml:421:          path: grype.txt
+origin/main:.github/workflows/ci.yml:423:        uses: anchore/sbom-action@v0
+origin/main:.github/workflows/ci.yml:426:          artifact-name: batman-sbom.cdx.json
+origin/main:.github/workflows/release-scan.yml:40:  release-sbom:
+origin/main:.github/workflows/release-scan.yml:45:        uses: anchore/sbom-action@v0
+origin/main:.github/workflows/release-scan.yml:48:          artifact-name: batman-release-sbom.cdx.json
+$ git -C Batman grep -n -e sbom -e syft -e grype origin/main -- .github
+origin/main:.github/workflows/ci.yml:408:      - name: Install grype (parses requirements.txt; OSV+NVD+GHSA)
+origin/main:.github/workflows/ci.yml:410:          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh \
+origin/main:.github/workflows/ci.yml:412:      - name: Grype CVE scan (gate on critical; backlog VEX-suppressed in .grype.yaml)
+origin/main:.github/workflows/ci.yml:415:          "$RUNNER_TEMP/bin/grype" dir:. --by-cve -o table | tee grype.txt
+origin/main:.github/workflows/ci.yml:416:      - name: Upload grype report
+origin/main:.github/workflows/ci.yml:420:          name: grype-cve-report
+origin/main:.github/workflows/ci.yml:421:          path: grype.txt
+origin/main:.github/workflows/ci.yml:423:        uses: anchore/sbom-action@v0
+origin/main:.github/workflows/ci.yml:426:          artifact-name: batman-sbom.cdx.json
+origin/main:.github/workflows/release-scan.yml:40:  release-sbom:
+origin/main:.github/workflows/release-scan.yml:45:        uses: anchore/sbom-action@v0
+origin/main:.github/workflows/release-scan.yml:48:          artifact-name: batman-release-sbom.cdx.json
+
+## K2. Whole-file readers of workflow files (lints and scripts that read .github/workflows as text)
+$ git -C Batman grep -n -e \.github/workflows -e lint_workflows -e lint-workflows origin/main -- scripts tests tools
+origin/main:scripts/check-hardening-env.sh:5:# Fails non-zero if any app's env is out of sync. Wire into CI (.github/workflows/hardening-env-sync.yml).
+origin/main:scripts/lib/release_sign.py:49:try:  # the signing path needs these; --lint-workflows (the firmware CI) does not
+origin/main:scripts/lib/release_sign.py:58:RELEASE_WF = ".github/workflows/release-build.yml"
+origin/main:scripts/lib/release_sign.py:609:def lint_workflows(read):
+origin/main:scripts/lib/release_sign.py:612:    the firmware CI (--lint-workflows, on the tree)."""
+origin/main:scripts/lib/release_sign.py:656:    bad = lint_workflows(read)
+origin/main:scripts/lib/release_sign.py:776:    if argv[:1] == ["--lint-workflows"]:
+origin/main:scripts/lib/release_sign.py:783:        bad = lint_workflows(read)
+origin/main:tests/405/fixtures/att-probe-branch-push.json:1:[{"attestation":{"bundle":{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","verificationMaterial":{"certificate":{"rawBytes":"MIIHZzCCBu2gAwIBAgIUM74cZ11fA0v9NKvdlmZ76Ii39RMwCgYIKoZIzj0EAwMwNzEVMBMGA1UEChMMc2lnc3RvcmUuZGV2MR4wHAYDVQQDExVzaWdzdG9yZS1pbnRlcm1lZGlhdGUwHhcNMjYxMjEyMDcyMjU0WhcNMjYxMjEyMDczMjU0WjAAMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFXM+mxkaIepnpoek5nlq6ZVOPl4dP0eMDRmUW4STDIZiklYEN+UaiX1zzEOpweu7c+sdzbhwap+2Ce6sdCr0U6OCBgwwggYIMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAzAfBgNVHSMEGDAWgBTf0+nPViQRlvmo2OkoVaLGLhhkPzB3BgNVHREBAf8EbTBrhmlodHRwczovL2dpdGh1Yi5jb20vd2luc29uM1FRL2Zpcm13YXJlLy5naXRodWIvd29ya2Zsb3dzL2F0dGVzdC1wcm9iZS55bWxAcmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24wOQYKKwYBBAGDvzABAQQraHR0cHM6Ly90b2tlbi5hY3Rpb25zLmdpdGh1YnVzZXJjb250ZW50LmNvbTASBgorBgEEAYO/MAECBARwdXNoMDYGCisGAQQBg78wAQMEKGVjNTJlZjZlZTI1NjU0NjRmNzQ2ODZjM2YyZDgxOTQwZWI1OTE0NDQwJwYKKwYBBAGDvzABBAQZQXR0ZXN0YXRpb24gcHJvYmUgKEJhdG1hbjAgBgorBgEEAYO/MAEFBBJ3aW5zb24zUVEvZmlybXdhcmUwLgYKKwYBBAGDvzABBgQgcmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24wOwYKKwYBBAGDvzABCAQtDCtodHRwczovL3Rva2VuLmFjdGlvbnMuZ2l0aHVidXNlcmNvbnRlbnQuY29tMHkGCisGAQQBg78wAQkEawxpaHR0cHM6Ly9naXRodWIuY29tL3dpbnNvbjNRUS9maXJtd2FyZS8uZ2l0aHViL3dvcmtmbG93cy9hdHRlc3QtcHJvYmUueW1sQHJlZnMvaGVhZHMvcHJvYmUvNDA1LWF0dGVzdGF0aW9uMDgGCisGAQQBg78wAQoEKgwoZWM1MmVmNmVlMjU2NTQ2NGY3NDY4NmMzZjJkODE5NDBlYjU5MTQ0NDAdBgorBgEEAYO/MAELBA8MDWdpdGh1Yi1ob3N0ZWQwNQYKKwYBBAGDvzABDAQnDCVodHRwczovL2dpdGh1Yi5jb20vd2luc29uM1FRL2Zpcm13YXJlMDgGCisGAQQBg78wAQ0EKgwoZWM1MmVmNmVlMjU2NTQ2NGY3NDY4NmMzZjJkODE5NDBlYjU5MTQ0NDAwBgorBgEEAYO/MAEOBCIMIHJlZnMvaGVhZHMvcHJvYmUvNDA1LWF0dGVzdGF0aW9uMBoGCisGAQQBg78wAQ8EDAwKMTM2Njg0MjA3MzAsBgorBgEEAYO/MAEQBB4MHGh0dHBzOi8vZ2l0aHViLmNvbS93aW5zb24zUVEwGQYKKwYBBAGDvzABEQQLDAkyMzA1NTY0NzQweQYKKwYBBAGDvzABEgRrDGlodHRwczovL2dpdGh1Yi5jb20vd2luc29uM1FRL2Zpcm13YXJlLy5naXRodWIvd29ya2Zsb3dzL2F0dGVzdC1wcm9iZS55bWxAcmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24wOAYKKwYBBAGDvzABEwQqDChlYzUyZWY2ZWUyNTY1NDY0Zjc0Njg2YzNmMmQ4MTk0MGViNTkxNDQ0MBQGCisGAQQBg78wARQEBgwEcHVzaDBZBgorBgEEAYO/MAEVBEsMSWh0dHBzOi8vZ2l0aHViLmNvbS93aW5zb24zUVEvZmlybXdhcmUvYWN0aW9ucy9ydW5zLzQ4OTQ2NjA2MjA3L2F0dGVtcHRzLzEwFgYKKwYBBAGDvzABFgQIDAZwdWJsaWMwYQYKKwYBBAGDvzABGARTDFFyZXBvOndpbnNvbjNRUUAyMzA1NTY0NzQvZmlybXdhcmVAMTM2Njg0MjA3MzpyZWY6cmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24wgYoGCisGAQQB1nkCBAIEfAR6AHgAdgDdPTBqxscRMmMZHhyZZzcCokpeuN48rf+HinKALynujgAAAaJpIiLFAAAEAwBHMEUCIQC4KR5b4wZtzchUHW8EwOr5RXZzRaKVBy+C5RJ60t8JowIgFCsZ/m7OogU24IfHv73VEj1osg8XMLt/3bSlV3WETRswCgYIKoZIzj0EAwMDaAAwZQIwSG/i7Q3bB5DIYQGvQeuFp3J7UF6gQRm/51J6ktAcQtOrGR28xWmGTapzxnxz0RsmAjEAzhcHgh6EmbqWFhmZpvtmxIOKjtSqtV2CJYHJhNcQ7LWFp+WPrCK6y2mvM3cWY0Y8"},"tlogEntries":[{"logIndex":"4364707309","logId":{"keyId":"wNI9atQGlz+VWfO6LRygH4QUfY/8W4RFwiT5i5WRgB0="},"kindVersion":{"kind":"dsse","version":"0.0.1"},"integratedTime":"1797060174","inclusionPromise":{"signedEntryTimestamp":"MEYCIQCggGPc59O5jrbY/OO9WU6JCK/1ykcQA9vpzxaBT8nWmAIhAJZ62UTh0saO502G0SFd7AHPZam+GRPCqpHeK/T14mY+"},"inclusionProof":{"logIndex":"17642523","rootHash":"CIDElYEUVTSwBljCre6P6SWXudOTdbgG+f/Rh5A9D6g=","treeSize":"17642529","hashes":["Kukl5k7CY8PN/J2f2E0MxeOG+hxJxYEntPn6fNXD2j4=","K4F5k2+EoaY43y+ymh8V5/PRtOoYXx2Qyid96kpYLpU=","zViut7Vc3Zdn6fcj++wKdFJQFNIIkaHOC2qRdwgJBb0=","PBzf597nXop32BxG9MLYl/OG+5Uixoq0G9UNIPu5UVg=","BLHeF1ojFCqCgjWr+RY8X16rpDWSoPOzdjavQnKoZso=","QS2LPowZ82/yO0j5bQ4rvLcIwaH1MnzxxhS6xZC5M1A=","kD4Zdee15n8lwcqvj+0LFnpT6SPipAV29QQAvMjZ0hg=","gFrbICEb2aM3S6IaWbVdhgpu0C4gHf91DksB4AhlwMQ=","9austqjlokO3kkUxjARfhh/+1na/xXMiL6gBmLiimUY=","Ic1rEpct4wuCUUIe+oYtteD9tQA6JntCHVCvbw97OxE=","TNGz2gf5fJTKKHP6WaQwDQRB7GqhOL6jIkNmSrJ5IEg=","TVwu+Pc5Ypte7/V8FpVc5qBCzzZv818ewaj62jYFLjk=","DE6zM6QPGT9Hg2JTjK96WZFZJqX8S69KSV2pfE/uNJk="],"checkpoint":{"envelope":"rekor.sigstore.dev - 4550998590437189948\n17642529\nCIDElYEUVTSwBljCre6P6SWXudOTdbgG+f/Rh5A9D6g=\n\n— rekor.sigstore.dev wNI9ajBFAiEA/W9D2ervoDJETS6nIiGaGVCMthmf8xGiDK3QbJagesQCIHXwsK/kCgCWfbUeeGFAfXfOnGZXn3lG7zgK3Ko2sufL\n"}},"canonicalizedBody":"eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiZHNzZSIsInNwZWMiOnsiZW52ZWxvcGVIYXNoIjp7ImFsZ29yaXRobSI6InNoYTI1NiIsInZhbHVlIjoiNTIwMWU5YzFmYTMyY2I4NTBmYmE3MzVhMGI3ZjczNDRkYmM3ZTM1ZmFmOWM1Y2IxMjg5NmJhNjQ3OTBhMDBjMCJ9LCJwYXlsb2FkSGFzaCI6eyJhbGdvcml0aG0iOiJzaGEyNTYiLCJ2YWx1ZSI6IjM2ZTcxNjk5ODcwODQ2ZTNjMWJhMzRmNDYwNGExNWNjYTczMzk0ZDEyNWM2NzQ5MTMxZmViNjQ0MGNlMmQ0YmEifSwic2lnbmF0dXJlcyI6W3sic2lnbmF0dXJlIjoiTUVVQ0lFN3NxRWx0cHVlYWZYZXVDVDBTcHFOVXFzVWdvazhpR1F2R2thUHhlZE1xQWlFQXFCTjNMM1pUSzQyQlJJMnlDWll4TlpQZUgyWlB4c25TNXFBRFVXcnlXY0E9IiwidmVyaWZpZXIiOiJMUzB0TFMxQ1JVZEpUaUJEUlZKVVNVWkpRMEZVUlMwdExTMHRDazFKU1VoYWVrTkRRblV5WjBGM1NVSkJaMGxWVFRjMFkxb3hNV1pCTUhZNVRrdDJaR3h0V2pjMlNXa3pPVkpOZDBObldVbExiMXBKZW1vd1JVRjNUWGNLVG5wRlZrMUNUVWRCTVZWRlEyaE5UV015Ykc1ak0xSjJZMjFWZFZwSFZqSk5ValIzU0VGWlJGWlJVVVJGZUZaNllWZGtlbVJIT1hsYVV6RndZbTVTYkFwamJURnNXa2RzYUdSSFZYZElhR05PVFdwWmVFMXFSWGxOUkdONVRXcFZNRmRvWTA1TmFsbDRUV3BGZVUxRVkzcE5hbFV3VjJwQlFVMUdhM2RGZDFsSUNrdHZXa2w2YWpCRFFWRlpTVXR2V2tsNmFqQkVRVkZqUkZGblFVVkdXRTByYlhocllVbGxjRzV3YjJWck5XNXNjVFphVms5UWJEUmtVREJsVFVSU2JWVUtWelJUVkVSSldtbHJiRmxGVGl0VllXbFlNWHA2UlU5d2QyVjFOMk1yYzJSNlltaDNZWEFyTWtObE5uTmtRM0l3VlRaUFEwSm5kM2RuWjFsSlRVRTBSd3BCTVZWa1JIZEZRaTkzVVVWQmQwbElaMFJCVkVKblRsWklVMVZGUkVSQlMwSm5aM0pDWjBWR1FsRmpSRUY2UVdaQ1owNVdTRk5OUlVkRVFWZG5RbFJtQ2pBcmJsQldhVkZTYkhadGJ6SlBhMjlXWVV4SFRHaG9hMUI2UWpOQ1owNVdTRkpGUWtGbU9FVmlWRUp5YUcxc2IyUklVbmRqZW05MlRESmtjR1JIYURFS1dXazFhbUl5TUhaa01teDFZekk1ZFUweFJsSk1NbHB3WTIweE0xbFlTbXhNZVRWdVlWaFNiMlJYU1haa01qbDVZVEphYzJJelpIcE1Na1l3WkVkV2VncGtRekYzWTIwNWFWcFROVFZpVjNoQlkyMVdiV041T1c5YVYwWnJZM2s1ZDJOdE9XbGFVemd3VFVSVmRGbFlVakJhV0U0d1dWaFNjR0l5TkhkUFVWbExDa3QzV1VKQ1FVZEVkbnBCUWtGUlVYSmhTRkl3WTBoTk5reDVPVEJpTW5Sc1ltazFhRmt6VW5CaU1qVjZURzFrY0dSSGFERlpibFo2V2xoS2FtSXlOVEFLV2xjMU1FeHRUblppVkVGVFFtZHZja0puUlVWQldVOHZUVUZGUTBKQlVuZGtXRTV2VFVSWlIwTnBjMGRCVVZGQ1p6YzRkMEZSVFVWTFIxWnFUbFJLYkFwYWFscHNXbFJKTVU1cVZUQk9hbEp0VG5wUk1rOUVXbXBOTWxsNVdrUm5lRTlVVVhkYVYwa3hUMVJGTUU1RVVYZEtkMWxMUzNkWlFrSkJSMFIyZWtGQ0NrSkJVVnBSV0ZJd1dsaE9NRmxZVW5CaU1qUm5ZMGhLZGxsdFZXZExSVXBvWkVjeGFHSnFRV2RDWjI5eVFtZEZSVUZaVHk5TlFVVkdRa0pLTTJGWE5Yb0tZakkwZWxWV1JYWmFiV3g1WWxoa2FHTnRWWGRNWjFsTFMzZFpRa0pCUjBSMmVrRkNRbWRSWjJOdFZtMWplVGx2V2xkR2EyTjVPWGRqYlRscFdsTTRNQXBOUkZWMFdWaFNNRnBZVGpCWldGSndZakkwZDA5M1dVdExkMWxDUWtGSFJIWjZRVUpEUVZGMFJFTjBiMlJJVW5kamVtOTJURE5TZG1FeVZuVk1iVVpxQ21SSGJIWmliazExV2pKc01HRklWbWxrV0U1c1kyMU9kbUp1VW14aWJsRjFXVEk1ZEUxSWEwZERhWE5IUVZGUlFtYzNPSGRCVVd0RllYZDRjR0ZJVWpBS1kwaE5Oa3g1T1c1aFdGSnZaRmRKZFZreU9YUk1NMlJ3WW01T2RtSnFUbEpWVXpsdFlWaEtkR1F5Um5sYVV6aDFXakpzTUdGSVZtbE1NMlIyWTIxMGJRcGlSemt6WTNrNWFHUklVbXhqTTFGMFkwaEtkbGx0VlhWbFZ6RnpVVWhLYkZwdVRYWmhSMVpvV2toTmRtTklTblpaYlZWMlRrUkJNVXhYUmpCa1IxWjZDbVJIUmpCaFZ6bDFUVVJuUjBOcGMwZEJVVkZDWnpjNGQwRlJiMFZMWjNkdldsZE5NVTF0Vm0xT2JWWnNUV3BWTWs1VVVUSk9SMWt6VGtSWk5FNXRUWG9LV21wS2EwOUVSVFZPUkVKc1dXcFZOVTFVVVRCT1JFRmtRbWR2Y2tKblJVVkJXVTh2VFVGRlRFSkJPRTFFVjJSd1pFZG9NVmxwTVc5aU0wNHdXbGRSZHdwT1VWbExTM2RaUWtKQlIwUjJla0ZDUkVGUmJrUkRWbTlrU0ZKM1kzcHZka3d5WkhCa1IyZ3hXV2sxYW1JeU1IWmtNbXgxWXpJNWRVMHhSbEpNTWxwd0NtTnRNVE5aV0Vwc1RVUm5SME5wYzBkQlVWRkNaemM0ZDBGUk1FVkxaM2R2V2xkTk1VMXRWbTFPYlZac1RXcFZNazVVVVRKT1Ixa3pUa1JaTkU1dFRYb0tXbXBLYTA5RVJUVk9SRUpzV1dwVk5VMVVVVEJPUkVGM1FtZHZja0puUlVWQldVOHZUVUZGVDBKRFNVMUpTRXBzV201TmRtRkhWbWhhU0UxMlkwaEtkZ3BaYlZWMlRrUkJNVXhYUmpCa1IxWjZaRWRHTUdGWE9YVk5RbTlIUTJselIwRlJVVUpuTnpoM1FWRTRSVVJCZDB0TlZFMHlUbXBuTUUxcVFUTk5la0Z6Q2tKbmIzSkNaMFZGUVZsUEwwMUJSVkZDUWpSTlNFZG9NR1JJUW5wUGFUaDJXakpzTUdGSVZtbE1iVTUyWWxNNU0yRlhOWHBpTWpSNlZWWkZkMGRSV1VzS1MzZFpRa0pCUjBSMmVrRkNSVkZSVEVSQmEzbE5la0V4VGxSWk1FNTZVWGRsVVZsTFMzZFpRa0pCUjBSMmVrRkNSV2RTY2tSSGJHOWtTRkozWTNwdmRncE1NbVJ3WkVkb01WbHBOV3BpTWpCMlpESnNkV015T1hWTk1VWlNUREphY0dOdE1UTlpXRXBzVEhrMWJtRllVbTlrVjBsMlpESTVlV0V5V25OaU0yUjZDa3d5UmpCa1IxWjZaRU14ZDJOdE9XbGFVelUxWWxkNFFXTnRWbTFqZVRsdldsZEdhMk41T1hkamJUbHBXbE00TUUxRVZYUlpXRkl3V2xoT01GbFlVbkFLWWpJMGQwOUJXVXRMZDFsQ1FrRkhSSFo2UVVKRmQxRnhSRU5vYkZsNlZYbGFWMWt5V2xkVmVVNVVXVEZPUkZrd1dtcGpNRTVxWnpKWmVrNXRUVzFSTkFwTlZHc3dUVWRXYVU1VWEzaE9SRkV3VFVKUlIwTnBjMGRCVVZGQ1p6YzRkMEZTVVVWQ1ozZEZZMGhXZW1GRVFscENaMjl5UW1kRlJVRlpUeTlOUVVWV0NrSkZjMDFUVjJnd1pFaENlazlwT0haYU1td3dZVWhXYVV4dFRuWmlVemt6WVZjMWVtSXlOSHBWVmtWMldtMXNlV0pZWkdoamJWVjJXVmRPTUdGWE9YVUtZM2s1ZVdSWE5YcE1lbEUwVDFSUk1rNXFRVEpOYWtFelRESkdNR1JIVm5SalNGSjZUSHBGZDBabldVdExkMWxDUWtGSFJIWjZRVUpHWjFGSlJFRmFkd3BrVjBwellWZE5kMWxSV1V0TGQxbENRa0ZIUkhaNlFVSkhRVkpVUkVaR2VWcFlRblpQYm1Sd1ltNU9kbUpxVGxKVlZVRjVUWHBCTVU1VVdUQk9lbEYyQ2xwdGJIbGlXR1JvWTIxV1FVMVVUVEpPYW1jd1RXcEJNMDE2Y0hsYVYxazJZMjFXYldONU9XOWFWMFpyWTNrNWQyTnRPV2xhVXpnd1RVUlZkRmxZVWpBS1dsaE9NRmxZVW5CaU1qUjNaMWx2UjBOcGMwZEJVVkZDTVc1clEwSkJTVVZtUVZJMlFVaG5RV1JuUkdSUVZFSnhlSE5qVWsxdFRWcElhSGxhV25walF3cHZhM0JsZFU0ME9ISm1LMGhwYmt0QlRIbHVkV3BuUVVGQllVcHdTV2xNUmtGQlFVVkJkMEpJVFVWVlEwbFJRelJMVWpWaU5IZGFkSHBqYUZWSVZ6aEZDbmRQY2pWU1dGcDZVbUZMVmtKNUswTTFVa28yTUhRNFNtOTNTV2RHUTNOYUwyMDNUMjluVlRJMFNXWklkamN6VmtWcU1XOXpaemhZVFV4MEx6TmlVMndLVmpOWFJWUlNjM2REWjFsSlMyOWFTWHBxTUVWQmQwMUVZVUZCZDFwUlNYZFRSeTlwTjFFellrSTFSRWxaVVVkMlVXVjFSbkF6U2pkVlJqWm5VVkp0THdvMU1VbzJhM1JCWTFGMFQzSkhVakk0ZUZkdFIxUmhjSHA0Ym5oNk1GSnpiVUZxUlVGNmFHTklaMmcyUlcxaWNWZEdhRzFhY0haMGJYaEpUMHRxZEZOeENuUldNa05LV1VoS2FFNWpVVGRNVjBad0sxZFFja05MTm5reWJYWk5NMk5YV1RCWk9Bb3RMUzB0TFVWT1JDQkRSVkpVU1VaSlEwRlVSUzB0TFMwdENnPT0ifV19fQ=="}],"timestampVerificationData":{}},"dsseEnvelope":{"payload":"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoicHJvYmUudHh0IiwiZGlnZXN0Ijp7InNoYTI1NiI6IjBkMmI3YzdmYjZkNzgwMTNiZTVjMTUyNGNhMmY1NmQzOTk2OTlmMDQ3MmM3MDQ0NDY0MTBjMWM3OTBlNjM1ZmYifX1dLCJwcmVkaWNhdGVUeXBlIjoiaHR0cHM6Ly9zbHNhLmRldi9wcm92ZW5hbmNlL3YxIiwicHJlZGljYXRlIjp7ImJ1aWxkRGVmaW5pdGlvbiI6eyJidWlsZFR5cGUiOiJodHRwczovL2FjdGlvbnMuZ2l0aHViLmlvL2J1aWxkdHlwZXMvd29ya2Zsb3cvdjEiLCJleHRlcm5hbFBhcmFtZXRlcnMiOnsid29ya2Zsb3ciOnsicmVmIjoicmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24iLCJyZXBvc2l0b3J5IjoiaHR0cHM6Ly9naXRodWIuY29tL3dpbnNvbjNRUS9maXJtd2FyZSIsInBhdGgiOiIuZ2l0aHViL3dvcmtmbG93cy9hdHRlc3QtcHJvYmUueW1sIn19LCJpbnRlcm5hbFBhcmFtZXRlcnMiOnsiZ2l0aHViIjp7ImV2ZW50X25hbWUiOiJwdXNoIiwicmVwb3NpdG9yeV9pZCI6IjEzNjY4NDIwNzMiLCJyZXBvc2l0b3J5X293bmVyX2lkIjoiMjMwNTU2NDc0IiwicnVubmVyX2Vudmlyb25tZW50IjoiZ2l0aHViLWhvc3RlZCJ9fSwicmVzb2x2ZWREZXBlbmRlbmNpZXMiOlt7InVyaSI6ImdpdCtodHRwczovL2dpdGh1Yi5jb20vd2luc29uM1FRL2Zpcm13YXJlQHJlZnMvaGVhZHMvcHJvYmUvNDA1LWF0dGVzdGF0aW9uIiwiZGlnZXN0Ijp7ImdpdENvbW1pdCI6ImVjNTJlZjZlZTI1NjU0NjRmNzQ2ODZjM2YyZDgxOTQwZWI1OTE0NDQifX1dfSwicnVuRGV0YWlscyI6eyJidWlsZGVyIjp7ImlkIjoiaHR0cHM6Ly9naXRodWIuY29tL3dpbnNvbjNRUS9maXJtd2FyZS8uZ2l0aHViL3dvcmtmbG93cy9hdHRlc3QtcHJvYmUueW1sQHJlZnMvaGVhZHMvcHJvYmUvNDA1LWF0dGVzdGF0aW9uIn0sIm1ldGFkYXRhIjp7Imludm9jYXRpb25JZCI6Imh0dHBzOi8vZ2l0aHViLmNvbS93aW5zb24zUVEvZmlybXdhcmUvYWN0aW9ucy9ydW5zLzQ4OTQ2NjA2MjA3L2F0dGVtcHRzLzEifX19fQ==","payloadType":"application/vnd.in-toto+json","signatures":[{"sig":"MEUCIE7sqEltpueafXeuCT0SpqNUqsUgok8iGQvGkaPxedMqAiEAqBN3L3ZTK42BRI2yCZYxNZPeH2ZPxsnS5qADUWryWcA="}]}},"bundle_url":"","initiator":""},"verificationResult":{"mediaType":"application/vnd.dev.sigstore.verificationresult+json;version=0.1","signature":{"certificate":{"certificateIssuer":"CN=sigstore-intermediate,O=sigstore.dev","subjectAlternativeName":"https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/probe/405-attestation","issuer":"https://token.actions.githubusercontent.com","githubWorkflowTrigger":"push","githubWorkflowSHA":"ec52ef6ee2565464f74686c3f2d81940eb591444","githubWorkflowName":"Attestation probe (Batman","githubWorkflowRepository":"winson3QQ/firmware","githubWorkflowRef":"refs/heads/probe/405-attestation","buildSignerURI":"https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/probe/405-attestation","buildSignerDigest":"ec52ef6ee2565464f74686c3f2d81940eb591444","runnerEnvironment":"github-hosted","sourceRepositoryURI":"https://github.com/winson3QQ/firmware","sourceRepositoryDigest":"ec52ef6ee2565464f74686c3f2d81940eb591444","sourceRepositoryRef":"refs/heads/probe/405-attestation","sourceRepositoryIdentifier":"1366842073","sourceRepositoryOwnerURI":"https://github.com/winson3QQ","sourceRepositoryOwnerIdentifier":"230556474","buildConfigURI":"https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/probe/405-attestation","buildConfigDigest":"ec52ef6ee2565464f74686c3f2d81940eb591444","buildTrigger":"push","runInvocationURI":"https://github.com/winson3QQ/firmware/actions/runs/48946606207/attempts/1","sourceRepositoryVisibilityAtSigning":"public"}},"verifiedTimestamps":[{"type":"Tlog","uri":"https://rekor.sigstore.dev","timestamp":"2026-12-12T15:22:54+08:00"}],"verifiedIdentity":{"subjectAlternativeName":{"subjectAlternativeName":"","regexp":"(?i)^https://github.com/winson3QQ/firmware/"},"issuer":{"issuer":"","regexp":".*"}},"statement":{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"probe.txt","digest":{"sha256":"0d2b7c7fb6d78013be5c1524ca2f56d399699f0472c704446410c1c790e635ff"}}],"predicateType":"https://slsa.dev/provenance/v1","predicate":{"buildDefinition":{"buildType":"https://actions.github.io/buildtypes/workflow/v1","externalParameters":{"workflow":{"path":".github/workflows/attest-probe.yml","ref":"refs/heads/probe/405-attestation","repository":"https://github.com/winson3QQ/firmware"}},"internalParameters":{"github":{"event_name":"push","repository_id":"1366842073","repository_owner_id":"230556474","runner_environment":"github-hosted"}},"resolvedDependencies":[{"digest":{"gitCommit":"ec52ef6ee2565464f74686c3f2d81940eb591444"},"uri":"git+https://github.com/winson3QQ/firmware@refs/heads/probe/405-attestation"}]},"runDetails":{"builder":{"id":"https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/probe/405-attestation"},"metadata":{"invocationId":"https://github.com/winson3QQ/firmware/actions/runs/48946606207/attempts/1"}}}}}}]
+origin/main:tests/405/release-sign-405.sh:121:		n=$(grep -c -- "--source-digest $X_C --source-ref refs/heads/main --signer-workflow winson3QQ/firmware/.github/workflows/release-build.yml --deny-self-hosted-runners --format json" "$T/gh.log")
+origin/main:tests/405/release-sign-405.sh:145:fx && { att buildConfigURI=https://github.com/winson3QQ/firmware/.github/workflows/build-release.yml@refs/heads/main; refused "R3c another workflow as the build config" R3 R3; }
+origin/main:tests/405/release-sign-405.sh:146:fx && { att buildSignerURI=https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/main; refused "R3d another workflow as the signer" R3 R3; }
+origin/main:tests/405/release-sign-405.sh:194:fx && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$X_fw" 2>&1); [ $? = 0 ] && grep -q "release-lint: ok" <<< "$L" && ok "L1 --lint-workflows on a clean tree: ok" || no "L1 $L"; }
+origin/main:tests/405/release-sign-405.sh:195:fx wf_curl=1 && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$X_fw" 2>&1); [ $? = 1 ] && grep -q "fetches by URL" <<< "$L" && ok "L2 --lint-workflows on a tree with curl: rc 1, named" || no "L2 $L"; }
+origin/main:tests/405/release-sign-405.sh:196:fx && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$T/nowhere" 2>&1); [ $? = 1 ] && ok "L3 --lint-workflows on a tree without the workflows: rc 1 (never clean)" || no "L3 $L"; }
+origin/main:tests/405/rs_fixture.py:37:WF = "https://github.com/%s/.github/workflows/release-build.yml@refs/heads/main" % FWREPO
+origin/main:tests/405/rs_fixture.py:95:          "jobs:\n%s  build:\n    uses: ./.github/workflows/build-firmware.yml\n%s  attest:\n    needs: build\n"
+origin/main:tests/405/rs_fixture.py:112:    return {".github/workflows/release-build.yml": rb, ".github/workflows/build-firmware.yml": bf}
+origin/main:tests/tools/peer/signrel.py:27:and .github/workflows/ci.yml match on; `signrel` still has to be added to those two lists (not done here).
+$ git -C Batman grep -n -e \.github/workflows -e lint_workflows -e lint-workflows origin/main -- scripts tests tools
+origin/main:scripts/check-hardening-env.sh:5:# Fails non-zero if any app's env is out of sync. Wire into CI (.github/workflows/hardening-env-sync.yml).
+origin/main:scripts/lib/release_sign.py:49:try:  # the signing path needs these; --lint-workflows (the firmware CI) does not
+origin/main:scripts/lib/release_sign.py:58:RELEASE_WF = ".github/workflows/release-build.yml"
+origin/main:scripts/lib/release_sign.py:609:def lint_workflows(read):
+origin/main:scripts/lib/release_sign.py:612:    the firmware CI (--lint-workflows, on the tree)."""
+origin/main:scripts/lib/release_sign.py:656:    bad = lint_workflows(read)
+origin/main:scripts/lib/release_sign.py:776:    if argv[:1] == ["--lint-workflows"]:
+origin/main:scripts/lib/release_sign.py:783:        bad = lint_workflows(read)
+origin/main:tests/405/fixtures/att-probe-branch-push.json:1:[{"attestation":{"bundle":{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","verificationMaterial":{"certificate":{"rawBytes":"MIIHZzCCBu2gAwIBAgIUM74cZ11fA0v9NKvdlmZ76Ii39RMwCgYIKoZIzj0EAwMwNzEVMBMGA1UEChMMc2lnc3RvcmUuZGV2MR4wHAYDVQQDExVzaWdzdG9yZS1pbnRlcm1lZGlhdGUwHhcNMjYxMjEyMDcyMjU0WhcNMjYxMjEyMDczMjU0WjAAMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFXM+mxkaIepnpoek5nlq6ZVOPl4dP0eMDRmUW4STDIZiklYEN+UaiX1zzEOpweu7c+sdzbhwap+2Ce6sdCr0U6OCBgwwggYIMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAzAfBgNVHSMEGDAWgBTf0+nPViQRlvmo2OkoVaLGLhhkPzB3BgNVHREBAf8EbTBrhmlodHRwczovL2dpdGh1Yi5jb20vd2luc29uM1FRL2Zpcm13YXJlLy5naXRodWIvd29ya2Zsb3dzL2F0dGVzdC1wcm9iZS55bWxAcmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24wOQYKKwYBBAGDvzABAQQraHR0cHM6Ly90b2tlbi5hY3Rpb25zLmdpdGh1YnVzZXJjb250ZW50LmNvbTASBgorBgEEAYO/MAECBARwdXNoMDYGCisGAQQBg78wAQMEKGVjNTJlZjZlZTI1NjU0NjRmNzQ2ODZjM2YyZDgxOTQwZWI1OTE0NDQwJwYKKwYBBAGDvzABBAQZQXR0ZXN0YXRpb24gcHJvYmUgKEJhdG1hbjAgBgorBgEEAYO/MAEFBBJ3aW5zb24zUVEvZmlybXdhcmUwLgYKKwYBBAGDvzABBgQgcmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24wOwYKKwYBBAGDvzABCAQtDCtodHRwczovL3Rva2VuLmFjdGlvbnMuZ2l0aHVidXNlcmNvbnRlbnQuY29tMHkGCisGAQQBg78wAQkEawxpaHR0cHM6Ly9naXRodWIuY29tL3dpbnNvbjNRUS9maXJtd2FyZS8uZ2l0aHViL3dvcmtmbG93cy9hdHRlc3QtcHJvYmUueW1sQHJlZnMvaGVhZHMvcHJvYmUvNDA1LWF0dGVzdGF0aW9uMDgGCisGAQQBg78wAQoEKgwoZWM1MmVmNmVlMjU2NTQ2NGY3NDY4NmMzZjJkODE5NDBlYjU5MTQ0NDAdBgorBgEEAYO/MAELBA8MDWdpdGh1Yi1ob3N0ZWQwNQYKKwYBBAGDvzABDAQnDCVodHRwczovL2dpdGh1Yi5jb20vd2luc29uM1FRL2Zpcm13YXJlMDgGCisGAQQBg78wAQ0EKgwoZWM1MmVmNmVlMjU2NTQ2NGY3NDY4NmMzZjJkODE5NDBlYjU5MTQ0NDAwBgorBgEEAYO/MAEOBCIMIHJlZnMvaGVhZHMvcHJvYmUvNDA1LWF0dGVzdGF0aW9uMBoGCisGAQQBg78wAQ8EDAwKMTM2Njg0MjA3MzAsBgorBgEEAYO/MAEQBB4MHGh0dHBzOi8vZ2l0aHViLmNvbS93aW5zb24zUVEwGQYKKwYBBAGDvzABEQQLDAkyMzA1NTY0NzQweQYKKwYBBAGDvzABEgRrDGlodHRwczovL2dpdGh1Yi5jb20vd2luc29uM1FRL2Zpcm13YXJlLy5naXRodWIvd29ya2Zsb3dzL2F0dGVzdC1wcm9iZS55bWxAcmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24wOAYKKwYBBAGDvzABEwQqDChlYzUyZWY2ZWUyNTY1NDY0Zjc0Njg2YzNmMmQ4MTk0MGViNTkxNDQ0MBQGCisGAQQBg78wARQEBgwEcHVzaDBZBgorBgEEAYO/MAEVBEsMSWh0dHBzOi8vZ2l0aHViLmNvbS93aW5zb24zUVEvZmlybXdhcmUvYWN0aW9ucy9ydW5zLzQ4OTQ2NjA2MjA3L2F0dGVtcHRzLzEwFgYKKwYBBAGDvzABFgQIDAZwdWJsaWMwYQYKKwYBBAGDvzABGARTDFFyZXBvOndpbnNvbjNRUUAyMzA1NTY0NzQvZmlybXdhcmVAMTM2Njg0MjA3MzpyZWY6cmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24wgYoGCisGAQQB1nkCBAIEfAR6AHgAdgDdPTBqxscRMmMZHhyZZzcCokpeuN48rf+HinKALynujgAAAaJpIiLFAAAEAwBHMEUCIQC4KR5b4wZtzchUHW8EwOr5RXZzRaKVBy+C5RJ60t8JowIgFCsZ/m7OogU24IfHv73VEj1osg8XMLt/3bSlV3WETRswCgYIKoZIzj0EAwMDaAAwZQIwSG/i7Q3bB5DIYQGvQeuFp3J7UF6gQRm/51J6ktAcQtOrGR28xWmGTapzxnxz0RsmAjEAzhcHgh6EmbqWFhmZpvtmxIOKjtSqtV2CJYHJhNcQ7LWFp+WPrCK6y2mvM3cWY0Y8"},"tlogEntries":[{"logIndex":"4364707309","logId":{"keyId":"wNI9atQGlz+VWfO6LRygH4QUfY/8W4RFwiT5i5WRgB0="},"kindVersion":{"kind":"dsse","version":"0.0.1"},"integratedTime":"1797060174","inclusionPromise":{"signedEntryTimestamp":"MEYCIQCggGPc59O5jrbY/OO9WU6JCK/1ykcQA9vpzxaBT8nWmAIhAJZ62UTh0saO502G0SFd7AHPZam+GRPCqpHeK/T14mY+"},"inclusionProof":{"logIndex":"17642523","rootHash":"CIDElYEUVTSwBljCre6P6SWXudOTdbgG+f/Rh5A9D6g=","treeSize":"17642529","hashes":["Kukl5k7CY8PN/J2f2E0MxeOG+hxJxYEntPn6fNXD2j4=","K4F5k2+EoaY43y+ymh8V5/PRtOoYXx2Qyid96kpYLpU=","zViut7Vc3Zdn6fcj++wKdFJQFNIIkaHOC2qRdwgJBb0=","PBzf597nXop32BxG9MLYl/OG+5Uixoq0G9UNIPu5UVg=","BLHeF1ojFCqCgjWr+RY8X16rpDWSoPOzdjavQnKoZso=","QS2LPowZ82/yO0j5bQ4rvLcIwaH1MnzxxhS6xZC5M1A=","kD4Zdee15n8lwcqvj+0LFnpT6SPipAV29QQAvMjZ0hg=","gFrbICEb2aM3S6IaWbVdhgpu0C4gHf91DksB4AhlwMQ=","9austqjlokO3kkUxjARfhh/+1na/xXMiL6gBmLiimUY=","Ic1rEpct4wuCUUIe+oYtteD9tQA6JntCHVCvbw97OxE=","TNGz2gf5fJTKKHP6WaQwDQRB7GqhOL6jIkNmSrJ5IEg=","TVwu+Pc5Ypte7/V8FpVc5qBCzzZv818ewaj62jYFLjk=","DE6zM6QPGT9Hg2JTjK96WZFZJqX8S69KSV2pfE/uNJk="],"checkpoint":{"envelope":"rekor.sigstore.dev - 4550998590437189948\n17642529\nCIDElYEUVTSwBljCre6P6SWXudOTdbgG+f/Rh5A9D6g=\n\n— rekor.sigstore.dev wNI9ajBFAiEA/W9D2ervoDJETS6nIiGaGVCMthmf8xGiDK3QbJagesQCIHXwsK/kCgCWfbUeeGFAfXfOnGZXn3lG7zgK3Ko2sufL\n"}},"canonicalizedBody":"eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiZHNzZSIsInNwZWMiOnsiZW52ZWxvcGVIYXNoIjp7ImFsZ29yaXRobSI6InNoYTI1NiIsInZhbHVlIjoiNTIwMWU5YzFmYTMyY2I4NTBmYmE3MzVhMGI3ZjczNDRkYmM3ZTM1ZmFmOWM1Y2IxMjg5NmJhNjQ3OTBhMDBjMCJ9LCJwYXlsb2FkSGFzaCI6eyJhbGdvcml0aG0iOiJzaGEyNTYiLCJ2YWx1ZSI6IjM2ZTcxNjk5ODcwODQ2ZTNjMWJhMzRmNDYwNGExNWNjYTczMzk0ZDEyNWM2NzQ5MTMxZmViNjQ0MGNlMmQ0YmEifSwic2lnbmF0dXJlcyI6W3sic2lnbmF0dXJlIjoiTUVVQ0lFN3NxRWx0cHVlYWZYZXVDVDBTcHFOVXFzVWdvazhpR1F2R2thUHhlZE1xQWlFQXFCTjNMM1pUSzQyQlJJMnlDWll4TlpQZUgyWlB4c25TNXFBRFVXcnlXY0E9IiwidmVyaWZpZXIiOiJMUzB0TFMxQ1JVZEpUaUJEUlZKVVNVWkpRMEZVUlMwdExTMHRDazFKU1VoYWVrTkRRblV5WjBGM1NVSkJaMGxWVFRjMFkxb3hNV1pCTUhZNVRrdDJaR3h0V2pjMlNXa3pPVkpOZDBObldVbExiMXBKZW1vd1JVRjNUWGNLVG5wRlZrMUNUVWRCTVZWRlEyaE5UV015Ykc1ak0xSjJZMjFWZFZwSFZqSk5ValIzU0VGWlJGWlJVVVJGZUZaNllWZGtlbVJIT1hsYVV6RndZbTVTYkFwamJURnNXa2RzYUdSSFZYZElhR05PVFdwWmVFMXFSWGxOUkdONVRXcFZNRmRvWTA1TmFsbDRUV3BGZVUxRVkzcE5hbFV3VjJwQlFVMUdhM2RGZDFsSUNrdHZXa2w2YWpCRFFWRlpTVXR2V2tsNmFqQkVRVkZqUkZGblFVVkdXRTByYlhocllVbGxjRzV3YjJWck5XNXNjVFphVms5UWJEUmtVREJsVFVSU2JWVUtWelJUVkVSSldtbHJiRmxGVGl0VllXbFlNWHA2UlU5d2QyVjFOMk1yYzJSNlltaDNZWEFyTWtObE5uTmtRM0l3VlRaUFEwSm5kM2RuWjFsSlRVRTBSd3BCTVZWa1JIZEZRaTkzVVVWQmQwbElaMFJCVkVKblRsWklVMVZGUkVSQlMwSm5aM0pDWjBWR1FsRmpSRUY2UVdaQ1owNVdTRk5OUlVkRVFWZG5RbFJtQ2pBcmJsQldhVkZTYkhadGJ6SlBhMjlXWVV4SFRHaG9hMUI2UWpOQ1owNVdTRkpGUWtGbU9FVmlWRUp5YUcxc2IyUklVbmRqZW05MlRESmtjR1JIYURFS1dXazFhbUl5TUhaa01teDFZekk1ZFUweFJsSk1NbHB3WTIweE0xbFlTbXhNZVRWdVlWaFNiMlJYU1haa01qbDVZVEphYzJJelpIcE1Na1l3WkVkV2VncGtRekYzWTIwNWFWcFROVFZpVjNoQlkyMVdiV041T1c5YVYwWnJZM2s1ZDJOdE9XbGFVemd3VFVSVmRGbFlVakJhV0U0d1dWaFNjR0l5TkhkUFVWbExDa3QzV1VKQ1FVZEVkbnBCUWtGUlVYSmhTRkl3WTBoTk5reDVPVEJpTW5Sc1ltazFhRmt6VW5CaU1qVjZURzFrY0dSSGFERlpibFo2V2xoS2FtSXlOVEFLV2xjMU1FeHRUblppVkVGVFFtZHZja0puUlVWQldVOHZUVUZGUTBKQlVuZGtXRTV2VFVSWlIwTnBjMGRCVVZGQ1p6YzRkMEZSVFVWTFIxWnFUbFJLYkFwYWFscHNXbFJKTVU1cVZUQk9hbEp0VG5wUk1rOUVXbXBOTWxsNVdrUm5lRTlVVVhkYVYwa3hUMVJGTUU1RVVYZEtkMWxMUzNkWlFrSkJSMFIyZWtGQ0NrSkJVVnBSV0ZJd1dsaE9NRmxZVW5CaU1qUm5ZMGhLZGxsdFZXZExSVXBvWkVjeGFHSnFRV2RDWjI5eVFtZEZSVUZaVHk5TlFVVkdRa0pLTTJGWE5Yb0tZakkwZWxWV1JYWmFiV3g1WWxoa2FHTnRWWGRNWjFsTFMzZFpRa0pCUjBSMmVrRkNRbWRSWjJOdFZtMWplVGx2V2xkR2EyTjVPWGRqYlRscFdsTTRNQXBOUkZWMFdWaFNNRnBZVGpCWldGSndZakkwZDA5M1dVdExkMWxDUWtGSFJIWjZRVUpEUVZGMFJFTjBiMlJJVW5kamVtOTJURE5TZG1FeVZuVk1iVVpxQ21SSGJIWmliazExV2pKc01HRklWbWxrV0U1c1kyMU9kbUp1VW14aWJsRjFXVEk1ZEUxSWEwZERhWE5IUVZGUlFtYzNPSGRCVVd0RllYZDRjR0ZJVWpBS1kwaE5Oa3g1T1c1aFdGSnZaRmRKZFZreU9YUk1NMlJ3WW01T2RtSnFUbEpWVXpsdFlWaEtkR1F5Um5sYVV6aDFXakpzTUdGSVZtbE1NMlIyWTIxMGJRcGlSemt6WTNrNWFHUklVbXhqTTFGMFkwaEtkbGx0VlhWbFZ6RnpVVWhLYkZwdVRYWmhSMVpvV2toTmRtTklTblpaYlZWMlRrUkJNVXhYUmpCa1IxWjZDbVJIUmpCaFZ6bDFUVVJuUjBOcGMwZEJVVkZDWnpjNGQwRlJiMFZMWjNkdldsZE5NVTF0Vm0xT2JWWnNUV3BWTWs1VVVUSk9SMWt6VGtSWk5FNXRUWG9LV21wS2EwOUVSVFZPUkVKc1dXcFZOVTFVVVRCT1JFRmtRbWR2Y2tKblJVVkJXVTh2VFVGRlRFSkJPRTFFVjJSd1pFZG9NVmxwTVc5aU0wNHdXbGRSZHdwT1VWbExTM2RaUWtKQlIwUjJla0ZDUkVGUmJrUkRWbTlrU0ZKM1kzcHZka3d5WkhCa1IyZ3hXV2sxYW1JeU1IWmtNbXgxWXpJNWRVMHhSbEpNTWxwd0NtTnRNVE5aV0Vwc1RVUm5SME5wYzBkQlVWRkNaemM0ZDBGUk1FVkxaM2R2V2xkTk1VMXRWbTFPYlZac1RXcFZNazVVVVRKT1Ixa3pUa1JaTkU1dFRYb0tXbXBLYTA5RVJUVk9SRUpzV1dwVk5VMVVVVEJPUkVGM1FtZHZja0puUlVWQldVOHZUVUZGVDBKRFNVMUpTRXBzV201TmRtRkhWbWhhU0UxMlkwaEtkZ3BaYlZWMlRrUkJNVXhYUmpCa1IxWjZaRWRHTUdGWE9YVk5RbTlIUTJselIwRlJVVUpuTnpoM1FWRTRSVVJCZDB0TlZFMHlUbXBuTUUxcVFUTk5la0Z6Q2tKbmIzSkNaMFZGUVZsUEwwMUJSVkZDUWpSTlNFZG9NR1JJUW5wUGFUaDJXakpzTUdGSVZtbE1iVTUyWWxNNU0yRlhOWHBpTWpSNlZWWkZkMGRSV1VzS1MzZFpRa0pCUjBSMmVrRkNSVkZSVEVSQmEzbE5la0V4VGxSWk1FNTZVWGRsVVZsTFMzZFpRa0pCUjBSMmVrRkNSV2RTY2tSSGJHOWtTRkozWTNwdmRncE1NbVJ3WkVkb01WbHBOV3BpTWpCMlpESnNkV015T1hWTk1VWlNUREphY0dOdE1UTlpXRXBzVEhrMWJtRllVbTlrVjBsMlpESTVlV0V5V25OaU0yUjZDa3d5UmpCa1IxWjZaRU14ZDJOdE9XbGFVelUxWWxkNFFXTnRWbTFqZVRsdldsZEdhMk41T1hkamJUbHBXbE00TUUxRVZYUlpXRkl3V2xoT01GbFlVbkFLWWpJMGQwOUJXVXRMZDFsQ1FrRkhSSFo2UVVKRmQxRnhSRU5vYkZsNlZYbGFWMWt5V2xkVmVVNVVXVEZPUkZrd1dtcGpNRTVxWnpKWmVrNXRUVzFSTkFwTlZHc3dUVWRXYVU1VWEzaE9SRkV3VFVKUlIwTnBjMGRCVVZGQ1p6YzRkMEZTVVVWQ1ozZEZZMGhXZW1GRVFscENaMjl5UW1kRlJVRlpUeTlOUVVWV0NrSkZjMDFUVjJnd1pFaENlazlwT0haYU1td3dZVWhXYVV4dFRuWmlVemt6WVZjMWVtSXlOSHBWVmtWMldtMXNlV0pZWkdoamJWVjJXVmRPTUdGWE9YVUtZM2s1ZVdSWE5YcE1lbEUwVDFSUk1rNXFRVEpOYWtFelRESkdNR1JIVm5SalNGSjZUSHBGZDBabldVdExkMWxDUWtGSFJIWjZRVUpHWjFGSlJFRmFkd3BrVjBwellWZE5kMWxSV1V0TGQxbENRa0ZIUkhaNlFVSkhRVkpVUkVaR2VWcFlRblpQYm1Sd1ltNU9kbUpxVGxKVlZVRjVUWHBCTVU1VVdUQk9lbEYyQ2xwdGJIbGlXR1JvWTIxV1FVMVVUVEpPYW1jd1RXcEJNMDE2Y0hsYVYxazJZMjFXYldONU9XOWFWMFpyWTNrNWQyTnRPV2xhVXpnd1RVUlZkRmxZVWpBS1dsaE9NRmxZVW5CaU1qUjNaMWx2UjBOcGMwZEJVVkZDTVc1clEwSkJTVVZtUVZJMlFVaG5RV1JuUkdSUVZFSnhlSE5qVWsxdFRWcElhSGxhV25walF3cHZhM0JsZFU0ME9ISm1LMGhwYmt0QlRIbHVkV3BuUVVGQllVcHdTV2xNUmtGQlFVVkJkMEpJVFVWVlEwbFJRelJMVWpWaU5IZGFkSHBqYUZWSVZ6aEZDbmRQY2pWU1dGcDZVbUZMVmtKNUswTTFVa28yTUhRNFNtOTNTV2RHUTNOYUwyMDNUMjluVlRJMFNXWklkamN6VmtWcU1XOXpaemhZVFV4MEx6TmlVMndLVmpOWFJWUlNjM2REWjFsSlMyOWFTWHBxTUVWQmQwMUVZVUZCZDFwUlNYZFRSeTlwTjFFellrSTFSRWxaVVVkMlVXVjFSbkF6U2pkVlJqWm5VVkp0THdvMU1VbzJhM1JCWTFGMFQzSkhVakk0ZUZkdFIxUmhjSHA0Ym5oNk1GSnpiVUZxUlVGNmFHTklaMmcyUlcxaWNWZEdhRzFhY0haMGJYaEpUMHRxZEZOeENuUldNa05LV1VoS2FFNWpVVGRNVjBad0sxZFFja05MTm5reWJYWk5NMk5YV1RCWk9Bb3RMUzB0TFVWT1JDQkRSVkpVU1VaSlEwRlVSUzB0TFMwdENnPT0ifV19fQ=="}],"timestampVerificationData":{}},"dsseEnvelope":{"payload":"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJuYW1lIjoicHJvYmUudHh0IiwiZGlnZXN0Ijp7InNoYTI1NiI6IjBkMmI3YzdmYjZkNzgwMTNiZTVjMTUyNGNhMmY1NmQzOTk2OTlmMDQ3MmM3MDQ0NDY0MTBjMWM3OTBlNjM1ZmYifX1dLCJwcmVkaWNhdGVUeXBlIjoiaHR0cHM6Ly9zbHNhLmRldi9wcm92ZW5hbmNlL3YxIiwicHJlZGljYXRlIjp7ImJ1aWxkRGVmaW5pdGlvbiI6eyJidWlsZFR5cGUiOiJodHRwczovL2FjdGlvbnMuZ2l0aHViLmlvL2J1aWxkdHlwZXMvd29ya2Zsb3cvdjEiLCJleHRlcm5hbFBhcmFtZXRlcnMiOnsid29ya2Zsb3ciOnsicmVmIjoicmVmcy9oZWFkcy9wcm9iZS80MDUtYXR0ZXN0YXRpb24iLCJyZXBvc2l0b3J5IjoiaHR0cHM6Ly9naXRodWIuY29tL3dpbnNvbjNRUS9maXJtd2FyZSIsInBhdGgiOiIuZ2l0aHViL3dvcmtmbG93cy9hdHRlc3QtcHJvYmUueW1sIn19LCJpbnRlcm5hbFBhcmFtZXRlcnMiOnsiZ2l0aHViIjp7ImV2ZW50X25hbWUiOiJwdXNoIiwicmVwb3NpdG9yeV9pZCI6IjEzNjY4NDIwNzMiLCJyZXBvc2l0b3J5X293bmVyX2lkIjoiMjMwNTU2NDc0IiwicnVubmVyX2Vudmlyb25tZW50IjoiZ2l0aHViLWhvc3RlZCJ9fSwicmVzb2x2ZWREZXBlbmRlbmNpZXMiOlt7InVyaSI6ImdpdCtodHRwczovL2dpdGh1Yi5jb20vd2luc29uM1FRL2Zpcm13YXJlQHJlZnMvaGVhZHMvcHJvYmUvNDA1LWF0dGVzdGF0aW9uIiwiZGlnZXN0Ijp7ImdpdENvbW1pdCI6ImVjNTJlZjZlZTI1NjU0NjRmNzQ2ODZjM2YyZDgxOTQwZWI1OTE0NDQifX1dfSwicnVuRGV0YWlscyI6eyJidWlsZGVyIjp7ImlkIjoiaHR0cHM6Ly9naXRodWIuY29tL3dpbnNvbjNRUS9maXJtd2FyZS8uZ2l0aHViL3dvcmtmbG93cy9hdHRlc3QtcHJvYmUueW1sQHJlZnMvaGVhZHMvcHJvYmUvNDA1LWF0dGVzdGF0aW9uIn0sIm1ldGFkYXRhIjp7Imludm9jYXRpb25JZCI6Imh0dHBzOi8vZ2l0aHViLmNvbS93aW5zb24zUVEvZmlybXdhcmUvYWN0aW9ucy9ydW5zLzQ4OTQ2NjA2MjA3L2F0dGVtcHRzLzEifX19fQ==","payloadType":"application/vnd.in-toto+json","signatures":[{"sig":"MEUCIE7sqEltpueafXeuCT0SpqNUqsUgok8iGQvGkaPxedMqAiEAqBN3L3ZTK42BRI2yCZYxNZPeH2ZPxsnS5qADUWryWcA="}]}},"bundle_url":"","initiator":""},"verificationResult":{"mediaType":"application/vnd.dev.sigstore.verificationresult+json;version=0.1","signature":{"certificate":{"certificateIssuer":"CN=sigstore-intermediate,O=sigstore.dev","subjectAlternativeName":"https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/probe/405-attestation","issuer":"https://token.actions.githubusercontent.com","githubWorkflowTrigger":"push","githubWorkflowSHA":"ec52ef6ee2565464f74686c3f2d81940eb591444","githubWorkflowName":"Attestation probe (Batman","githubWorkflowRepository":"winson3QQ/firmware","githubWorkflowRef":"refs/heads/probe/405-attestation","buildSignerURI":"https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/probe/405-attestation","buildSignerDigest":"ec52ef6ee2565464f74686c3f2d81940eb591444","runnerEnvironment":"github-hosted","sourceRepositoryURI":"https://github.com/winson3QQ/firmware","sourceRepositoryDigest":"ec52ef6ee2565464f74686c3f2d81940eb591444","sourceRepositoryRef":"refs/heads/probe/405-attestation","sourceRepositoryIdentifier":"1366842073","sourceRepositoryOwnerURI":"https://github.com/winson3QQ","sourceRepositoryOwnerIdentifier":"230556474","buildConfigURI":"https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/probe/405-attestation","buildConfigDigest":"ec52ef6ee2565464f74686c3f2d81940eb591444","buildTrigger":"push","runInvocationURI":"https://github.com/winson3QQ/firmware/actions/runs/48946606207/attempts/1","sourceRepositoryVisibilityAtSigning":"public"}},"verifiedTimestamps":[{"type":"Tlog","uri":"https://rekor.sigstore.dev","timestamp":"2026-12-12T15:22:54+08:00"}],"verifiedIdentity":{"subjectAlternativeName":{"subjectAlternativeName":"","regexp":"(?i)^https://github.com/winson3QQ/firmware/"},"issuer":{"issuer":"","regexp":".*"}},"statement":{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"probe.txt","digest":{"sha256":"0d2b7c7fb6d78013be5c1524ca2f56d399699f0472c704446410c1c790e635ff"}}],"predicateType":"https://slsa.dev/provenance/v1","predicate":{"buildDefinition":{"buildType":"https://actions.github.io/buildtypes/workflow/v1","externalParameters":{"workflow":{"path":".github/workflows/attest-probe.yml","ref":"refs/heads/probe/405-attestation","repository":"https://github.com/winson3QQ/firmware"}},"internalParameters":{"github":{"event_name":"push","repository_id":"1366842073","repository_owner_id":"230556474","runner_environment":"github-hosted"}},"resolvedDependencies":[{"digest":{"gitCommit":"ec52ef6ee2565464f74686c3f2d81940eb591444"},"uri":"git+https://github.com/winson3QQ/firmware@refs/heads/probe/405-attestation"}]},"runDetails":{"builder":{"id":"https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/probe/405-attestation"},"metadata":{"invocationId":"https://github.com/winson3QQ/firmware/actions/runs/48946606207/attempts/1"}}}}}}]
+origin/main:tests/405/release-sign-405.sh:121:		n=$(grep -c -- "--source-digest $X_C --source-ref refs/heads/main --signer-workflow winson3QQ/firmware/.github/workflows/release-build.yml --deny-self-hosted-runners --format json" "$T/gh.log")
+origin/main:tests/405/release-sign-405.sh:145:fx && { att buildConfigURI=https://github.com/winson3QQ/firmware/.github/workflows/build-release.yml@refs/heads/main; refused "R3c another workflow as the build config" R3 R3; }
+origin/main:tests/405/release-sign-405.sh:146:fx && { att buildSignerURI=https://github.com/winson3QQ/firmware/.github/workflows/attest-probe.yml@refs/heads/main; refused "R3d another workflow as the signer" R3 R3; }
+origin/main:tests/405/release-sign-405.sh:194:fx && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$X_fw" 2>&1); [ $? = 0 ] && grep -q "release-lint: ok" <<< "$L" && ok "L1 --lint-workflows on a clean tree: ok" || no "L1 $L"; }
+origin/main:tests/405/release-sign-405.sh:195:fx wf_curl=1 && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$X_fw" 2>&1); [ $? = 1 ] && grep -q "fetches by URL" <<< "$L" && ok "L2 --lint-workflows on a tree with curl: rc 1, named" || no "L2 $L"; }
+origin/main:tests/405/release-sign-405.sh:196:fx && { L=$($PY "$LIB/release_sign.py" --lint-workflows "$T/nowhere" 2>&1); [ $? = 1 ] && ok "L3 --lint-workflows on a tree without the workflows: rc 1 (never clean)" || no "L3 $L"; }
+origin/main:tests/405/rs_fixture.py:37:WF = "https://github.com/%s/.github/workflows/release-build.yml@refs/heads/main" % FWREPO
+origin/main:tests/405/rs_fixture.py:95:          "jobs:\n%s  build:\n    uses: ./.github/workflows/build-firmware.yml\n%s  attest:\n    needs: build\n"
+origin/main:tests/405/rs_fixture.py:112:    return {".github/workflows/release-build.yml": rb, ".github/workflows/build-firmware.yml": bf}
+origin/main:tests/tools/peer/signrel.py:27:and .github/workflows/ci.yml match on; `signrel` still has to be added to those two lists (not done here).
+$ git -C firmware grep -n -e lint-workflows -e \.github/workflows origin/main -- .github scripts
+origin/main:.github/workflows/build-pr-bcm2710.yml:32:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-bcm2711.yml:57:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-bcm2711.yml:69:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-halowlink2.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-hd01v2.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-pr-venice.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:20:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:32:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:44:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:56:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/build-release.yml:68:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/formal.yml:12:    uses: openwrt/actions-shared-workflows/.github/workflows/formal.yml@main
+origin/main:.github/workflows/issue-labeller.yml:11:    uses: openwrt/actions-shared-workflows/.github/workflows/issue-labeller.yml@main
+origin/main:.github/workflows/kernel.yml:6:      - '.github/workflows/check-kernel-patches.yml'
+origin/main:.github/workflows/kernel.yml:7:      - '.github/workflows/build.yml'
+origin/main:.github/workflows/kernel.yml:8:      - '.github/workflows/kernel.yml'
+origin/main:.github/workflows/kernel.yml:14:      - '.github/workflows/check-kernel-patches.yml'
+origin/main:.github/workflows/kernel.yml:15:      - '.github/workflows/build.yml'
+origin/main:.github/workflows/kernel.yml:16:      - '.github/workflows/kernel.yml'
+origin/main:.github/workflows/kernel.yml:42:    uses: openwrt/actions-shared-workflows/.github/workflows/kernel.yml@main
+origin/main:.github/workflows/label-kernel.yml:16:    uses: openwrt/actions-shared-workflows/.github/workflows/label-kernel.yml@main
+origin/main:.github/workflows/label-target.yml:16:    uses: openwrt/actions-shared-workflows/.github/workflows/label-target.yml@main
+origin/main:.github/workflows/push-containers.yml:9:      - '.github/workflows/push-containers.yml'
+origin/main:.github/workflows/push-containers.yml:28:    uses: openwrt/actions-shared-workflows/.github/workflows/push-containers.yml@main
+origin/main:.github/workflows/repro-108.yml:15:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/repro-108.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/main:.github/workflows/toolchain.yml:6:      - '.github/workflows/toolchain.yml'
+origin/main:.github/workflows/toolchain.yml:10:      - '.github/workflows/toolchain.yml'
+origin/main:.github/workflows/toolchain.yml:29:    uses: openwrt/actions-shared-workflows/.github/workflows/toolchain.yml@main
+origin/main:.github/workflows/tools.yml:8:      - '.github/workflows/tools.yml'
+origin/main:.github/workflows/tools.yml:13:      - '.github/workflows/tools.yml'
+origin/main:.github/workflows/tools.yml:27:    uses: openwrt/actions-shared-workflows/.github/workflows/tools.yml@main
+origin/main:scripts/ci-pr-verdict.sh:2:# ci-pr-verdict.sh — the two decisions of .github/workflows/build-pr-bcm2711.yml (Batman #108), kept
+origin/main:scripts/test-ci-pr-verdict.sh:64:W=$FW/.github/workflows/build-pr-bcm2711.yml
+origin/main:scripts/test-prov-test-gate.sh:238:LAT=$FW/scripts/local-ab-tar.sh; FB=$FW/.github/workflows/fast-build.yml; BB=$FW/scripts/build-board.sh
+origin/main:scripts/test-release-key-gate.sh:76:GR=$FW/scripts/gate-rootfs.sh BB=$FW/scripts/build-board.sh BF=$FW/.github/workflows/build-firmware.yml
+origin/main:scripts/test-release-key-gate.sh:83:FB=$FW/.github/workflows/fast-build.yml
+$ git -C firmware grep -n -e lint-workflows -e \.github/workflows origin/test/405-release-build -- .github scripts
+origin/test/405-release-build:.github/workflows/build-firmware.yml:171:        run: python3 feeds/batman/scripts/lib/release_sign.py --lint-workflows .
+origin/test/405-release-build:.github/workflows/build-pr-bcm2710.yml:32:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:57:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:69:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-halowlink2.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-hd01v2.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/build-pr-venice.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/formal.yml:12:    uses: openwrt/actions-shared-workflows/.github/workflows/formal.yml@main
+origin/test/405-release-build:.github/workflows/issue-labeller.yml:11:    uses: openwrt/actions-shared-workflows/.github/workflows/issue-labeller.yml@main
+origin/test/405-release-build:.github/workflows/kernel.yml:6:      - '.github/workflows/check-kernel-patches.yml'
+origin/test/405-release-build:.github/workflows/kernel.yml:7:      - '.github/workflows/build.yml'
+origin/test/405-release-build:.github/workflows/kernel.yml:8:      - '.github/workflows/kernel.yml'
+origin/test/405-release-build:.github/workflows/kernel.yml:14:      - '.github/workflows/check-kernel-patches.yml'
+origin/test/405-release-build:.github/workflows/kernel.yml:15:      - '.github/workflows/build.yml'
+origin/test/405-release-build:.github/workflows/kernel.yml:16:      - '.github/workflows/kernel.yml'
+origin/test/405-release-build:.github/workflows/kernel.yml:42:    uses: openwrt/actions-shared-workflows/.github/workflows/kernel.yml@main
+origin/test/405-release-build:.github/workflows/label-kernel.yml:16:    uses: openwrt/actions-shared-workflows/.github/workflows/label-kernel.yml@main
+origin/test/405-release-build:.github/workflows/label-target.yml:16:    uses: openwrt/actions-shared-workflows/.github/workflows/label-target.yml@main
+origin/test/405-release-build:.github/workflows/push-containers.yml:9:      - '.github/workflows/push-containers.yml'
+origin/test/405-release-build:.github/workflows/push-containers.yml:28:    uses: openwrt/actions-shared-workflows/.github/workflows/push-containers.yml@main
+origin/test/405-release-build:.github/workflows/release-build.yml:28:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/repro-108.yml:15:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/repro-108.yml:24:    uses: ./.github/workflows/build-firmware.yml
+origin/test/405-release-build:.github/workflows/toolchain.yml:6:      - '.github/workflows/toolchain.yml'
+origin/test/405-release-build:.github/workflows/toolchain.yml:10:      - '.github/workflows/toolchain.yml'
+origin/test/405-release-build:.github/workflows/toolchain.yml:29:    uses: openwrt/actions-shared-workflows/.github/workflows/toolchain.yml@main
+origin/test/405-release-build:.github/workflows/tools.yml:8:      - '.github/workflows/tools.yml'
+origin/test/405-release-build:.github/workflows/tools.yml:13:      - '.github/workflows/tools.yml'
+origin/test/405-release-build:.github/workflows/tools.yml:27:    uses: openwrt/actions-shared-workflows/.github/workflows/tools.yml@main
+origin/test/405-release-build:scripts/ci-pr-verdict.sh:2:# ci-pr-verdict.sh — the two decisions of .github/workflows/build-pr-bcm2711.yml (Batman #108), kept
+origin/test/405-release-build:scripts/test-ci-pr-verdict.sh:64:W=$FW/.github/workflows/build-pr-bcm2711.yml
+origin/test/405-release-build:scripts/test-prov-test-gate.sh:238:LAT=$FW/scripts/local-ab-tar.sh; FB=$FW/.github/workflows/fast-build.yml; BB=$FW/scripts/build-board.sh
+origin/test/405-release-build:scripts/test-release-key-gate.sh:76:GR=$FW/scripts/gate-rootfs.sh BB=$FW/scripts/build-board.sh BF=$FW/.github/workflows/build-firmware.yml
+origin/test/405-release-build:scripts/test-release-key-gate.sh:83:FB=$FW/.github/workflows/fast-build.yml
+
+## K3. Readers of a job or run conclusion / status
+$ git -C firmware grep -n -e \.result -e conclusion -e if: *always -e if: *failure origin/main -- .github scripts
+origin/main:.github/workflows/build-pr-bcm2711.yml:79:    if: always()
+origin/main:.github/workflows/build-pr-bcm2711.yml:88:          CHANGES: ${{ needs.changes.result }}
+origin/main:.github/workflows/build-pr-bcm2711.yml:90:          CHECKS: ${{ needs.checks.result }}
+origin/main:.github/workflows/build-pr-bcm2711.yml:91:          BUILD: ${{ needs.build-ekh-bcm2711.result }}
+origin/main:.github/workflows/fast-build.yml:12:#     packages), but big. restore + save(if:always) so the toolchain is captured even if a later step
+origin/main:.github/workflows/fast-build.yml:74:      # --- TREE cache tier: toolchain + build_dir. Restore now; save at the end (if: always). ---
+origin/main:.github/workflows/fast-build.yml:123:        if: always()
+origin/main:.github/workflows/fast-build.yml:131:        if: always()
+origin/main:.github/workflows/fast-build.yml:200:        if: failure()
+$ git -C firmware grep -n -e \.result -e conclusion -e if: *always -e if: *failure origin/test/405-release-build -- .github scripts
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:79:    if: always()
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:88:          CHANGES: ${{ needs.changes.result }}
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:90:          CHECKS: ${{ needs.checks.result }}
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:91:          BUILD: ${{ needs.build-ekh-bcm2711.result }}
+origin/test/405-release-build:.github/workflows/fast-build.yml:12:#     packages), but big. restore + save(if:always) so the toolchain is captured even if a later step
+origin/test/405-release-build:.github/workflows/fast-build.yml:74:      # --- TREE cache tier: toolchain + build_dir. Restore now; save at the end (if: always). ---
+origin/test/405-release-build:.github/workflows/fast-build.yml:123:        if: always()
+origin/test/405-release-build:.github/workflows/fast-build.yml:131:        if: always()
+origin/test/405-release-build:.github/workflows/fast-build.yml:200:        if: failure()
+$ git -C Batman grep -n -e conclusion -e status=success -e "status" origin/main -- scripts tools .github
+origin/main:scripts/check-firmware-ci.py:82:    status = field(api(f"repos/{REPO}/compare/{pin}...{sha}"), "status")
+origin/main:scripts/check-firmware-ci.py:91:        str(j.get("name", "")).startswith(BUILD_JOB) and j.get("conclusion") == "success" for j in jobs
+origin/main:scripts/check-firmware-ci.py:98:    answer = api(f"repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page={RUNS}")
+origin/main:scripts/daily-validation.sh:2651:  case "$l" in *'"status":"OK"'*) ;; *) echo "FAIL verdict not OK after convergence"; rc=1 ;; esac
+origin/main:scripts/ip-conflict-check:23:if [ "$1" = "status" ]; then
+origin/main:scripts/node/payload-274.sh:21:st(){ sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$DF" 2>/dev/null; }
+origin/main:scripts/survey-web:87:<div class="status">$status</div>
+origin/main:scripts/test-firmware-ci-watch.py:43:    return {"jobs": [{"name": n, "conclusion": c} for n, c in pairs]}
+origin/main:scripts/test-firmware-ci-watch.py:48:RUNS = f"repos/{R}/actions/workflows/w.yml/runs?status=success&per_page=50"
+origin/main:scripts/test-firmware-ci-watch.py:57:        f"repos/{R}/compare/{PIN}...{HEAD}": {"status": "ahead"},
+origin/main:scripts/test-firmware-ci-watch.py:88:    a[f"repos/{R}/compare/{LATER}...{HEAD}"] = {"status": "behind"}
+origin/main:scripts/test-firmware-ci-watch.py:93:    a[f"repos/{R}/compare/{PIN}...{OLD}"] = {"status": "diverged"}
+origin/main:scripts/test-firmware-ci-watch.py:111:         setk(CMP, {"status": "behind"})),
+origin/main:scripts/test-firmware-ci-watch.py:113:         setk(CMP, {"status": "diverged"})),
+origin/main:scripts/test-payload-guardian.sh:78:status(){ sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$DF" 2>/dev/null; }
+origin/main:scripts/test-payload-guardian.sh:196:sleep 3; echo '{"status":"OK","tenant":"t","ts":0,"detail":"x"}' > "$DF"
+$ git -C Batman grep -n -e conclusion -e status=success -e "status" origin/main -- scripts tools .github
+origin/main:scripts/check-firmware-ci.py:82:    status = field(api(f"repos/{REPO}/compare/{pin}...{sha}"), "status")
+origin/main:scripts/check-firmware-ci.py:91:        str(j.get("name", "")).startswith(BUILD_JOB) and j.get("conclusion") == "success" for j in jobs
+origin/main:scripts/check-firmware-ci.py:98:    answer = api(f"repos/{REPO}/actions/workflows/{WORKFLOW}/runs?status=success&per_page={RUNS}")
+origin/main:scripts/daily-validation.sh:2651:  case "$l" in *'"status":"OK"'*) ;; *) echo "FAIL verdict not OK after convergence"; rc=1 ;; esac
+origin/main:scripts/ip-conflict-check:23:if [ "$1" = "status" ]; then
+origin/main:scripts/node/payload-274.sh:21:st(){ sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$DF" 2>/dev/null; }
+origin/main:scripts/survey-web:87:<div class="status">$status</div>
+origin/main:scripts/test-firmware-ci-watch.py:43:    return {"jobs": [{"name": n, "conclusion": c} for n, c in pairs]}
+origin/main:scripts/test-firmware-ci-watch.py:48:RUNS = f"repos/{R}/actions/workflows/w.yml/runs?status=success&per_page=50"
+origin/main:scripts/test-firmware-ci-watch.py:57:        f"repos/{R}/compare/{PIN}...{HEAD}": {"status": "ahead"},
+origin/main:scripts/test-firmware-ci-watch.py:88:    a[f"repos/{R}/compare/{LATER}...{HEAD}"] = {"status": "behind"}
+origin/main:scripts/test-firmware-ci-watch.py:93:    a[f"repos/{R}/compare/{PIN}...{OLD}"] = {"status": "diverged"}
+origin/main:scripts/test-firmware-ci-watch.py:111:         setk(CMP, {"status": "behind"})),
+origin/main:scripts/test-firmware-ci-watch.py:113:         setk(CMP, {"status": "diverged"})),
+origin/main:scripts/test-payload-guardian.sh:78:status(){ sed -n 's/.*"status":"\([^"]*\)".*/\1/p' "$DF" 2>/dev/null; }
+origin/main:scripts/test-payload-guardian.sh:196:sleep 3; echo '{"status":"OK","tenant":"t","ts":0,"detail":"x"}' > "$DF"
+
+## K4. needs gates on the reusable call (every job that waits on a job named after a build-firmware call)
+$ git -C firmware grep -n -e needs: origin/main -- .github/workflows
+origin/main:.github/workflows/build-pr-bcm2711.yml:55:    needs: changes
+origin/main:.github/workflows/build-pr-bcm2711.yml:67:    needs: changes
+origin/main:.github/workflows/build-pr-bcm2711.yml:78:    needs: [changes, checks, build-ekh-bcm2711]
+origin/main:.github/workflows/build-release.yml:80:    needs: [build-ekh-bcm2711, build-ekh-bcm2710, build-halowlink2, build-hd01-v2, build-venice]
+origin/main:.github/workflows/build-release.yml:150:    needs: [build-ekh-bcm2711, build-ekh-bcm2710, build-halowlink2, build-hd01-v2, build-venice]
+$ git -C firmware grep -n -e needs: origin/test/405-release-build -- .github/workflows
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:55:    needs: changes
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:67:    needs: changes
+origin/test/405-release-build:.github/workflows/build-pr-bcm2711.yml:78:    needs: [changes, checks, build-ekh-bcm2711]
+origin/test/405-release-build:.github/workflows/release-build.yml:26:    needs: ref-check
+origin/test/405-release-build:.github/workflows/release-build.yml:38:    needs: build
+
+## K5. Wildcard readers that a new artifact or file could reach
+$ git -C firmware grep -n -e pattern: -e merge-multiple -e download-artifact -e artifacts/\$ origin/main -- .github
+origin/main:.github/workflows/build-firmware.yml:213:          mkdir -p artifacts/${{ inputs.board }}
+origin/main:.github/workflows/build-firmware.yml:214:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/*.img.gz artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/main:.github/workflows/build-firmware.yml:215:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/*sysupgrade.bin artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/main:.github/workflows/build-firmware.yml:216:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/sha256sums artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/main:.github/workflows/build-firmware.yml:217:          echo "Board: ${{ inputs.board }}" > artifacts/${{ inputs.board }}/BOARD_INFO.txt
+origin/main:.github/workflows/build-firmware.yml:218:          echo "Description: ${{ inputs.description }}" >> artifacts/${{ inputs.board }}/BOARD_INFO.txt
+origin/main:.github/workflows/build-firmware.yml:219:          echo "Target: ${{ inputs.target }}/${{ inputs.subtarget }}" >> artifacts/${{ inputs.board }}/BOARD_INFO.txt
+origin/main:.github/workflows/build-firmware.yml:220:          echo "Build Date: $(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> artifacts/${{ inputs.board }}/BOARD_INFO.txt
+origin/main:.github/workflows/build-firmware.yml:247:          cp stamp.inimage "artifacts/${{ inputs.board }}/batman-build.txt"
+origin/main:.github/workflows/build-firmware.yml:321:          mkdir -p "artifacts/${{ inputs.board }}"
+origin/main:.github/workflows/build-firmware.yml:322:          ./build-ab-payload.sh root.squashfs /mnt/abboot "${{ inputs.board }}" "artifacts/${{ inputs.board }}/ab-payload-${{ inputs.board }}.tar.gz"
+origin/main:.github/workflows/build-firmware.yml:325:          ls -lah "artifacts/${{ inputs.board }}"
+origin/main:.github/workflows/build-firmware.yml:332:          path: artifacts/${{ inputs.board }}/*
+origin/main:.github/workflows/build-release.yml:84:        uses: actions/download-artifact@v7
+origin/main:.github/workflows/build-release.yml:86:          pattern: packages-targets-*
+origin/main:.github/workflows/build-release.yml:88:          merge-multiple: false
+origin/main:.github/workflows/build-release.yml:91:        uses: actions/download-artifact@v7
+origin/main:.github/workflows/build-release.yml:93:          pattern: packages-arch-*
+origin/main:.github/workflows/build-release.yml:95:          merge-multiple: false
+origin/main:.github/workflows/build-release.yml:194:        uses: actions/download-artifact@v7
+origin/main:.github/workflows/build-release.yml:196:          pattern: firmware-*
+origin/main:.github/workflows/build-release.yml:198:          merge-multiple: false
+origin/main:.github/workflows/fast-build.yml:142:          mkdir -p artifacts/${{ inputs.board }}
+origin/main:.github/workflows/fast-build.yml:143:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/*.img.gz artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/main:.github/workflows/fast-build.yml:144:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/sha256sums artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/main:.github/workflows/fast-build.yml:175:          mkdir -p "artifacts/${{ inputs.board }}"
+origin/main:.github/workflows/fast-build.yml:176:          ./build-ab-payload.sh root.squashfs /mnt/abboot "${{ inputs.board }}" "artifacts/${{ inputs.board }}/ab-payload-${{ inputs.board }}.tar.gz"
+origin/main:.github/workflows/fast-build.yml:179:          ls -lah "artifacts/${{ inputs.board }}"
+origin/main:.github/workflows/fast-build.yml:195:          path: artifacts/${{ inputs.board }}/*
+$ git -C firmware grep -n -e pattern: -e merge-multiple -e download-artifact -e artifacts/\$ origin/test/405-release-build -- .github
+origin/test/405-release-build:.github/workflows/build-firmware.yml:227:          mkdir -p artifacts/${{ inputs.board }}
+origin/test/405-release-build:.github/workflows/build-firmware.yml:228:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/*.img.gz artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/test/405-release-build:.github/workflows/build-firmware.yml:229:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/*sysupgrade.bin artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/test/405-release-build:.github/workflows/build-firmware.yml:230:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/sha256sums artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/test/405-release-build:.github/workflows/build-firmware.yml:231:          echo "Board: ${{ inputs.board }}" > artifacts/${{ inputs.board }}/BOARD_INFO.txt
+origin/test/405-release-build:.github/workflows/build-firmware.yml:232:          echo "Description: ${{ inputs.description }}" >> artifacts/${{ inputs.board }}/BOARD_INFO.txt
+origin/test/405-release-build:.github/workflows/build-firmware.yml:233:          echo "Target: ${{ inputs.target }}/${{ inputs.subtarget }}" >> artifacts/${{ inputs.board }}/BOARD_INFO.txt
+origin/test/405-release-build:.github/workflows/build-firmware.yml:234:          echo "Build Date: $(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> artifacts/${{ inputs.board }}/BOARD_INFO.txt
+origin/test/405-release-build:.github/workflows/build-firmware.yml:261:          cp stamp.inimage "artifacts/${{ inputs.board }}/batman-build.txt"
+origin/test/405-release-build:.github/workflows/build-firmware.yml:332:          mkdir -p "artifacts/${{ inputs.board }}"
+origin/test/405-release-build:.github/workflows/build-firmware.yml:343:            cp bi1/boot.img bi1/boot.sig root.squashfs "artifacts/${{ inputs.board }}/"
+origin/test/405-release-build:.github/workflows/build-firmware.yml:344:            cp "$KCONF" "artifacts/${{ inputs.board }}/kernel.config"
+origin/test/405-release-build:.github/workflows/build-firmware.yml:347:          bash "$FEED/scripts/build-ab-payload.sh" root.squashfs "$BOOTDIR" "${{ inputs.board }}" "artifacts/${{ inputs.board }}/ab-payload-${{ inputs.board }}.tar.gz"
+origin/test/405-release-build:.github/workflows/build-firmware.yml:350:          ls -lah "artifacts/${{ inputs.board }}"
+origin/test/405-release-build:.github/workflows/build-firmware.yml:357:          path: artifacts/${{ inputs.board }}/*
+origin/test/405-release-build:.github/workflows/fast-build.yml:142:          mkdir -p artifacts/${{ inputs.board }}
+origin/test/405-release-build:.github/workflows/fast-build.yml:143:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/*.img.gz artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/test/405-release-build:.github/workflows/fast-build.yml:144:          cp bin/targets/${{ inputs.target }}/${{ inputs.subtarget }}/sha256sums artifacts/${{ inputs.board }}/ 2>/dev/null || true
+origin/test/405-release-build:.github/workflows/fast-build.yml:175:          mkdir -p "artifacts/${{ inputs.board }}"
+origin/test/405-release-build:.github/workflows/fast-build.yml:176:          ./build-ab-payload.sh root.squashfs /mnt/abboot "${{ inputs.board }}" "artifacts/${{ inputs.board }}/ab-payload-${{ inputs.board }}.tar.gz"
+origin/test/405-release-build:.github/workflows/fast-build.yml:179:          ls -lah "artifacts/${{ inputs.board }}"
+origin/test/405-release-build:.github/workflows/fast-build.yml:195:          path: artifacts/${{ inputs.board }}/*
+origin/test/405-release-build:.github/workflows/release-build.yml:45:      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+$ git -C Batman grep -n -e gh run download -e download-artifact -e pattern: origin/main -- scripts tools .github tests
+(none)
+$ git -C Batman grep -n -e gh run download -e download-artifact -e pattern: origin/main -- scripts tools .github tests
+(none)
+
+## K6. Readers of job names from the GitHub API
+$ git -C Batman grep -n -e /jobs -e jobs?per_page -e \.get("name" origin/main -- scripts tools .github
+origin/main:scripts/check-firmware-ci.py:87:    jobs = field(api(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100"), "jobs")
+origin/main:scripts/check-firmware-ci.py:91:        str(j.get("name", "")).startswith(BUILD_JOB) and j.get("conclusion") == "success" for j in jobs
+origin/main:scripts/profile-to-fw4.py:34:    dev = br.get("name")
+origin/main:scripts/profile-to-manifest.py:112:    if br.get("name"):
+origin/main:scripts/test-firmware-ci-watch.py:58:        f"repos/{R}/actions/runs/7/jobs?per_page=100": jobs(("Pin or not", "success"), (CHECKS, "skipped"), (BUILD, "success")),
+origin/main:scripts/test-firmware-ci-watch.py:96:JOBS7 = f"repos/{R}/actions/runs/7/jobs?per_page=100"
+$ git -C Batman grep -n -e /jobs -e jobs?per_page -e \.get("name" origin/main -- scripts tools .github
+origin/main:scripts/check-firmware-ci.py:87:    jobs = field(api(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100"), "jobs")
+origin/main:scripts/check-firmware-ci.py:91:        str(j.get("name", "")).startswith(BUILD_JOB) and j.get("conclusion") == "success" for j in jobs
+origin/main:scripts/profile-to-fw4.py:34:    dev = br.get("name")
+origin/main:scripts/profile-to-manifest.py:112:    if br.get("name"):
+origin/main:scripts/test-firmware-ci-watch.py:58:        f"repos/{R}/actions/runs/7/jobs?per_page=100": jobs(("Pin or not", "success"), (CHECKS, "skipped"), (BUILD, "success")),
+origin/main:scripts/test-firmware-ci-watch.py:96:JOBS7 = f"repos/{R}/actions/runs/7/jobs?per_page=100"
+
+## K8. Readers of the stored signing records (sign-records.jsonl, record.json, sign.log, attestation-*, releases/<v>/)
+$ git -C Batman grep -n -e sign-records\.jsonl -e record\.json -e sign\.log -e attestation- -e releases/ origin/main -- scripts tests tools .github
+origin/main:scripts/lib/release_sign.py:306:    rec = read_jsonl(c.records / "sign-records.jsonl")
+origin/main:scripts/lib/release_sign.py:739:    (rd / "record.json").write_text(line + "\n")
+origin/main:scripts/lib/release_sign.py:741:        (rd / ("attestation-%s.json" % f)).write_text(json.dumps(a))
+origin/main:scripts/lib/release_sign.py:742:    with open(c.records / "sign-records.jsonl", "a", encoding="utf-8") as fo:
+origin/main:scripts/lib/release_sign.py:764:    ap.add_argument("--log", default="~/.batman-release/sign.log")
+origin/main:tests/405/release-sign-405.sh:63:open(w / "records" / "sign-records.jsonl", "a").write(line)
+origin/main:tests/405/release-sign-405.sh:64:open(w / "sign.log", "a").write(line)
+origin/main:tests/405/release-sign-405.sh:115:		[ "$(tail -1 "$X_log")" = "$(tail -1 "$X_records/sign-records.jsonl")" ] && grep -q "\"version\": \"$X_version\"" "$X_log" \
+origin/main:tests/405/release-sign-405.sh:117:		for f in manifest.cbor eeprom-verified release-root.pub record.json attestation-payload.tar.gz.json attestation-kernel.config.json; do
+origin/main:tests/405/release-sign-405.sh:118:			[ -s "$X_records/releases/$X_version/$f" ] || { no "G4 records/releases/<v>/$f missing"; f=x; break; }; done
+origin/main:tests/405/release-sign-405.sh:138:fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; sed -i "s/\"fw\": \"$X_c0\"/\"fw\": \"$X_c1\"/" "$X_log" "$X_records/sign-records.jsonl"
+origin/main:tests/405/rs_fixture.py:248:          "records": str(w / "records"), "log": str(w / "sign.log"), "att": str(w / "att.json"),
+origin/main:tests/prov-p1/sbx/base.env:6:BASE_URL=https://github.com/winson3QQ/Batman/releases/download/v1.5.11/batman-1.5.11-rel.1%2B6a049f2.fw7049fd8-ekh-bcm2711-ab-payload.tar.gz
+origin/main:tests/prov-p1/sbx/base.env:9:BASE_URL_BCM2710=https://github.com/winson3QQ/Batman/releases/download/v1.5.11/batman-1.5.11-rel.1%2B6a049f2.fw7049fd8-ekh-bcm2710-ab-payload.tar.gz
+$ git -C Batman grep -n -e sign-records\.jsonl -e record\.json -e sign\.log -e attestation- -e releases/ origin/main -- scripts tests tools .github
+origin/main:scripts/lib/release_sign.py:306:    rec = read_jsonl(c.records / "sign-records.jsonl")
+origin/main:scripts/lib/release_sign.py:739:    (rd / "record.json").write_text(line + "\n")
+origin/main:scripts/lib/release_sign.py:741:        (rd / ("attestation-%s.json" % f)).write_text(json.dumps(a))
+origin/main:scripts/lib/release_sign.py:742:    with open(c.records / "sign-records.jsonl", "a", encoding="utf-8") as fo:
+origin/main:scripts/lib/release_sign.py:764:    ap.add_argument("--log", default="~/.batman-release/sign.log")
+origin/main:tests/405/release-sign-405.sh:63:open(w / "records" / "sign-records.jsonl", "a").write(line)
+origin/main:tests/405/release-sign-405.sh:64:open(w / "sign.log", "a").write(line)
+origin/main:tests/405/release-sign-405.sh:115:		[ "$(tail -1 "$X_log")" = "$(tail -1 "$X_records/sign-records.jsonl")" ] && grep -q "\"version\": \"$X_version\"" "$X_log" \
+origin/main:tests/405/release-sign-405.sh:117:		for f in manifest.cbor eeprom-verified release-root.pub record.json attestation-payload.tar.gz.json attestation-kernel.config.json; do
+origin/main:tests/405/release-sign-405.sh:118:			[ -s "$X_records/releases/$X_version/$f" ] || { no "G4 records/releases/<v>/$f missing"; f=x; break; }; done
+origin/main:tests/405/release-sign-405.sh:138:fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; sed -i "s/\"fw\": \"$X_c0\"/\"fw\": \"$X_c1\"/" "$X_log" "$X_records/sign-records.jsonl"
+origin/main:tests/405/rs_fixture.py:248:          "records": str(w / "records"), "log": str(w / "sign.log"), "att": str(w / "att.json"),
+origin/main:tests/prov-p1/sbx/base.env:6:BASE_URL=https://github.com/winson3QQ/Batman/releases/download/v1.5.11/batman-1.5.11-rel.1%2B6a049f2.fw7049fd8-ekh-bcm2711-ab-payload.tar.gz
+origin/main:tests/prov-p1/sbx/base.env:9:BASE_URL_BCM2710=https://github.com/winson3QQ/Batman/releases/download/v1.5.11/batman-1.5.11-rel.1%2B6a049f2.fw7049fd8-ekh-bcm2710-ab-payload.tar.gz
+$ git -C Batman-P grep -n -e sign-records -e record\.json -e releases/ -e attestation- origin/main -- .
+origin/main:design/255-rig-private/survey/D-ip-check.md:360:| 2015-02 | Atmel ATECC508A launched (internal ECC key generation, ECDSA/ECDH, hardware key storage) | https://eepower.com/new-industry-products/crypto-chip-for-secure-control-systems/ , https://prnewswire.com/news-releases/atmel-first-to-ship-ultra-secure-crypto-element-enabling-smart-connected-and-secure-systems-300036172.html | H |
+origin/main:evidence/v16/coex/coexjudge.py:9:peer-<win>.jsonl phone.json meta.json [record.json]. Times: only the node's uptime (marks / samples); btsnoop wall
+origin/main:evidence/v16/coex/coexjudge.py:163:            "record": json.loads(rd("record.json") or "null")}
+origin/main:evidence/v16/coex/prov-coex-254.sh:460:[ -n "${COEX_RECORD:-}" ] && cp "$COEX_RECORD" "$EVD/record.json"
+origin/main:evidence/v16/coex/prov-coex-254.sh.orig-io:454:[ -n "${COEX_RECORD:-}" ] && cp "$COEX_RECORD" "$EVD/record.json"
+origin/main:evidence/v16/coex/prov-coex-254.sh.orig-mac:454:[ -n "${COEX_RECORD:-}" ] && cp "$COEX_RECORD" "$EVD/record.json"
+origin/main:evidence/v16/coex/prov-coex-254.sh.orig-phping:455:[ -n "${COEX_RECORD:-}" ] && cp "$COEX_RECORD" "$EVD/record.json"
+origin/main:evidence/v16/coex/prov-coex-254.sh.orig-stdin:454:[ -n "${COEX_RECORD:-}" ] && cp "$COEX_RECORD" "$EVD/record.json"
+origin/main:evidence/v16/coex/prov-coex-254.sh.orig-uid:454:[ -n "${COEX_RECORD:-}" ] && cp "$COEX_RECORD" "$EVD/record.json"
+origin/main:evidence/v16/coex/v1/coexjudge.py:9:peer-<win>.jsonl phone.json meta.json [record.json]. Times: only the node's uptime (marks / samples); btsnoop wall
+origin/main:evidence/v16/coex/v1/coexjudge.py:154:            "record": json.loads(rd("record.json") or "null")}
+origin/main:evidence/v16/coex/v1/prov-coex-254.sh:307:[ -n "${COEX_RECORD:-}" ] && cp "$COEX_RECORD" "$EVD/record.json"
+origin/main:evidence/v16/coex/v2/coexjudge.py:9:peer-<win>.jsonl phone.json meta.json [record.json]. Times: only the node's uptime (marks / samples); btsnoop wall
+origin/main:evidence/v16/coex/v2/coexjudge.py:162:            "record": json.loads(rd("record.json") or "null")}
+origin/main:evidence/v16/coex/v2/prov-coex-254.sh:382:[ -n "${COEX_RECORD:-}" ] && cp "$COEX_RECORD" "$EVD/record.json"
+origin/main:evidence/v16/coex/v3/coexjudge.py:9:peer-<win>.jsonl phone.json meta.json [record.json]. Times: only the node's uptime (marks / samples); btsnoop wall
+origin/main:evidence/v16/coex/v3/coexjudge.py:163:            "record": json.loads(rd("record.json") or "null")}
+origin/main:evidence/v16/coex/v3/prov-coex-254.sh:432:[ -n "${COEX_RECORD:-}" ] && cp "$COEX_RECORD" "$EVD/record.json"
+origin/main:evidence/v20/state-layout/w439/issue75-new2.md:20:**📦 最新映像**：[v1.5.11](https://github.com/winson3QQ/Batman/releases/tag/v1.5.11)（2026-10-17）— OTS EUD gateway（#289）＋ 一套驗證測項（#290）＋ 守護程序／A/B／供裝修正。build `1.5.11-rel.1+6a049f2.fw7049fd8`；同內容的 `1.5.11-wsl.7` 在 Pi 4（02、04）全套驗證 82 PASS／0 FAIL。真機 ATAK/iTAK 野外測試與 48 h soak（#287）尚未做。
+origin/main:evidence/v20/state-layout/w439/issue75-new2.md:266:- **Release**：[v1.0.0](https://github.com/winson3QQ/Batman/releases/tag/v1.0.0)（08-11）· [v2.0.0](https://github.com/winson3QQ/Batman/releases/tag/v2.0.0)（09-11，實為 1.1.0，見 VERSIONS.md）· [v1.1.0-ab-ota](https://github.com/winson3QQ/Batman/releases/tag/v1.1.0-ab-ota)（09-14）· [v1.5.0](https://github.com/winson3QQ/Batman/releases/tag/v1.5.0)（10-05）· [v1.5.11](https://github.com/winson3QQ/Batman/releases/tag/v1.5.11)（10-17）
+origin/main:hardware/enclosure-v4/ref/openvlm/vlm-overview.md:52:   <https://github.com/OpenMANET/OpenVLM/releases/tag/1.0.0>

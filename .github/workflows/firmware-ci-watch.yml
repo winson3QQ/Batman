@@ -7,8 +7,9 @@ name: firmware-ci-watch
 # the banner on the firmware Actions page) — re-enable them and run "Build Firmware (PR) on bcm2711"
 # by hand on main. GitHub mails a failed scheduled run to the person who last changed this file.
 #
-# It reads the firmware workflow by its file name (build-pr-bcm2711.yml) and its build job by its name
-# ("Build ekh-bcm2711"): a rename there must be made here too (scripts/check-firmware-ci.py).
+# It reads the firmware workflow by its file name (build-pr-bcm2711.yml) and its build and SBOM jobs by
+# their full names ("Build ekh-bcm2711 / Build ekh-bcm2711", "Build ekh-bcm2711 / SBOM ekh-bcm2711", #108):
+# a rename there must be made here too (scripts/check-firmware-ci.py).
 # Not a check on pull requests of this repository, except that a change to the check runs its test.
 on:
   schedule:
