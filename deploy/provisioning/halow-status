@@ -173,6 +173,40 @@ case "$ad why=$adw" in
 esac
 [ "$addr" = bootstrap ] && [ "$u" -ge 300 ] && [ "${ad%% *}" != want=defer ] && hc INFO addr "still on bootstrap address (openmanetd reservation pending)"
 
+# #343 (design review: Batman-P#38): voice, from openmanetd's status file (P4). One check, OK for state=up and INFO
+# otherwise — never WARN or CRIT, so it never moves the verdict. Trusted only when it is root's regular file, rewritten
+# within 15 s; otherwise "status unknown" while openmanetd runs. Order: state, the shared-wire hint, the last talker;
+# at most 200 bytes. rx_from can be forged by anyone holding the mesh key: it is a hint only.
+VS=/tmp/run/openmanetd/comms-status; vmsg=""; vlev=INFO
+vok(){ [ -f "$1" ] && [ ! -L "$1" ] && [ -n "$(find "$1" -maxdepth 0 -user 0 2>/dev/null)" ]; }
+if vok "$VS" && [ $(( $(date +%s) - $(date -r "$VS" +%s 2>/dev/null || echo 0) )) -le 15 ]; then
+	vget(){ sed -n "s/^$1=//p" "$VS" | head -n 1; }
+	vst=$(vget state); vrs=$(vget reason); vtx=$(vget tx_since); vrx=$(vget rx_from)
+	case "$vrs" in none|no_iface|no_ipv4|listen|no_openvlm|hid|panic|config) ;; *) vrs=other ;; esac
+	case "$vst" in
+		up) vmsg=up; vlev=OK ;;
+		waiting) vmsg="waiting ($vrs)" ;;
+		disabled|unsupported|invalid) vmsg=$vst ;;
+		backoff_panic) vmsg="recovering after errors" ;;
+		*) vmsg="status unknown" ;;
+	esac
+	case "$vtx" in ''|0|*[!0-9]*) ;; *) [ "$u" -ge "$vtx" ] && vmsg="$vmsg; transmitting $((u - vtx)) s" ;; esac
+	vbbt=$(batctl bbt -H 2>/dev/null) && [ -n "$vbbt" ] &&
+		vmsg="$vmsg; another node shares this wired network: voice on this node is unreliable - keep one voice node per wired network"
+	case "$vrx" in ''|*[!0-9a-fA-F.:]*) ;; *)
+		vname=""
+		if vok /tmp/bat-hosts; then
+			vmac=$(ip neigh show "$vrx" 2>/dev/null | sed -n 's/.* lladdr \([0-9a-fA-F:]*\).*/\1/p' | head -n 1)
+			[ -n "$vmac" ] && vname=$(awk -v m="$vmac" 'tolower($1) == tolower(m) {print $2; exit}' /tmp/bat-hosts)
+			case "$vname" in *[!A-Za-z0-9._-]*) vname="" ;; esac
+		fi
+		vmsg="$vmsg; last talker: ${vname:-$vrx} (may be spoofed, a hint only)" ;;
+	esac
+elif pidof openmanetd >/dev/null 2>&1 || pgrep -f openmanetd >/dev/null 2>&1; then
+	vmsg="status unknown"
+fi
+[ -n "$vmsg" ] && hc "$vlev" voice "$(printf '%s' "$vmsg" | head -c 200)"
+
 case "$WORST" in CRIT) verdict="NOT WORKING — ${SUMMARY}";; WARN) verdict="DEGRADED — ${SUMMARY}";; *) verdict="OK — joined, $nb neighbour(s)${snr:+, SNR ${snr}dB}";; esac
 
 # #261: an armed hold-commit flag (p6, waiting for the next tryboot of the named build) or a hold in force
