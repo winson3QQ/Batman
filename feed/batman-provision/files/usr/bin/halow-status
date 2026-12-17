@@ -179,7 +179,8 @@ esac
 # at most 200 bytes. rx_from can be forged by anyone holding the mesh key: it is a hint only.
 VS=/tmp/run/openmanetd/comms-status; vmsg=""; vlev=INFO
 vok(){ [ -f "$1" ] && [ ! -L "$1" ] && [ -n "$(find "$1" -maxdepth 0 -user 0 2>/dev/null)" ]; }
-if vok "$VS" && [ $(( $(date +%s) - $(date -r "$VS" +%s 2>/dev/null || echo 0) )) -le 15 ]; then
+vage=$(( $(date +%s) - $(date -r "$VS" +%s 2>/dev/null || echo 0) ))   # a negative age (clock stepped back) is not fresh
+if vok "$VS" && [ "$vage" -ge 0 ] && [ "$vage" -le 15 ]; then
 	vget(){ sed -n "s/^$1=//p" "$VS" | head -n 1; }
 	vst=$(vget state); vrs=$(vget reason); vtx=$(vget tx_since); vrx=$(vget rx_from)
 	case "$vrs" in none|no_iface|no_ipv4|listen|no_openvlm|hid|panic|config) ;; *) vrs=other ;; esac
@@ -202,7 +203,7 @@ if vok "$VS" && [ $(( $(date +%s) - $(date -r "$VS" +%s 2>/dev/null || echo 0) )
 		fi
 		vmsg="$vmsg; last talker: ${vname:-$vrx} (may be spoofed, a hint only)" ;;
 	esac
-elif pidof openmanetd >/dev/null 2>&1 || pgrep -f openmanetd >/dev/null 2>&1; then
+elif pidof openmanetd >/dev/null 2>&1; then
 	vmsg="status unknown"
 fi
 [ -n "$vmsg" ] && hc "$vlev" voice "$(printf '%s' "$vmsg" | head -c 200)"

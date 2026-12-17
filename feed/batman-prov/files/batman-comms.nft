@@ -6,7 +6,8 @@
 # fragment. The rate set holds at most 64 sources.
 # What this node's comms relies on is the input and output chains (bench-verified 2026-12-17); the scope of the
 # forward chain on the node kernel is in the #343 record (owner decision D22).
-# batman_comms_out: only root (openmanetd) sends voice from this node.
+# batman_comms_out: only root (openmanetd) sends voice from this node, to the group or to a voice port on any address
+# (a unicast over lo would otherwise reach the node's own comms receiver).
 # Loaded by fw4 with the whole ruleset (ruleset-post), like batman-mesh-dhcp.nft: an error here fails the firewall as
 # a whole (F70), so keep it minimal. Each table is deleted and re-created: a reload never duplicates rules.
 # halow-status and batman-autocommit look for both tables by the rule comments (/usr/lib/batman/fwcheck.sh).
@@ -29,7 +30,7 @@ table bridge batman_comms {
 		type filter hook input priority 0; policy accept;
 		ip daddr 239.192.41.0/24 iifname != "bat0" counter drop
 		ip daddr 239.192.41.0/24 ip length > 480 counter drop comment "batman-comms: size"
-		ip daddr 239.192.41.0/24 add @voice_src { ip saddr limit rate over 120/second burst 60 packets } counter drop comment "batman-comms: rate"
+		ip daddr 239.192.41.0/24 update @voice_src { ip saddr limit rate over 120/second burst 60 packets } counter drop comment "batman-comms: rate"
 	}
 	chain output {
 		type filter hook output priority 0; policy accept;
@@ -43,5 +44,6 @@ table inet batman_comms_out {
 	chain out {
 		type filter hook output priority 0; policy accept;
 		ip daddr 239.192.41.0/24 meta skuid != 0 counter drop comment "batman-comms: non-root"
+		udp dport 38801-38864 meta skuid != 0 counter drop comment "batman-comms: non-root port"
 	}
 }

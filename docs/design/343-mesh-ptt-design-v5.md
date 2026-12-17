@@ -279,12 +279,14 @@ table inet batman_comms_out {
 	chain out {
 		type filter hook output priority 0; policy accept;
 		ip daddr 239.192.41.0/24 meta skuid != 0 counter drop comment "batman-comms: non-root"
+		udp dport 38801-38864 meta skuid != 0 counter drop comment "batman-comms: non-root port"
 	}
 }
 ```
 
 - 這是 rom 裡的固定檔，和 `batman-mesh-dhcp.nft`（#463）、`batman-http.nft`（#439）同一個目錄、同一種寫法：每次 fw4 載入時先刪表再建表。執行期間沒有任何程式寫它（v4 被退回的原因就是執行期寫進這個目錄的檔）。
 - 和 v3 的差別：拿掉 `extra_if` 和它的速率規則（D19）。
+- 勘誤（2026-12-17，#572 的 security review）：只擋送往群組的封包不夠。本機非 root 程序可以從節點的另一個位址送 unicast 到 `127.0.0.1` 的語音 port，經 `lo` 進到本機的 comms 接收端（bridge 規則看不到 `lo`，`batman_input` 放行 `lo`）。所以 `batman_comms_out` 也依 port 擋非 root。L8 的意思不變，規則補齊；測試在 `tests/343/comms-filter-343.sh` 的 local 兩項。
 - **大小和速率限制只防意外**（D13）：
   - 限制可以被繞過（見私有紀錄）；
   - 數值在 T4、T13 校正。
@@ -527,7 +529,7 @@ v5 的任何一個動作都不需要重開機，也沒有讓擁有者等待的�
 | L5 | 收方中途重啟 | 漏掉一段 |
 | L6 | AP 上的手機，或 `eth0` 上的電腦，送語音（**B11**） | 送不到這台的 comms；另有殘餘風險 V6、V7（見私有紀錄） |
 | L7 | 有心人持有金鑰（**B12**） | 收方照播合格的 Opus；能干擾頻道（V1） |
-| L8 | 本機非 root 程序（**B15**） | 送不出去；殘餘風險 V4（見私有紀錄） |
+| L8 | 本機非 root 程序（**B15**） | 送不出去，送往群組或任何位址的語音 port 都一樣；殘餘風險 V4（見私有紀錄） |
 | L9 | 位址在中途改變 | 5 秒內恢復 |
 | L12 | 節點 A、B 的 `eth0` 接在同一個有線網路（違反 D21）。(a) A 講話：B 從 mesh 收到的那一份被 BLA 丟掉，A 的 `eth0` 那一份在 A 的 bridge output 被丟掉；**A 以為 B 聽到了，B 以為沒人講話，兩邊都錯**。(b) mesh 上的 C 講話：C 的來源被 A 認領，A 收到並播放；B 收到的那一份被 BLA 丟掉，A 經有線轉給 B 的那一份被 `batman_comms` 丟掉；**C 以為 A、B 都聽到了，B 實際沒有**。兩台的 halow-status 都有提示。來源：batman-adv 2024.3 `net/batman-adv/bridge_loop_avoidance.c` `batadv_bla_rx()`；(b) 還沒實測（T25） |
 | L11 | 惡意封包觸發回呼裡的 panic | 這一輪結束，退避；觸發太多次時，每 10 分鐘試一次；GNSS 等其他功能不受影響（cgo crash 除外，V3） |

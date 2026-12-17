@@ -99,7 +99,8 @@ flow(){ local lbl=$1 lns=$2 lif=$3 sns=$4 sif=$5 want=$6 cnt=${7:-3} sz=${8:-100
 flow "input: mesh (bat0) -> node arrives"                      $N br-ahwlan $M eth0 got
 flow "input: eth0 -> node is dropped"                          $N br-ahwlan $E eth0 0
 flow "input: phone AP -> node is dropped"                      $N br-ahwlan $A eth0 0
-# --- forward: never across the bridge
+# --- forward: never across the bridge. This proves the rule text on the CI kernel only: on the node kernel the bridge
+# forward hook does not see this multicast, and the node relies on the input and output chains (#343, owner decision D22).
 flow "forward: mesh -> phone AP is dropped"                    $A eth0 $M eth0 0
 flow "forward: mesh -> eth0 is dropped"                        $E eth0 $M eth0 0
 flow "forward: eth0 -> mesh is dropped"                        $M eth0 $E eth0 0
@@ -109,6 +110,34 @@ flow "output: node -> mesh arrives (root)"                     $M eth0 $N br-ahw
 flow "output: node -> eth0 is dropped"                         $E eth0 $N br-ahwlan 0
 flow "output: node -> phone AP is dropped"                     $A eth0 $N br-ahwlan 0
 flow "output: a non-root sender reaches nobody on the mesh"    $M eth0 $N br-ahwlan 0 3 100 65534
+# --- local unicast (security review of #572): a non-root process on the node, bound to one of its other addresses,
+# sends RTP to 127.0.0.1 on a voice port. It arrives over lo, which no bridge rule sees and batman_input accepts, and
+# openmanetd's loopback check drops only 127/8 sources and its own address. batman_comms_out must drop it by port.
+cat > "$T/ucast.py" <<'PYEOF'
+import socket, sys
+src, port, n = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind((src, 0))
+eperm = 0
+for _ in range(n):
+    try:
+        s.sendto(bytes([0x80, 111]) + bytes(98), ("127.0.0.1", port))
+    except PermissionError:
+        eperm += 1
+if eperm:
+    print("eperm", eperm, file=sys.stderr)
+PYEOF
+chmod 644 "$T/ucast.py"
+lflow(){ local lbl=$1 want=$2 usr=${3:-} n run=()
+	[ -n "$usr" ] && run=(setpriv --reuid="$usr" --regid="$usr" --clear-groups)
+	ip netns exec $N python3 "$T/listen.py" $G $P br-ahwlan 2 > "$T/out" & local pid=$!
+	sleep 0.5
+	ip netns exec $N "${run[@]}" python3 "$T/ucast.py" 10.41.9.1 $P 3 || no "$lbl: the sender failed (harness)"
+	wait $pid; n=$(cat "$T/out")
+	case "$want" in 0) ck "$lbl" "$n" 0 ;; got) [ "${n:-0}" -gt 0 ] && ok "$lbl ($n)" || no "$lbl: nothing arrived" ;; esac
+}
+lflow "local: root unicast to 127.0.0.1 voice port arrives (control)" got
+lflow "local: non-root unicast to 127.0.0.1 voice port is dropped"    0 65534
 # --- size: 400 bytes of payload pass, 500 do not
 flow "size: 400-byte payload from the mesh arrives"            $N br-ahwlan $M eth0 got 3 400
 flow "size: 500-byte payload from the mesh is dropped"         $N br-ahwlan $M eth0 0 3 500

@@ -46,7 +46,8 @@ exit 1
 EOF
 cat > "$T/bin/pgrep" <<EOF
 #!/bin/sh
-for a in "\$@"; do case "\$a" in *openmanetd*) [ -f "$T/omd-up" ] && { echo 4242; exit 0; }; exit 1 ;; esac; done
+# OMD_PGREP_MATCH: another process's command line names openmanetd (pgrep -f matches it, pidof does not)
+for a in "\$@"; do case "\$a" in *openmanetd*) { [ -f "$T/omd-up" ] || [ -n "\${OMD_PGREP_MATCH:-}" ]; } && { echo 4242; exit 0; }; exit 1 ;; esac; done
 exit 1
 EOF
 cat > "$T/bin/batctl" <<EOF
@@ -126,10 +127,16 @@ rm -f "$T/bat-hosts" "$T/bin/ip"
 rm -f "$SF";                   want "file missing, openmanetd runs -> unknown"      '^    \[INFO\] voice: .*status unknown'
 base up; touch -d '-30 seconds' "$SF"
                                want "older than 15 s, openmanetd runs -> unknown"   'status unknown'
+base up; touch -d '+10 minutes' "$SF"
+                               want "mtime in the future (clock stepped back) -> unknown" 'status unknown' 'voice: up$'
 base up; mv "$SF" "$SF.real"; ln -s "$SF.real" "$SF"
                                want "a symlink is refused -> unknown"               'status unknown' 'voice: up$'
 rm -f "$SF" "$SF.real"
 base up; chown 65534 "$SF";    want "not owned by root -> unknown"                  'status unknown' 'voice: up$'
+# openmanetd not running, though a command line names it (pgrep -f would match): no voice line at all
+rm -f "$SF" "$T/omd-up"; n=$(PATH="$T/bin:$PATH" OMD_PGREP_MATCH=1 dash "$T/hs" 2>/dev/null | grep -c ' voice: ')
+[ "$n" = 0 ] && ok "openmanetd not running -> no voice line" || no "openmanetd not running, yet $n voice line(s)"
+touch "$T/omd-up"
 # the verdict never moves: every state against the run with no voice at all
 same=yes
 for s in up waiting disabled unsupported invalid backoff_panic; do
