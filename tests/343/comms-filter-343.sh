@@ -75,8 +75,15 @@ s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, ifn.encode())
 s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
 s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 0)
 pkt = bytes([0x80, 111]) + bytes(size - 2)
+# a datagram nft drops on this host's output path fails sendto with EPERM: that is the drop, not a sender fault
+eperm = 0
 for _ in range(n):
-    s.sendto(pkt, (g, port))
+    try:
+        s.sendto(pkt, (g, port))
+    except PermissionError:
+        eperm += 1
+if eperm:
+    print("eperm", eperm, file=sys.stderr)
 EOF
 chmod 644 "$T/listen.py" "$T/send.py"
 # flow <label> <listen-ns> <listen-if> <send-ns> <send-if> <want 0|got> [count] [size] [as-user]
