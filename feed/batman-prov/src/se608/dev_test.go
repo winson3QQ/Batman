@@ -180,6 +180,51 @@ func TestStaleAwakeChip(t *testing.T) {
 	}
 }
 
+// #255 H1 T12 (2026-12-17, chip node 6c89, 5 of 5 cold boots): batclock's RTC probe on the same bus woke the chip
+// at S11; the wake pulse left it awake with its watchdog nearly spent, the wake read still gave 04 11 33 43, and the
+// first command failed (the real chip answered 0xEE "watchdog about to expire"; this fake loses the command, which
+// the driver sees as no response). Do starts every sequence from a full watchdog: idle first, then the pulse.
+func TestChipWokenByOtherTraffic(t *testing.T) {
+	d, chip, rb := newDev(t)
+	chip.WokenByOtherTraffic(chip.Watchdog - 5*time.Millisecond)
+	var rev [4]byte
+	if err := d.Do(func(s *se608.Session) (err error) { rev, err = s.Revision(); return }); err != nil {
+		t.Fatalf("chip woken by other traffic: %v (want a fresh watchdog)", err)
+	}
+	if rev != se608.Rev608B || chip.Wakes != 1 {
+		t.Fatalf("rev % x, wakes %d (want one real wake by the driver)", rev, chip.Wakes)
+	}
+	if first := rb.writes[0]; !bytes.Equal(first, []byte{byte(se608.Addr), 0x02}) {
+		t.Fatalf("first write % x, want idle before the wake pulse", first)
+	}
+}
+
+// A process killed in the middle of a command leaves the chip awake and still executing: it NACKs the first idle and
+// the wake read, so wake() takes its second round (idle, pulse, read) and the sequence still runs (review of the
+// idle-first wake, 2026-12-17, MINOR-2/3).
+func TestWakeRetryAfterBusyChip(t *testing.T) {
+	d, chip, rb := newDev(t)
+	_ = chip.Write(0x00, []byte{0x00})
+	var r [4]byte
+	_ = chip.Read(se608.Addr, r[:])
+	chip.BusyPolls = 1
+	_ = chip.Write(se608.Addr, []byte{0x03, 0x07, 0x30, 0x00, 0x00, 0x00, 0x03, 0x5D}) // Info, still executing
+	chip.BusyPolls = 0
+	var rev [4]byte
+	if err := d.Do(func(s *se608.Session) (err error) { rev, err = s.Revision(); return }); err != nil {
+		t.Fatal(err)
+	}
+	pulses := 0
+	for _, w := range rb.writes {
+		if w[0] == 0x00 {
+			pulses++
+		}
+	}
+	if rev != se608.Rev608B || pulses != 2 || chip.Wakes != 2 {
+		t.Fatalf("rev % x, pulses %d, wakes %d: want the second wake round", rev, pulses, chip.Wakes)
+	}
+}
+
 func TestCorruptResponse(t *testing.T) {
 	d, chip, _ := newDev(t)
 	chip.CorruptNext = true

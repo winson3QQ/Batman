@@ -555,14 +555,62 @@ func runChild(ctx context.Context, mk func(ctx context.Context, root string) *ex
 }
 
 // ChildStage1 returns the Env.Stage1 that re-runs bin as `<bin> --stage1 <root> <work>` with an empty environment.
-func ChildStage1(bin string) func(ctx context.Context, root, work string) (rstore.Verdict, error) {
+// log, when not nil, gets what the child wrote to stderr, one call per line, after the child has ended: at S11 the
+// child has no syslog yet (logd starts at S12), so its own lines — "chip: identity read at try N", which H1's T12
+// counts — reach its stderr and nothing else, and before 2026-12-17 nobody read that (#255 H1). nil drops it, as
+// before (S89 and the runtime: syslog is up and the child logs there itself).
+func ChildStage1(bin string, log func(string, ...any)) func(ctx context.Context, root, work string) (rstore.Verdict, error) {
 	return func(ctx context.Context, root, work string) (rstore.Verdict, error) {
-		return runChild(ctx, func(ctx context.Context, root string) *exec.Cmd {
+		return runChildLog(ctx, func(ctx context.Context, root string) *exec.Cmd {
 			c := exec.CommandContext(ctx, bin, "--stage1", root, work)
 			c.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 			return c
-		}, root)
+		}, root, log)
 	}
+}
+
+// stage1ErrMax bounds what the parent keeps of the child's stderr: the lines a child writes are few and short; a
+// child that writes more (a crash trace) is cut, and the cut is logged.
+const stage1ErrMax = 4096
+
+// runChildLog is runChild with the child's stderr sent to log ("stage1: <line>") once the child has ended.
+func runChildLog(ctx context.Context, mk func(ctx context.Context, root string) *exec.Cmd, root string, log func(string, ...any)) (rstore.Verdict, error) {
+	if log == nil {
+		return runChild(ctx, mk, root)
+	}
+	eb := &cappedBuf{max: stage1ErrMax}
+	v, err := runChild(ctx, func(ctx context.Context, root string) *exec.Cmd {
+		c := mk(ctx, root)
+		c.Stderr = eb
+		return c
+	}, root)
+	for _, l := range strings.Split(eb.b.String(), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			log("stage1: %s", l)
+		}
+	}
+	if eb.cut {
+		log("stage1: stderr cut at %d bytes", stage1ErrMax)
+	}
+	return v, err
+}
+
+// cappedBuf keeps the first max bytes written to it and notes that more came.
+type cappedBuf struct {
+	b   bytes.Buffer
+	max int
+	cut bool
+}
+
+func (c *cappedBuf) Write(p []byte) (int, error) {
+	if room := c.max - c.b.Len(); room < len(p) {
+		if room > 0 {
+			c.b.Write(p[:room])
+		}
+		c.cut = true
+		return len(p), nil
+	}
+	return c.b.Write(p)
 }
 
 // RuntimeStage1 is the Env.Stage1 of the runtime transaction (#255, design v3 §5.2 A5): the same child, told the live

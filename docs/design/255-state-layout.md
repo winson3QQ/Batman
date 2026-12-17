@@ -53,7 +53,7 @@
 | dropbear | 不起（bench rom 只收 lab 公鑰） | 同左 | 起 |
 | rpcd、tailscale | 不起 | 不起 | 起 |
 | uhttpd、ttyd（#439，2026-12-03：節點不跑網頁伺服器，見 `439-web-services.md`） | 不起 | 不起 | 不起 |
-| openmanetd | 起（位址保留；精靈關） | 不起 | 起 |
+| openmanetd | 起（精靈關；它的位址保留自 #554 起一律延後，位址改由我們的程式在認領時決定，#463） | 不起 | 起 |
 | dockerd、firstload、guardian | 不起 | 不起 | 起 |
 | network、wpad、mesh11sd、provd | 不閘；無線由 §6.1 的無線閘門管 | 同左 | 同左 |
 
@@ -63,9 +63,9 @@
 - 上鎖（非 valid）逐項盡力：root 欄位先寫；某個 uci 設定檔或某個檔寫不了（uci 讀到解析錯誤也算，只有 `Entry not found` 是不存在），不影響其他項，錯誤仍回報（→ `f5 internal`）。上鎖移除 mesh / AP 介面所有可放秘密的選項（`key`、`sae_password`、`key1`–`key4`）；介面的 radio 解析不出來時介面本身 `disabled=1`。sta（上行 Wi-Fi）不是承載鍵：它是現場網路的設定，不是節點的門；恢復原廠清 overlay 時一併清掉。#255 映像上 sta 也不能在運作中改（§6.1），改 sta 的動詞在 SL-3。valid 的套用是全有全無（失敗就上鎖）。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 執行中交易失敗時只鎖存取檔（root 欄、authorized_keys）、不下任何 `uci commit`、封印不在；完整的上鎖由隨後重開的 S11 做。
 - 第二段改判定之後：只讓每個受閘服務照閘門 start / stop；無線不動（pending / F1 / F5 的承載鍵相同）。 **〔#255 執行中套用：`255-radio-owner-design-v3.md`，2026-12-11 凍結、程式未寫〕** 執行中交易公布判定之後，服務同樣只照閘門 start／stop；無線由交易自己寫並重新封印。
 - 依判定行動的讀者（node 的狀態變更、S89、OTA 閘門）讀「已定案」：verdict → 這次開機的 `converged` → 再讀 verdict 一致；否則當 `f5 not-converged`（S89 視同沒收斂，重試）。
-- **承載鍵**：存取類（shadow root 行、authorized_keys、dropbear 密碼登入、openmanetd 的 auth / terminal / setup 鍵、rpcd login）；無線類；延續類（IP、hostname、主機金鑰）；rom 常數（`ttylogin=1`、`login.sh`、shadow `root:!`）。走 uci API 加鎖；非 uci 檔相同不寫、不同 tmp → fsync → rename。
+- **承載鍵**：存取類（shadow root 行、authorized_keys、dropbear 密碼登入、openmanetd 的 auth / terminal / setup 鍵、rpcd login）；無線類；延續類（IP、hostname、主機金鑰）；rom 常數（`ttylogin=1`、`login.sh`、shadow `root:!`）。走 uci API 加鎖；非 uci 檔相同不寫、不同 tmp → fsync → rename。tmp 寫好、rename 之前被切斷，會留下 `.ck-*` 暫存檔：S11 開機那次收斂在寫承載鍵之前清掉 `etc`、`etc/dropbear`、`etc/openmanetd` 裡的 `.ck-*`（一般檔與符號連結本身；目錄與其他名字不動），只有 S11 清——那時 helper（S89）還沒起，沒有別的寫入者在 `put` 裡（#255 ②，2026-12-17）。
 - **秘密檔權限**：converge 每次開機強制 wireless、shadow、authorized_keys、主機金鑰、openmanetd 設定、tailscale 狀態檔（tailnet 身分）為 root 0600；執行期 `/var/run` 的 hostapd / wpa_supplicant 設定檔改 `root:network 0640`。
-- **延續類**：主機金鑰 R 為準；IP 類 overlay 是開機預設值才用 R 蓋，openmanetd 保留過的值保留並提交；認領提交時一併帶上（主機金鑰在認領時由 helper 產生）。**S8 修訂（2026-12-02，`255-s8-carried.md` §9）**：用 R 蓋的是位址保留的完整結果，分兩步；R 的值不合條件時當作沒有；認領提交只帶主機金鑰，延續類由認領後的延續類提交帶；換到舊槽後以正在跑的 overlay 為準。
+- **延續類**：主機金鑰 R 為準；IP 類 overlay 是開機預設值才用 R 蓋，openmanetd 保留過的值保留並提交〔2026-12-17 註：#554 起 openmanetd 的位址保留一律延後，位址改由我們的程式在認領時決定（#463）；這一句是 #554 之前的做法〕；認領提交時一併帶上（主機金鑰在認領時由 helper 產生）。**S8 修訂（2026-12-02，`255-s8-carried.md` §9）**：用 R 蓋的是位址保留的完整結果，分兩步；R 的值不合條件時當作沒有；認領提交只帶主機金鑰，延續類由認領後的延續類提交帶；換到舊槽後以正在跑的 overlay 為準。
 - dpp-handler：#255 映像不啟動（reset 鍵短按不再觸發 dpp）。
 
 ### 6.1 無線與 uci：開機套用、確認前不開、運作中只准關（SL-2 修訂，2026-12-01）

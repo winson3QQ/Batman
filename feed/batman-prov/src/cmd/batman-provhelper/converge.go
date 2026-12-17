@@ -37,6 +37,9 @@ type keyAppliers struct {
 	hostname func(string) error
 	// #255 runtime apply: told the uci keys a successful apply changed (names only; nil: nobody asks)
 	onChanged func([]string)
+	// #255 ② boot only (S11, before the helper at S89): remove put's temp files a cut left (nil: never — the runtime
+	// appliers, where a live helper may be inside put)
+	sweep func() ([]string, error)
 }
 
 // verify re-plans the carried keys of v without writing: nil only when nothing is left to write. Key names only in
@@ -80,6 +83,15 @@ func (k keyAppliers) verify(v rstore.Verdict) error {
 // apply: uci first (the doors: dropbear password auth off, wireless secrets), then the files (root's field last).
 // The log carries key names and counts only, never a value.
 func (k keyAppliers) apply(v rstore.Verdict) error {
+	if k.sweep != nil {
+		gone, err := k.sweep()
+		if len(gone) > 0 {
+			k.log("carried keys: removed temp files a cut left [%s]", strings.Join(gone, " ")) // names only
+		}
+		if err != nil {
+			k.log("carried keys: temp-file sweep: %v (the keys go on)", err)
+		}
+	}
 	var a *rstore.Auth
 	var c *rstore.Cfg
 	if v.Code == rstore.Valid {
@@ -184,10 +196,14 @@ func fileSHA256(p string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func keysWithLog(rundir string, log func(string, ...any)) func(rstore.Verdict) error {
+// bootKeys is the S11 run's applier: nodeKeys plus the sweep of put's leftover temp files (#255 ②). Only S11 sweeps:
+// it runs before the helper starts (S89), so no other writer can be inside put. A manual second --converge does not
+// sweep either: converge.Boot refuses before Keys while this boot's verdict exists (converge.go Boot).
+func bootKeys(rundir string, log func(string, ...any)) keyAppliers {
 	k := nodeKeys(rundir)
 	k.log = log
-	return k.apply
+	k.sweep = ckeys.Node.SweepTemps
+	return k
 }
 
 func nodeKeys(rundir string) keyAppliers {
@@ -244,8 +260,8 @@ func runConverge(rundir string) int {
 		BootID:  bootID,
 		Mount:   converge.MountP5(converge.P5Dev),
 		Unmount: converge.UnmountP5,
-		Stage1:  converge.ChildStage1(helperBin),
-		Keys:    keysWithLog(rundir, log),
+		Stage1:  converge.ChildStage1(helperBin, log), // the child's stderr: no syslog at S11 (#255 H1 T12)
+		Keys:    bootKeys(rundir, log).apply,
 		Bypass:  bootBypass,
 		Log:     log,
 		Timeout: converge.DefaultTimeout,

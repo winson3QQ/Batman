@@ -347,7 +347,7 @@ F2、F7、F8、F9 不適用：F2 在 v2.3；F7 已拿掉；F8、F9 這份設計�
 | A1 | `Stage1` 只在有效世代呼叫 `liveID`，失敗 = `identity-lost`、不同 = `identity` | ✅ `rstore/rstore.go:96-98`、`rstore/rstore.go:208-224`；既有測試 `rstore/rstore_test.go:163`（"chip did not answer"） |
 | A2 | 判定是 `f5` 的映像不會被提交 | ✅ `batman-autocommit:528-540`、`batman-slot:1029-1039` |
 | A3 | helper 不開 socket → `provd-stable` 不寫 → 試用退回 | ✅ `main.go:311-313, 377`、`batman-autocommit:574-578` |
-| A4 | I2C 在 S11 判定之前可用 | ✅ probes/：47ee 2026-12-04，`i2c_dev` 10.6 秒、判定 15.1 秒。⚠️ 一台一次 |
+| A4 | I2C 在 S11 判定之前可用 | ✅ probes/：47ee 2026-12-04，`i2c_dev` 10.6 秒、判定 15.1 秒；6c89 2026-12-17 冷開機 12 次晶片都在 S11 回應（T12）。同一條匯流排上的別的裝置（batclock 探 RTC）會叫醒晶片：`wake()` 先 idle（T12） |
 | A5 | 晶片的讀公鑰、外部簽章、明文 ECDH、CheckMac、鎖定的格式成立 | ✅ `255-608b-config.md` §8.5（第 1 顆，2026-12-04）；`se608.ProvisionalCmds = false`（PR #470） |
 | A6 | 匯流排穩定 | ✅ soak 300 輪 0 錯（§8.5）。`batpower` 不碰 0x60：✅ 原始碼——它唯一的 I2C 存取是 `i2cget` 到設定的位址（預設 `0x40`，`batpower:44-45, 61`）；✅ 47ee 上它以 `source=none` 在跑、沒有開著 `/dev/i2c-*`（2026-12-04）。⚠️ 匯流排追蹤沒有做（bench 核心沒有 i2c 的 trace 事件） |
 | A7 | 產品裡沒有別的程式讀覆蓋層的身分檔 | ✅ grep `feed/`、`scripts/node/`：只有 `prov-sec-254.sh:23`、`prov-wbox-254.sh:74`（v1.6 的驗證腳本） |

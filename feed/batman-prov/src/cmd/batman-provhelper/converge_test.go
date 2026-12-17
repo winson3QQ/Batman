@@ -147,3 +147,41 @@ func TestKeysFailuresReturned(t *testing.T) {
 		t.Fatalf("uci failure: %v %v", err, c.order)
 	}
 }
+
+// #255 ② (2026-12-17): the boot run (S11, before the helper at S89: no other writer of these files) sweeps put's
+// leftover temp files before it writes; the runtime appliers (re-converge, s89) never sweep — a live helper may be
+// inside put. A sweep failure is logged and never stops the boot's keys. Names only in the log.
+func TestKeysBootSweepsTemps(t *testing.T) {
+	c := &kcall{}
+	k := testKeys(c, nil, nil)
+	k.sweep = func() ([]string, error) {
+		c.order = append(c.order, "sweep")
+		return []string{"etc/.ck-shadow.123"}, nil
+	}
+	if err := k.apply(rstore.Verdict{Code: rstore.Valid, Gen: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(c.order, ",") != "sweep,load,uci,files" {
+		t.Fatalf("order %v", c.order)
+	}
+	if j := strings.Join(c.logs, "\n"); !strings.Contains(j, "etc/.ck-shadow.123") {
+		t.Fatalf("removed names not logged: %q", j)
+	}
+
+	c = &kcall{}
+	k = testKeys(c, nil, nil)
+	k.sweep = func() ([]string, error) { return nil, errors.New("sweep failed") }
+	if err := k.apply(rstore.Verdict{Code: "f1"}); err != nil {
+		t.Fatalf("a sweep failure stopped the keys: %v", err)
+	}
+	if j := strings.Join(c.logs, "\n"); !strings.Contains(j, "sweep failed") {
+		t.Fatalf("sweep failure not logged: %q", j)
+	}
+
+	if bootKeys(t.TempDir(), func(string, ...any) {}).sweep == nil {
+		t.Fatal("the boot applier does not sweep")
+	}
+	if nodeKeys(t.TempDir()).sweep != nil {
+		t.Fatal("the runtime applier sweeps (a live helper may be inside put)")
+	}
+}
