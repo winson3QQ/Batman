@@ -12,6 +12,7 @@ scripts/fault-injection.sh	^RDR='R=/tmp; \[ -r /usr/lib/batman/rundir\.sh \] && 
 scripts/*	(/tmp/run/batman-dv([^-a-z]|$)|/tmp/run/soakprof|/tmp/run/deep-sample\.sh)	harness/dev scratch under root-only /tmp/run, created 0700 and owner-checked
 scripts/depersonalise.sh	dbFile: /tmp/run/openmanetd\.db	openmanetd (root) SQLite on tmpfs under root-only /tmp/run (golden images)
 feed/batman-provision/files/usr/bin/halow-status	^VS=/tmp/run/openmanetd/comms-status;	#343: openmanetd (root) status file under root-only /tmp/run; halow-status reads it only after checking it is root's regular file, not a symlink, and fresh (vok)
+scripts/dv/ptt-343.sh	^\s*S=/tmp/run/openmanetd/comms-status$	#343 DV T16: checks the same file (root's regular file, not a symlink, fresh) and reports; it decides nothing on the node
 # --- #254 P3 S5 §3.8.2: provd's upload tmpfs (uid 471 writes the upload; root only takes it over after checks) ---
 feed/batman-prov/src/provstore/exec.go	^const BulkDir = "/tmp/run/batman-provd-bulk"$	the one literal: a tmpfs root mounts (init) under root-only /tmp/run before the jail; the helper opens it O_NOFOLLOW, requires fstatfs tmpfs + its own mount point, then unlinks / chowns / leases the file before reading it
 feed/batman-prov/files/batman-provd*.init	^BDIR=/tmp/run/batman-provd-bulk$	the init (root) mounts the tmpfs there: never stacked, never through a symlink, mode 0700 provd; only then put rw into provd's jail (not mounted = not in the jail, the helper refuses bulk.open)
