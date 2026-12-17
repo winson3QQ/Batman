@@ -196,12 +196,9 @@ func fileSHA256(p string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func keysWithLog(rundir string, log func(string, ...any)) func(rstore.Verdict) error {
-	return bootKeys(rundir, log).apply
-}
-
 // bootKeys is the S11 run's applier: nodeKeys plus the sweep of put's leftover temp files (#255 ②). Only S11 sweeps:
-// it runs before the helper starts (S89), so no other writer can be inside put.
+// it runs before the helper starts (S89), so no other writer can be inside put. A manual second --converge does not
+// sweep either: converge.Boot refuses before Keys while this boot's verdict exists (converge.go Boot).
 func bootKeys(rundir string, log func(string, ...any)) keyAppliers {
 	k := nodeKeys(rundir)
 	k.log = log
@@ -264,7 +261,7 @@ func runConverge(rundir string) int {
 		Mount:   converge.MountP5(converge.P5Dev),
 		Unmount: converge.UnmountP5,
 		Stage1:  converge.ChildStage1(helperBin),
-		Keys:    keysWithLog(rundir, log),
+		Keys:    bootKeys(rundir, log).apply,
 		Bypass:  bootBypass,
 		Log:     log,
 		Timeout: converge.DefaultTimeout,

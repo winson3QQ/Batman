@@ -357,6 +357,43 @@ func TestOMListenLoopback439(t *testing.T) {
 	}
 }
 
+// #255 ② review MINOR-3: every directory put creates a temp file in (a valid Apply writes every file it owns, and
+// ApplyAccess its two) is one SweepTemps sweeps — a new put target outside tempDirs fails here.
+func TestSweepTempsCoversEveryPutDirectory(t *testing.T) {
+	f := tree(t)
+	seen := map[string]bool{}
+	old := chownFile
+	defer func() { chownFile = old }()
+	chownFile = func(tf *os.File, uid, gid int) error {
+		rel, _ := filepath.Rel(f.Root, filepath.Dir(tf.Name()))
+		seen[rel] = true
+		return old(tf, uid, gid)
+	}
+	if _, err := f.Apply(validD()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ApplyAccess("!", []string{"ssh-ed25519 AAAAother o"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) == 0 {
+		t.Fatal("no put observed: the check checked nothing")
+	}
+	for d := range seen {
+		in := false
+		for _, s := range tempDirs {
+			in = in || s == d
+		}
+		if !in {
+			t.Errorf("put writes temp files in %s, which SweepTemps does not sweep", d)
+		}
+	}
+	for _, d := range []string{"etc", "etc/dropbear", "etc/openmanetd"} {
+		if !seen[d] {
+			t.Errorf("no put observed in %s (the test no longer drives every target)", d)
+		}
+	}
+}
+
 // #255 ② (2026-12-17, found by the #41 review MINOR-5): put's temp file (`.ck-<name>.*`, CreateTemp in the target's
 // directory) survives a cut between CreateTemp and rename — put removes it only on an error it sees. Nothing else
 // removed it. SweepTemps removes exactly those: regular files and symlinks named `.ck-*` in the directories put
