@@ -235,7 +235,9 @@ v1 的設計把其中兩項（I-1、I-2）換成了更弱的東西，這是它�
 | p6 `state/ota-armed.mesh`（設旗標當下有沒有連上 mesh；v5.4） | 設旗標的那一方，在 slot lock 內：`batman-slot`（✅ `arm_mesh_record`，`batman-slot:1002`）；sysupgrade 第一階段的既有寫入見 `255-sl7-slots.md` §5、§6 | autocommit |
 | 這次開機的判定（RUNDIR `verdict`；v5.4 補列） | helper（converge） | 服務閘門、autocommit、`batman-slot` |
 | p6 的掛載選項與 `state/`、`log/`、`crash/` 的模式（v5.4；#255 SL-4） | `batdata-mount`，每次開機：掛載帶 `nodev,nosuid`，三個目錄 `0700` root；形狀不對（符號連結、擁有者不是 root）→ 不修、判定資料區不可用（`255-sl4-p6-crit.md` §4.1、§4.2） | 寫 p6 的 root 程式。provd 的 jail 看不到 `/opt/batdata` |
-| 橋那一側進節點的流量規則（v5.4；#439） | rom 裡的 nft 規則檔：預設拒絕加允許清單（`439-web-services.md` §4.4） | 核心 |
+| 橋那一側進節點的流量規則（v5.4；#439） | rom 裡的 nft 規則檔：預設拒絕加允許清單（`439-web-services.md` §4.4） | 核心 #343（v2.1）：`batman_input` 多一行 `iifname "br-ahwlan" ip daddr 239.192.41.1 udp dport 38801-38864 accept`；本機收、送的語音只限 `bat0`，由 `batman_comms` 的 input、output 鏈保證，範圍見 #343（D22） |
+| 語音多播的橋接規則（`table bridge batman_comms`，rom 檔 `/usr/share/nftables.d/ruleset-post/batman-comms.nft`；#343） | rom（建置）；fw4 每次載入時一起載入。沒有任何程式在執行中改它 | 核心；`fwcheck.sh` 檢查表在（缺了就 WARN、不提交，`batman_fw_ok`） |
+| 非 root 不能送語音（`table inet batman_comms_out`，同一個檔；#343） | 同上 | 同上 |
 | TAK CA 與 server 金鑰（家庭） | OTS 容器 | OTS |
 | TAK server 憑證（小隊，ICS 簽的） | ❓ 寫入者未定（#54） | OTS |
 
@@ -417,6 +419,7 @@ v1 的設計把其中兩項（I-1、I-2）換成了更弱的東西，這是它�
 | #423 本身 | 範圍改成只有地基；§10 各題移到 #52 主持的聯合設計 | 已改（同上） |
 | 本文件 v5.3、v5.4 | 佐證與機制描述對到 main（17bf538、d376ce9）；兩版都沒有送審（使用者 2026-12-04） | v5.4 的 PR |
 | `cmd/batman-provhelper/main.go:152-154` 的註解（說 `boot.Run` 會在下次啟動寫 `prov-state`；`boot.go` 已移除） | 註解過時；隨 #255 下一個碰到 helper 的 PR 改 | 已結案：那段程式（`SetLastKnown`）隨 #255 ⑦ 刪除 |
+| #343（v2.1） | 語音的兩張 nft 表與 `batman_input` 那一行（`343-mesh-ptt-design-v5.md`，2026-12-17 凍結） | 已加（#572） |
 
 ## 14. 每張單現在拿到什麼、還在等什麼
 

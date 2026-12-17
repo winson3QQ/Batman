@@ -1,0 +1,1 @@
+insert rule inet batman_input input iifname "br-ahwlan" ip daddr 239.192.41.1 udp dport 38801-38864 counter accept comment "t343 temp allow"
