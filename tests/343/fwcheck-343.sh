@@ -19,7 +19,7 @@ fin0(){ echo "FAIL $1"; echo "FWCHECK-343 cases=0 fails=1"; exit 1; }
 N=fw343n$$; T=$(mktemp -d)
 trap 'ip netns del $N 2>/dev/null; rm -rf "$T"' EXIT
 ip netns add $N || fin0 "cannot create a namespace"
-ip netns exec $N nft -c -f - <<< 'table bridge t { chain c { type filter hook input priority 0; } }' 2>/dev/null ||
+{ ip netns exec $N nft add table bridge probe343 && ip netns exec $N nft delete table bridge probe343; } 2>/dev/null ||   # nft -c does not load the module
 	fin0 "this kernel has no nft bridge family (WSL): run in CI"
 # --- T21: every rom file checks clean; a broken copy does not (the check is not vacuous)
 [ -f "$D/batman-comms.nft" ] || no "batman-comms.nft does not exist"
