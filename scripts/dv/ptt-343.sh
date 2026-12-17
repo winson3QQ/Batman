@@ -7,8 +7,9 @@
 #     chk_ptt_343 <node...>   on each node:
 #       T1   /etc/openmanetd/config.yml: comms on, controlSource openvlm, maxTxSeconds 120, playbackLatencyMs 20
 #       T8   batman_fw_ok (fwcheck) answers rc 0 and both voice tables carry their rule
-#       T16  /tmp/run/openmanetd/comms-status: root's regular file, rewritten within 15 s, a known state and reason;
-#            halow-status has exactly one voice line, at INFO or OK
+#       T16  /tmp/run/openmanetd-comms/comms-status: root's regular file, rewritten within 15 s, a known state and
+#            reason, and NOT on #41's DB tmpfs (/tmp/run/openmanetd: a DB flood fills that mount and would hide the voice
+#            status — #343 / #41 review 2026-12-17, owner); halow-status has exactly one voice line, at INFO or OK
 #       T9   a datagram from `nobody` to 239.192.41.1:38801 is dropped by "batman-comms: non-root" (its counter moves);
 #            sent with start-stop-daemon -c nobody (the image has no su and no UDP nc) via lua + nixio
 #   tier B (changes the firewall for a moment: fw4 reload three times):
@@ -40,7 +41,7 @@ chk_ptt_343() {
 			nft list table bridge batman_comms 2>/dev/null | grep -q "batman-comms: only bat0" && echo "PASS T8 batman_comms has its rule" || echo "FAIL T8 batman_comms not loaded or without its rule"
 			nft list table inet batman_comms_out 2>/dev/null | grep -q "batman-comms: non-root" && echo "PASS T8 batman_comms_out has its rule" || echo "FAIL T8 batman_comms_out not loaded or without its rule"
 			# T16: the status file and the voice line
-			S=/tmp/run/openmanetd/comms-status
+			S=/tmp/run/openmanetd-comms/comms-status
 			if [ -L "$S" ]; then echo "FAIL T16 $S is a symlink"
 			elif [ ! -f "$S" ]; then echo "FAIL T16 no $S"
 			else
@@ -50,6 +51,8 @@ chk_ptt_343() {
 				st=$(sed -n "s/^state=//p" "$S"); rs=$(sed -n "s/^reason=//p" "$S")
 				case "$st" in up|waiting|disabled|unsupported|invalid|backoff_panic) echo "PASS T16 state=$st reason=$rs" ;; *) echo "FAIL T16 unknown state [$st]" ;; esac
 				case "$rs" in none|no_iface|no_ipv4|listen|no_openvlm|hid|panic|config) ;; *) echo "FAIL T16 unknown reason [$rs]" ;; esac
+				mp=$(df -P "$S" 2>/dev/null | awk "NR==2{print \$6}")
+				case "$mp" in /tmp/run/openmanetd|/tmp/run/openmanetd/*|"") echo "FAIL T16 $S is on mount [$mp] (the #41 DB tmpfs, or unknown)" ;; *) echo "PASS T16 $S is on $mp, not the #41 DB tmpfs" ;; esac
 			fi
 			vl=$(halow-status 2>/dev/null | grep -E "^    \[[A-Z]+\] voice: ")
 			nv=$(printf "%s\n" "$vl" | grep -c "voice: ")
