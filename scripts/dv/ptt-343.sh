@@ -9,7 +9,8 @@
 #       T8   batman_fw_ok (fwcheck) answers rc 0 and both voice tables carry their rule
 #       T16  /tmp/run/openmanetd/comms-status: root's regular file, rewritten within 15 s, a known state and reason;
 #            halow-status has exactly one voice line, at INFO or OK
-#       T9   a datagram from `nobody` to 239.192.41.1:38801 is dropped by "batman-comms: non-root" (its counter moves)
+#       T9   a datagram from `nobody` to 239.192.41.1:38801 is dropped by "batman-comms: non-root" (its counter moves);
+#            sent with start-stop-daemon -c nobody (the image has no su and no UDP nc) via lua + nixio, else iperf
 #   tier B (changes the firewall for a moment: fw4 reload three times):
 #     bchk_ptt_fw_343 <node>  T22 / OW-4 / LC-7: the rule counts of batman_comms and batman_comms_out are the same
 #                             after each reload, and batman_fw_ok still answers rc 0
@@ -59,7 +60,13 @@ chk_ptt_343() {
 			a=$(cnt)
 			if [ -z "$a" ]; then echo "FAIL T9 no counter on the non-root rule"
 			else
-				su -s /bin/sh nobody -c "printf x | nc -u -w1 239.192.41.1 38801" >/dev/null 2>&1
+				# no su and no UDP nc in the image: start-stop-daemon -c nobody runs a UDP sender (lua + nixio, else iperf), bound to
+				# br-ahwlan (the node has no route for 239.192.41.0/24; openmanetd picks its interface itself)
+				if lua -e "require \"nixio\"" 2>/dev/null; then
+					start-stop-daemon -S -c nobody -x /usr/bin/lua -- -e "local n=require(\"nixio\"); local s=n.socket(\"inet\",\"dgram\"); s:setsockopt(\"socket\",\"bindtodevice\",\"br-ahwlan\"); s:sendto(\"x\",\"239.192.41.1\",38801)" >/dev/null 2>&1
+				elif command -v iperf >/dev/null; then
+					start-stop-daemon -S -c nobody -x "$(command -v iperf)" -- -u -c 239.192.41.1%br-ahwlan -p 38801 -T 1 -t 1 -b 8k >/dev/null 2>&1
+				else echo "FAIL T9 harness: no UDP sender in the image (lua nixio, iperf)"; fi
 				b=$(cnt)
 				[ "${b:-0}" -gt "$a" ] && echo "PASS T9 a datagram from nobody was dropped by the non-root rule ($a -> $b)" || echo "FAIL T9 the non-root rule did not count the datagram from nobody ($a -> ${b:-?})"
 			fi
