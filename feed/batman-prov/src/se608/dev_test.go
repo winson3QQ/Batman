@@ -199,6 +199,32 @@ func TestChipWokenByOtherTraffic(t *testing.T) {
 	}
 }
 
+// A process killed in the middle of a command leaves the chip awake and still executing: it NACKs the first idle and
+// the wake read, so wake() takes its second round (idle, pulse, read) and the sequence still runs (review of the
+// idle-first wake, 2026-12-17, MINOR-2/3).
+func TestWakeRetryAfterBusyChip(t *testing.T) {
+	d, chip, rb := newDev(t)
+	_ = chip.Write(0x00, []byte{0x00})
+	var r [4]byte
+	_ = chip.Read(se608.Addr, r[:])
+	chip.BusyPolls = 1
+	_ = chip.Write(se608.Addr, []byte{0x03, 0x07, 0x30, 0x00, 0x00, 0x00, 0x03, 0x5D}) // Info, still executing
+	chip.BusyPolls = 0
+	var rev [4]byte
+	if err := d.Do(func(s *se608.Session) (err error) { rev, err = s.Revision(); return }); err != nil {
+		t.Fatal(err)
+	}
+	pulses := 0
+	for _, w := range rb.writes {
+		if w[0] == 0x00 {
+			pulses++
+		}
+	}
+	if rev != se608.Rev608B || pulses != 2 || chip.Wakes != 2 {
+		t.Fatalf("rev % x, pulses %d, wakes %d: want the second wake round", rev, pulses, chip.Wakes)
+	}
+}
+
 func TestCorruptResponse(t *testing.T) {
 	d, chip, _ := newDev(t)
 	chip.CorruptNext = true

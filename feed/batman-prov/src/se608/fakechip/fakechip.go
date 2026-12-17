@@ -202,6 +202,9 @@ func (c *Chip) Write(addr uint16, p []byte) error {
 	if addr != se608.Addr || !c.awake || len(p) == 0 {
 		return ErrNACK
 	}
+	if c.busy > 0 { // the chip NACKs its address while it executes (F§9): the byte never reaches it
+		return ErrNACK
+	}
 	switch p[0] {
 	case 0x00: // reset the I/O buffer
 		c.out = nil

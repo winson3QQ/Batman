@@ -96,7 +96,7 @@ func (d *Dev) Do(fn func(*Session) error) error {
 // probe at S11 did, on chip node 6c89, every cold boot). Such a chip ignores the pulse, its watchdog keeps running,
 // the wake read still gives 04 11 33 43, and the first command met 0xEE "watchdog about to expire". Idle puts it
 // down, so the pulse starts a full watchdog; a sleeping or idle chip NACKs the idle (its address byte may wake it,
-// which only starts the watchdog 1.5 ms earlier). The data sheet's advice on a shared bus is the same: sleep or idle
+// which starts the watchdog well under a millisecond before the pulse). The data sheet's advice on a shared bus is the same: sleep or idle
 // after talking to other devices ([608B-TNG] §7.1.1, 608b-facts.md §9). Idle, not sleep: no sequence spans two Do.
 func (d *Dev) wake() error {
 	_ = d.bus.Write(Addr, []byte{wordIdle})
