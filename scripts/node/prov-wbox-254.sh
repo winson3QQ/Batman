@@ -68,6 +68,12 @@ bind)
 		*) die "bind target $3 is not on the list (provhelper, autocommit, halow-setkey, batman-config-save, banner, identity/node.key, dropbear/authorized_keys, rom batman-build)" ;; esac
 	wdir; f=$(wfile "$1" "$2") || { echo "$f"; exit 1; }
 	[ -f "$3" ] && [ ! -L "$3" ] || die "bind target $3 is not a regular file"
+	# the rom stamp: only the identity backend may differ — a copy that changed BENCH_TRUST / WBOX / VERSION would make
+	# the node misjudge itself for as long as it is bound (review 2026-12-17 m5)
+	if [ "$3" = /rom/etc/batman-build ]; then
+		[ "$(grep -v '^BATMAN_PROV_BACKEND=' "$f")" = "$(grep -v '^BATMAN_PROV_BACKEND=' "$3")" ] \
+			|| die "the stamp copy differs from /rom/etc/batman-build in more than BATMAN_PROV_BACKEND"
+	fi
 	mount --bind "$f" "$3" || die "mount --bind $f $3 failed"
 	echo "bind $3" >> "$LIST"; echo "BOUND $3 <- $1"
 	;;

@@ -4,8 +4,9 @@
 # decided at t_short) and every limit of the existing path still holds:
 #   L1  UNJOINED_MAX / GAP_BOOTS: over ten boots of f5 identity-lost exactly one automatic reboot (boot 1); boots 2–10
 #       each write NOREBOOT, and the reasons include "already used … boot(s) ago" and "consecutive boots without joining";
-#   L2  p6 not mounted: a first boot of f5 identity-lost with /opt/batdata not mounted takes no reboot (it could not be
-#       recorded) and says so in the kernel log;
+#   L2  p6 not mounted: a first boot of f5 identity-lost with /opt/batdata not mounted takes no reboot, and the
+#       decision is the "batdata not mounted — cannot record the reboot" NOREBOOT line (kernel log; the rig appends to
+#       it, joinwatch's note() overwrites a real /dev/kmsg write by write);
 #   L3  every decision at the first check (t_short), not after t_reboot.
 # The real joinwatch `run` loop, its fixed paths pointed into a temp tree; uptime, boot id, iw, batctl, uci, logger,
 # sleep and reboot are stubs (the harness of tests/405/jw-lasting-405.sh, copied: that file belongs to #405).
@@ -23,7 +24,7 @@ rig(){
 	local T=$1
 	mkdir -p "$T/opt/log" "$T/bin"; mkdir -m 700 "$T/rd"
 	sed -e "s#/opt/batdata#$T/opt#g" -e "s#/proc/uptime#$T/uptime#g" -e "s#/proc/sys/kernel/random/boot_id#$T/bootid#g" \
-		-e "s#/proc/mounts#$T/mounts#g" -e "s#/dev/kmsg#$T/kmsg#g" -e "s#/usr/lib/batman/meshjoin.sh#$MJ#g" \
+		-e "s#/proc/mounts#$T/mounts#g" -e "s#> /dev/kmsg#>> $T/kmsg#g" -e "s#/dev/kmsg#$T/kmsg#g" -e "s#/usr/lib/batman/meshjoin.sh#$MJ#g" \
 		-e "s#/usr/lib/batman/rundir.sh#$T/none#g" -e "s#/tmp/batman-autocommit.hold#$T/hold#g" "$JW" > "$T/jw"
 	grep -q "$T/uptime" "$T/jw" && grep -q "$T/bootid" "$T/jw" || return 1
 	echo "/dev/sdz6 $T/opt ext4 rw 0 0" > "$T/mounts"
@@ -79,8 +80,8 @@ rig "$T2" || { no "L2 rig"; }
 : > "$T2/mounts"
 id=$(boot "$T2" 1 'f5 identity-lost' 2>/dev/null)
 nr=$(grep -c . "$T2/reboots" 2>/dev/null); nr=${nr:-0}
-if [ "$nr" = 0 ] && grep -q 'batdata not mounted' "$T2/kmsg" 2>/dev/null; then
-	ok "L2 p6 not mounted: no reboot, and the reason is in the kernel log"
+if [ "$nr" = 0 ] && grep -q 'NOREBOOT | batdata not mounted — cannot record the reboot' "$T2/kmsg" 2>/dev/null; then
+	ok "L2 p6 not mounted: no reboot, decided by the 'cannot record the reboot' rule (kernel log)"
 else
 	no "L2 p6 not mounted: reboots $nr, kmsg: $(grep -E 'REBOOT|batdata' "$T2/kmsg" 2>/dev/null | tail -2 | tr '\n' ';')"
 fi

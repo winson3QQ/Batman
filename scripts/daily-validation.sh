@@ -344,6 +344,9 @@ fi
 #     only for the nodes DV_CHIP_WBOX names; a node without that image is INVALID in the unit itself, never PASS.
 #     T10 (S11 not reading the chip, on a real node) has no DV unit: it needs two boots of the white-box image, which
 #     can only be a trial (batman-slot never commits a -wbox image, #254 F1) — owner 2026-12-17: not done on a device.
+#     A white-box node is a trial on another version, so it is not a fleet role node (preflight P3 would refuse the run):
+#     preflight does not look at it; the unit's own ch_pre checks its image. One chip node per run (the suite names
+#     carry no node: a second node's log would overwrite the first's).
 chk_chip(){ NODE=$1 TENANT_NODE=${OTS_NODE:-$1} bash "$REPO/scripts/dv/$2.sh" 2>&1 | cl_judge "^UNIT $2 PASS\$"; }
 if [ -z "${DV_CHIP_NODES:-}" ]; then
   for s in chip-i2c-perms-255 chip-s89-fail-255; do na "$s" "no chip node in this run (DV_CHIP_NODES empty)"; done

@@ -28,7 +28,7 @@ else
 	for id in $c; do
 		o=$(qt "docker inspect -f '{{.Name}}' $id; docker exec $id sh -c 'ls -l /dev/i2c-1 2>&1; ls /dev | grep -c i2c' 2>&1")
 		n=$(echo "$o" | head -1); say "container $n: $(echo "$o" | tail -n +2 | tr '\n' ' ')"
-		echo "$o" | tail -1 | grep -qx 0 && ok "container $n on $TN has no /dev/i2c-*" || no "container $n sees an i2c device: $(echo "$o" | tail -n +2 | tr '\n' ' ')"
+		echo "$o" | tail -1 | grep -qx 0 && ok "tenant container $n (on $TN, not necessarily $NODE) has no /dev/i2c-*" || no "container $n sees an i2c device: $(echo "$o" | tail -n +2 | tr '\n' ' ')"
 	done
 fi
 ch_result
