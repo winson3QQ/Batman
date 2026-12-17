@@ -73,7 +73,7 @@
 | A-m4：`nft add element` 不會更新既有元素的逾時 | 工具先刪再加 |
 | A-m5：L4（兩人同時按 PTT）沒有擁有者決定 | D14 撞頻音 |
 | A-m6：只送切換事件的 PTT 來源 | P1 寫明處理方式 |
-| A-m7：狀態檔路徑 | 改為 `/tmp/run/openmanetd/`（依 #280） |
+| A-m7：狀態檔路徑 | 改為 `/tmp/run/openmanetd/`（依 #280）；2026-12-17 勘誤改為 `/tmp/run/openmanetd-comms/`（擁有者決定，見 P4） |
 | A-m8：有兩個狀態來源 | App 之後只讀 halow-status（§5）；instrumentation snapshot 不當介面用 |
 | B-m：重啟後，卡住的 PTT 又能發 120 秒 | P1：重啟後必須先看到一次放開，才接受按下 |
 | B-m：位址監看只比第一個 IPv4 | 改成「綁定的那個位址還在不在介面上」 |
@@ -227,7 +227,8 @@
   - `enable=false` 時寫 `disabled`；
   - `Validate` 失敗時寫 `invalid`。
 
-**P4 狀態檔** `/tmp/run/openmanetd/comms-status`（root，0644）：
+**P4 狀態檔** `/tmp/run/openmanetd-comms/comms-status`（root，0644）：
+- 勘誤（2026-12-17，擁有者）：原本放在 `/tmp/run/openmanetd/` 底下，和 #41 的資料庫 tmpfs（16 MiB，`batman-omd-db`）是同一個掛載。資料庫由 mesh 餵資料、沒有老化，持有 mesh 金鑰的人可以把它塞滿，一直到重開機；塞滿後狀態檔寫不進去，halow-status 15 秒後顯示「status unknown」，看不出原因。改成自己的資料夾 `/tmp/run/openmanetd-comms/`（root 0755，openmanetd 建立；`/tmp/run` 是 root 0755，非 root 不能預先建立）。兩邊的設計都沒有寫到對方，這是 #41 的審查（v2.0-3）發現的。測試：`tests/343/halow-status-voice-343.sh` 的「不在 #41 掛載底下」、openmanetd 的 `TestBatman343_StatusPathOutsideDBMount`、DV T16 的掛載點檢查。
 - 每 5 秒寫一次心跳，**每個狀態都寫**；先寫暫存檔再 rename。
 - 格式是每行一個 `key=value`：
   - `state`：`up`、`waiting`、`disabled`、`unsupported`、`invalid`、`backoff_panic`
@@ -329,7 +330,7 @@ v3 的 `batman-voice-eth`（`eth0` 的臨時維修開關）依 D19 拿掉。要�
 | `/etc/openmanetd/config.yml` | openmanetd（執行期，不是原子寫入）、converge（只寫它管的鍵）。這是既有的兩個寫入者（#439 §170），本設計不新增 | comms |
 | comms 生命週期與監督狀態 | CommsManager 的監督迴圈（atomic 欄位） | API、狀態檔 |
 | openmanetd 程序 | procd；hotplug `30-openvlm-openmanetd`（OpenMANET packages `boards/bsp-common`） | — |
-| `/tmp/run/openmanetd/comms-status` | openmanetd（P4） | halow-status |
+| `/tmp/run/openmanetd-comms/comms-status` | openmanetd（P4） | halow-status |
 | `batman_input` 的 comms 規則；`batman_comms`、`batman_comms_out` | rom 檔，由 fw4 載入 | fwcheck |
 | 語音 socket、群組成員資格、綁定的位址 | comms（P3 負責重建） | 核心 |
 | floor、逾時記號、撞頻記號 | comms（只在記憶體） | 狀態檔 |

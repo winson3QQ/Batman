@@ -3,7 +3,7 @@
 # voice: halow-status's `voice` check, read from openmanetd's status file (trace IC-3, IC-6, SC-6, SC-8, ID-2, T16 part).
 #
 # The interface fixed here (openmanetd P4 writes it, halow-status reads it):
-#   /tmp/run/openmanetd/comms-status, root, 0644, one key=value per line, rewritten (temp file + rename) every 5 s:
+#   /tmp/run/openmanetd-comms/comms-status (its own directory, not #41's DB tmpfs), root, 0644, one key=value per line, rewritten (temp file + rename) every 5 s:
 #     state=up|waiting|disabled|unsupported|invalid|backoff_panic
 #     reason=none|no_iface|no_ipv4|listen|no_openvlm|hid|panic|config
 #     since= tx_since= rx_from= rx_last= tot_trips= floor_drops= collisions= panics=     (times in uptime seconds)
@@ -35,7 +35,7 @@ command -v dash >/dev/null || fin0 "dash missing"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/run" "$T/bin"
 SF=$T/run/comms-status
-sed -e "s#/tmp/run/openmanetd/comms-status#$SF#g" -e "s#/tmp/bat-hosts#$T/bat-hosts#g" -e "s#/proc/uptime#$T/uptime#g" \
+sed -e "s#/tmp/run/openmanetd-comms/comms-status#$SF#g" -e "s#/tmp/bat-hosts#$T/bat-hosts#g" -e "s#/proc/uptime#$T/uptime#g" \
 	"$HS" > "$T/hs"
 echo "1000.00 3000.00" > "$T/uptime"
 # stubs: openmanetd running or not; batctl n (no neighbours) and bbt -H (the shared-wire probe)
@@ -149,5 +149,17 @@ rm -f "$T/bbt"
 base waiting hid
 run json | grep -q '"level":"INFO","id":"voice","msg":"waiting (hid)' && ok "json: checks carry id voice" ||
 	no "json: no {\"level\":\"INFO\",\"id\":\"voice\",\"msg\":\"waiting (hid)...} in [$(run json | head -c 300)]"
+# #343 / #41 (owner 2026-12-17): the status file is not inside #41's DB tmpfs. A DB flood fills that mount until a
+# reboot; a status file there could no longer be written and the owner would see "status unknown" with no cause.
+# Read from the two files themselves (halow-status's VS=, batman-omd-db's MDIR=), so either side moving is caught.
+OMD=$(dirname "$HS")/../../etc/init.d/batman-omd-db
+[ -f "$OMD" ] || OMD=$(dirname "$0")/../../feed/batman-provision/files/etc/init.d/batman-omd-db
+vs=$(sed -n 's/^VS=\([^;]*\);.*/\1/p' "$HS" | head -n 1); md=$(sed -n 's/^MDIR=//p' "$OMD" 2>/dev/null | head -n 1)
+md=${md%/}; plain='^/[A-Za-z0-9/_.-]*$'
+if [ -z "$vs" ] || [ -z "$md" ]; then no "harness: VS=[$vs] in $HS or MDIR=[$md] in $OMD not found"
+elif ! printf '%s\n%s\n' "$vs" "$md" | grep -Eqx "$plain" || printf '%s\n%s\n' "$vs" "$md" | grep -q '\.\.' ||
+	[ "$(printf '%s\n%s\n' "$vs" "$md" | grep -Ecx "$plain")" != 2 ]; then
+	no "harness: VS=[$vs] or MDIR=[$md] is not a plain absolute path (quoted, a comment, a variable or ..): compare by hand"
+else case "$vs" in "$md"/*) no "the status file $vs is inside #41's DB tmpfs $md" ;; *) ok "the status file $vs is outside #41's DB tmpfs $md" ;; esac; fi
 echo "HS-VOICE-343 cases=$cases fails=$fails"
 [ "$cases" -gt 0 ] && [ "$fails" = 0 ]

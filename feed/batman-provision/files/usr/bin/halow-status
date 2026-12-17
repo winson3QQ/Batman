@@ -177,7 +177,7 @@ esac
 # otherwise — never WARN or CRIT, so it never moves the verdict. Trusted only when it is root's regular file, rewritten
 # within 15 s; otherwise "status unknown" while openmanetd runs. Order: state, the shared-wire hint, the last talker;
 # at most 200 bytes. rx_from can be forged by anyone holding the mesh key: it is a hint only.
-VS=/tmp/run/openmanetd/comms-status; vmsg=""; vlev=INFO
+VS=/tmp/run/openmanetd-comms/comms-status; vmsg=""; vlev=INFO
 vok(){ [ -f "$1" ] && [ ! -L "$1" ] && [ -n "$(find "$1" -maxdepth 0 -user 0 2>/dev/null)" ]; }
 vage=$(( $(date +%s) - $(date -r "$VS" +%s 2>/dev/null || echo 0) ))   # a negative age (clock stepped back) is not fresh
 if vok "$VS" && [ "$vage" -ge 0 ] && [ "$vage" -le 15 ]; then

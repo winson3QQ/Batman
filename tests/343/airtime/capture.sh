@@ -31,7 +31,7 @@ VOICE_BAT0='dst net 239.192.41.0/24'
 	echo "build=$(grep BATMAN_VERSION /etc/batman-build 2>/dev/null)"
 	echo "hif_mac=$(cat /sys/class/net/$HIF/address 2>/dev/null)"
 	echo "neighbours:"; batctl n 2>/dev/null
-	echo "comms-status:"; cat /tmp/run/openmanetd/comms-status 2>/dev/null || echo "(none)"
+	echo "comms-status:"; cat /tmp/run/openmanetd-comms/comms-status 2>/dev/null || echo "(none)"
 } > "$OUT/meta.txt"
 
 tcpdump -ni bat0 -s 200 -w "$OUT/bat0.pcap" "$VOICE_BAT0" 2>"$OUT/tcpdump-bat0.err" &
