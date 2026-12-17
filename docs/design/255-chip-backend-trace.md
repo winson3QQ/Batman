@@ -57,7 +57,7 @@
 | T51 | §3.5 表第 2 列 | 試用槽 → 拒絕 | `TestSeBurnRefusesOnTrial` | Go | ✅ 已寫、通過（切片 3） |
 | T52 | §3.5 表第 3 列 | S0–S3 只在新卡（沒有 `node_id`）動作；已認領、或帶別的 `node_id` → 拒絕 | `TestSeBurnNeedsNewCard` | Go | ✅ 已寫、通過（切片 3） |
 | T53 | §3.5 表第 4 列；負向 9 | `se-burn cert`：槽 8 沒有合格憑證 → 寫；已認領且憑證合格 → 拒絕；未認領 → 可換 | `TestSeBurnCertGate` | Go | ✅ 已寫、通過（切片 3） |
-| T54 | §3.5；A16 | 已認領修憑證寫回原 DER 後 helper 服務、App 釘的 DER 相同 | `TestBurnFlow`（修復那一段：同一張 DER 逐位元組寫回）、`TestSeBurnCertGate`（已認領、槽 8 沒有合格憑證 → 可寫）；真機（第 2 顆） | Go + 真機 | Go ✅（切片 3）；A16 ✅：`se-sign` 的紀錄保存整張 DER，同一顆晶片不簽第二張。真機待做 |
+| T54 | §3.5；A16 | 已認領修憑證寫回原 DER 後 helper 服務、App 釘的 DER 相同 | `TestBurnFlow`（修復那一段：同一張 DER 逐位元組寫回）、`TestSeBurnCertGate`（已認領、槽 8 沒有合格憑證 → 可寫）；真機（第 2 顆） | Go + 真機 | Go ✅（切片 3）；A16 ✅。**真機 ✅（2026-12-17，6c89 第 2 顆，擁有者同意）**：`se-lab data-write 8`（破例對第 2 顆，擁有者同意）把槽 8 第 0 塊寫成 A5 → helper `the certificate in slot 8 does not match the chip (repair: se-burn cert) … serving nothing`、判定仍 valid；停 helper、`se-sign cert`（燒錄紀錄裡的原 DER，經 `se-burn cert`）→ 槽 8 與寫壞前讀出的內容逐位元組相同、`S4`；重啟 → `chip … is R's node_id (valid)`、`serving`。紀錄的 `host` 依工具提示改成目前位址。App 端沒有實際登入（槽 8 逐位元組相同 → 釘的 DER 相同，推論） |
 | T55 | §3.6 版號 | 版號 `2.0.2-wsl.N` 的映像在下限 `1.5.0`（不升，2026-12-04 修訂）之下建得出更新檔；下限等於 `2.0.2` 也建得出、高於它（`2.0.3`）被拒；`ParseVersion` 接受晶片映像的完整版號字串 | `tests/sl7/min-version-build-255.sh` 的 B1 加 3 個案例；`release/floor_test.go` 加案例 | sh + Go | 已寫（3b） |
 | T56 | §3.6；負向 8 (a) | `2.0.2` 節點上 App 推 `1.5.14-wsl.42` → helper 拒絕，另一槽沒有被寫。對照：main（下限 1.5.0）不拒絕 | Go（`node/update` 既有測試加案例）+ 真機一次 | Go + 真機 | 不在成果二：下限不升（使用者 2026-12-04），連同真機驗證移到 v3.0 的 #256 |
 | T57 | §3.6；負向 8 (b) | 另一槽是 `1.5.14-wsl.42` 時 `batman-slot rollback` → 拒絕 | sh（SL-7 既有測試加案例）+ 真機一次 | sh + 真機 | 不在成果二：下限不升（使用者 2026-12-04），連同真機驗證移到 v3.0 的 #256 |
