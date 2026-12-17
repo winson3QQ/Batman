@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2034  # a library: its globals are read by the unit scripts
-# scripts/dv/chip-255.sh — host side of the #255 chip-node DV units (255-chip-backend.md §3.7, trace T10 / T36 / T37):
-# chip-i2c-perms-255, chip-s89-fail-255, chip-s11-lost-255. From Git Bash (key auth, LAN). The caller sets CH_UNIT and
+# scripts/dv/chip-255.sh — host side of the #255 chip-node DV units (255-chip-backend.md §3.7, trace T36 / T37):
+# chip-i2c-perms-255, chip-s89-fail-255. From Git Bash (key auth, LAN). The caller sets CH_UNIT and
 # NODE and sources this file. Every judgement line is "PASS …" / "FAIL …" / "INVALID …"; ch_result prints the verdict
 # "UNIT <CH_UNIT> PASS|FAIL|INVALID". A unit that finds nothing to judge is INVALID, never PASS.
 set -u
