@@ -144,3 +144,5 @@ time.lock
 ntp
 ntp.tmp
 uci-time
+# #41 T41-4 (scripts/node/volatile-41.sh): write-watch marker, mktemp; written and removed by the same run (harness, read-only otherwise)
+volatile-41.*

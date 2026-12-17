@@ -93,7 +93,8 @@ captured into the golden image (the same model Batman already uses for meshled/m
   next boot saves it under `crash/` and classifies the boot (crash-debug.md §1/§3b). The
   software stand-in for the USB-UART serial console. Zero SD writes in steady state.
 - **No steady-state SD writes (#104):** `depersonalise.sh` sets openmanetd's `dbFile:` to
-  `/tmp/openmanetd.db` — its SQLite WAL was the only steady writer on the rootfs overlay.
+  `/tmp/run/openmanetd.db` — its SQLite WAL was the only steady writer on the rootfs overlay. v2.0 images instead
+  get `/tmp/run/openmanetd/db/openmanetd.db` (a dedicated 16 MB tmpfs) from Batman (#41, `docs/design/41-volatile-design-v7.md`).
 - **`joinwatch` + `joinwatch.init`** (#127, S98) — "a node that cannot join must say why".
   Polls the join layers (radio up / mesh mode / key SET-PLACEHOLDER-NONE / keyguard / plinks /
   stations heard / batman neighbours / mesh11sd / address stage) and, only while NOT joined,

@@ -33,8 +33,9 @@ identity) is a separate decision (#13/#54) — see "Production" below.
 - `meshled` (1.8.0 variant) — two-colour status LED; `halow-setkey` — the key door.
 - `batpower` (S95, #122) — battery watchdog, `source=mock` until the INA226 is fitted;
   `flightrec` (S99, #105) — 60 s heartbeat into the kernel log for the ramoops console record.
-- openmanetd `dbFile: /tmp/openmanetd.db` (#104) — its SQLite WAL was the only steady writer on
-  the rootfs overlay; `dtoverlay=ramoops,console-size=0x8000` (#105) — rolling console capture.
+- openmanetd `dbFile: /tmp/run/openmanetd.db` (#104; root-only `/tmp/run`, `280-tmp-trust.md`) — its SQLite WAL was the
+  only steady writer on the rootfs overlay. v2.0 images instead get `/tmp/run/openmanetd/db/openmanetd.db` (a dedicated 16 MB tmpfs) from Batman
+  (#41 `docs/design/41-volatile-design-v7.md`), not from this script; `dtoverlay=ramoops,console-size=0x8000` (#105) — rolling console capture.
 - Fixed `/boot/overlays/ramoops.dtbo` — kernel-panic capture to pstore (#61).
 - `parted` (+ deps) — needed by the storage hook.
 

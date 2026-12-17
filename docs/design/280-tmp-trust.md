@@ -146,7 +146,7 @@ Basenames stay **unchanged**, so the harness can resolve the directory (D4).
 - **Before enabling `protected_regular=2` (review m7):**
   - Every remaining `/tmp` write must have its exit status checked. A refused `>` must not leave attacker content behind, and the static check enforces this for the allowlisted writers.
   - The restart paths must be exercised: dnsmasq restart, network/wifi reload, opkg, sysupgrade, luci, and openmanetd.
-- **openmanetd** uses `dbFile: /tmp/openmanetd.db` (`depersonalise.sh:179`, golden images only): a root SQLite file in `/tmp`. It moves to `$RUNDIR`, or golden images are declared out of scope (decided in implementation, and recorded).
+- **openmanetd** (closed by #41, `41-volatile-design-v7.md`): golden images already use `dbFile: /tmp/run/openmanetd.db` (`depersonalise.sh:187`); v2.0 images get the same key from Batman's converge (ckeys). The text below is the original finding: openmanetd used `dbFile: /tmp/openmanetd.db`, a root SQLite file in `/tmp`. It moves to `$RUNDIR`, or golden images are declared out of scope (decided in implementation, and recorded).
 - **If any restart path breaks under `protected_regular=2`, D5 ships with only the symlink and hardlink pins**, and the gap is recorded on #280. D1–D4 are the actual fix; D5 is only defence in depth.
 
 ### D6 Regression guards
@@ -400,6 +400,7 @@ This section adds the REVIEW.md sections the design lacked. Where it differs fro
 | `/tmp/run/batman-dv` | the harness (root over ssh) | the harness | 0700, owner-checked |
 | `/tmp/.uci` | upstream `boot` | uci | residual R2 |
 | `/etc/sysctl.d/90-batman.conf` | batman-provision | procd sysctl at boot | Applied after OpenWrt's `10-default.conf`, so our values win for the keys we set: `protected_regular=2`, `protected_fifos=2`. The runtime check verifies the values are live. |
+| #41 T41-4 write-watch marker (`volatile-41.*`, mktemp) | harness (`scripts/node/volatile-41.sh`) | the same run (removed at its end) | `scripts/rundir-paths.txt` |
 
 **Why `/etc/.batman-p5-restored` stays persistent.** The flag tells 99 "the identity came from p5, don't re-personalise". 96 writes it and 99 consumes it in the same uci-defaults pass.
 - If power is lost between 96 and 99, a run-dir copy would be gone at the next boot. 99 would then overwrite the restored identity.
