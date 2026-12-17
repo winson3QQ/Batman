@@ -74,8 +74,10 @@ p5(){ mkfs.ext4 -q -F -L batconfig "${LOOP}p5" && mount "${LOOP}p5" "$T/p5" || r
 # tests/sl3/ota-gate-255.sh owns that gate)
 verdict(){ { [ -d "$T/run/batman" ] || mkdir -m 700 "$T/run/batman"; } && ( umask 077; echo "$1 $(cut -d. -f1 /proc/uptime)" > "$T/run/batman/p5-check.rc"
 	echo "ok $(cut -d. -f1 /proc/uptime)" > "$T/run/batman/ota-gate.rc"
-	# #405 §2.6: stage 1's bootloader result (this host has no vcgencmd: batman-slot takes the stage-2 path)
-	echo "$(cat "$T/rom/usr/share/batman/eeprom-verified") $(date +%s)" > "$T/run/batman/eeprom-ok" ); }
+	# #405 §2.6: stage 1's bootloader result (this host has no vcgencmd: batman-slot takes the stage-2 path). Stage 1
+	# writes ONE record, the bootloader it read: "<ts> <cfg> <epoch>" (batman-slot ee_check). Take the list's LAST line,
+	# so a list of several lines is matched past its first (#580: 2026-09-23 and 2026-11-17)
+	echo "$(tail -n 1 "$T/rom/usr/share/batman/eeprom-verified") $(date +%s)" > "$T/run/batman/eeprom-ok" ); }
 # run [ENV=v ...]: stage-root as root with a clean env; stdout / stderr / rc kept apart
 run(){ env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@" sh "$T/batman-slot" stage-root "$P" > "$T/out" 2> "$T/err"; RC=$?; }
 lines(){ grep -c '' "$T/out"; }
