@@ -224,8 +224,8 @@ CI 建置 ─► boot.img ─► 開機簽章（開發鑰匙，公開）─► b
 
 EEPROM 在板子上、不在卡上：重燒卡不更新它，A/B 也不更新它。新的開關讓「槽不可開」這個例行狀態靠它離開。
 
-- **已驗證的版本：2026-09-23**（`vcgencmd bootloader_version` 的 timestamp 1790164934；設定是 `BOOT_UART=0 WAKE_ON_GPIO=1 POWER_OFF_ON_HALT=0`，沒有 `PARTITION_WALK`、`BOOT_ORDER`、`SIGNED_BOOT` 那幾行，也就是預設值）。§5 的八組實驗都在這一版上做。實驗台三台都是這一版（另外兩台依 #133 的紀錄，交接時重讀）。
-- **規則：`batman-slot` 只在「已驗證清單」上的版本寫槽與停用槽。** 清單是 rom 裡的一個檔（`/rom/usr/share/batman/eeprom-verified`，一行一個 timestamp），今天只有上面那一個。一個新的 EEPROM 版本要先在實驗機上跑過 `405-bootloader-experiments.md` 的那一組才加進清單（經 PR）。這比「下限」嚴：比它新的版本也不是自動可用（官方更新紀錄裡 2026-11-17 改了 walk 的起點規則，行為會不同）。v1、v2 寫的「下限候選 2026-11-17」是照文件推的，撤回。
+- **已驗證的版本：2026-09-23**（`vcgencmd bootloader_version` 的 timestamp 1790164934；設定是 `BOOT_UART=0 WAKE_ON_GPIO=1 POWER_OFF_ON_HALT=0`，沒有 `PARTITION_WALK`、`BOOT_ORDER`、`SIGNED_BOOT` 那幾行，也就是預設值）。§5 的八組實驗都在這一版上做。實驗台三台都是這一版（另外兩台依 #133 的紀錄，交接時重讀）。**更正（2026-12-17）**：這句引用的是舊紀錄，沒有實際讀過；實際讀到 47ee 是 2026-01-09，6c89 的設定多一行。**加入（2026-12-18）：2026-11-17**（timestamp 1794947999，同一組設定 `e60abc25…`），在 45d7 上重跑實驗組，結果見 `405-bootloader-experiments.md` 最後一節；擁有者決定三台都換到這一版。
+- **規則：`batman-slot` 只在「已驗證清單」上的版本寫槽與停用槽。** 清單是 rom 裡的一個檔（`/rom/usr/share/batman/eeprom-verified`，一行一個 timestamp），今天只有上面那一個（2026-12-18 起加上 2026-11-17，見上一點）。一個新的 EEPROM 版本要先在實驗機上跑過 `405-bootloader-experiments.md` 的那一組才加進清單（經 PR）。這比「下限」嚴：比它新的版本也不是自動可用（官方更新紀錄裡 2026-11-17 改了 walk 的起點規則，行為會不同）。v1、v2 寫的「下限候選 2026-11-17」是照文件推的，撤回。
 - **設定**：驗過的是一組確切的設定，所以比對整組：`vcgencmd bootloader_config` 的 `KEY=VALUE` 行（去掉註解與 `[all]`）的集合，要等於清單上那個版本記下的集合（今天是 `BOOT_UART=0`、`WAKE_ON_GPIO=1`、`POWER_OFF_ON_HALT=0`）。多一行 `BOOT_ORDER`、`BOOT_WATCHDOG_*`、`PARTITION_WALK=0`、`SIGNED_BOOT=1` 都算不符（第三輪 A-D7）。清單的格式因此是一行一個 `<timestamp> <設定的 sha256>`。
 - **讀它的輸入**：`vcgencmd bootloader_version`（取 `timestamp` 那一行的十進位數字）與 `vcgencmd bootloader_config`（逐行 `KEY=VALUE`）。
 - **兩種結果分開處理**（第三輪 A-D7）：

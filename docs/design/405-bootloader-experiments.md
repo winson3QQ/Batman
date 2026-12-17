@@ -39,7 +39,7 @@
 ## 沒有做的
 
 - 48 MiB 的映像、128 MiB 的外層（設計定的大小；這裡用的是 24 / 32 MiB 與 64 MiB）。
-- 比 2026-09-23 新或舊的 EEPROM。
+- 比 2026-09-23 新或舊的 EEPROM。（2026-11-17 已在 2026-12-17／18 重跑，見最後一節）
 - 實驗台的另外兩台（同一版 EEPROM，板子版次沒有比對）。
 - `SIGNED_BOOT=1`（第三級）。
 - 就地覆寫一個既有的檔（實驗裡換映像用的是「寫暫名、改名蓋過去」）。
@@ -108,3 +108,38 @@ A 槽的 `boot.img` 換成一個 `config.txt` 只有 `[boot_partition=7] cmdline
 
 **沒有做**：128 MiB 的外層（要重新分割整張卡，設計 A1 寫在「第一張新卡」上做，也就是燒卡工具完成時）；冷開機的時間；只有這一塊板、這一張卡、這一版 EEPROM。
 
+
+## 2026-12-17／18：同一組在 EEPROM 2026-11-17 上重跑（#405 決定 A）
+
+**為什麼**：擁有者 2026-12-17 決定三台 Pi 4 都換到官方預設版 2026-11-17（47ee 是 2026-01-09、6c89 的設定多一行，都不在清單上；設計 A6「三台同一版」引用的是舊紀錄，沒有實際讀過）。依 §2.6，新版本要先在實驗機上跑過這一組，才能加進 `eeprom-verified`。
+
+**機器**：同一塊板（45d7）。EEPROM 用官方 recovery 做法從 2026-09-23 刷到 2026-11-17：rpi-eeprom `21f50c3f` 的 `pieeprom-2026-11-17.bin`、`recovery.bin`、`recovery.dat`、`rpi-eeprom-config`，git 雜湊都和上游一致；新的 `recovery.bin` 少了 `recovery.dat` 就不更新。設定原樣保留。刷完 `vcgencmd bootloader_version` 的 timestamp 是 **1794947999**，設定雜湊前後都是 **`e60abc25…`**；2026-12-18 在節點上用 `ee_read` 的同一條管線再讀一次，結果相同。OTP row 47–55 仍全是 0。
+
+**卡**：兩槽都是產品格式：外層只有 48 MiB 的 `BOOT.IMG`、`BOOT.SIG`、`CONFIG.TXT`，映像裡 `[boot_partition=1]`→`cmdline-a.txt`、`[boot_partition=2]`→`cmdline-b.txt`。B 是 bench `2.0.2-wsl.23`，是預設槽、已提交。A 是晶片版 `2.0.2-wsl.21`，板子沒有 608B，所以判定 `f5`，和 12-12 一樣不影響開機程式的行為。冷開機由擁有者拔插電；之後改接可遙控的插座。
+
+| # | 09/23 的結果 | 11/17 的結果 | 證據 |
+|---|---|---|---|
+| E1a | 從 `boot.img` 開 | **相同** | 產品格式本身就是：外層沒有核心、沒有 cmdline，A 開出 `batman_slot=A`、B 開出 `batman_slot=B` |
+| E1b | 板子沒見過的鑰匙簽的 `boot.sig`，照開 | **相同** | 產品的 `BOOT.SIG` 就是這種，沒開 `SIGNED_BOOT` |
+| E1c | `boot.sig` 第一行錯，照開 | **相同** | A 的第一行改成全 f，tryboot → A：`partition=1 tryboot=1`，`is-trial` rc 0 |
+| E2／E3 | 條件段選對自己那一份 | **相同**（E3 的「兩槽放同一個映像」這次沒有做，A 是 wsl.21、B 是 wsl.23） | A 選到第一段（`cmdline-a`，不是最後一段），B 選到 `cmdline-b` |
+| E4a | 試開沒有 `boot.img` 的 A → 回到 B | **相同**，沒有卡住 | `partition=2 tryboot=1`，`is-trial` rc 1；還原後的正對照：tryboot → A 開得起來 |
+| E4-A1b | 預設 A，試開沒有 `boot.img` 的 B → 繞回 A | **相同** | 預設槽暫時改成 A；`partition=1 tryboot=1` |
+| E4b 暖 | 預設槽沒有 `boot.img`，`reboot` → 另一槽 | **相同** | 預設 B 沒有映像 → `partition=1 tryboot=0`；autocommit 記「NOT a tryboot boot (stale fallback?)」 |
+| E4b 冷 | 同上，拔插電 | **相同** | `partition=1 tryboot=0 rsts=00001000`，boot-reasons 記為斷電 |
+| E5a | 試開的槽外層不是 FAT → 留在預設槽 | **相同** | 預設 A，B 外層的開機磁區清成 0，tryboot → B：`partition=1 tryboot=1` |
+| E5b | 第 1 分割區開機磁區清 0 → B | **相同**（2026-12-18，擁有者在場） | `reboot` 後 94 秒在 B：`partition=2 tryboot=0 rsts=00001020`，`autoboot=""`（讀不到）；`/boot` 掛不上，`is-trial` rc 2，autocommit「cannot determine slot commit state … leaving as-is」。產品這一側 `fw-part A` 回 1、`fw-part B` 回 2（12-12 是 A 報錯、B 回 1，是 `batman-slot` 後來改的）。磁區寫回後 sha `f7d9a63a…` 同原本，重開回 B，兩槽 bad=0 |
+| E6 | 兩槽都沒有 `BOOT.IMG` → 開不起來 | **相同** | 紅燈、綠燈恆亮；擁有者把卡上的檔名改回來後復原 |
+| E7 | 100 次 `reboot`，100 次都在預設槽 | **相同** | `E7 RESULT cycles_done=100 default_slot=100 other=0 not_back=0`；100 次都是 `partition=2 tryboot=0`，開錯槽修正 0 次 |
+| E8 | 沒有條件段對到 → 核心拿開機程式預設的 cmdline、panic、回預設槽 | **相同** | pstore：`root=/dev/mmcblk0p2 … rootfstype=ext4`，`VFS: Unable to mount root fs on unknown-block(179,2)`；回 B，`tryboot=0` |
+| E9 | 試開大小 0 的 `BOOT.IMG` → 卡住，拔插電回預設槽 | **相同** | 紅燈、綠燈恆亮；拔插電後在 B，中間沒有開機紀錄 |
+| E10 | 試開缺 `start4.elf` 的映像 → 卡住 | **改了：自己退回 B**，約 40 秒，不用拔插電 | `partition=2 tryboot=1 rsts=00001020`。和 11-17 release notes 寫的「boot.img 掛上後開機失敗會繼續找分割區」相符；`rsts` 多出的 0x20 原因不明 |
+| E11 | 48 MiB 的 `boot.img` 開得起來 | **相同** | 產品映像就是 48 MiB，兩槽都開過；沒有重做 24／48 MiB 的計時比較 |
+
+**順帶看到的**
+- 產品這一側跟 12-12 不一樣：E5a 時 `fw-part B` 回 2（12-12 是報錯），`bootinfo B` 報 `bad=1`。這是 `batman-slot` 後來改的，跟開機程式無關。
+- 拿掉一槽 `BOOT.IMG` 的實驗（E4a、E4-A1b），開回另一槽時 boot-tidy 會把被拿掉的那一槽停用（`tidy_405` 第 2 種情況：沒有映像、沒有 `BATMAN-BAD`）。所以實驗前先在那一槽放一個實驗用的 `BATMAN-BAD`，開機程式不讀這個檔，做完就刪掉。
+- 每次 `reboot` 後 ssh 回來時的 uptime 約 84 秒，12-12 是 25 秒。差在 rootfs（wsl.3 → wsl.23）開機後段，不在開機程式；原因沒有查。
+- 每次開機都記 `SLOT DIE cmd=boot-tidy rc=14 another batman-slot is using the slots`（autocommit 叫的那一次）。12-17 以前就有，和 EEPROM 版本無關，原因沒有查（❓）。
+
+**結論**：11-17 在這一組上的行為都和 09/23 相同，只有 E10 例外，而 E10 的改變往安全的方向（不再卡住）。所以把 `1794947999 e60abc25…` 加進 `eeprom-verified`。**限制**：只有這一塊板、這一組設定；47ee（01-09）、6c89（設定不同）要刷成 11-17、設定和這裡相同之後，清單才對它們有效。

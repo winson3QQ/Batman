@@ -83,6 +83,15 @@ reset; payload "$T/pl"; printf 'BOOT_ORDER=0xf41\n' > "$T/ee.extra"; runin "$T/n
 expect "P7 write with an extra EEPROM setting (BOOT_ORDER): rc 21, slot untouched" 'known && [ "$RC" = 21 ] && eval "$untouched"'
 reset; payload "$T/pl"; echo 1800000000 > "$T/ee.ts"; runin "$T/new.sq" write "$T/pl"
 expect "P7 write with an EEPROM version not on the list: rc 21, slot untouched" 'known && [ "$RC" = 21 ] && eval "$untouched"'
+# #580: the list grows (2026-09-23 and 2026-11-17, the same settings): a board on the SECOND line is accepted, a board
+# on neither line is still refused. The fixture list has one line elsewhere; it is put back after these two.
+EEL="$T/rom/usr/share/batman/eeprom-verified"
+printf '%s %s\n%s %s\n' "$EE_TS" "$EE_CFG" 1794947999 "$EE_CFG" > "$EEL"
+reset; echo 1794947999 > "$T/ee.ts"; run precheck-node
+expect "P7b precheck-node, two-line list, the board on the second line: rc 0" 'known && [ "$RC" = 0 ]'
+reset; echo 1800000000 > "$T/ee.ts"; run precheck-node
+expect "P7b precheck-node, two-line list, the board on neither line: rc 21" 'known && [ "$RC" = 21 ]'
+echo "$EE_TS $EE_CFG" > "$EEL"
 reset; payload "$T/pl"; printf 'SIGNED_BOOT=1\n' > "$T/ee.extra"; run precheck-node
 expect "P8 precheck-node with an EEPROM setting off the list: rc 21 (refused before the upload)" 'known && [ "$RC" = 21 ]'
 reset; $FE "${LOOP}p3" dup BOOT.IMG BOOTOFF.IMG >/dev/null; run precheck-node
