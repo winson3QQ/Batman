@@ -161,6 +161,18 @@ func (c *Chip) slotLocked(i int) bool { return c.Config[88+i/8]>>(i%8)&1 == 0 }
 
 func (c *Chip) sn() [9]byte { return se608.Serial(c.Config) }
 
+// WokenByOtherTraffic leaves the chip as traffic to another device on the same bus does (#255 H1 T12, 2026-12-17:
+// batclock's RTC probe at S11 on chip node 6c89): awake, the wake status in its output buffer, and spent of its
+// watchdog already used. A wake pulse does not restart that watchdog; only idle or sleep and a new wake do (F§9).
+func (c *Chip) WokenByOtherTraffic(spent time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.awake = true
+	c.out = status(0x11)
+	c.busy = 0
+	c.spent = spent
+}
+
 func (c *Chip) sleepNow() {
 	c.awake = false
 	c.out = nil
