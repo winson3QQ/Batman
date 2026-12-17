@@ -8,6 +8,7 @@
 # rule in the uci firewall does not open it. Forwarded traffic (the payload's DNAT) does not pass here.
 #   tcp 22 ssh (keys only) · 53 dns · 8095 provd's HTTP (still filtered by batman_http_in)
 #   udp 53 dns · 67 dhcp server · 68 / 546 dhcp client replies on an uplink · 5353 mdns · 16962 alfred
+#   udp 38801-38864 to 239.192.41.1 on br-ahwlan: mesh voice (#343; batman-comms.nft keeps it to bat0)
 # batman_alfred_out: only root speaks alfred's protocol from this node.
 # halow-status and batman-autocommit look for both tables by the rule comments (/usr/lib/batman/fwcheck.sh).
 
@@ -21,6 +22,7 @@ table inet batman_input {
 		meta l4proto { icmp, ipv6-icmp, igmp } accept
 		tcp dport { 22, 53, 8095 } accept
 		udp dport { 53, 67, 68, 546, 5353, 16962 } accept
+		iifname "br-ahwlan" ip daddr 239.192.41.1 udp dport 38801-38864 accept comment "batman-input: comms"
 		counter drop comment "batman-input: default-deny"
 	}
 }
