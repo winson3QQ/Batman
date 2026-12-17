@@ -128,7 +128,7 @@ A 槽的 `boot.img` 換成一個 `config.txt` 只有 `[boot_partition=7] cmdline
 | E4b 暖 | 預設槽沒有 `boot.img`，`reboot` → 另一槽 | **相同** | 預設 B 沒有映像 → `partition=1 tryboot=0`；autocommit 記「NOT a tryboot boot (stale fallback?)」 |
 | E4b 冷 | 同上，拔插電 | **相同** | `partition=1 tryboot=0 rsts=00001000`，boot-reasons 記為斷電 |
 | E5a | 試開的槽外層不是 FAT → 留在預設槽 | **相同** | 預設 A，B 外層的開機磁區清成 0，tryboot → B：`partition=1 tryboot=1` |
-| E5b | 第 1 分割區開機磁區清 0 → B | **沒有做** | 走的是預設路徑；如果在這裡卡住，拔插電救不回來，要有人把卡拿到電腦上寫回磁區。等擁有者在場 |
+| E5b | 第 1 分割區開機磁區清 0 → B | **相同**（2026-12-18，擁有者在場） | `reboot` 後 94 秒在 B：`partition=2 tryboot=0 rsts=00001020`，`autoboot=""`（讀不到）；`/boot` 掛不上，`is-trial` rc 2，autocommit「cannot determine slot commit state … leaving as-is」。產品這一側 `fw-part A` 回 1、`fw-part B` 回 2（12-12 是 A 報錯、B 回 1，是 `batman-slot` 後來改的）。磁區寫回後 sha `f7d9a63a…` 同原本，重開回 B，兩槽 bad=0 |
 | E6 | 兩槽都沒有 `BOOT.IMG` → 開不起來 | **相同** | 紅燈、綠燈恆亮；擁有者把卡上的檔名改回來後復原 |
 | E7 | 100 次 `reboot`，100 次都在預設槽 | **相同** | `E7 RESULT cycles_done=100 default_slot=100 other=0 not_back=0`；100 次都是 `partition=2 tryboot=0`，開錯槽修正 0 次 |
 | E8 | 沒有條件段對到 → 核心拿開機程式預設的 cmdline、panic、回預設槽 | **相同** | pstore：`root=/dev/mmcblk0p2 … rootfstype=ext4`，`VFS: Unable to mount root fs on unknown-block(179,2)`；回 B，`tryboot=0` |
@@ -142,4 +142,4 @@ A 槽的 `boot.img` 換成一個 `config.txt` 只有 `[boot_partition=7] cmdline
 - 每次 `reboot` 後 ssh 回來時的 uptime 約 84 秒，12-12 是 25 秒。差在 rootfs（wsl.3 → wsl.23）開機後段，不在開機程式；原因沒有查。
 - 每次開機都記 `SLOT DIE cmd=boot-tidy rc=14 another batman-slot is using the slots`（autocommit 叫的那一次）。12-17 以前就有，和 EEPROM 版本無關，原因沒有查（❓）。
 
-**結論**：除了 E5b 沒做，11-17 在這一組上的行為都和 09/23 相同，只有 E10 例外，而 E10 的改變往安全的方向（不再卡住）。所以把 `1794947999 e60abc25…` 加進 `eeprom-verified`。**限制**：只有這一塊板、這一組設定；47ee（01-09）、6c89（設定不同）要刷成 11-17、設定和這裡相同之後，清單才對它們有效。
+**結論**：11-17 在這一組上的行為都和 09/23 相同，只有 E10 例外，而 E10 的改變往安全的方向（不再卡住）。所以把 `1794947999 e60abc25…` 加進 `eeprom-verified`。**限制**：只有這一塊板、這一組設定；47ee（01-09）、6c89（設定不同）要刷成 11-17、設定和這裡相同之後，清單才對它們有效。
