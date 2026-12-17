@@ -41,6 +41,20 @@ else
 	no "negative control (key-perms): the dummy was not bound over node.key ($o) — nothing was judged"
 fi
 [ "$(qr "grep -c ' /etc/batman-prov/identity/node.key ' /proc/self/mountinfo")" = 0 ] && ok "dummy unbound" || no "node.key still bind-mounted"
+# ---- chip-stamp (#255 H1, the chip judge's negative control): on a file node, a copy of the /rom stamp that says
+# BATMAN_PROV_BACKEND=se bound over /rom/etc/batman-build -> the judge takes the chip path and FAILs "chip image has a
+# private-key file" (the node.key the file backend keeps). Only the judge runs while it is bound; unbound at once.
+q "W=/tmp/run/batman-dv/wbox/$RUN; { grep -v '^BATMAN_PROV_BACKEND=' /rom/etc/batman-build; echo BATMAN_PROV_BACKEND=se; } > \$W/se-stamp && chmod 644 \$W/se-stamp"
+h=$(qr "sha256sum < /tmp/run/batman-dv/wbox/$RUN/se-stamp | cut -c1-64")
+o=$(pw bind se-stamp "$h" /rom/etc/batman-build); say "$o"
+if grep -q '^BOUND ' <<< "$o"; then
+	o=$(judge); u=$(pw unbind-all); say "unbind: $(echo $u)"
+	grep -q '^FAIL chip image has a private-key file' <<< "$o" && ok "negative control: a chip stamp on a file node -> the judge FAILs ($(grep '^FAIL chip image' <<< "$o" | head -1))" || no "negative control (chip-stamp): the judge did not FAIL on a chip stamp over a node.key: $(grep -E '^(FAIL|NOTJUDGED)' <<< "$o" | tr '\n' '|')"
+else
+	u=$(pw unbind-all); say "unbind: $(echo $u)"
+	no "negative control (chip-stamp): the stamp was not bound over /rom/etc/batman-build ($o) — nothing was judged"
+fi
+[ "$(qr "grep -c ' /rom/etc/batman-build ' /proc/self/mountinfo")" = 0 ] && ok "chip stamp unbound" || no "/rom/etc/batman-build still bind-mounted"
 fi
 # ---- dvpc: the placement refuses a pre-existing dir / symlink
 q "mkdir -m 0711 $PCD"; o=$(pr_pc_place 2>&1); q "rm -rf $PCD"

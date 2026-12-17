@@ -19,6 +19,7 @@
 #                SHA256SUMS (scripts/dv-bt-tools.sh), DV_PY = a Python with `cryptography` (scripts/lib/ble-254.sh).
 #   DV_PREFLIGHT=off   harness self-test only: skips scripts/dv-preflight.sh; such a run can never exit 0.
 #   DV_CHIP_NODES the nodes of this run that carry a chip image (#255; BATMAN_PROV_BACKEND=se). Default: none.
+#   DV_CHIP_WBOX  the chip nodes running the white-box chip image (BATMAN_WBOX=test): chip-s89-fail / chip-s11-lost run there.
 #                The preflight refuses a node whose image is the other kind than the run expects.
 #   DV_T263_KO   #263 fault-injection module (built by the firmware's scripts/build-debug-mm6108-fi.sh for
 #                the build the target runs); unset => halow-fi-263 is SKIP. DV_T263_NODE = its target
@@ -335,6 +336,27 @@ if [ "$FEATURE_MODE" != --destructive ]; then
   suite prov-rpa-254 "#254 prov-provd rpa (~50 min) — needs FEATURE_MODE=--destructive" ""
 else
   suite prov-rpa-254 "provd's own RPA rotation on $DNODE0 seen by $BLE_CENTRAL: rpa_timeout re-registrations 930-1020 s apart, a new RPA each, the same RPA across a < 900 s re-registration, public address never seen; #329 rotating identifier (#254 H3 F28)" "bchk_prov_254 $DNODE0 prov-provd-254 rpa"
+fi
+
+# 2f3. #255 chip-node units (docs/design/255-chip-backend.md §3.7, trace T10 / T36 / T37; scripts/dv/chip-*.sh), on every
+#     DV_CHIP_NODES node. chip-i2c-perms-255 every run (read-only; the tenant half looks at the containers on OTS_NODE).
+#     chip-s89-fail-255 (helper restarts) and chip-s11-lost-255 (two or three reboots) need the white-box chip image
+#     (BATMAN_WBOX=test) running on the node: they run only for the nodes DV_CHIP_WBOX names, s11-lost only with
+#     --destructive; a node without that image is INVALID in the unit itself, never PASS.
+chk_chip(){ NODE=$1 TENANT_NODE=${OTS_NODE:-$1} bash "$REPO/scripts/dv/$2.sh" 2>&1 | cl_judge "^UNIT $2 PASS\$"; }
+if [ -z "${DV_CHIP_NODES:-}" ]; then
+  for s in chip-i2c-perms-255 chip-s89-fail-255 chip-s11-lost-255; do na "$s" "no chip node in this run (DV_CHIP_NODES empty)"; done
+else
+  for cn in $DV_CHIP_NODES; do
+    suite chip-i2c-perms-255 "/dev/i2c-1 root-only, uid 471 gets EACCES, root opens it; no tenant container on ${OTS_NODE:-$cn} sees an i2c device, on $cn (#255 T37)" "chk_chip $cn chip-i2c-perms-255"
+    case " ${DV_CHIP_WBOX:-} " in
+      *" $cn "*)
+        suite chip-s89-fail-255 "white-box se-fail seam: helper up, no socket, no serving; consumed; a restart serves the chip identity again, on $cn (#255 T36)" "chk_chip $cn chip-s89-fail-255"
+        if [ "$FEATURE_MODE" != --destructive ]; then suite chip-s11-lost-255 "#255 T10 reboots $cn — needs FEATURE_MODE=--destructive" ""
+        else suite chip-s11-lost-255 "white-box se-fail-s11: that boot f5 identity-lost, file consumed, joinwatch AUTOREBOOT at t_short, next boot valid and serving, on $cn (#255 T10)" "chk_chip $cn chip-s11-lost-255" D; fi ;;
+      *) na chip-s89-fail-255 "$cn: no white-box chip image (DV_CHIP_WBOX)"; na chip-s11-lost-255 "$cn: no white-box chip image (DV_CHIP_WBOX)" ;;
+    esac
+  done
 fi
 
 # 2g. #254 claim-lock fix (docs/design/254-claim-lock-fix.md §11; scripts/dv/claim-lock-254.sh). Tier A on every fleet

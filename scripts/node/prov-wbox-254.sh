@@ -62,8 +62,10 @@ bind)
 	# batman-slot (review r2 A-m5). /etc/banner: the harness smoke test.
 	# identity/node.key: prov-sec-254's key-perms negative control (a harmless dummy, never a key copy);
 	# dropbear/authorized_keys: the v1.6 claim unit's empty-keys case (an empty file, for the one claim; gone with #255)
-	case "$3" in /usr/bin/batman-provhelper|/usr/bin/batman-autocommit|/usr/bin/halow-setkey|/usr/bin/batman-config-save|/etc/banner|/etc/batman-prov/identity/node.key|/etc/dropbear/authorized_keys) ;;
-		*) die "bind target $3 is not on the list (provhelper, autocommit, halow-setkey, batman-config-save, banner, identity/node.key, dropbear/authorized_keys)" ;; esac
+	# /rom/etc/batman-build: prov-sec-254's chip-stamp negative control on a file node (#255 H1: a copy of the stamp with
+	# BATMAN_PROV_BACKEND=se, for the one judge run; nothing restarts while it is bound)
+	case "$3" in /usr/bin/batman-provhelper|/usr/bin/batman-autocommit|/usr/bin/halow-setkey|/usr/bin/batman-config-save|/etc/banner|/etc/batman-prov/identity/node.key|/etc/dropbear/authorized_keys|/rom/etc/batman-build) ;;
+		*) die "bind target $3 is not on the list (provhelper, autocommit, halow-setkey, batman-config-save, banner, identity/node.key, dropbear/authorized_keys, rom batman-build)" ;; esac
 	wdir; f=$(wfile "$1" "$2") || { echo "$f"; exit 1; }
 	[ -f "$3" ] && [ ! -L "$3" ] || die "bind target $3 is not a regular file"
 	mount --bind "$f" "$3" || die "mount --bind $f $3 failed"
