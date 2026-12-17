@@ -11,8 +11,8 @@ scripts/fault-injection.sh	^RDR='R=/tmp; \[ -r /usr/lib/batman/rundir\.sh \] && 
 # --- private dirs under /tmp/run (root 0755, created by procd before any non-root process) ---
 scripts/*	(/tmp/run/batman-dv([^-a-z]|$)|/tmp/run/soakprof|/tmp/run/deep-sample\.sh)	harness/dev scratch under root-only /tmp/run, created 0700 and owner-checked
 scripts/depersonalise.sh	dbFile: /tmp/run/openmanetd\.db	openmanetd (root) SQLite on tmpfs under root-only /tmp/run (golden images)
-feed/batman-provision/files/usr/bin/halow-status	^VS=/tmp/run/openmanetd(-comms)?/comms-status;	#343: openmanetd (root) status file under root-only /tmp/run; halow-status reads it only after checking it is root's regular file, not a symlink, and fresh (vok)
-deploy/provisioning/halow-status	^VS=/tmp/run/openmanetd(-comms)?/comms-status;	#343: the deploy/ copy of halow-status (provisioning-sync pair), same checks (vok)
+feed/batman-provision/files/usr/bin/halow-status	^VS=/tmp/run/openmanetd-comms/comms-status;	#343: openmanetd (root) status file under root-only /tmp/run; halow-status reads it only after checking it is root's regular file, not a symlink, and fresh (vok)
+deploy/provisioning/halow-status	^VS=/tmp/run/openmanetd-comms/comms-status;	#343: the deploy/ copy of halow-status (provisioning-sync pair), same checks (vok)
 scripts/dv/ptt-343.sh	^\s*S=/tmp/run/openmanetd-comms/comms-status$	#343 DV T16: checks the same file (root's regular file, not a symlink, fresh) and reports; it decides nothing on the node
 scripts/dv/ptt-343.sh	case "\$mp" in /tmp/run/openmanetd\|/tmp/run/openmanetd/\*\|""\)	#343 DV T16: compares the status file's mount point (df) with the #41 DB tmpfs path; reads and writes nothing there
 # --- #254 P3 S5 §3.8.2: provd's upload tmpfs (uid 471 writes the upload; root only takes it over after checks) ---
