@@ -1,0 +1,96 @@
+# shellcheck shell=bash
+# scripts/dv/ptt-343.sh — #343 mesh PTT suites (design review: Batman-P#38; trace rows T1, T8, T9, T16, T22, OW-4,
+# IC-3, LC-7), sourced by daily-validation.sh after state-layout-255.sh (it uses sl_ssh / sl_tag). Each function prints
+# PASS / FAIL lines and returns non-zero on any FAIL (or on no PASS). No VLM is needed: a bench node without one rests
+# in waiting(no_openvlm), and that is what these check.
+#   tier A (read-only, plus one unprivileged datagram to the voice group):
+#     chk_ptt_343 <node...>   on each node:
+#       T1   /etc/openmanetd/config.yml: comms on, controlSource openvlm, maxTxSeconds 120, playbackLatencyMs 20
+#       T8   batman_fw_ok (fwcheck) answers rc 0 and both voice tables carry their rule
+#       T16  /tmp/run/openmanetd/comms-status: root's regular file, rewritten within 15 s, a known state and reason;
+#            halow-status has exactly one voice line, at INFO or OK
+#       T9   a datagram from `nobody` to 239.192.41.1:38801 is dropped by "batman-comms: non-root" (its counter moves);
+#            sent with start-stop-daemon -c nobody (the image has no su and no UDP nc) via lua + nixio
+#   tier B (changes the firewall for a moment: fw4 reload three times):
+#     bchk_ptt_fw_343 <node>  T22 / OW-4 / LC-7: the rule counts of batman_comms and batman_comms_out are the same
+#                             after each reload, and batman_fw_ok still answers rc 0
+# A pre-#343 image (no batman-comms.nft in ruleset-post) makes each suite print ONE line
+# "FAIL pre-#343 image: <node> runs <version>" and do nothing else (KNOWN #343 until it ships).
+# P343_FORCE=1 skips that gate: only to record negative controls on a pre-#343 image (harness PR body).
+p343_fixed() {   # $1 node
+	[ "${P343_FORCE:-}" = 1 ] && return 0
+	local v; v=$(sl_ssh "$1" 20 'sed -n "s/^BATMAN_VERSION=//p" /etc/batman-build; [ -r /usr/share/nftables.d/ruleset-post/batman-comms.nft ] && echo FIXED')
+	grep -q FIXED <<< "$v" && return 0; [ -n "$v" ] || { echo "FAIL $1: no answer over ssh (CONNECTION)"; return 1; }; echo "FAIL pre-#343 image: $1 runs $(head -1 <<< "$v") (no batman-comms.nft)"; return 1; }
+
+chk_ptt_343() {
+	local n r=0
+	for n in "$@"; do
+		p343_fixed "$n" || { r=1; continue; }
+		sl_ssh "$n" 90 '
+			# T1: the shipped defaults (key names as the patch writes them; A18)
+			C=/etc/openmanetd/config.yml
+			c=$(awk "/^comms:/{f=1;next} /^[^ #]/{f=0} f" "$C" 2>/dev/null)
+			[ -n "$c" ] || echo "FAIL T1 no comms block in $C"
+			for kv in "enable: true" "controlSource: openvlm" "maxTxSeconds: 120" "playbackLatencyMs: 20"; do
+				echo "$c" | grep -Eq "^  $kv( |\$)" && echo "PASS T1 $kv" || echo "FAIL T1 $C comms has no \"$kv\""
+			done
+			# T8: one firewall check, the voice tables included
+			if [ -r /usr/lib/batman/fwcheck.sh ]; then . /usr/lib/batman/fwcheck.sh; w=$(batman_fw_ok) && echo "PASS T8 batman_fw_ok rc 0" || echo "FAIL T8 $w"
+			else echo "FAIL T8 no /usr/lib/batman/fwcheck.sh"; fi
+			nft list table bridge batman_comms 2>/dev/null | grep -q "batman-comms: only bat0" && echo "PASS T8 batman_comms has its rule" || echo "FAIL T8 batman_comms not loaded or without its rule"
+			nft list table inet batman_comms_out 2>/dev/null | grep -q "batman-comms: non-root" && echo "PASS T8 batman_comms_out has its rule" || echo "FAIL T8 batman_comms_out not loaded or without its rule"
+			# T16: the status file and the voice line
+			S=/tmp/run/openmanetd/comms-status
+			if [ -L "$S" ]; then echo "FAIL T16 $S is a symlink"
+			elif [ ! -f "$S" ]; then echo "FAIL T16 no $S"
+			else
+				[ -n "$(find "$S" -maxdepth 0 -user 0 2>/dev/null)" ] && echo "PASS T16 $S is root'"'"'s" || echo "FAIL T16 $S not owned by root"
+				age=$(( $(date +%s) - $(date -r "$S" +%s) ))
+				[ "$age" -ge 0 ] && [ "$age" -le 15 ] && echo "PASS T16 rewritten ${age}s ago" || echo "FAIL T16 last written ${age}s ago (limit 15)"
+				st=$(sed -n "s/^state=//p" "$S"); rs=$(sed -n "s/^reason=//p" "$S")
+				case "$st" in up|waiting|disabled|unsupported|invalid|backoff_panic) echo "PASS T16 state=$st reason=$rs" ;; *) echo "FAIL T16 unknown state [$st]" ;; esac
+				case "$rs" in none|no_iface|no_ipv4|listen|no_openvlm|hid|panic|config) ;; *) echo "FAIL T16 unknown reason [$rs]" ;; esac
+			fi
+			vl=$(halow-status 2>/dev/null | grep -E "^    \[[A-Z]+\] voice: ")
+			nv=$(printf "%s\n" "$vl" | grep -c "voice: ")
+			[ "$nv" = 1 ] || echo "FAIL T16 halow-status has $nv voice lines [$vl]"
+			case "$vl" in *"[OK] voice: "*|*"[INFO] voice: "*) echo "PASS T16 halow-status: ${vl#    }" ;; *) [ "$nv" = 1 ] && echo "FAIL T16 voice line not OK/INFO [$vl]" ;; esac
+			# T9: an unprivileged sender is dropped at output by the non-root rule
+			cnt(){ nft list table inet batman_comms_out 2>/dev/null | sed -n "s/.*counter packets \([0-9]*\).*non-root.*/\1/p" | head -1; }
+			a=$(cnt)
+			if [ -z "$a" ]; then echo "FAIL T9 no counter on the non-root rule"
+			else
+				# no su and no UDP nc in the image: start-stop-daemon -c nobody runs lua + nixio bound to br-ahwlan (the node has
+				# no route for 239.192.41.0/24; openmanetd picks its interface itself). An unused pidfile, so -S never matches
+				# another lua process and refuses to start.
+				P=/tmp/run/batman-dv.p343.pid; rm -f $P
+				if [ ! -d /sys/class/net/br-ahwlan ]; then echo "FAIL T9 harness: no br-ahwlan on this node (not joined?)"
+				elif ! lua -e "require \"nixio\"" 2>/dev/null; then echo "FAIL T9 harness: no lua nixio in the image (no UDP sender as nobody)"
+				else
+					o=$(start-stop-daemon -S -p $P -c nobody -x /usr/bin/lua -- -e "local n=require(\"nixio\"); local s=n.socket(\"inet\",\"dgram\"); s:setsockopt(\"socket\",\"bindtodevice\",\"br-ahwlan\"); print(\"sendto\", s:sendto(\"x\",\"239.192.41.1\",38801))" 2>&1)
+					echo "$o" | grep -q "^sendto" || echo "FAIL T9 harness: the sender did not run [$o]"
+				fi
+				rm -f $P
+				b=$(cnt)
+				[ "${b:-0}" -gt "$a" ] && echo "PASS T9 a datagram from nobody was dropped by the non-root rule ($a -> $b)" || echo "FAIL T9 the non-root rule did not count the datagram from nobody ($a -> ${b:-?})"
+			fi
+			echo SLDONE' | sl_tag "$n" || r=1
+	done
+	return $r
+}
+
+bchk_ptt_fw_343() {
+	local n=$1
+	p343_fixed "$n" || return 1
+	sl_ssh "$n" 180 '
+		rc(){ echo "$(nft -a list table bridge batman_comms 2>/dev/null | grep -c "handle") $(nft -a list table inet batman_comms_out 2>/dev/null | grep -c "handle")"; }
+		b=$(rc); case "$b" in "0 "*|*" 0") echo "FAIL T22 voice tables not loaded before the reloads [$b]" ;; esac
+		ok=1
+		for i in 1 2 3; do
+			fw4 reload >/dev/null 2>&1 || { echo "FAIL T22 fw4 reload $i failed"; ok=0; fw4 reload >/dev/null 2>&1; . /usr/lib/batman/fwcheck.sh; batman_fw_ok >/dev/null && echo "FAIL T22 (a second reload brought the firewall back)" || echo "FAIL T22 the node is left WITHOUT its firewall: reboot it"; break; }
+			a=$(rc); [ "$a" = "$b" ] || { echo "FAIL T22 after reload $i the rule counts are [$a], were [$b]"; ok=0; }
+		done
+		[ $ok = 1 ] && echo "PASS T22 three fw4 reloads, rule counts unchanged [$b]"
+		. /usr/lib/batman/fwcheck.sh; w=$(batman_fw_ok) && echo "PASS T22 batman_fw_ok rc 0 after the reloads" || echo "FAIL T22 $w"
+		echo SLDONE' | sl_tag "$n"
+}
