@@ -40,6 +40,7 @@ chk_web_doors_439() {
 				tcp:22:dropbear|tcp:53:dnsmasq|udp:53:dnsmasq|udp:67:dnsmasq|tcp:8095:batman-provd) ;;
 				udp:*:avahi-daemon|udp:*:ntpd) ;;            # avahi: 5353 and its ephemeral query ports; ntpd: its client socket
 				udp:16962:alfred|udp:6969:openmanetd) ;;     # 6969: openmanetd sends its position there; inbound is filtered
+				udp:38801:openmanetd|udp:38803:openmanetd|udp:38805:openmanetd|udp:38807:openmanetd|udp:38809:openmanetd) ;;   # #343 voice (RTP); only bat0 reaches them (batman-comms.nft)
 				*) bad="$bad $pr/$la($pg)" ;;
 				esac
 			done <<EOL

@@ -33,3 +33,7 @@ sl-verdict-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
 sl-boot-nowrite-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
 sl-drift-255	^FAIL pre-state-layout image: 	255	expires=2027-01-31
 reset-refuse-255	^FAIL pre-owner-reset image: 	255	expires=2026-12-31
+# #343 mesh PTT (harness first, #290): until the fleet runs a v2.1 image, both suites stop with ONE line naming the
+# pre-#343 image. Expiry = an ESTIMATE of v2.1's ship date + 2 weeks (2026-12-17 estimate: 1.5-2.5 weeks).
+ptt-343	^FAIL pre-#343 image: [^ ]+ runs [^ ]+ \(no batman-comms\.nft\)$	343	expires=2027-01-15
+ptt-fw-343	^FAIL pre-#343 image: [^ ]+ runs [^ ]+ \(no batman-comms\.nft\)$	343	expires=2027-01-15
