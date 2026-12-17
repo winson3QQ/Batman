@@ -39,7 +39,7 @@ port(){ # port <node-side name> <peer ns> <peer addr> (unique temporary names: s
 }
 port bat0 $M 10.41.9.2; port eth0 $E 10.41.9.3; port phy1-ap0 $A 10.41.9.4
 ip -n $N addr add 10.41.9.1/16 dev br-ahwlan; ip -n $N route add 239.192.41.0/24 dev br-ahwlan
-ip netns exec $N nft -c -f - <<< 'table bridge t { chain c { type filter hook input priority 0; } }' 2>/dev/null ||
+{ ip netns exec $N nft add table bridge probe343 && ip netns exec $N nft delete table bridge probe343; } 2>/dev/null ||   # nft -c does not load the module
 	fin0 "this kernel has no nft bridge family (WSL): run in CI"
 sleep 2
 ip netns exec $M ping -c1 -W2 10.41.9.4 >/dev/null 2>&1 || fin0 "harness: no path across the bridge before any table"
