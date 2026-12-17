@@ -369,6 +369,17 @@ jobs:
           bash tests/405/reason29-405.sh "$(command -v go)" || rc=1
           bash tests/405/platform-405.sh || rc=1
           exit $rc
+      # #343 mesh PTT (design review: Batman-P#38; trace IC-3..IC-8, SC-1..SC-8, T7, T8, T9, T16, T21). Written before the
+      # code: on a product without batman-comms.nft and the voice check these FAIL (negative controls); the product PR
+      # brings both. The two nft tests need the bridge family (CI only, not WSL).
+      - name: "#343 voice: bridge and input filters, fwcheck, halow-status voice check (root)"
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          sudo bash tests/343/comms-filter-343.sh . || rc=1
+          sudo bash tests/343/fwcheck-343.sh . || rc=1
+          sudo bash tests/343/halow-status-voice-343.sh feed/batman-provision/files/usr/bin/halow-status || rc=1
+          exit $rc
       - name: "#405 the firmware gates release-sign re-runs (firmware#48, its gate commit; public repo)"
         if: ${{ !cancelled() }}
         uses: actions/checkout@v4
