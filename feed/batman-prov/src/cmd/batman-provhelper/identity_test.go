@@ -117,6 +117,38 @@ func TestS7IdentityOverlayRewrittenFromR(t *testing.T) {
 	}
 }
 
+// #255 (2026-12-17, the first-boot power cuts on 47ee could not hit this instant): power lost after the key set is in
+// R and before node_id is written (identity.go: intoR = WriteFileIdentity, then EnsureIdentity) and before the overlay
+// copy. The next start serves R's set (no second identity) and node_id is left to the claim, which writes it when
+// absent (node/sl3.go Identity, rwrite.go; TestSL3ClaimCommitsR starts without one).
+func TestS7IdentityCutBetweenSetAndNodeID(t *testing.T) {
+	r := newIDRig(t)
+	r.head("factory 0")
+	if err := ensureIdentity(r.deps()); err != nil {
+		t.Fatal(err)
+	}
+	id := overlayID(t, r.overlay)
+	if n := rNodeID(r); n != id {
+		t.Fatalf("before the cut: node_id %q, overlay %s", n, id)
+	}
+	if err := os.Remove(filepath.Join(r.root, "v2", "identity", "node_id")); err != nil { // the cut: node_id not written yet
+		t.Fatal(err)
+	}
+	os.RemoveAll(r.overlay) // nor the overlay copy
+	if err := ensureIdentity(r.deps()); err != nil {
+		t.Fatalf("start after the cut: %v", err)
+	}
+	if got := overlayID(t, r.overlay); got != id {
+		t.Fatalf("overlay %s, R's set is %s", got, id)
+	}
+	if r.generated != 1 {
+		t.Fatalf("a second identity was made (generated %d)", r.generated)
+	}
+	if n := rNodeID(r); n != "" {
+		t.Fatalf("node_id %q written outside the claim", n)
+	}
+}
+
 // R's set is the identity: a set whose id is not R's node_id is refused, nothing written
 func TestS7IdentityRSetMustMatchNodeID(t *testing.T) {
 	r := newIDRig(t)

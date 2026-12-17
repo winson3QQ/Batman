@@ -243,6 +243,22 @@ STORAGE=$REPO/feed/batman-provision/files/etc/uci-defaults/95-batman-storage
 SLIB=$WORK/sl4lib; mkdir -p "$SLIB"
 cp "$REPO/feed/batman-provision/files/usr/lib/batman/p6.sh" "$REPO/feed/batman-provision/files/usr/lib/batman/rundir.sh" "$SLIB/"
 sed -i "s#/usr/lib/batman/#$SLIB/#g" "$SLIB/p6.sh"
+# #255 (2026-12-17): p6.sh refuses a repair when the kernel log has an I/O error for the card's disk (`_p6_ioerr`).
+# On a node that is the card's own history; on a build host the loop devices are reused, and an old
+# "I/O error, dev loop0" from an earlier job made the repair cases FAIL (36/40; clearing dmesg alone gave 40/40).
+# The copy under test reads only the kernel log written after this point (test-only edit, like the path above).
+# A case may add lines of its own in $SLIB/dmesg-extra (they go through the same filter) instead of writing to the
+# host's kernel log, which other suites on the same host (tests/sl4/p6-255.sh) read whole.
+# A kernel log without timestamps (none found): no filter, the copy reads the whole log as p6.sh does.
+DMESG_T0=$(sudo dmesg 2>/dev/null | sed -n 's/^\[ *\([0-9.]*\)\].*/\1/p' | tail -n 1)
+[ -n "$DMESG_T0" ] || { DMESG_T0=-1; echo "note: the host's kernel log has no timestamps — repair cases read it whole"; }
+cat > "$SLIB/dmesg-since" <<EOS
+#!/bin/sh
+{ dmesg "\$@"; cat "$SLIB/dmesg-extra" 2>/dev/null; } | awk -v t0="$DMESG_T0" 't0 < 0 { print; next } { t = \$0; sub(/^\[ */, "", t); sub(/\].*/, "", t); if (t + 0 > t0 + 0) print }'
+EOS
+chmod +x "$SLIB/dmesg-since"
+sed -i "s#dmesg 2>/dev/null | grep -qE \"I/O error#$SLIB/dmesg-since 2>/dev/null | grep -qE \"I/O error#" "$SLIB/p6.sh"
+grep -q "$SLIB/dmesg-since" "$SLIB/p6.sh" || { echo "FAIL the p6.sh copy under test still reads the whole kernel log (_p6_ioerr changed?)"; exit 1; }
 sed "s#/usr/lib/batman/#$SLIB/#g" "$STORAGE" > "$WORK/95-under-test"; STORAGE=$WORK/95-under-test
 # The script logs to stdout as well, so take only a device path: a refusal then yields "".
 # `|| true`: a refusal prints no device, so grep exits 1 — under `set -euo pipefail` that would
@@ -384,6 +400,16 @@ sudo sgdisk -u 2:R -u 6:3276af79-0000-4000-8000-000000000002 "$LOOP" >/dev/null;
 runfs
 grep -q 'REFUSING: .* rootfs GUID' "$WORK/95fs.log" && ok "p6 carrying the rootA GUID -> refused" || bad "rootfs-GUID guard did not fire: $(tail -2 "$WORK/95fs.log")"
 sudo sgdisk -u "2:$G2" -u "6:$G6" "$LOOP" >/dev/null; sudo partx -u "$LOOP" 2>/dev/null || true
+
+# #255 (2026-12-17): the copy under test reads only this run's kernel log — an I/O error for the card's disk logged
+# NOW must still stop the repair (e2fsck -y over unreliable reads destroys what is left). The line is fed through the
+# shim's dmesg-extra with a time after T0 (it passes the same filter), never written to the host's kernel log.
+fresh_p6; zero_primary
+printf '[%s] I/O error, dev %s, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 2\n' \
+  "$(awk -v t="$DMESG_T0" 'BEGIN { printf "%.6f", t + 1 }')" "${LOOP##*/}" > "$SLIB/dmesg-extra"
+runfs; rm -f "$SLIB/dmesg-extra"
+formatted && bad "card I/O error this run -> p6 was FORMATTED" || ok "card I/O error this run -> not formatted"
+grep -q 'reported I/O errors' "$WORK/95fs.log" && ok "card I/O error this run -> repair refused" || bad "card I/O error this run -> repair not refused: $(tail -2 "$WORK/95fs.log")"
 
 echo
 echo "================ $PASS passed, $FAIL failed ================"
