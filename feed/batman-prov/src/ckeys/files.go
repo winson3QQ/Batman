@@ -47,12 +47,17 @@ const (
 // #439 (docs/design/439-web-services.md §4.3): the web UI (8080), the TLS UI (8081) and the API (8087) listen on
 // loopback only — key names from openmanetd 1.3.10 internal/config/config.go:554-582. This is the first layer only:
 // openmanetd falls back to 0.0.0.0 when it cannot read the file, so the rom's batman-input.nft is what enforces it.
+//
+// #41 (docs/design/41-volatile-design-v7.md): dbFile puts openmanetd's SQLite in the dedicated 16 MB tmpfs that
+// batman-omd-db mounts at S88 (db/ exists only inside that mount, so openmanetd cannot open a database anywhere else).
+// Upstream default /etc/openmanetd/openmanetd.db (config.go:15) is the rootfs overlay: flash writes every 15 s (#104).
 const omManaged = "auth:\n  enable: true\nsetup:\n  enabled: false\n  complete: true\nterminal:\n  enable: false\n" +
 	"openmanetFrontendHostPort: \"127.0.0.1:8080\"\nopenmanetAPIAddress: \"127.0.0.1:8087\"\n" +
-	"frontend:\n  tlsHostPort: \"127.0.0.1:8081\"\n"
+	"frontend:\n  tlsHostPort: \"127.0.0.1:8081\"\n" +
+	"dbFile: /tmp/run/openmanetd/db/openmanetd.db\n"
 
 // omKeys: the managed top-level keys, lower case (viper reads keys case-insensitively, so every spelling is ours).
-var omKeys = []string{"auth", "setup", "terminal", "openmanetfrontendhostport", "openmanetapiaddress", "frontend"}
+var omKeys = []string{"auth", "setup", "terminal", "openmanetfrontendhostport", "openmanetapiaddress", "frontend", "dbfile"}
 
 func (f Files) p(rel string) string { return filepath.Join(f.Root, rel) }
 

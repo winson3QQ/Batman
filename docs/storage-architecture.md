@@ -107,7 +107,7 @@ is written — so it holds for any future app/tenant **without re-measuring each
 | data class | placement | why |
 |---|---|---|
 | volatile / rebuildable (logs, caches, live telemetry, runtime state) | **tmpfs (RAM)** | the **only** tier that cuts NAND writes; lost-on-reboot is fine |
-| must-persist (identity, config, address reservations, tenant/app data & DBs) | **the data partition (p5; interim p6)** — never the rootfs overlay | survives A/B swap + rollback; a failure-domain + capacity boundary — **not** a wear saving |
+| must-persist (identity, config incl. the node's own address (R, #463), tenant/app data & DBs) | **the data partition (p5; interim p6)** — never the rootfs overlay | survives A/B swap + rollback; a failure-domain + capacity boundary — **not** a wear saving |
 | rootfs `/overlay` | **no app/daemon state** | so a hard power-off can't corrupt it, and it can become read-only (#41 → verified boot #74) |
 
 **Corrected premise (audit #104):** the data partition and the overlay are the *same* NAND; the
@@ -125,13 +125,15 @@ Wear is secondary (measured overlay idle ≈ **1.9 MB/h ≈ 16.6 GB/yr**, neglig
 (wired into `daily-validation.sh`), and every new tenant/daemon classifies its writes per this
 table at onboarding (see `dev-process.md`).
 
-**Known current violator (#104, interim v1.1 golden):** `openmanetd`'s own SQLite DB lives on the
-rootfs overlay and its periodic workers (`MeshNeighborsWorker` @ 15 s, etc.) + GNSS churn it at
-**~1.9 MB/h (≈89% of overlay writes, A/B-confirmed)**. The DB mixes must-persist address
-reservations with volatile telemetry. No clean local fix (tmpfs drops the reservations; the data
-partition is the same NAND; disabling GNSS loses a feature) → the correct fix is **upstream**
-(OpenMANET/openmanetd: split volatile from persistent, or make the DB path/intervals
-configurable). Wear impact is negligible, so it does not block; tracked as an upstream dependency.
+**openmanetd's SQLite DB (the known violator, #104) — being fixed for v2.0 (#41, design v7 frozen 2026-12-17, not yet
+implemented: `docs/design/41-volatile-design-v7.md`):** measured 2026-12-17 on a v2.0 image it was again the only steady
+overlay writer (`openmanetd.db-wal`, ≈2.1 MiB/h), because the #104 fix lived only in `depersonalise.sh`. Its one
+table (`mesh_nodes`) is rebuilt from alfred within 60 s and no reader decides anything from it since #463, so it is
+volatile by this table — but it is **network-fed and unbounded** (no ageing, no length check; one forged row ≈ 62 KB,
+measured), so it goes into a **dedicated tmpfs with a size limit**, not the shared `/tmp`: `batman-omd-db` mounts
+`/tmp/run/openmanetd` (`size=16m`) before openmanetd starts and Batman's converge (ckeys) sets
+`dbFile: /tmp/run/openmanetd/db/openmanetd.db`; `scripts/flash-write-guard.sh` stops accepting it. Owner decision
+2026-12-17 after the measurement. Rule for the future: network-driven volatile state gets its own bounded tmpfs. Until that ships, the guard still reports it as accepted.
 
 ## Databases (distinct from files)
 

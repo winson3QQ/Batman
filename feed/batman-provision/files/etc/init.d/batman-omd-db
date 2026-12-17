@@ -1,0 +1,45 @@
+#!/bin/sh /etc/rc.common
+# batman-omd-db — #41 (docs/design/41-volatile-design-v7.md): openmanetd's SQLite lives in a dedicated tmpfs with a
+# size limit, never on the rootfs overlay (flash writes, #104) and never in the shared /tmp (the table is fed by the
+# mesh with no ageing and no length check: unbounded there). converge (ckeys) sets openmanetd's
+# dbFile: /tmp/run/openmanetd/db/openmanetd.db. This init mounts the tmpfs and makes db/ INSIDE it, so openmanetd can
+# open its database only when the mount is there; it does not create the directory itself (upstream 1.3.10). Not
+# mounted, wrong options, a symlink, a foreign mount or an interrupted run -> no db/ -> openmanetd does not start
+# (fail-closed: a trial slot is then not committed and reverts, batman-autocommit's health check).
+#
+# START=88: before batman-provhelper (S89), which starts openmanetd on an unclaimed node; rcS runs one boot script at a
+# time. Boot scripts have no timeout (procd rcS.c:160-163): only commands that cannot block are used here. No stop and
+# no umount: openmanetd keeps its files open, and a lazy unmount would leave it writing into the plain directory.
+# Precedent: batman-provd.init _bulk_mount (provd's upload tmpfs).
+START=88
+
+MDIR=/tmp/run/openmanetd
+_omd_mount() {
+	local line want
+	[ -L "$MDIR" ] && { logger -t batman-omd-db -p daemon.err "refused: $MDIR is a symlink"; return 1; }
+	# "already mounted" = a line whose mount point is exactly MDIR (the filesystem under it, /tmp, is a tmpfs too)
+	line=$(awk -v d="$MDIR" '$2 == d { print $3, $4 }' /proc/mounts)
+	if [ -z "$line" ]; then
+		[ -e "$MDIR" ] && [ ! -d "$MDIR" ] && { logger -t batman-omd-db -p daemon.err "refused: $MDIR is not a directory"; return 1; }
+		[ -d "$MDIR" ] || mkdir -m 0700 "$MDIR" || return 1
+		mount -t tmpfs -o size=16m,nr_inodes=16,mode=0700,nodev,nosuid,noexec batman-omd-db "$MDIR" || {
+			logger -t batman-omd-db -p daemon.err "mount of $MDIR failed: openmanetd will not start"
+			return 1
+		}
+		line=$(awk -v d="$MDIR" '$2 == d { print $3, $4 }' /proc/mounts)
+	fi
+	# reused only with exactly our options, compared word by word (nr_inodes=16 is a substring of nr_inodes=160)
+	[ "${line%% *}" = tmpfs ] || { logger -t batman-omd-db -p daemon.err "refused: $MDIR holds a ${line%% *} mount"; return 1; }
+	for want in size=16384k nr_inodes=16 mode=700 nodev nosuid noexec; do
+		case ",${line#* }," in
+		*",$want,"*) ;;
+		*) logger -t batman-omd-db -p daemon.err "refused: the tmpfs on $MDIR lacks $want"; return 1 ;;
+		esac
+	done
+	[ -L "$MDIR" ] && return 1
+	[ -d "$MDIR/db" ] || mkdir -m 0700 "$MDIR/db"
+}
+
+start() {
+	_omd_mount && logger -t batman-omd-db "$MDIR mounted (16 MiB), db/ ready"
+}

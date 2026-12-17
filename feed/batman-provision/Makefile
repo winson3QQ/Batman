@@ -71,6 +71,7 @@ define Package/batman-provision/install
 	$(INSTALL_BIN) ./files/etc/uci-defaults/99-batman-chanfix        $(1)/etc/uci-defaults/99-batman-chanfix
 	# services
 	$(INSTALL_BIN) ./files/etc/init.d/batconverge    $(1)/etc/init.d/batconverge
+	$(INSTALL_BIN) ./files/etc/init.d/batman-omd-db $(1)/etc/init.d/batman-omd-db
 	$(INSTALL_BIN) ./files/etc/init.d/batpower       $(1)/etc/init.d/batpower
 	$(INSTALL_BIN) ./files/etc/init.d/flightrec      $(1)/etc/init.d/flightrec
 	$(INSTALL_BIN) ./files/etc/init.d/joinwatch      $(1)/etc/init.d/joinwatch
@@ -162,11 +163,11 @@ endef
 
 # Enable the runtime services in the built image. On a squashfs image build this runs with
 # $${IPKG_INSTROOT} set (offline root); enable respects it and creates the rc.d symlinks at each
-# init script's own START= number (batconverge S11, batpower S95, joinwatch S98,
+# init script's own START= number (batconverge S11, batman-omd-db S88, batpower S95, joinwatch S98,
 # flightrec/meshled S99). VERIFY in CI that the symlinks land in the image.
 define Package/batman-provision/postinst
 #!/bin/sh
-for s in batconverge batpower flightrec joinwatch meshled batman-faketime batman-autocommit batman-reboot batman-prestop-payload; do
+for s in batconverge batman-omd-db batpower flightrec joinwatch meshled batman-faketime batman-autocommit batman-reboot batman-prestop-payload; do
 	if [ -x "$${IPKG_INSTROOT}/etc/init.d/$$s" ]; then
 		"$${IPKG_INSTROOT}/etc/init.d/$$s" enable 2>/dev/null
 	fi

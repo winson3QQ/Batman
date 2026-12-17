@@ -1,0 +1,89 @@
+%% #41 — ladders (docs/design/41-volatile-design-v7.md §12). One vertical line per component.
+%% L41-1: boot — batconverge (root) writes config.yml, openmanetd (root) reads it and opens the DB.
+%% L41-2: a peer's node data over the mesh (B12) lands in the DB.
+%% L41-3: flash-write-guard (bench, over ssh) reads the overlay.
+%% L41-4: health checkers (autocommit, meshled, halow-status) and starters (provhelper S89, batman-slot commit,
+%%        bat0-up, USB hotplug; joinwatch reconcile sends no start after #463) ask procd about openmanetd while the node is in N1X.
+sequenceDiagram
+    autonumber
+    participant C as batconverge / ckeys (root, S11)
+    participant F as /etc/openmanetd/config.yml (overlay, 0600)
+    participant O as openmanetd (root, S99, procd respawn 3600/5/5)
+    participant M as batman-omd-db (root, S88, before provhelper S89)
+    participant T as /tmp/run/openmanetd (dedicated tmpfs, size=16m, nr_inodes=16, 0700)
+    participant P as peer node (alfred over bat0, B12)
+    participant G as flash-write-guard (bench, ssh, 15 s timeout)
+    participant H as health checkers / starters (autocommit, meshled, halow-status, provhelper S89 + claim apply/judge, batman-slot)
+    participant R as procd (rcS one script at a time, no timeout at boot: rcS.c:160-163)
+
+    Note over M,T: L41-0 mount (root only; /tmp/run is root 0755, tmp-trust-280)
+    M->>T: S88 (rcS runs it before S89 provhelper starts openmanetd on an unclaimed node) — not a symlink; /proc/mounts field 2 == /tmp/run/openmanetd? → mkdir 0700 → mount tmpfs → dev(mountpoint) != dev(/tmp/run) → mkdir db/ inside
+    alt mount fails or init killed between steps
+        M-->>M: log; db/ absent → openmanetd cannot open (fail-closed)
+    end
+    alt already a tmpfs with size=16384k,nr_inodes=16,mode=700,nosuid,nodev,noexec (init re-run)
+        M->>T: reuse, make db/ if missing
+    end
+    alt hostile / mistaken root pre-mounted an unbounded or mode=1777 tmpfs, or something else
+        M-->>M: options do not match → refuse, log → N1X
+    end
+    alt batman-omd-db hangs (no boot timeout)
+        R-->>R: rcS stays at S88 → S89 and later never run until power off (script uses no blocking commands)
+    end
+
+    Note over C,O: L41-1 (inside one trust zone: root on the node; also runs at runtime apply while openmanetd runs — dbFile unchanged → no write)
+    C->>F: put(omWith(cur)) — tmp → fsync → rename; equal → no write
+    alt write fails (ENOSPC, EIO, symlink)
+        C-->>C: error → verdict locks down (existing ckeys rule, files.go:6)
+    end
+    O->>F: read config.yml (viper)
+    alt dbFile missing / unreadable
+        O->>O: default /etc/openmanetd/openmanetd.db (config.go:15) — the old behaviour, guard FAILs
+    end
+    O->>T: sql.Open(/tmp/run/openmanetd/db/openmanetd.db) + CREATE TABLE IF NOT EXISTS
+    alt db/ absent (refusal)
+        T-->>O: open fails → exit → procd respawn (3600/5/5), then gives up
+    end
+    Note over O: openmanetd restarts in the middle → reopens the same RAM file (survives a respawn, not a reboot)
+
+    Note over P,O: L41-2 (crosses B12)
+    loop every 60 s (mgmt.go:16)
+        P->>O: alfred node data (hostname, ip, dhcp range, gps)
+        O->>T: CreateMeshNode / Update (WAL, synchronous=NORMAL)
+    end
+    alt peer silent
+        O->>O: table empty after a reboot until the first message — no reader decides anything from it (#463: reservation off)
+    end
+    alt hostile peer (well-formed, false data)
+        P->>O: forged node data
+        O->>T: stored in the dedicated tmpfs — at most 16 MB (~220 rows), then inserts and updates fail (table frozen, logged); processing rate and CPU unbounded (upstream); gone at the next reboot (residual S-41a′)
+    end
+
+    Note over G,O: L41-3 (bench only: lab key on a bench rom, S-bench; no product trust boundary)
+    G->>O: ssh: find /overlay/upper *.db, *.db-wal, *.db-shm, *.sqlite*
+    alt no answer (ssh timeout 15 s), no /overlay/upper, find error
+        G-->>G: exit 2 (FAIL, never PASS)
+    end
+    O-->>G: file list → empty = PASS, any = FAIL (no accepted prefix any more)
+
+    Note over H,R: L41-4 (N1X; inside the root trust zone)
+    H->>R: /etc/init.d/openmanetd running? (autocommit:519-522,559; halow-status:111) / pgrep (meshled:115-117)
+    R-->>H: not running (halted after respawn 3600/5/5, instance.c:865-876)
+    alt autocommit on a trial slot
+        H-->>H: "svc openmanetd down" → no commit → revert at the deadline (fail-closed keeps a broken image off)
+    end
+    alt operator hold set (batman-autocommit:100-114)
+        H-->>H: no commit, no revert → N1X until the next reboot → committed slot
+    end
+    alt claim judge (servicesUpT / servicesUp, sl3.go:67-70)
+        H-->>H: instance present, running=false → failed(services) → App shows the claim failed
+    end
+    alt meshled / halow-status
+        H-->>H: LED "svc:openmanetd" / CRIT svc
+    end
+    alt provhelper S89 (unclaimed), claim apply (applyServicesStep), batman-slot commit, bat0-up, USB hotplug
+        H->>R: openmanetd start
+        R->>O: one more respawn round (≤ 6 starts, 5 s apart) → log.Fatal each time (db/ absent)
+        R-->>H: still not running
+    end
+    Note over H,R: end: checkers believe "unhealthy" and it is (mount broken) — both sides agree

@@ -280,6 +280,16 @@ jobs:
           [ -z "${S5_NFT_INET_ONLY:-}" ] || { echo "::error::S5_NFT_INET_ONLY is set in CI: the bridge table would go unchecked"; rc=1; }
           sudo bash tests/prov-p1/s5-nft.sh feed/batman-prov/files/batman-http.nft || rc=1
           exit $rc
+      # #41 (docs/design/41-volatile-design-v7.md, trace docs/design/41-trace.md): openmanetd's DB in a dedicated tmpfs.
+      # T41-3 the flash-write guard against a fake node; T41-9 batman-omd-db's mount function (root: tmpfs mounts) and
+      # the feed Makefile's install + enable lines. T41-1 / T41-12 run with the Go tests. `!cancelled()`, rc accumulated.
+      - name: "#41 openmanetd DB tmpfs offline — T41-3 flash-write guard (fake ssh), T41-9 batman-omd-db mount (root)"
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          bash scripts/test-flash-write-guard.sh || rc=1
+          sudo bash tests/41/omd-db-41.sh feed/batman-provision/files/etc/init.d/batman-omd-db feed/batman-provision/Makefile || rc=1
+          exit $rc
       # #254 P3 settings / status shell tests (moved from feat/254-p3 to the harness, #290). Red on purpose on a product
       # before P3 (each test says "predates P3 … expected red until feat/254-p3 lands"); `!cancelled()`, rc accumulated.
       - name: "#254 P3 settings + status offline (harness lands first, #290: red until feat/254-p3 lands, KNOWN #254) — halow-setkey --country / --ap, joinwatch verdict_code, config-save keeps the AP ssid (loop device)"

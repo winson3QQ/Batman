@@ -1,0 +1,40 @@
+%% #41 — openmanetd DB placement: mechanism state diagram (docs/design/41-volatile-design-v7.md §7)
+%% Stored values: mount of /tmp/run/openmanetd (volatile), config.yml dbFile (overlay, per slot), DB in the dedicated
+%% tmpfs (volatile), openmanetd's procd instance state, slot commit state (existing S-slot). Black = today, blue = this
+%% change (classDef new). v7 (frozen): mount at S88 (before provhelper S89); N1X dependents (incl. claim) and restart loop drawn.
+stateDiagram-v2
+    [*] --> OFF
+    OFF --> BOOT : power on
+    BOOT --> T0 : [S11 converge, slot without this change]
+    state "T0 (today): dbFile default, DB on the overlay, written every 15 s" as T0
+    BOOT --> N1 : [S11 converge, slot with this change] put(dbFile) — equal → no write
+    state "N1: dbFile=/tmp/run/openmanetd/db/openmanetd.db, no mount yet" as N1
+    N1 --> N1M : [S88 batman-omd-db] mount tmpfs size=16m (or reuse one with size=16384k,nr_inodes=16), mkdir db/ inside it
+    N1 --> N1 : [S11..S88, OpenVLM actually plugged] USB hotplug start → cannot open → respawn (transient)
+    N1 --> N1X : [S88 cannot mount, wrong options, or interrupted by power loss or a signal; boot scripts have no timeout] log
+    state "N1M: mount + db/ present, DB not opened yet" as N1M
+    state "N1X: db/ absent, openmanetd halted (trial slot: reverted by autocommit; committed slot: until OTA)" as N1X
+    N1M --> N2 : [verdict not F5, S89 provhelper start (unclaimed) or S99 openmanetd] sql.Open creates the DB
+    N1X --> N1X : [S89 provhelper or S99 openmanetd start] cannot open → log.Fatal → procd respawn 5x then halt
+    N1X --> N1X : [bat0-up / USB hotplug / batman-slot commit / claim (applyServicesStep) calls start; joinwatch never does after #463] one more respawn round (max 6 starts)
+    N1X --> OFF : [trial slot, autocommit health check "svc openmanetd down", deadline, no hold] no commit → revert to the old slot
+    N1X --> N1X : [trial slot with an operator hold] no commit, no revert, until the next reboot (→ committed slot)
+    state "N2: DB in the dedicated tmpfs, peers refilled within 60 s" as N2
+    N2 --> N2F : [peer data fills 16 MB, about 220 forged rows] inserts and updates fail, logged, keeps running
+    state "N2F: table frozen (no inserts, few updates), old values kept, logread ring flooded" as N2F
+    N2F --> N2F : [openmanetd crash] respawn, same mount and file
+    N2 --> N2 : [openmanetd crash] respawn, same mount and file
+    N2 --> N2x : [settings API sets dbFile, openmanetd restarts]
+    state "N2x: DB path chosen by the API until the next boot" as N2x
+    T0 --> OFF : power cut / reboot
+    N2 --> OFF : power cut / reboot / sysupgrade (RAM and mount gone)
+    N2F --> OFF : power cut / reboot
+    N2x --> OFF : power cut / reboot
+    N1X --> OFF : power cut / reboot
+
+    state "F5 (existing lockdown): openmanetd not started" as F5
+    N1M --> F5 : [verdict F5]
+    N1X --> F5 : [verdict F5]
+
+    classDef new fill:#dbeafe,stroke:#1d4ed8,color:#0b2a6b
+    class N1,N1M,N1X,N2,N2F,N2x new

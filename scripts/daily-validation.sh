@@ -484,6 +484,17 @@ else
 fi
 
 # 5. Hardware: write-placement contract — no unexpected app/daemon state DB on the rootfs overlay (#104).
+# #41 T41-4: openmanetd's DB in its dedicated tmpfs and 10 min without any overlay write (no answer / cut short = FAIL).
+chk_volatile_41() { local o r
+  o=$(timeout 900 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8 "root@$BENCH_NODE" 'sh -s' < "$REPO/scripts/node/volatile-41.sh" 2>&1); r=$?
+  echo "$o"
+  [ "$r" = 0 ] && ! echo "$o" | grep -qx '== volatile-41: PASS' && { echo "FAIL $BENCH_NODE: rc 0 without the PASS trailer (script cut short?)"; return 1; }
+  return $r; }
+if up "$BENCH_NODE"; then
+  suite volatile-41 "openmanetd DB in its own 16 MB tmpfs, 10 min without an overlay write (#41 T41-4)" "chk_volatile_41"
+else
+  suite volatile-41 "openmanetd DB tmpfs (#41 T41-4) — BENCH_NODE did not answer" "echo 'FAIL BENCH_NODE $BENCH_NODE did not answer: T41-4 not checked'; false"
+fi
 if up "$BENCH_NODE"; then
   suite flash-write-guard \
     "no new state DB on the rootfs overlay — write-placement contract (#104/#41)" \
