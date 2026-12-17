@@ -71,7 +71,6 @@ define Package/batman-provision/install
 	$(INSTALL_BIN) ./files/etc/uci-defaults/99-batman-chanfix        $(1)/etc/uci-defaults/99-batman-chanfix
 	# services
 	$(INSTALL_BIN) ./files/etc/init.d/batconverge    $(1)/etc/init.d/batconverge
-	$(INSTALL_BIN) ./files/etc/init.d/batman-omd-db $(1)/etc/init.d/batman-omd-db
 	$(INSTALL_BIN) ./files/etc/init.d/batpower       $(1)/etc/init.d/batpower
 	$(INSTALL_BIN) ./files/etc/init.d/flightrec      $(1)/etc/init.d/flightrec
 	$(INSTALL_BIN) ./files/etc/init.d/joinwatch      $(1)/etc/init.d/joinwatch
@@ -79,6 +78,7 @@ define Package/batman-provision/install
 	$(INSTALL_BIN) ./files/etc/init.d/batman-faketime $(1)/etc/init.d/batman-faketime
 	$(INSTALL_BIN) ./files/etc/init.d/batman-autocommit $(1)/etc/init.d/batman-autocommit
 	$(INSTALL_BIN) ./files/etc/init.d/batman-reboot   $(1)/etc/init.d/batman-reboot
+	$(INSTALL_BIN) ./files/etc/init.d/batman-omd-db $(1)/etc/init.d/batman-omd-db
 	$(INSTALL_BIN) ./files/etc/init.d/batman-prestop-payload $(1)/etc/init.d/batman-prestop-payload
 	# tools
 	$(INSTALL_BIN) ./files/usr/bin/batman-version     $(1)/usr/bin/batman-version
