@@ -380,3 +380,58 @@ func TestStatusHealthLine(t *testing.T) {
 		}
 	}
 }
+
+// #343 (IC-4, IC-5, SC-7): halow-status's `voice` check (only OK or INFO, so it never moves the verdict) is passed on in
+// key 15 "voice" like "storage": its own line whenever there is one, cut to statusHealthMax bytes, and only in the
+// owner's answer — a member's answer has no key 15 at all.
+// Written before the code: on main there is no "voice" entry, so the first case FAILS (negative control).
+func TestStatusVoiceLine(t *testing.T) {
+	now := time.Unix(1000, 0)
+	k15 := func(js []byte, state string, full bool) (cbor.Map, bool) {
+		c := newStatusCache((&fakeStatus{js: js}).src(), func() time.Time { return now })
+		c.runAsync = func(f func()) { f() }
+		for _, e := range c.get(state, full) {
+			if k, ok := e.K.(uint64); ok && k == 15 {
+				f, _ := e.V.(cbor.Map)
+				return f, true
+			}
+		}
+		return nil, false
+	}
+	str := func(f cbor.Map, name string) (string, bool) {
+		for _, e := range f {
+			if k, ok := e.K.(string); ok && k == name {
+				s, _ := e.V.(string)
+				return s, true
+			}
+		}
+		return "", false
+	}
+	js := []byte(`{"node":"n","image":"i","uptime_s":5,"health":{"level":"OK","verdict":"OK — joined, 1 neighbour(s)","checks":[{"level":"OK","id":"mesh","msg":"joined — 1 neighbour(s), 1 plink(s)"},{"level":"INFO","id":"voice","msg":"waiting (no_openvlm); last talker: node-b (may be spoofed, a hint only)"}]},"join":{"state":"JOINED","batman_neighbours":1}}`)
+	f, ok := k15(js, "claimed", true)
+	if !ok {
+		t.Fatal("the owner's answer has no key 15")
+	}
+	if v, ok := str(f, "voice"); !ok || v != "waiting (no_openvlm); last talker: node-b (may be spoofed, a hint only)" {
+		t.Fatalf("key 15 voice = %q (present %v), want the voice check's own line", v, ok)
+	}
+	if h, _ := str(f, "health"); h != "OK — joined, 1 neighbour(s)" {
+		t.Fatalf("key 15 health = %q: the voice check must not change the verdict line", h)
+	}
+	if _, ok := k15(js, "member", false); ok {
+		t.Fatal("a member's answer carries key 15 (and with it the voice line)")
+	}
+	// no voice check (openmanetd without the #343 patch, or a halow-status before it): no key, never an empty string
+	none := []byte(`{"health":{"level":"OK","verdict":"OK","checks":[{"level":"OK","id":"mesh","msg":"joined"}]},"join":{"state":"JOINED"}}`)
+	if f, _ := k15(none, "claimed", true); f != nil {
+		if v, ok := str(f, "voice"); ok {
+			t.Fatalf("no voice check, yet key 15 voice = %q", v)
+		}
+	}
+	// longer than statusHealthMax: cut, like storage
+	long := []byte(`{"health":{"level":"OK","verdict":"OK","checks":[{"level":"INFO","id":"voice","msg":"` + strings.Repeat("v", 500) + `"}]},"join":{"state":"JOINED"}}`)
+	f, _ = k15(long, "claimed", true)
+	if v, ok := str(f, "voice"); !ok || len(v) != statusHealthMax {
+		t.Fatalf("a 500-byte voice line passed on as %d bytes (present %v), want %d", len(v), ok, statusHealthMax)
+	}
+}

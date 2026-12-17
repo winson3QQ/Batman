@@ -232,14 +232,18 @@ func (c *statusCache) get(state string, full bool) cbor.Map {
 		}
 		// the verdict line names the worst check only; the data partition's own line is passed on whenever there
 		// is one, so a node that is also not joined still tells its owner the partition is unusable / was repaired
-		for _, ch := range h.Health.Checks {
-			if ch.ID == "storage" && ch.Msg != "" {
-				v := ch.Msg
-				if len(v) > statusHealthMax {
-					v = v[:statusHealthMax]
+		// #343 (design review: Batman-P#38, D16): halow-status's voice check is passed on the same way (OK or INFO only,
+		// so the verdict line never names it); the App reads it with #219
+		for _, id := range []string{"storage", "voice"} {
+			for _, ch := range h.Health.Checks {
+				if ch.ID == id && ch.Msg != "" {
+					v := ch.Msg
+					if len(v) > statusHealthMax {
+						v = v[:statusHealthMax]
+					}
+					f = append(f, cbor.Entry{K: id, V: v})
+					break
 				}
-				f = append(f, cbor.Entry{K: "storage", V: v})
-				break
 			}
 		}
 		if c.src.UciStaged != nil {

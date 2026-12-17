@@ -21,6 +21,9 @@ trap 'ip netns del $N 2>/dev/null' EXIT
 ip netns add $N || { echo "FAIL cannot create a namespace"; echo "FWCHECK-463 cases=0 fails=1"; exit 1; }
 ip netns exec $N nft -f "$IN" || no "batman-input.nft does not load"
 if [ -f "$MESH" ]; then ip netns exec $N nft -f "$MESH" || no "batman-mesh-dhcp.nft does not load"; else no "batman-mesh-dhcp.nft does not exist"; fi
+# #343: fwcheck also needs the voice tables; load them so "both tables loaded" still means everything fwcheck reads
+VOICE=$R/feed/batman-prov/files/batman-comms.nft
+[ -f "$VOICE" ] && { ip netns exec $N nft -f "$VOICE" || no "batman-comms.nft does not load"; }
 check(){ ip netns exec $N sh -c ". '$FW'; batman_fw_ok"; }
 out=$(check); rc=$?
 [ $rc = 0 ] && [ -f "$MESH" ] && ok "both tables loaded -> rc 0" || no "both tables loaded: rc $rc [$out]"

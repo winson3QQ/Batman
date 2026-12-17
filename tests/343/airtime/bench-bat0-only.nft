@@ -1,0 +1,18 @@
+add table bridge t343_comms
+delete table bridge t343_comms
+table bridge t343_comms {
+	chain forward {
+		type filter hook forward priority 0; policy accept;
+		ether type ip ip daddr 239.192.41.0/24 iifname != "bat0" counter drop comment "t343: only bat0"
+		ether type ip ip daddr 239.192.41.0/24 oifname != "bat0" counter drop
+	}
+	chain input {
+		type filter hook input priority 0; policy accept;
+		ether type ip ip daddr 239.192.41.0/24 iifname != "bat0" counter drop
+		ether type ip ip daddr 239.192.41.0/24 iifname "bat0" counter
+	}
+	chain output {
+		type filter hook output priority 0; policy accept;
+		ether type ip ip daddr 239.192.41.0/24 oifname != "bat0" counter drop
+	}
+}

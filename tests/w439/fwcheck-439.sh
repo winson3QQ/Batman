@@ -49,13 +49,29 @@ MESH='table bridge batman_mesh_dhcp {
 		iifname "bat0" ether type ip udp dport { 67, 68 } counter packets 0 bytes 0 drop comment "batman-mesh-dhcp: no dhcp on bat0"
 	}
 }'
-both(){ printf '%s\n' "$IN" > "$T/tables/batman_input"; printf '%s\n' "$OUT" > "$T/tables/batman_alfred_out"; printf '%s\n' "$MESH" > "$T/tables/batman_mesh_dhcp"; }
+# #343: the two voice tables of batman-comms.nft, as nft lists them
+VB='table bridge batman_comms {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		ip daddr 239.192.41.0/24 iifname != "bat0" counter packets 0 bytes 0 drop comment "batman-comms: only bat0"
+	}
+}'
+VO='table inet batman_comms_out {
+	chain out {
+		type filter hook output priority filter; policy accept;
+		ip daddr 239.192.41.0/24 meta skuid != 0 counter packets 0 bytes 0 drop comment "batman-comms: non-root"
+	}
+}'
+both(){ printf '%s\n' "$IN" > "$T/tables/batman_input"; printf '%s\n' "$OUT" > "$T/tables/batman_alfred_out"; printf '%s\n' "$MESH" > "$T/tables/batman_mesh_dhcp"
+	printf '%s\n' "$VB" > "$T/tables/batman_comms"; printf '%s\n' "$VO" > "$T/tables/batman_comms_out"; }
 L=$P/usr/lib/batman/fwcheck.sh
 if [ -f "$L" ]; then
 	fw(){ PATH="$T/bin:$PATH" busybox sh -c ". '$L'; batman_fw_ok; echo rc=\$?" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 	both; ck "H1 both tables loaded: ok, nothing said" "$(fw)" "rc=0"
 	both; rm "$T/tables/batman_input"; ck "H1 no input table" "$(fw)" "firewall: the input filter (batman_input) is not loaded rc=1"
 	both; rm "$T/tables/batman_mesh_dhcp"; ck "463 no mesh DHCP table" "$(fw)" "firewall: the mesh DHCP filter (batman_mesh_dhcp) is not loaded rc=1"
+	both; rm "$T/tables/batman_comms"; ck "343 no voice table" "$(fw)" "firewall: the voice filter (batman_comms) is not loaded rc=1"
+	both; rm "$T/tables/batman_comms_out"; ck "343 no voice output table" "$(fw)" "firewall: the voice output filter (batman_comms_out) is not loaded rc=1"
 	both; rm "$T/tables/batman_alfred_out"; ck "H1 no output table" "$(fw)" "firewall: the output filter (batman_alfred_out) is not loaded rc=1"
 	both; grep -v default-deny "$T/tables/batman_input" > "$T/x"; mv "$T/x" "$T/tables/batman_input"
 	ck "H1 the input table without its drop rule is not loaded" "$(fw | grep -c 'batman_input) is not loaded rc=1')" 1

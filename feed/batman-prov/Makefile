@@ -71,6 +71,7 @@ define Package/batman-prov/install
 	$(INSTALL_DATA) ./files/batman-http.nft $(1)/usr/share/nftables.d/ruleset-post/batman-http.nft
 	$(INSTALL_DATA) ./files/batman-input.nft $(1)/usr/share/nftables.d/ruleset-post/batman-input.nft
 	$(INSTALL_DATA) ./files/batman-mesh-dhcp.nft $(1)/usr/share/nftables.d/ruleset-post/batman-mesh-dhcp.nft
+	$(INSTALL_DATA) ./files/batman-comms.nft $(1)/usr/share/nftables.d/ruleset-post/batman-comms.nft
 endef
 
 $(eval $(call GoBinPackage,batman-prov))

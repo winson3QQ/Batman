@@ -1,0 +1,54 @@
+%% #343 design v5 ladders L1-L9, L11, L12 (v5: L6 covers eth0 too, L10 removed with the eth0 switch, L12 added). Boundaries: B11 phone AP / eth0 <-> node LAN, B12 node <-> node (HaLow SAE, batman-adv), B15 local code <-> node services.
+%% L1 normal
+sequenceDiagram
+  participant V as VLM A (GPIO3)
+  participant CA as comms A (openmanetd root, P1 timer)
+  participant OA as A batman_comms_out + bridge output
+  participant M as batman-adv mesh (flood, multicast_mode 0)
+  participant IB as B bridge input (bat0 only, <=480 B, 120 pkt/s/src) + batman_input
+  participant CB as comms B (P6 check, P2 floor, half-duplex 400 ms)
+  V->>CA: PTT down
+  CA->>CA: start beep, TX gate open, start 120 s timer
+  CA->>OA: RTP PT111 to 239.192.41.1:38801 (uid 0)
+  OA->>M: oif bat0 only [B12]
+  M->>IB: flooded [B12]
+  IB->>CB: passes size/rate; inet accept
+  CB->>CB: P6 ok -> P2 lock SSRC_A -> mark busy -> decode -> play
+  V->>CA: PTT up -> stop beep
+  Note over CA,CB: A believes heard; true. No acknowledgement (radio semantics).
+
+%% L2 B in S3 (waiting), S3p (backoff_panic) or radio silence: A believes heard; FALSE. B's owner sees B's state in halow-status; A cannot.
+%% L3 B transmitting, A presses PTT: A in S5 -> PTT refused, no start beep (transmit.go:194; T13). A knows busy.
+%% L4 A and B key within 400 ms: receivers lock the first; both talkers hear the collision tone (P7, D14) and repeat.
+%% L5 B's openmanetd restarts mid-talk: gap; A unaware.
+%% L6 phone on the AP or a PC on eth0 sends voice [B11]: bridge forward/input drop (iif not bat0). Sender unaware. A hostile sender with well-formed malicious voice is dropped the same way and never reaches comms.
+%% L6b a device on eth0 [B11]: residual risk V6 (see the private record).
+%% L7 a holder of the mesh key [B12]: can disturb the channel (V1).
+%% L8 local non-root process [B15]: batman_comms_out skuid != 0 drop (to the group, and to a voice port on any address, lo included); nothing leaves. Residual risk V4 (see the private record).
+%% L9 A's address changes mid-talk (#463 repick): P3 sees new IPv4 within 5 s, restarts comms, rebinds; gap; resumes (T15).
+%% L11 crafted packet panics in the playback callback: recover in callback -> round ends -> backoff; 5 in 10 min -> 10-min backoff; other openmanetd functions continue (cgo crash excepted, V3).
+
+%% L12 nodes A and B with eth0 on the same wired network (violates D21). Source: batman-adv 2024.3 bridge_loop_avoidance.c batadv_bla_rx(): unclaimed source -> claim it and accept; source claimed by another backbone gateway -> drop multicast.
+sequenceDiagram
+  participant CC as comms C (HaLow only)
+  participant CA as comms A
+  participant BA as A bridge (batman_comms) + BLA
+  participant W as wired network
+  participant M as HaLow mesh
+  participant BB as B bridge (batman_comms) + BLA
+  participant CB as comms B
+  Note over CA,CB: L12a A talks
+  CA->>BA: voice
+  BA->>M: bat0 [B12]
+  BA--xW: eth0 dropped at A's bridge output
+  M->>BB: mesh copy
+  BB--xCB: BLA drops it (A's own source is claimed by A)
+  Note over CA,CB: A believes heard, B believes silence: both wrong.
+  Note over CC,CB: L12b C talks; A holds C's claim
+  CC->>M: voice [B12]
+  M->>BA: copy to A
+  BA->>CA: accepted (own claim), played
+  BA--xW: A would forward to the wire; batman_comms drops it
+  M->>BB: copy to B
+  BB--xCB: BLA drops it (claimed by A: "the responsible gateway is in charge")
+  Note over CC,CB: C believes A and B heard; B did not. Which node holds the claim can change. Hint shown on A and B. Unplug B's cable: B hears C after the BLA timeouts (60-100 s, main.h:112-113). Not yet seen on a device (T25, three nodes).
