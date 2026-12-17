@@ -260,7 +260,7 @@ func runConverge(rundir string) int {
 		BootID:  bootID,
 		Mount:   converge.MountP5(converge.P5Dev),
 		Unmount: converge.UnmountP5,
-		Stage1:  converge.ChildStage1(helperBin),
+		Stage1:  converge.ChildStage1(helperBin, log), // the child's stderr: no syslog at S11 (#255 H1 T12)
 		Keys:    bootKeys(rundir, log).apply,
 		Bypass:  bootBypass,
 		Log:     log,

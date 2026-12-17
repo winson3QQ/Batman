@@ -109,7 +109,7 @@ func runS89Loop(d s89Deps, sleep func(time.Duration)) {
 func nodeS89Env(rundir string) converge.Env {
 	return converge.Env{
 		RunDir: rundir, BootID: bootID, Mount: converge.MountP5(converge.P5Dev), Unmount: converge.UnmountP5,
-		Stage1: converge.ChildStage1(helperBin), Keys: nodeKeys(rundir).apply, Bypass: bootBypass, Services: nodeServices, Log: logf,
+		Stage1: converge.ChildStage1(helperBin, nil), Keys: nodeKeys(rundir).apply, Bypass: bootBypass, Services: nodeServices, Log: logf,
 		Timeout: converge.DefaultTimeout,
 	}
 }
