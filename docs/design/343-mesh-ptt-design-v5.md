@@ -73,7 +73,7 @@
 | A-m4：`nft add element` 不會更新既有元素的逾時 | 工具先刪再加 |
 | A-m5：L4（兩人同時按 PTT）沒有擁有者決定 | D14 撞頻音 |
 | A-m6：只送切換事件的 PTT 來源 | P1 寫明處理方式 |
-| A-m7：狀態檔路徑 | 改為 `/tmp/run/openmanetd/`（依 #280） |
+| A-m7：狀態檔路徑 | 改為 `/tmp/run/openmanetd/`（依 #280）；2026-12-17 勘誤改為 `/tmp/run/openmanetd-comms/`（擁有者決定，見 P4） |
 | A-m8：有兩個狀態來源 | App 之後只讀 halow-status（§5）；instrumentation snapshot 不當介面用 |
 | B-m：重啟後，卡住的 PTT 又能發 120 秒 | P1：重啟後必須先看到一次放開，才接受按下 |
 | B-m：位址監看只比第一個 IPv4 | 改成「綁定的那個位址還在不在介面上」 |

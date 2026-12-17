@@ -155,7 +155,11 @@ run json | grep -q '"level":"INFO","id":"voice","msg":"waiting (hid)' && ok "jso
 OMD=$(dirname "$HS")/../../etc/init.d/batman-omd-db
 [ -f "$OMD" ] || OMD=$(dirname "$0")/../../feed/batman-provision/files/etc/init.d/batman-omd-db
 vs=$(sed -n 's/^VS=\([^;]*\);.*/\1/p' "$HS" | head -n 1); md=$(sed -n 's/^MDIR=//p' "$OMD" 2>/dev/null | head -n 1)
+md=${md%/}; plain='^/[A-Za-z0-9/_.-]*$'
 if [ -z "$vs" ] || [ -z "$md" ]; then no "harness: VS=[$vs] in $HS or MDIR=[$md] in $OMD not found"
+elif ! printf '%s\n%s\n' "$vs" "$md" | grep -Eqx "$plain" || printf '%s\n%s\n' "$vs" "$md" | grep -q '\.\.' ||
+	[ "$(printf '%s\n%s\n' "$vs" "$md" | grep -Ecx "$plain")" != 2 ]; then
+	no "harness: VS=[$vs] or MDIR=[$md] is not a plain absolute path (quoted, a comment, a variable or ..): compare by hand"
 else case "$vs" in "$md"/*) no "the status file $vs is inside #41's DB tmpfs $md" ;; *) ok "the status file $vs is outside #41's DB tmpfs $md" ;; esac; fi
 echo "HS-VOICE-343 cases=$cases fails=$fails"
 [ "$cases" -gt 0 ] && [ "$fails" = 0 ]
