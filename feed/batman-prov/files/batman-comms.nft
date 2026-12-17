@@ -4,12 +4,8 @@
 # one wired network is outside the rule (D21: one voice node per wired network); halow-status says so.
 # The size and rate limits only stop accidents (D13): a source address can be forged, and the size is judged per
 # fragment. The rate set holds at most 64 sources.
-# What holds on the node (bench 2026-12-17, OpenWrt 6.6 + batman-adv): input (voice to this node only from bat0)
-# and output (this node's voice only out of bat0). The forward chain is NOT reached by multicast voice the bridge
-# floods from one port to another on that kernel (seen with log rules on 6c89; cause unknown): voice passing through
-# a node is not filtered. The owner accepted this for v2.1 (#343 D22): it is a bench version, production nodes have
-# no exposed Ethernet port, and the phone AP's key is the claiming owner's. The forward rules stay (they hold on a
-# standard kernel and cost nothing); do not count on them.
+# What this node's comms relies on is the input and output chains (bench-verified 2026-12-17); the scope of the
+# forward chain on the node kernel is in the #343 record (owner decision D22).
 # batman_comms_out: only root (openmanetd) sends voice from this node.
 # Loaded by fw4 with the whole ruleset (ruleset-post), like batman-mesh-dhcp.nft: an error here fails the firewall as
 # a whole (F70), so keep it minimal. Each table is deleted and re-created: a reload never duplicates rules.
