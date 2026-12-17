@@ -221,6 +221,7 @@ jobs:
             bash tests/prov-p2/joinwatch-verdict-255.sh   # N37: no automatic reboot while the verdict keeps the node locked
             bash tests/sl2/wireless-gate-255.sh           # N40: the wireless gate (SL-2 §6.1)
             bash tests/sl2/joinwatch-sl2-255.sh           # SL-2 §6.1: bounded reboot for f5 internal / a refused radio
+            bash tests/sl2/jw-identity-lost-255.sh        # 255-chip-backend T9: f5 identity-lost keeps every reboot limit
             bash tests/sl2/autocommit-sl2-255.sh          # SL-2 §6.1: no commit without this boot's verified wireless
             bash tests/sl2/autocommit-health-255.sh       # #255 v1.6 retirement V5: helper / provd / fw4 / BLE trial health
             bash tests/sl2/chanfix-255.sh                 # SL-2 §6.1: chanfix idle on a #255 image (S11 writes the channel)

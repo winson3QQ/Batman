@@ -18,8 +18,8 @@
 | T6 | §3.5 第 2 點 | `--stage1` 取不到晶片鎖（不阻塞）= 當作讀不到並重試 | `TestChipNodeIDLockBusy` | Go | 待寫 |
 | T7 | §3.2 joinwatch (1) | `f5 identity-lost` → `reboot_helps` 回 0；`f5 identity`、其他 `f5`、`f1` 仍回 1 | joinwatch 單元（既有測試檔加案例；把 `identity-lost` 當「不重開」的既有案例一起改） | sh | 待寫 |
 | T8 | §3.2 joinwatch (2) | `f5 identity-lost` → `jw_reboot_after` 回 `T_SHORT`；其他 `f5` 回 `T_REBOOT` | 同上 | sh | 待寫 |
-| T9 | §4 迴圈 1 | 自動重開仍受 `GAP_BOOTS`、`UNJOINED_MAX`、p6 未掛上限制 | 同上（三個 NOREBOOT 案例） | sh | 待寫 |
-| T10 | §3.7 第 4 列；負向 12 | 白箱映像：`se-fail-s11` 存在 → 這次開機 `identity-lost`、檔案被刪；下一次開機 `valid`。正式建置：同一個檔 → `valid`、檔案不動 | Go：兩個 build tag 各一條；DV：`chip-s11-lost` | Go + DV | 待寫 |
+| T9 | §4 迴圈 1 | 自動重開仍受 `GAP_BOOTS`、`UNJOINED_MAX`、p6 未掛上限制 | 同上（三個 NOREBOOT 案例） | sh | ✅ `tests/sl2/jw-identity-lost-255.sh`（真的 joinwatch run 迴圈：十次 `f5 identity-lost` 開機只自動重開一次；GAP_BOOTS、UNJOINED_MAX 各擋下一次；p6 沒掛上不重開，由「batdata not mounted — cannot record the reboot」那條決定；負對照：`reboot_helps` 對 identity-lost 回 1 → 3 FAIL），進 CI（2026-12-17，H1） |
+| T10 | §3.7 第 4 列；負向 12 | 白箱映像：`se-fail-s11` 存在 → 這次開機 `identity-lost`、檔案被刪；下一次開機 `valid`。正式建置：同一個檔 → `valid`、檔案不動 | Go：兩個 build tag 各一條；DV：`chip-s11-lost` | Go + DV | Go **部分**：`chipid_test.go` 的 `TestChipNodeIDSeam`（注入的 `d.fail`）與 `TestConsumeOneShot`（一次性檔案的條件），都在 `prov_se` 標籤下；「白箱版 `seFailS11` 接到 `/etc/batman-prov-test/se-fail-s11`」與「正式版同一個檔 → `valid`、檔案不動」各一條的接線測試沒有（審查 2026-12-17 m6）。**真機：不做（擁有者 2026-12-17）**——要連續兩次開進白箱映像，而白箱映像只能是試用槽：`batman-slot` 永遠不提交 -wbox 映像（#254 F1，`batman-slot:1300-1316`，6c89 實測 `never committed`），試用一重開就回到已提交的槽，`tryboot-other` 在 valid 判定下拒絕，重新 OTA 會換掉 overlay（注入檔隨之消失）。由 Go（S11 注入點一次性、只在測試建置）、T9（joinwatch 對 identity-lost 的有界重開）與 T36（真機 S89 讀不到晶片）分別涵蓋；缺的是三者在真機上串成一次 |
 | T11 | §3.7 第 5 列；負向 3 | 晶片節點的卡插到 02（沒有晶片）→ `f5 identity-lost`，`join.log` 有一次 `AUTOREBOOT`、之後 `NOREBOOT`；放回 → `valid`，p5 逐位元組相同 | 真機，一次 | 真機 | 待寫（步驟） |
 | T12 | A4 | I2C 在 S11 判定前可用：冷開機 5 次，每次 `chipNodeID` 第一次就成功 | 真機量測（log 行數） | 真機 | 待寫 |
 | T13 | 負向 11 | `f5 identity` 不自動重開 | T7 的一個案例 + T11 的變體（改 `node_id`） | sh + 真機 | 待寫 |
@@ -44,8 +44,8 @@
 | T33 | §3.4 `decryptSecrets` | `netRoot`、`openSecrets` 分得出「晶片暫時失敗」與「資料錯誤」 | `TestSecretsTransient`、`TestPsksReplayKeyTransient` | Go | ✅ 已寫、通過（切片 2） |
 | T34 | §3.4 試用中 | 開始服務後晶片失敗、重試也失敗 → 刪 `provd-stable`、這次開機不再寫 | `TestStableDroppedOnChipFault`；「立刻重試一次」在 `TestCheckMacClassification` | Go | ✅ 已寫、通過（切片 2） |
 | T35 | §3.4 R101 | 已提交的槽、開機後晶片死掉 → 不碰晶片的請求照常、碰晶片的回暫時失敗、判定不變 | `TestServeWithDeadChip` | Go | ✅ 已寫、通過（切片 2） |
-| T36 | §3.7 第 3 列 | 真節點上 `se-fail` 讓 S89 讀不到 → 不服務；恢復後重啟 helper → 服務 | DV `chip-s89-fail` | DV | 真機 ✅（2026-12-05，第 2 顆晶片、白箱映像 `2.0.2-wsl.4…wbox-test`，手動跑一次；紀錄在 `255-proto-v2-trace.md` F 段第二輪）。DV 單元 `chip-s89-fail` 還沒寫 |
-| T37 | 負向 1 | uid 471 開 `/dev/i2c-1` → EACCES；承租容器裡沒有這個裝置 | DV `chip-i2c-perms` | DV | 主機那一半 2026-12-04 在 47ee 手動驗過（見「進度」）；DV 單元與容器那一半待寫 |
+| T36 | §3.7 第 3 列 | 真節點上 `se-fail` 讓 S89 讀不到 → 不服務；恢復後重啟 helper → 服務 | DV `chip-s89-fail` | DV | ✅ DV `scripts/dv/chip-s89-fail-255.sh`：6c89 白箱晶片映像 `2.0.2-wsl.21+221b9cb.fw33ccb76.bench.dirty.wbox-test`（B 槽試用、按住）8/8 PASS——注入 999 次 → helper 活著、沒有 socket、`chip not read after 6 tries … serving nothing`、注入檔被用掉；重啟 → serving、`chip … is R's node_id (valid)`（2026-12-17，H1） |
+| T37 | 負向 1 | uid 471 開 `/dev/i2c-1` → EACCES；承租容器裡沒有這個裝置 | DV `chip-i2c-perms` | DV | ✅ DV `scripts/dv/chip-i2c-perms-255.sh`：6c89 `/dev/i2c-1` crw------- root、uid 471 開 → Permission denied、root 開得了（正向對照）；承租容器（47ee 上 OTS 的 5 個）都沒有 i2c 裝置。負對照：暫改 0666 → 2 FAIL（`uid=471 OPENED`），已改回。晶片判定的另一個負對照：檔案節點綁一份 `BATMAN_PROV_BACKEND=se` 的戳記 → prov-sec 判定 FAIL `chip image has a private-key file`（47ee，prov-sec-254 PASS 14/14）（2026-12-17，H1） |
 | T38 | 負向 6 | 假晶片回原本的公鑰但簽不出來 → `id/prove` 失敗 | 協定 PR 3 | Go | 不在這一批（PR 3） |
 | T39 | A6 | `batpower` 不對 0x60 發任何傳輸 | 真機 E0b：`i2c` 追蹤 10 分鐘 | 真機 | 追蹤做不了（bench 核心沒有 i2c 的 trace 事件）；改用原始碼與行程狀態當證據（見「進度」） |
 
@@ -57,7 +57,7 @@
 | T51 | §3.5 表第 2 列 | 試用槽 → 拒絕 | `TestSeBurnRefusesOnTrial` | Go | ✅ 已寫、通過（切片 3） |
 | T52 | §3.5 表第 3 列 | S0–S3 只在新卡（沒有 `node_id`）動作；已認領、或帶別的 `node_id` → 拒絕 | `TestSeBurnNeedsNewCard` | Go | ✅ 已寫、通過（切片 3） |
 | T53 | §3.5 表第 4 列；負向 9 | `se-burn cert`：槽 8 沒有合格憑證 → 寫；已認領且憑證合格 → 拒絕；未認領 → 可換 | `TestSeBurnCertGate` | Go | ✅ 已寫、通過（切片 3） |
-| T54 | §3.5；A16 | 已認領修憑證寫回原 DER 後 helper 服務、App 釘的 DER 相同 | `TestBurnFlow`（修復那一段：同一張 DER 逐位元組寫回）、`TestSeBurnCertGate`（已認領、槽 8 沒有合格憑證 → 可寫）；真機（第 2 顆） | Go + 真機 | Go ✅（切片 3）；A16 ✅：`se-sign` 的紀錄保存整張 DER，同一顆晶片不簽第二張。真機待做 |
+| T54 | §3.5；A16 | 已認領修憑證寫回原 DER 後 helper 服務、App 釘的 DER 相同 | `TestBurnFlow`（修復那一段：同一張 DER 逐位元組寫回）、`TestSeBurnCertGate`（已認領、槽 8 沒有合格憑證 → 可寫）；真機（第 2 顆） | Go + 真機 | Go ✅（切片 3）；A16 ✅。**真機 ✅（2026-12-17，6c89 第 2 顆，擁有者同意）**：`se-lab data-write 8`（破例對第 2 顆，擁有者同意）把槽 8 第 0 塊寫成 A5 → helper `the certificate in slot 8 does not match the chip (repair: se-burn cert) … serving nothing`、判定仍 valid；停 helper、`se-sign cert`（燒錄紀錄裡的原 DER，經 `se-burn cert`）→ 槽 8 與寫壞前讀出的內容逐位元組相同、`S4`；重啟 → `chip … is R's node_id (valid)`、`serving`。紀錄的 `host` 依工具提示改成目前位址。App 端沒有實際登入（槽 8 逐位元組相同 → 釘的 DER 相同，推論） |
 | T55 | §3.6 版號 | 版號 `2.0.2-wsl.N` 的映像在下限 `1.5.0`（不升，2026-12-04 修訂）之下建得出更新檔；下限等於 `2.0.2` 也建得出、高於它（`2.0.3`）被拒；`ParseVersion` 接受晶片映像的完整版號字串 | `tests/sl7/min-version-build-255.sh` 的 B1 加 3 個案例；`release/floor_test.go` 加案例 | sh + Go | 已寫（3b） |
 | T56 | §3.6；負向 8 (a) | `2.0.2` 節點上 App 推 `1.5.14-wsl.42` → helper 拒絕，另一槽沒有被寫。對照：main（下限 1.5.0）不拒絕 | Go（`node/update` 既有測試加案例）+ 真機一次 | Go + 真機 | 不在成果二：下限不升（使用者 2026-12-04），連同真機驗證移到 v3.0 的 #256 |
 | T57 | §3.6；負向 8 (b) | 另一槽是 `1.5.14-wsl.42` 時 `batman-slot rollback` → 拒絕 | sh（SL-7 既有測試加案例）+ 真機一次 | sh + 真機 | 不在成果二：下限不升（使用者 2026-12-04），連同真機驗證移到 v3.0 的 #256 |

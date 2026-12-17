@@ -155,3 +155,8 @@ feed/batman-prov/src/cmd/batman-provhelper/applypaths.go	uciSaveDir    = "/tmp/\
 feed/batman-prov/src/cmd/batman-provhelper/applypaths.go	genConfDir    = "/var/run"	netifd's root-owned run directory: #255 runtime apply only hashes the generated hostapd / supplicant configs there (fileSHA256: regular file, never through a symlink) to see that a setup ran again
 feed/batman-prov/src/cmd/batman-provhelper/applypaths.go	^// (Paths of the runtime apply|by base-files at boot|configs into its root-owned run directory)	comment naming the two tmpfs paths above
 scripts/fault-injection.sh	/tmp/batman-slot\.allow-no-maint	the bench-rom operator flag batman-slot reads through opf (owner, symlink, hardlink); the harness creates it noclobber as root after rm and restore_node removes it (#255 batch 3)
+# --- #255 H1 chip-node DV units (scripts/dv/chip-*-255.sh; 255-chip-backend.md §3.7) ---
+scripts/dv/chip-255.sh	/tmp/run/batman-prov([^-a-z]|$)	host side, read only: an existence test of the helper socket (root-only /tmp/run; the helper makes the dir root:provd 0750)
+scripts/dv/chip-s89-fail-255.sh	/tmp/run/batman-prov([^-a-z]|$)	read only: an existence test of the helper socket while the white-box seam is armed (same as chip-255.sh)
+scripts/dv/chip-s89-fail-255.sh	^SEAM=/tmp/run/batman-prov-test$	the white-box seam dir under root-only /tmp/run (seam.Dir): made root 0700 by this unit, holds only the one-shot se-fail file the helper consumes; removed on every exit (trap) — the same dir prov-wbox-254 uses as KD
+
