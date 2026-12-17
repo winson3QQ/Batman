@@ -18,7 +18,8 @@ qr(){ local o rc i; for i in 1 2 3 4 5 6; do o=$(timeout 90 ssh $SSHO "root@$NOD
 	case $rc in 255|124) sleep 10 ;; *) printf '%s' "$o" | tr -d '\r'; [ -n "$o" ] && echo; return $rc ;; esac; done; return 255; }
 stamp(){ q "sed -n 's/^$1=//p' /rom/etc/batman-build"; }
 bootid(){ q 'cut -c1-8 /proc/sys/kernel/random/boot_id'; }
-verdict(){ q 'cut -d" " -f3- /tmp/run/batman/verdict 2>/dev/null'; }
+# the run dir as the node defines it (rundir.sh), a regular file: the same read as slot-floor-255 / key-guard-13
+verdict(){ q '. /usr/lib/batman/rundir.sh; v=$RUNDIR/verdict; [ -f "$v" ] && [ ! -L "$v" ] && head -n 1 "$v" | cut -d" " -f3-'; }
 serving(){ [ "$(q '[ -S /tmp/run/batman-prov/helper.sock ] && pidof batman-provhelper >/dev/null && echo up')" = up ]; }
 # ch_pre <need-wbox 0|1>: the node answers, carries a chip image (and the white-box test variant when asked)
 ch_pre(){

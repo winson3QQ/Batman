@@ -4,7 +4,7 @@
 #          opening it gets "Permission denied"; root opens it (the positive control: the probe can open at all)
 #   tenant no running container sees /dev/i2c-1 (none running = INVALID for that half, never PASS). The tenants run where
 #          OTS runs: TENANT_NODE (default NODE) names that node; the property is the tenant's, not the node's.
-# Read-only on the node except a private busybox copy in a root 0755 dir under /tmp/run (removed).
+# Read-only on the node except a private busybox copy in a mktemp dir (made 0755 so uid 471 can run it; removed).
 CH_UNIT=chip-i2c-perms-255
 # shellcheck source=scripts/dv/chip-255.sh
 . "$(dirname "$0")/chip-255.sh"
@@ -15,7 +15,7 @@ case "$l" in
 	"") no "/dev/i2c-1 missing on a chip node" ;;
 	*) no "/dev/i2c-1 mode allows more than root: $l" ;;
 esac
-o=$(q 'd=/tmp/run/i2cprobe.$$; mkdir -m 0755 "$d" && cp /bin/busybox "$d/sh" && start-stop-daemon -S -c provd -x "$d/sh" -- -c "echo uid=\$(id -u); exec 3<>/dev/i2c-1 && echo OPENED" 2>&1; rm -rf "$d"')
+o=$(q 'd=$(mktemp -d) && chmod 0755 "$d" && cp /bin/busybox "$d/sh" && start-stop-daemon -S -c provd -x "$d/sh" -- -c "echo uid=\$(id -u); exec 3<>/dev/i2c-1 && echo OPENED" 2>&1; rm -rf "$d"')
 say "uid 471: $(echo $o)"
 grep -q 'uid=471' <<< "$o" || no "the probe did not run as uid 471: $(echo $o)"
 grep -q 'Permission denied' <<< "$o" && ! grep -q OPENED <<< "$o" && ok "uid 471 opening /dev/i2c-1 -> Permission denied" || no "uid 471 opening /dev/i2c-1: $(echo $o)"
