@@ -119,6 +119,47 @@ func (f Files) put(rel string, want []byte) (bool, error) {
 	return true, nil
 }
 
+// tempDirs are the directories put writes into (shadow, authorized_keys and the host keys, config.yml).
+var tempDirs = []string{"etc", pDropbear, "etc/openmanetd"}
+
+// SweepTemps removes put's temp files that a cut between CreateTemp and rename left behind (#255 ②, 2026-12-17):
+// every `.ck-*` in tempDirs that is a regular file or a symlink (the link itself, never its target); a directory or
+// any other name is left alone. Returns the removed paths relative to Root (names only: they are logged). Dry
+// removes nothing. Only the S11 boot run may call it: no other writer is inside put then (the helper starts at S89).
+func (f Files) SweepTemps() ([]string, error) {
+	if f.Dry {
+		return nil, nil
+	}
+	var gone []string
+	var errs []error
+	for _, d := range tempDirs {
+		m, err := filepath.Glob(filepath.Join(f.p(d), ".ck-*"))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, p := range m {
+			st, err := os.Lstat(p)
+			if err != nil {
+				if !errors.Is(err, fs.ErrNotExist) {
+					errs = append(errs, err)
+				}
+				continue
+			}
+			if !st.Mode().IsRegular() && st.Mode()&fs.ModeSymlink == 0 {
+				continue
+			}
+			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+				continue
+			}
+			rel, _ := filepath.Rel(f.Root, p)
+			gone = append(gone, rel)
+		}
+	}
+	return gone, errors.Join(errs...)
+}
+
 // secure makes an existing rel owner UID:GID mode 0600 (no change → no write); a missing file is left missing.
 func (f Files) secure(rel string) (bool, error) {
 	p := f.p(rel)

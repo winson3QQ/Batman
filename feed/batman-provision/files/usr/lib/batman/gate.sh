@@ -16,7 +16,7 @@
 #                                                        (SL-2 §6.1). uhttpd, ttyd: #439 — a node runs no web server
 #                                                        in any verdict, on any rom (docs/design/439-web-services.md
 #                                                        §4.2; management and status go through the App)
-#   om        openmanetd                                 valid f1 factory-pending (address reservation)
+#   om        openmanetd                                 valid f1 factory-pending (wizard off; its address reservation is deferred since #554, #463)
 #   payload   dockerd batman-ots-firstload batman-payload-*   valid, and the data partition usable (#255 SL-4:
 #                                                        /opt/batdata mounted and no batman-storage.crit — dockerd's
 #                                                        data-root is on it; started without it, dockerd built a

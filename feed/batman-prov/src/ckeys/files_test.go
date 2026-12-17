@@ -356,3 +356,86 @@ func TestOMListenLoopback439(t *testing.T) {
 		}
 	}
 }
+
+// #255 ② (2026-12-17, found by the #41 review MINOR-5): put's temp file (`.ck-<name>.*`, CreateTemp in the target's
+// directory) survives a cut between CreateTemp and rename — put removes it only on an error it sees. Nothing else
+// removed it. SweepTemps removes exactly those: regular files and symlinks named `.ck-*` in the directories put
+// writes into (etc, etc/dropbear, etc/openmanetd); never a directory, never another name, never through a symlink.
+func TestSweepTempsLeftByACut(t *testing.T) {
+	f := tree(t)
+	var left []string
+	for _, rel := range []string{"etc/shadow", "etc/dropbear/authorized_keys", "etc/openmanetd/config.yml",
+		"etc/dropbear/dropbear_ed25519_host_key"} {
+		dir := filepath.Join(f.Root, filepath.Dir(rel))
+		tf, err := os.CreateTemp(dir, ".ck-"+filepath.Base(rel)+".") // what put leaves when the cut comes before rename
+		must(t, err)
+		_, err = tf.WriteString("root:$1$cut$xxxxxxxxxxxxxxxxxxxxxx:1:0:99999:7:::\n")
+		must(t, err)
+		must(t, tf.Close())
+		left = append(left, tf.Name())
+	}
+	// not ours: another name, a directory with the prefix (and a file in it), a symlink's target outside the tree
+	other := filepath.Join(f.Root, "etc", ".other")
+	must(t, os.WriteFile(other, []byte("x"), 0o600))
+	must(t, os.MkdirAll(filepath.Join(f.Root, "etc", ".ck-dir"), 0o755))
+	must(t, os.WriteFile(filepath.Join(f.Root, "etc", ".ck-dir", "in"), []byte("x"), 0o600))
+	target := filepath.Join(t.TempDir(), "outside")
+	must(t, os.WriteFile(target, []byte("keep\n"), 0o600))
+	link := filepath.Join(f.Root, "etc/dropbear", ".ck-authorized_keys.link")
+	must(t, os.Symlink(target, link))
+
+	// the bug, kept as the negative control: a full apply (main's boot path) does not remove what a cut left
+	if _, err := f.Apply(validD()); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range left {
+		if _, err := os.Lstat(p); err != nil {
+			t.Fatalf("precondition: Apply already removes %s (%v): the control no longer shows the fault", p, err)
+		}
+	}
+
+	dry := f
+	dry.Dry = true
+	if got, err := dry.SweepTemps(); err != nil || len(got) != 0 {
+		t.Fatalf("dry sweep removed %v (%v)", got, err)
+	}
+	for _, p := range left {
+		if _, err := os.Lstat(p); err != nil {
+			t.Fatalf("dry sweep removed %s", p)
+		}
+	}
+
+	got, err := f.SweepTemps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(left)+1 {
+		t.Fatalf("removed %v, want the %d temp files and the symlink", got, len(left))
+	}
+	for _, p := range append(left, link) {
+		if _, err := os.Lstat(p); err == nil {
+			t.Fatalf("%s still there", p)
+		}
+	}
+	for _, n := range got { // relative names only (they go to the log)
+		if filepath.IsAbs(n) || !strings.Contains(n, ".ck-") {
+			t.Fatalf("logged name %q", n)
+		}
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep\n" {
+		t.Fatalf("symlink target changed: %q", b)
+	}
+	for _, p := range []string{other, filepath.Join(f.Root, "etc", ".ck-dir", "in")} {
+		if _, err := os.Lstat(p); err != nil {
+			t.Fatalf("removed what is not a temp file: %s", p)
+		}
+	}
+	if again, err := f.SweepTemps(); err != nil || len(again) != 0 {
+		t.Fatalf("second sweep: %v %v", again, err)
+	}
+	// a missing directory (a rom without openmanetd) is not an error
+	must(t, os.RemoveAll(filepath.Join(f.Root, "etc/openmanetd")))
+	if _, err := f.SweepTemps(); err != nil {
+		t.Fatalf("missing directory: %v", err)
+	}
+}
