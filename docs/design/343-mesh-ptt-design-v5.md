@@ -215,6 +215,7 @@
 - **狀態存在 atomic 欄位裡，不拿 `m.mu`**，所以 `Disable()` 拿著 `m.mu` 等 `done` 時不會死鎖。`IsRunning()` 只有在 `up` 時回 true。
 - **原因傳得回來**：`EventSource` 介面加一個 `Err() error`，事件通道關閉後可以讀到原因（`no_openvlm`、`hid`）；`start` 回傳錯誤時一併帶出原因。
 - **`ALSA_CARD`**：每一輪開始時先 `os.Unsetenv`，再偵測。
+  - 勘誤（2026-12-18，firmware#55 的兩輪 review）：`controlSource: openvlm` 時，只有 `SelectOpenVLMCard`（檢查過 strap）寫 `ALSA_CARD`。mixer 的偵測（`MixerCardDetector`）和執行中的音效恢復（`tryAudioRecovery`）都不再自己選卡；P5 的 sysfs 修好後，上游的偵測會把任何一顆 CM108 選成音效卡。其他控制來源照舊。拔掉 VLM 後到下一輪開始前 `ALSA_CARD` 仍是舊卡號，記為已接受（#343 清單）。
 - **位址監看**：在 `up` 時每 5 秒檢查一次，綁定的位址如果已不在介面上（或介面不見了），就結束這一輪。
 - **panic**：
   - 11 個 goroutine 改用 `safeGo` 啟動；
@@ -222,6 +223,7 @@
   - 回呼裡發生 panic 時，靜音並以不阻塞的方式通知監督迴圈，把這一輪結束；
   - 10 分鐘內 panic 達到 5 次，退避改成 **10 分鐘**，而且之後一直維持 10 分鐘，直到連續成功跑滿 5 分鐘。**不會停住不動**；
   - cgo 的 segfault 救不回來（V3）。
+- 勘誤（2026-12-18，實機，firmware#55）：停止 comms 時 stack overflow。上游 `startHardwareAudio` 的具名回傳值 `cleanup` 被 `:=` 寫入，再被 `return wrapped` 換成 wrapped 自己，wrapped 就一直呼叫自己；音效起來過之後，每次結束一輪或停止都會 `fatal error: stack overflow`，procd 再送 SIGKILL。P3 在同一個程序裡結束一輪再重來，所以每一輪結束都會碰到。修正：硬體的 cleanup 用另一個名字。實機負對照：沒修的 7 秒、SIGKILL；修正版 2 秒乾淨結束。測試：`TestBatman343_AudioCleanupRunsOnce`、`TestBatman343_StartHardwareAudioDoesNotCallItsOwnResult`（舊檔案會 FAIL）。
 - **一開機就寫狀態**：openmanetd 啟動時，即使不呼叫 `Enable()`，也要寫出狀態：
   - 板子不支援時寫 `unsupported`；
   - `enable=false` 時寫 `disabled`；
@@ -240,6 +242,7 @@
 - 只用 GPIO1 讀到高的那一顆，用 HID 路徑打開它；
 - 音效卡從**同一顆 USB 裝置**的 sysfs 找出對應的 ALSA card，不再依 VID/PID 找；
 - 一顆都沒有時，原因記為 `no_openvlm`。
+- 勘誤（2026-12-18，實機，firmware#55）：上游 `DiscoverCM108` 列 `/sys/bus/usb/devices` 時只收 `IsDir()` 為真的項目，但那裡每一項都是指向 `/sys/devices` 的 symlink，所以一顆 CM108 都找不到。上游找不到時會退回依 VID/PID 開，P5 不退，於是插著有 strap 的 VLM-KW 也停在 `waiting(no_openvlm)`（兩台節點；唯讀探針讀到 GPIO1 為高）。修正：先跟著 symlink 判斷是不是資料夾。測試：`TestBatman343_DiscoverFollowsSysfsSymlinks`（用真的 symlink；拿掉修正時找到 0 顆），DV T17。
 
 **P6 先檢查再算數**：PT 不是 111、payload 為 0 或大於 400 bytes 的封包都丟掉並計數，不標記為忙。⚠️ 這只防意外與畸形封包；格式合法的封包仍會被處理（V1、V2）。
 
@@ -365,7 +368,8 @@ v3 的 `batman-voice-eth`（`eth0` 的臨時維修開關）依 D19 拿掉。要�
 | 斷電 | — | 新程式不寫任何持久的東西 | — |
 | comms 自己失敗（panic、啟動失敗） | 程序倒掉，或停在錯誤 | 退避重試；panic 太多時改成 10 分鐘退避 | T12 |
 | openmanetd crash loop（cgo） | procd 5 次後放棄 | 同（V3） | 既有 |
-| 依賴重啟：netifd | — | 綁定的位址不見了 → 重建 | T15 |
+| 依賴重啟：netifd | — | 綁定的位址不見了 → 重建。實測（2026-12-18）：`/etc/init.d/network restart` 重建 br-ahwlan 時，procd 的 bat0 介面觸發器直接重啟 openmanetd，語音 4–10 秒回到 `up`；程式內的位址監看那條路在實機上還沒走到 | T15 |
+| bench 換檔還原：只刪 `batman-comms.nft` 再 `fw4 reload` | — | 兩張語音表留在 kernel，直到手動刪或重開機（fw4 不會清掉檔案已不在的 ruleset-post 表；2026-12-17 實機）。A/B 退回、降版會重開機，不受影響 | bench 還原腳本手動刪表 |
 | 依賴重啟：fw4 | — | 表先刪再建（rom 檔），規則數不變 | T21、T22 |
 | 依賴重啟：VLM | 重啟 openmanetd | 同；重啟後要先放開才能發射 | T6、T11c |
 | 依賴活著但不服務：HaLow 卡住 | — | comms 是 `up`，但送不出去 | T10 |
