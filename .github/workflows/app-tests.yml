@@ -322,10 +322,23 @@ jobs:
           echo "Android $(adb -s "$ADB_S" shell getprop ro.build.version.release | tr -d '\r'), API $(adb -s "$ADB_S" shell getprop ro.build.version.sdk | tr -d '\r')"
           adb -s "$ADB_S" install -r app/build/app/outputs/apk/dev/debug/app-dev-debug.apk
           adb -s "$ADB_S" install -r app/build/app/outputs/apk/androidTest/dev/debug/app-dev-debug-androidTest.apk
+      - name: test runner — read from the built androidTest APK, not written here (#587, the applicationId changes)
+        run: |
+          # build-tools/<AGP buildToolsVersion>/aapt2 is already required by the manifest gate (build.gradle.kts, "No aapt2 = FAIL"),
+          # so the assemble step above fails first when it is missing
+          a2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
+          [ -x "$a2" ] || { echo "::error::no aapt2 under $ANDROID_HOME/build-tools"; exit 1; }
+          t=app/build/app/outputs/apk/androidTest/dev/debug/app-dev-debug-androidTest.apk
+          pkg=$("$a2" dump badging "$t" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          case "$pkg" in *.test) ;; *) echo "::error::androidTest APK package '$pkg' does not end in .test"; exit 1 ;; esac
+          adb -s "$ADB_S" shell pm list instrumentation | tr -d '\r' > "$RUNNER_TEMP/instr.txt"
+          grep -qF "instrumentation:$pkg/androidx.test.runner.AndroidJUnitRunner " "$RUNNER_TEMP/instr.txt" \
+            || { cat "$RUNNER_TEMP/instr.txt"; echo "::error::runner $pkg/androidx.test.runner.AndroidJUnitRunner not installed"; exit 1; }
+          echo "RUNNER=$pkg/androidx.test.runner.AndroidJUnitRunner" | tee -a "$GITHUB_ENV"
       - name: KeyHandlersDeviceTest (2) and SwCleartextTest (3, -e host lan), judged by the output
         if: ${{ !cancelled() }}
         run: |
-          r=dev.batman.app.dev.test/androidx.test.runner.AndroidJUnitRunner; p=dev.batman.batman_app; j=app/tools/judge-test-output.sh; rc=0
+          r=$RUNNER; p=dev.batman.batman_app; j=app/tools/judge-test-output.sh; rc=0
           adb -s "$ADB_S" shell am instrument -w -e class $p.keystore.KeyHandlersDeviceTest $r | tr -d '\r' > "$RUNNER_TEMP/i-keys.log"
           adb -s "$ADB_S" shell am instrument -w -e host lan -e class $p.swupd.SwCleartextTest $r | tr -d '\r' > "$RUNNER_TEMP/i-clear.log"
           cat "$RUNNER_TEMP/i-keys.log" "$RUNNER_TEMP/i-clear.log"
@@ -342,7 +355,7 @@ jobs:
           git checkout -- "$m"
           adb -s "$ADB_S" install -r app/build/app/outputs/apk/dev/debug/app-dev-debug.apk
           adb -s "$ADB_S" shell am instrument -w -e host lan -e class dev.batman.batman_app.swupd.SwCleartextTest \
-            dev.batman.app.dev.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' > "$RUNNER_TEMP/i-mut.log"
+            "$RUNNER" | tr -d '\r' > "$RUNNER_TEMP/i-mut.log"
           grep -E '^[0-9]+\)|^Tests run|^OK' "$RUNNER_TEMP/i-mut.log"
           out=$(bash app/tools/judge-test-output.sh instrument "$RUNNER_TEMP/i-mut.log" 3) && rc=0 || rc=$?; echo "rc=$rc $out"
           [ "$rc" = 1 ] || exit 1
