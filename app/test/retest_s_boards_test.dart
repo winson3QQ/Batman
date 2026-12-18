@@ -165,12 +165,19 @@ Widget makeForm(World w, {Completer<void>? gate}) {
           ),
           ids: const [id],
           makes: true,
+          name: '測試網路',
           askGoOn: go);
     },
   );
 }
 
 Future<void> start(WidgetTester t) async {
+  // #587 R5: a make form has no default name; type one so 開始 is on
+  final f = find.byType(TextField);
+  if (f.evaluate().isNotEmpty && t.widget<TextField>(f.first).controller!.text.trim().isEmpty) {
+    await t.enterText(f.first, '測試網路');
+    await t.pump();
+  }
   await t.tap(find.widgetWithText(FilledButton, Btn.start));
   await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
   await t.pump();

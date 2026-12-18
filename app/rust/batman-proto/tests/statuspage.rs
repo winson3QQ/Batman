@@ -397,7 +397,7 @@ fn t5_real_status_of_04() {
     assert_eq!((got.warning, got.note), (None, Some(sp::NOTE_JOINED_CRIT)), "CRIT from keyguard while joined: the neutral note");
     assert_eq!(got.lag_note, Some(sp::LAG_NOTE));
     let tech = sp::tech_lines(Answer::Body(&v));
-    for want in ["健康等級（key 2）：2（CRIT）", "batman 鄰居數（key 3，含過期）：1", "上游映像（image）：OpenMANET 1.8.0", "SNR：49 dB", "直接連到的站台數 P（plinks）：1", "頻道：40", "國家：US", "開機時間（uptime_s）：6 分 42 秒", "溫度（temp_c）：56", "throttled：0x0"] {
+    for want in ["健康等級（key 2）：2（CRIT）", "batman-adv 鄰居數（key 3，含過期）：1", "上游映像（image）：OpenMANET 1.8.0", "SNR：49 dB", "直接連到的站台數 P（plinks）：1", "頻道：40", "國家：US", "開機時間（uptime_s）：6 分 42 秒", "溫度（temp_c）：56", "throttled：0x0"] {
         assert!(tech.iter().any(|l| l == want), "{want} in {tech:?}");
     }
     assert!(!tech.iter().any(|l| l.starts_with("未入網代碼")), "JOINED: no key 5");

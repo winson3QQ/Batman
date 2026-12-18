@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../say.dart' show SayLine, TechFold, screenText, techText;
+import 'brand.dart';
 import 'theme.dart';
 
 /// The five looks of a status (§3.2 StatusHero): each has its own icon shape, not only a colour.
@@ -59,9 +60,7 @@ class BatPage extends StatelessWidget {
         leading: badge
             ? Padding(
                 padding: const EdgeInsets.only(left: 12),
-                child: Semantics(
-                    label: '台灣曙豐防災自訓團臂章',
-                    child: Image.asset('assets/brand/badge.webp', width: 34, fit: BoxFit.contain)))
+                child: const Center(child: LarchMark(size: 34)))
             : null,
         leadingWidth: badge ? 52 : null,
         title: Text(title, style: TextStyle(fontSize: Fs.title, fontWeight: FontWeight.w700, color: t.ink)),

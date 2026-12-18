@@ -69,7 +69,10 @@ void main() {
 
   /// 4.1 in make mode for node [id] over a home route; [w] answers; [gate] holds the logins.
   Future<AppLink> openForm(WidgetTester t, World w,
-      {Completer<void>? gate, Future<NetSnapshot> Function()? compute, CheckRun Function(Lease, String)? check}) async {
+      {Completer<void>? gate,
+      Future<NetSnapshot> Function()? compute,
+      CheckRun Function(Lease, String)? check,
+      bool typeName = true}) async {
     final a = app();
     a.nets.setForTest(const NetSnapshot());
     await t.pumpWidget(host(Builder(
@@ -82,12 +85,16 @@ void main() {
                           makes: true,
                           ticked: const {id},
                           compute: compute ?? () async => const NetSnapshot(),
-                          runFlow: (l, go, _, _, _) => NetRun(deps(w, l, gate: gate), ids: const [id], makes: true, askGoOn: go),
+                          runFlow: (l, go, _, _, _) => NetRun(deps(w, l, gate: gate), ids: const [id], makes: true, name: '測試網路', askGoOn: go),
                           checkFlow: check,
                         ))),
                 child: const Text('open'))))));
     await t.tap(find.text('open'));
     await t.pumpAndSettle();
+    if (typeName) {
+      await t.enterText(find.byType(TextField), '測試網路'); // #587 R5: the name is required
+      await t.pump();
+    }
     return a;
   }
 
@@ -183,6 +190,61 @@ void main() {
     expect(a.reg.unsavedTodos, isEmpty);
     expect(w.calls, ['make $id', 'close $id']);
     await finish(t, a);
+  });
+
+  group('#587 T3: the network name', () {
+    FilledButton startButton(WidgetTester t) => t.widget<FilledButton>(find.widgetWithText(FilledButton, Btn.start));
+    TextField nameField(WidgetTester t) => t.widget<TextField>(find.byType(TextField));
+
+    testWidgets('empty at first and 開始 off; blanks keep it off; a name turns it on, sent trimmed', (t) async {
+      final w = World()..script('make', [ans('[NET_MADE] 網路已建立', rel: 'net/n1')]);
+      final a = await openForm(t, w, typeName: false);
+      expect(nameField(t).controller!.text, isEmpty);
+      expect(startButton(t).onPressed, isNull);
+      await t.enterText(find.byType(TextField), '   ');
+      await t.pump();
+      expect(startButton(t).onPressed, isNull, reason: 'blanks are not a name');
+      await t.enterText(find.byType(TextField), '  第一小隊 ');
+      await t.pump();
+      expect(startButton(t).onPressed, isNotNull);
+      await start(t);
+      expect(t.widget<NetRunPage>(find.byType(NetRunPage)).name, '第一小隊');
+      await settle(t);
+      await finish(t, a);
+    });
+
+    testWidgets('cleared while 開始 compares under its lease: the name taken at 開始 goes on, the field is off', (t) async {
+      final w = World()..script('make', [ans('[NET_MADE] 網路已建立', rel: 'net/n1')]);
+      final slow = Completer<NetSnapshot>();
+      final a = await openForm(t, w, compute: () => slow.future);
+      await start(t);
+      expect(a.reg.current, isNotNull, reason: 'acquired, comparing');
+      expect(nameField(t).enabled, isFalse, reason: 'the field is off while 開始 runs');
+      nameField(t).controller!.clear(); // enterText cannot reach a disabled field
+      slow.complete(const NetSnapshot());
+      await settle(t);
+      expect(t.takeException(), isNull);
+      expect(t.widget<NetRunPage>(find.byType(NetRunPage)).name, '測試網路', reason: 'the snapshot, not the cleared field');
+      await finish(t, a);
+    });
+
+    testWidgets('a run that cannot be made still gives the lease back when its page goes', (t) async {
+      final a = app();
+      final l = (await t.runAsync(() => a.link.acquire('建立網路', LeaseKind.session)))!;
+      await t.pumpWidget(host(NetRunPage(
+          app: a,
+          ui: UiState(MemStore()..ids = [id]),
+          lease: l,
+          ids: const [id],
+          makes: true,
+          name: '測試網路',
+          flow: (_, _, _, _) => throw ArgumentError('no run'))));
+      expect(t.takeException(), isA<ArgumentError>());
+      await t.pumpWidget(const SizedBox());
+      await settle(t);
+      expect(a.reg.current, isNull, reason: 'dispose released the lease although run was never set');
+      await finish(t, a);
+    });
   });
 
   testWidgets('D9: 開始 while another operation holds the radio -> 4.1 stays, the form kept, the reason shown', (t) async {
@@ -416,10 +478,12 @@ void main() {
                     makes: true,
                     ticked: const {id, other}, // ticked in this order: id first
                     compute: () async => const NetSnapshot(),
-                    runFlow: (l, go, _, _, _) => NetRun(deps(w, l), ids: const [other, id], makes: true, askGoOn: go)))),
+                    runFlow: (l, go, _, _, _) => NetRun(deps(w, l), ids: const [other, id], makes: true, name: '測試網路', askGoOn: go)))),
             child: const Text('open')))));
     await t.tap(find.text('open'));
     await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '測試網路'); // #587 R5: the name is required
+    await t.pump();
     expect(find.textContaining('由這台建立網路'), findsOneWidget);
     final marked = t.widget<CheckboxListTile>(find.ancestor(of: find.textContaining('由這台建立網路'), matching: find.byType(CheckboxListTile)));
     expect((marked.title as Text).data, '節點 1234');

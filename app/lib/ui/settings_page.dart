@@ -8,6 +8,7 @@ import '../claim.dart';
 import '../key_abilities.dart';
 import '../scan.dart';
 import '../src/nodelink/app_link.dart';
+import 'brand.dart';
 import 'dev_pages.dart';
 import 'diag_page.dart';
 import 'home_page.dart' show openUnderLease;
@@ -137,11 +138,8 @@ class _AboutPageState extends State<AboutPage> {
   Widget build(BuildContext context) {
     final t = BatTheme.of(context);
     return BatPage(title: Btn.about, body: [
-      Center(
-        child: Semantics(
-            label: '台灣曙豐防災自訓團臂章', child: Image.asset('assets/brand/badge.webp', width: 132, fit: BoxFit.contain)),
-      ),
-      Center(child: Text('Batman', style: TextStyle(fontSize: Fs.welcome, fontWeight: FontWeight.w700, color: t.ink))),
+      const Center(child: LarchMark(size: 132)),
+      Center(child: Text(appName, style: TextStyle(fontSize: Fs.welcome, fontWeight: FontWeight.w700, color: t.ink))),
       Center(child: Text('無線電節點設定與狀態', style: TextStyle(fontSize: Fs.note, color: t.sub))),
       BatCard(children: [
         BatRow(icon: Icons.info_outline, title: 'app 版本', right: _version),
@@ -152,12 +150,12 @@ class _AboutPageState extends State<AboutPage> {
           icon: Icons.description_outlined,
           title: '開放原始碼授權',
           sub: 'app 用到的第三方軟體',
-          onTap: () => showLicensePage(context: context, applicationName: 'Batman', applicationVersion: _version),
+          onTap: () => showLicensePage(context: context, applicationName: appName, applicationVersion: _version),
         ),
       ]),
       Text('Rust 元件與節點軟體的授權見原始碼庫。', style: TextStyle(fontSize: Fs.meta, height: 1.6, color: t.sub)),
       Text('對別人說是哪一台節點時，請報後四碼。', style: TextStyle(fontSize: Fs.note, height: 1.55, color: t.sub)),
-      Text('© 2026 台灣曙豐防災自訓團　保留所有權利\n臂章與名稱為台灣曙豐防災自訓團所有，未經同意不得使用。',
+      Text('$copyrightLine\n以 MIT 授權釋出',
           textAlign: TextAlign.center, style: TextStyle(fontSize: Fs.meta, height: 1.7, color: t.sub)),
     ]);
   }

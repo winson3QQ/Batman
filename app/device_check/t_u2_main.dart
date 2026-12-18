@@ -10,7 +10,7 @@
 // build.gradle.kts: add it for the run only (a copy of the dev block with applicationIdSuffix ".tu2"), never commit it:
 //   flutter build apk --debug --flavor tu2 -t device_check/t_u2_main.dart
 //   adb -s <phone> install -r build/app/outputs/flutter-apk/app-tu2-debug.apk
-//   adb -s <phone> shell am start -n dev.batman.app.tu2/dev.batman.batman_app.MainActivity
+//   adb -s <phone> shell am start -n app.larchway.mesh.tu2/dev.batman.batman_app.MainActivity
 //   adb -s <phone> logcat -d | grep T-U2
 // Four broken files — length 0, an unknown header version, a ciphertext byte flipped, a body of version 2 — must each
 // read as 「no saved state」 (defaults, no exception), and the next write after each must work and read back.

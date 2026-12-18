@@ -115,6 +115,7 @@ void main() {
     expect(find.text('要加入哪個網路'), findsOneWidget, reason: 'the PR 3 leader form');
     await start(t);
     expect([runPage(t).member, runPage(t).joinRel, ...runPage(t).ids], [false, 'net/a', id]);
+    expect(runPage(t).name, isNull, reason: '#587 T3(a): a join hands no name (the field is only for making)');
     await finish(t, a);
   });
 

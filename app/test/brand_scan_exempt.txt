@@ -1,0 +1,43 @@
+# #587 T1 (design §11): identifiers that keep "batman" (protocol, storage and build names; design §0 "不做").
+# One exact token per line. A token is deleted from a literal only when the next character is not [A-Za-z0-9_].
+# This list may only get shorter: widening it is L3 ("weakening the gate", docs/design/REVIEW.md).
+package:batman_app/
+dev.batman.batman_app
+dev.batman/platform
+dev.batman/swupdate
+dev.batman/secure
+batman-proto
+batman_proto
+batman-owner-op-v1
+batman-owner-enc-v1
+batman-owner-auth-v1
+batman-netcfg-v1
+batman-members-v1
+batman-secrets-v1
+batman-msecrets-v1
+batman-invite-v1
+batman-joinreq-v1
+batman-network-switch-v1
+batman-claim-v1
+batman-sas-v1
+batman-psk-owner-v1
+batman-psk-replay-v1
+batman-psk-member-v1
+batman-node-ecdh-v1
+batman-node-session-v1
+batman-record-v1
+batman-adv-id-v1
+batman-adv-owner-v1
+batman-adv-member-v1
+batman/netcfg
+batman/members
+batman/secrets
+batman/msecrets
+batman/invite
+batman/joinreq
+batman/network-switch
+batman-prov/1
+/batman/v1/
+X-Batman-Upload
+batman-ap
+batman-adv

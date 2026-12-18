@@ -68,7 +68,7 @@ pub const T_SPECIFIER: &str = "手機會暫時離開目前的 Wi-Fi（TAK 會中
 pub const T_NO_WIFI: &str = "沒有連上節點的 Wi-Fi — 請確認手機 Wi-Fi 已開啟";
 /// v0.4.2 (04 + S20, 2026-11-13): an active VPN covering the app takes the PUT's packets into the tunnel, even on the
 /// node AP's Network — the node never sees them
-pub const T_VPN: &str = "這支手機開著 VPN（例如 WireGuard），會擋住傳給節點的資料。請暫時關閉 VPN，或在 VPN 設定裡把 Batman 加進排除的 App，再按「再試一次」。";
+pub const T_VPN: &str = "這支手機開著 VPN（例如 WireGuard），會擋住傳給節點的資料。請暫時關閉 VPN，或在 VPN 設定裡把本 App 加進排除的 App，再按「再試一次」。";
 pub const T_UPLOADING: &str = "正在傳送更新檔，請留在這個畫面";
 pub const T_WRITING: &str = "節點正在驗證並寫入新版，可以離開這個畫面";
 pub const T_TAK: &str = "重開約 2 分鐘，全隊 TAK 中斷";

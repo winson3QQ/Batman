@@ -493,13 +493,15 @@ class OwnerConsole {
   Future<ConsoleReply> makeNetwork({required String name, required int channel}) async {
     _persistedRel = null;
     _keyError = false;
+    // #587 R5: no default name any more; an empty one is refused before anything else (design §4)
+    final n = name.trim();
+    if (n.isEmpty) return _reply(ReplyKind.notSent, '[REQ_FAIL] 請先輸入網路名稱');
     final no = await platform.makeNetworkRefusal();
     if (no != null) {
       _keyError = true;
       return _reply(ReplyKind.notSent, '[REQ_FAIL] [KEY_LEVEL] $no');
     }
     final keys = await platform.publicKeys();
-    final n = name.trim().isEmpty ? 'Batman' : name.trim();
     return _ask(
         (s) => s.requestMakeNetwork(netName: n, channel: channel, ownerEncPub: keys['ownerEnc']!, adminPub: keys['admin']!),
         wait: joinWait,
