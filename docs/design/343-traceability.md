@@ -196,7 +196,7 @@ T9b、T14b 與 T25 的一個子項只在私有紀錄（擁有者 2026-12-17）�
 | T11 | ✅ 第 120 秒停止，放開再按能講；120 秒內 12902 個封包掉 6 個。❌ 預警音擁有者判定「太小太不明顯」（提示音只有一個 20 ms 的音框，#343 清單） |
 | T13 | ✅ 兩台都記到撞頻（collisions=4）。❌ 撞頻音擁有者沒聽到（同上） |
 | T6 | ✅ 拔掉：`no_openvlm`，24 秒內 1 行 log；插回：自動恢復，擁有者聽得到 |
-| T15 | ✅ 講話中換位址：中斷約 2 秒恢復（擁有者感覺 1～2 秒） |
+| T15 | ✅ 講話中換位址：聽的一方約 2 秒恢復（擁有者感覺 1～2 秒）。更正（2026-12-19）：這是聽的一方；換位址的那台若正在講，按住的 PTT 會被忽略，要放開再按（設計 v5 §P1「P3 重啟後要先放開」），見 §15 |
 | #571 T12（晶片節點冷開機 5 次） | ✅ 5/5 valid、仍在網路、語音 up；`.ck-*` 測試檔每次都被清掉，晶片讀取沒有重試紀錄 |
 | DV `ptt-mcast-343`（新，T4 自動化） | ✅ 兩個方向各 5/5 送到對方的 `bat0`；負對照：改從 `eth0` 送 → 兩個方向 0/5，FAIL |
 | 共用有線網路（F23） | 兩台都接同一個交換器時互相聽不到，halow-status 有提示；拔掉一台的線後約 1 分鐘恢復（`docs/343-ptt-operations.md` §1） |
@@ -207,10 +207,30 @@ T9b、T14b 與 T25 的一個子項只在私有紀錄（擁有者 2026-12-17）�
 
 | 列 | 規格 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| TN-1 | 預警：3 個脈衝，每個 160 ms、間隔 100 ms，基頻 1000 Hz；在 `max − 10` 與 `max − 5` 秒各一次 | `TestBatman343WarnTonePattern`、`TestBatman343WarnTwice` | 舊產生器：1 個 20 ms 音框 → FAIL | ⬜ |
-| TN-2 | 超時：持續低音（基頻 200 Hz）一直排入，直到 PTTUp；PTT 已放開時不排入；這一輪結束時停 | `TestBatman343TimeoutToneUntilRelease`、`TestBatman343TimeoutToneStopsOnRoundEnd` | 舊程式只排入一次 → FAIL | ⬜ |
-| TN-3 | 撞頻：5 個脈衝，每個 80 ms、間隔 40 ms，1000／800 Hz 交替；每次發射一次 | `TestBatman343CollisionTonePattern` | 舊產生器 → FAIL | ⬜ |
-| TN-4 | 三種音都帶基頻以外的諧波（至少 3 個，到 4 kHz 以內） | `TestBatman343TonesHaveHarmonics` | 純正弦 → FAIL | ⬜ |
-| TN-5 | 音量 0.5 滿刻度（擁有者 2026-12-18 選定），峰值不超過 0.55 | `TestBatman343_AlertToneLevel` | 常數改回 0.2 → FAIL | ⬜ |
-| T11、T13（重聽） | 擁有者在新映像上聽得出預警、超時、撞頻音 | 現場，擁有者 | 舊映像：聽不到（2026-12-18） | ⬜ |
+| TN-1 | 預警：3 個脈衝，每個 160 ms、間隔 100 ms，基頻 1000 Hz；在 `max − 10` 與 `max − 5` 秒各一次 | `TestBatman343WarnTonePattern`、`TestBatman343WarnTwice` | 舊產生器：1 個 20 ms 音框 → FAIL | ✅ firmware#59 |
+| TN-2 | 超時：持續低音（基頻 200 Hz）一直排入，直到 PTTUp；PTT 已放開時不排入；這一輪結束時停 | `TestBatman343TimeoutToneUntilRelease`、`TestBatman343TimeoutToneStopsOnRoundEnd` | 舊程式只排入一次 → FAIL | ✅ firmware#59 |
+| TN-3 | 撞頻：5 個脈衝，每個 80 ms、間隔 40 ms，1000／800 Hz 交替；每次發射一次 | `TestBatman343CollisionTonePattern` | 舊產生器 → FAIL | ✅ firmware#59 |
+| TN-4 | 三種音都帶基頻以外的諧波（至少 3 個，到 4 kHz 以內） | `TestBatman343TonesHaveHarmonics` | 純正弦 → FAIL | ✅ firmware#59 |
+| TN-5 | 音量 0.5 滿刻度（擁有者 2026-12-18 選定），峰值不超過 0.55 | `TestBatman343_AlertToneLevel` | 常數改回 0.2 → FAIL | ✅ firmware#59 |
+| T11、T13（重聽） | 擁有者在新映像上聽得出預警、超時、撞頻音 | 現場，擁有者 | 舊映像：聽不到（2026-12-18） | ✅ §15 |
 | M5 | 延遲量測 | **擁有者 2026-12-18 決定跳過** | — | 不做 |
+
+## 15. 實機結果（2026-12-19，節點 A + 節點 B，卡片映像 `2.0.2-wsl.27+93c9767.fw676e54f.bench`，含提示音，擁有者在場）
+
+兩台都用 `sysupgrade -n` 從 build 27 換上新映像（實驗台映像的維護模式旁路）：節點 A 走有線，晶片節點只走 HaLow mesh（128 MB 約 120 秒）；兩台都在 slot B、已 commit、valid，openmanetd 與 firmware#59 實機試過的二進位檔相同。原始輸出在私有紀錄。
+
+| 測項 | 結果 |
+|---|---|
+| DV `ptt-343`、`ptt-fw-343` | ✅ 兩台 38 PASS / 0 FAIL |
+| DV `ptt-mcast-343` | ✅ 兩個方向各 5/5 |
+| T4、T5 雙向通話 | ✅ 擁有者兩邊都聽到「很清楚」；一個方向 1770 送、1776 收（含 RTCP），另一方向 1588 送、1602 收 |
+| T11 | ✅ 發送開始後 120 秒 log 記 `transmit limit reached`；擁有者聽到兩次預警（第 110、115 秒）與超時低音，音量夠 |
+| T13 | ✅ 兩台 collisions 0 → 4；兩邊都聽到撞頻音。只有雙方都還沒收到對方第一個封包就開講時才會撞頻；對方已在講時，按 PTT 會被半雙工檢查忽略（`transmit.go` `PTTDown ignored; channel busy`），不算撞頻、沒有提示音 |
+| T6（拔插晶片節點的 VLM） | ✅ 拔掉：`no_openvlm` 16 秒；插回：1 秒內 `up`；熱插拔腳本照設計重啟 openmanetd 兩次；插回時按著的 PTT 被忽略（要先放開） |
+| T15（App 上換位址，晶片節點講話中） | ✅ openmanetd pid 不變（firmware#57）、語音 `up`；對方先收舊位址、再收新位址的封包。按住的 PTT 在換位址後被忽略，放開再按才能講（設計 v5 §P1），擁有者確認是設計 |
+| #571 T12（晶片節點冷開機 5 次，Shelly 斷電） | ✅ 5/5 valid、仍在網路、語音 `up`；每次 3 個 `.ck-*` 測試檔都被清掉；開機到檢查 102–123 秒 |
+| 觀察 | ⚠️ 晶片節點只走 HaLow 時，openmanetd 的遺失估計一度到約 28%，FEC 自動調高；擁有者聽感沒有問題，沒有另外量 |
+| T25 | 不在這一版：擁有者 2026-12-19 決定延到有第三台節點時再做 |
+| M5 | 擁有者 2026-12-18 決定跳過 |
+
+按 PTT 被忽略時（頻道忙、重啟後還按著）目前沒有提示音：屬於設計 v5 的現有行為；擁有者 2026-12-19 決定先不加。
