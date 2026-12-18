@@ -200,3 +200,16 @@ T9b、T14b 與 T25 的一個子項只在私有紀錄（擁有者 2026-12-17）�
 | #571 T12（晶片節點冷開機 5 次） | ✅ 5/5 valid、仍在網路、語音 up；`.ck-*` 測試檔每次都被清掉，晶片讀取沒有重試紀錄 |
 | DV `ptt-mcast-343`（新，T4 自動化） | ✅ 兩個方向各 5/5 送到對方的 `bat0`；負對照：改從 `eth0` 送 → 兩個方向 0/5，FAIL |
 | 共用有線網路（F23） | 兩台都接同一個交換器時互相聽不到，halow-status 有提示；拔掉一台的線後約 1 分鐘恢復（`docs/343-ptt-operations.md` §1） |
+
+## 14. 提示音（設計 v5 P7 之後的勘誤，2026-12-18）
+
+先寫測試、再寫程式。單元測試在 openmanetd 的 board patch 901（firmware repo），負對照是用舊的單一音框產生器跑同一組測試。
+
+| 列 | 規格 | 測試 | 負對照 | 狀態 |
+|---|---|---|---|---|
+| TN-1 | 預警：3 個脈衝，每個 150 ms、間隔 100 ms，基頻 1 kHz；在 `max − 10` 與 `max − 5` 秒各一次 | `TestBatman343WarnTonePattern`、`TestBatman343WarnTwice` | 舊產生器：1 個 20 ms 音框 → FAIL | ⬜ |
+| TN-2 | 超時：持續低音（基頻 400 Hz）一直排入，直到 PTTUp；PTT 已放開時不排入；這一輪結束時停 | `TestBatman343TimeoutToneUntilRelease`、`TestBatman343TimeoutToneStopsOnRoundEnd` | 舊程式只排入一次 → FAIL | ⬜ |
+| TN-3 | 撞頻：5 個脈衝，每個 80 ms、間隔 40 ms，2000／800 Hz 交替；每次發射一次 | `TestBatman343CollisionTonePattern` | 舊產生器 → FAIL | ⬜ |
+| TN-4 | 三種音都帶基頻以外的諧波（至少 3 個，到 4 kHz 以內） | `TestBatman343TonesHaveHarmonics` | 純正弦 → FAIL | ⬜ |
+| T11、T13（重聽） | 擁有者在新映像上聽得出預警、超時、撞頻音 | 現場，擁有者 | 舊映像：聽不到（2026-12-18） | ⬜ |
+| M5 | 延遲量測 | **擁有者 2026-12-18 決定跳過** | — | 不做 |
