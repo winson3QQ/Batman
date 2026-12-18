@@ -112,3 +112,22 @@ No patent documents met during this search.
 - **Repo visibility decides the plan.** Private repos need GitHub Enterprise Cloud and have no public transparency log. Public repos on any current plan use the Public Good instance and Rekor. Decide this before designing.
 - **Attest the exact shipped tar** (subject-path of the `docker save` output uploaded as the release asset), never a re-saved copy. postgis and rabbitmq are third-party pulls by digest, so the attestation then proves "our workflow fetched digest X", not that upstream built X. Say so in the threat model.
 - **SLSA L2 vs L3.** For L3, move the build into a reusable workflow and have `--signer-workflow` point at it. Otherwise state that the design is L2.
+
+## Round-3 redo (2026-12-19, stop rule): OS commit vs app health, and where the image set is bound
+
+Redone after round 3 left design MAJORs on the same mechanism. ✅ primary source read; ⚠️ secondary or inference. No patent documents met.
+
+**Is the OS update's commit coupled to app health?**
+- Foundries (aktualizr-lite): only for apps the Target changes; OS-only update rolls back on deploy failure or 3 failed boots ✅ https://docs.foundries.io/96/reference-manual/ota/update-rollback.html
+- Torizon: coupled only for synchronous OS+compose updates; OS-only updates look at boot signals (watchdog, boot-complete, greenboot) ✅ https://developer.toradex.com/torizon/how-to/torizon-updates/torizon-updates-technical-overview/
+- balena: not coupled; rollback-health checks the engine and the VPN, not user containers ✅ https://docs.balena.io/reference/os/updates/rollbacks
+- Mender: optional, integrator's state script (`ArtifactCommit_Enter`) ✅ https://docs.mender.io/artifact-creation/state-scripts
+- Ubuntu Core: try-mode for kernel/base looks at boot success ⚠️ https://snapcraft.io/docs/ubuntu-core-boot-modes
+- None uses "every app healthy" as the OS commit condition (⚠️ synthesis). Batman's autocommit does (`batman-autocommit:607-617`).
+
+**Where the exact image set is bound**
+- Foundries: CI pins compose apps by digest into targets.json (online key); production adds the owner's offline targets key (threshold 2) via `fioctl waves`; the offline signer trusts the CI Target ✅ https://docs.foundries.io/96/reference-manual/security/offline-keys.html ✅ https://docs.foundries.io/97/reference-manual/ota/production-targets.html
+- Torizon: `platform push --canonicalize` writes a digest lock file, signed in TUF ⚠️
+- Uptane: offline-signed image repo vs online director ⚠️ https://uptane.org/docs/2.1.0/standard/uptane-standard
+- Ubuntu Core: validation sets (signed assertion pinning exact revisions) ⚠️ https://documentation.ubuntu.com/core/reference/assertions/validation-set/
+- "Change the workflow, build, change it back": not handled by the OTA systems' signing steps; handled by verifying SLSA provenance (builder.id, source repo, workflow path/ref/commit, unknown externalParameters fail) ✅ https://slsa.dev/spec/v1.0/verifying-artifacts
