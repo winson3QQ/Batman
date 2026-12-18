@@ -360,6 +360,7 @@ jobs:
           sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/slot-write-405.sh $F "$RUNNER_TEMP/provhelper" || rc=1
           sudo env "PATH=$PATH" bash tests/405/slot-interrupt-405.sh $F "$RUNNER_TEMP/provhelper" || rc=1
           sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/bootinfo-405.sh $F "$RUNNER_TEMP/provhelper" "$(command -v go)" || rc=1
+          sudo env "PATH=$PATH" bash tests/405/tidy-lock-405.sh $F "$RUNNER_TEMP/provhelper" || rc=1   # #405 tidy-lock T-L1..T-L12, T-S1
           exit $rc
       - name: "#405 the flashing tool, the bypass marker (root)"
         if: ${{ !cancelled() }}
@@ -378,6 +379,7 @@ jobs:
           bash tests/405/go-units-405.sh "$(command -v go)" || rc=1
           bash tests/405/reason29-405.sh "$(command -v go)" || rc=1
           bash tests/405/platform-405.sh || rc=1
+          bash tests/405/dv-tidy-405.sh || rc=1   # #405 tidy-lock T-D2: the DV slot-floor section
           exit $rc
       # #343 mesh PTT (design review: Batman-P#38; trace IC-3..IC-8, SC-1..SC-8, T7, T8, T9, T16, T21). Written before the
       # code: on a product without batman-comms.nft and the voice check these FAIL (negative controls); the product PR

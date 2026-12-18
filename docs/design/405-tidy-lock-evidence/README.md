@@ -11,3 +11,4 @@ Raw records behind `../405-tidy-lock-design-v5.md`. Bench node 45d7, build 27 (`
 | `sim.sh`, `sim1.txt` | helper restart on a running node, then boot-tidy (the loop is tight because busybox `sleep 0.2` is invalid) |
 | `ns-ro.sh`, `ns-ro.txt` | WSL 6.6.114: with a private-namespace rw copy of a vfat mount alive, a ro mount fails (rc 32) and a rw mount succeeds |
 | `v5-as-reviewed.md` | design v5 as sent to review round 5 |
+| `ns-rmdir.sh`, `ns-rmdir.txt` | WSL 6.6.114: removing the mount point in the init namespace detaches the copy in a private namespace (then a ro mount works); keeping the directory keeps the copy (ro rc 32). batman-slot removes its own mount point (`tboot_close`) |
