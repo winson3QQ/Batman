@@ -3,18 +3,20 @@
 # (T11 normal path, or T9 (b) with the Specifier):
 #   app/tools/swupd-logcat-check.sh start                 # clears the phone log
 #   ... do the update in the app ...
-#   SWUPD_PASS='<the AP passphrase set with 設定 Wi-Fi>' app/tools/swupd-logcat-check.sh check [applicationId]
+#   SWUPD_PASS='<the AP passphrase set with 設定 Wi-Fi>' app/tools/swupd-logcat-check.sh check <applicationId>
 # FAIL when the whole log (every tag, every process) holds the passphrase (as is, or its hex), or any 32-hex-digit token
 # in the app process lines (the upload bearer is 16 bytes = 32 hex; the app never logs one), or when the log holds no
 # line of the app at all (nothing checked is not a pass). The passphrase is read from the environment, never an argument
-# (it would land in the shell history and ps).
+# (it would land in the shell history and ps). The applicationId is required (#587: it changes with the rename, and a
+# wrong default would check a process that is not running); take it from `adb shell pm list packages`.
 set -u
 ADB=${ADB:-adb}
 case "${1:-}" in
 start)
-	"$ADB" logcat -c && echo "logcat cleared: run the update now, then: $0 check" ;;
+	"$ADB" logcat -c && echo "logcat cleared: run the update now, then: SWUPD_PASS=… $0 check <applicationId>" ;;
 check)
-	app=${2:-dev.batman.app.dev}
+	app=${2:-}
+	[ -n "$app" ] || { echo "FAIL: give the applicationId: $0 check <applicationId>"; exit 2; }
 	[ -n "${SWUPD_PASS:-}" ] || { echo "FAIL: set SWUPD_PASS (the AP passphrase) in the environment"; exit 2; }
 	log=$(mktemp); trap 'rm -f "$log"' EXIT
 	"$ADB" logcat -d -v threadtime > "$log" || { echo "FAIL: adb logcat"; exit 2; }
@@ -34,5 +36,5 @@ check)
 	[ "$fail" = 0 ] && echo "PASS: $lines BMAPP lines, no passphrase, no bearer-shaped token in the app's lines"
 	exit "$fail" ;;
 *)
-	echo "usage: $0 start | check [applicationId]"; exit 2 ;;
+	echo "usage: $0 start | check <applicationId>"; exit 2 ;;
 esac
