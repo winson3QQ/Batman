@@ -1,0 +1,35 @@
+restart at 323.42
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+boot-tidy at 325.52 rc=0 
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+sleep: invalid number '0.2'
+  324.34 .. 324.34  pid=13958 cmd=/bin/sh /usr/sbin/batman-slot bootinfo A
+  324.35 .. 324.35  pid=14034 cmd=/bin/sh /usr/sbin/batman-slot bootinfo A
+  324.36 .. 324.36  pid=14035 cmd=/bin/sh /usr/sbin/batman-slot bootinfo A
+  324.37 .. 324.37  pid=14037 cmd=tr -dc 0-9 
+  324.38 .. 324.38  pid=14038 cmd=wc -c  
+  325.88 .. 325.88  pid=14988 cmd=/bin/sh /usr/sbin/batman-slot bootinfo B
+  325.89 .. 325.89  pid=15068 cmd=/bin/sh /usr/sbin/batman-slot bootinfo B
+  325.90 .. 325.90  pid=15070 cmd=/bin/sh /usr/sbin/batman-slot bootinfo B
+  325.91 .. 325.91  pid=15071 cmd=tr -dc 0-9 
+  325.92 .. 325.92  pid=15072 cmd=wc -c  
+  325.93 .. 328.20  pid=15411 cmd=/bin/sh /usr/sbin/batman-slot boot-tidy 
+  325.94 .. 325.94  pid=15458 cmd=sleep 1  
+  327.42 .. 327.42  pid=16341 cmd=/bin/sh /usr/sbin/batman-slot boot-tidy 
+  327.43 .. 327.43  pid=16342 cmd=/bin/sh /usr/sbin/batman-slot boot-tidy 
+  327.44 .. 327.44  pid=16344 cmd=tr -dc 0-9 
+  327.44 .. 327.44  pid=16345 cmd=wc -c  

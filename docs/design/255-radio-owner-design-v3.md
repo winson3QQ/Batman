@@ -118,7 +118,7 @@ v1 時期的狀態模型草稿（`255-radio-owner-state-model.md`）已被本文
 | helper `nodeServices`（`s89.go:185-193`） | 判定變了就照閘門 start／stop | 由公布者呼叫；每個 exec 加 20 s 期限（§5.2 A10） | 是（期限） |
 | S89 迴圈 `s89Step` | f1／valid／f5 都回 done（`s89.go:39-89`）：f1 時迴圈已結束，**不會**替後來的 valid 補啟動 guardian | 由 A10 用同一個 `GuardiansToStart` 補 | 是 |
 | `batman-ots-firstload` `boot()`（`init.d/batman-ots-firstload:45-49`） | 只在開機問一次閘門；f1 時「not loading」 | f1→valid 後由 A10 以同一個入口（`/etc/init.d/batman-ots-firstload boot`）脫離執行一次 | 是（呼叫；腳本不改）⚠️ A16 |
-| `batman-autocommit` `sl7_committed_boot`（`:361-378`） | 對這次開機第一個已定案的判定做一次 `boot-tidy`；只有 `f5 too-new/broken` 才 try-other | 不需要再做（`boot-tidy` 與判定值無關） | 否 |
+| `batman-autocommit` `sl7_committed_boot`（`:361-378`） | 對這次開機第一個已定案的判定做一次 `boot-tidy`；只有 `f5 too-new/broken` 才 try-other（2026-12-18 起由 `boot-tidy` 在同一次拿鎖內做，autocommit 不再另外呼叫 `tryboot-other`；`405-tidy-lock-design-v5.md` §4.1） | 不需要再做（整理與判定值無關；試另一槽只看這次開機已定案的判定） | 否 |
 | p6 `prov-state` 第 4、6 欄（`helper/sl3.go:396-412`，讀者 `batman-autocommit:463` `prov_read`，要求第 1 欄＝這次開機） | helper 啟動時寫一次 | 這次開機剩下的時間是舊值。讀者只在 OTA 試用開機用它，而試用開機是**另一次開機**（那時重寫）；試用槽不進執行中套用 | 否（寫明理由） |
 | joinwatch | 每個 tick 重讀 verdict；一次開機一個重開決定（`decided`） | §9 | 否 |
 | meshled、halow-status | 每次重讀 | 顯示新狀態 | 否 |

@@ -1,0 +1,4 @@
+#!/bin/sh /etc/rc.common
+# bench-only, temporary (#405 tidy-lock T-R0); remove after the run
+START=10
+start() { nice -n 19 sh /root/bt14-w14.sh </dev/null >/dev/null 2>&1 & }

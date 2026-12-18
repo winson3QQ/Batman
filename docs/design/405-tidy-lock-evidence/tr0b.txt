@@ -1,0 +1,16 @@
+== boot c154d48b
+23.82 lockfile inode 202
+23.82 lockpid=10545  fd-open: [10464 /bin/sh /usr/sbin/batman-slot bootinfo A ] [10622 /bin/sh /usr/sbin/batman-slot bootinfo A ] [10623 /bin/sh /usr/sbin/batman-slot bootinfo A ] [10624 tr -dc 0-9 ] [10625 wc -c ]
+25.90 lockpid=none fd-open: [11834 /bin/sh /usr/sbin/batman-slot boot-tidy ] [11902 sleep 1 ] [12842 /bin/sh /usr/sbin/batman-slot bootinfo B ]
+26.74 lockpid=12888  fd-open: [11834 /bin/sh /usr/sbin/batman-slot boot-tidy ] [12842 /bin/sh /usr/sbin/batman-slot bootinfo B ] [13047 sleep 1 ] [13071 /bin/sh /usr/sbin/batman-slot bootinfo B ] [13072 /bin/sh /usr/sbin/batman-slot bootinfo B ] [13074 tr -dc 0-9 ] [13075 wc -c ]
+29.04 lockpid=none fd-open: none
+60.00 end
+20261218-041948 boot=c154d48b up=28 SLOT DIE cmd=boot-tidy rc=14 msg=another batman-slot is using the slots â€
+== boot 26dd8101
+23.75 lockfile inode 203
+23.75 lockpid=10660  fd-open: [10602 /bin/sh /usr/sbin/batman-slot bootinfo A ] [10694 /bin/sh /usr/sbin/batman-slot bootinfo A ] [10695 /bin/sh /usr/sbin/batman-slot bootinfo A ] [10696 tr -dc 0-9 ] [10697 wc -c ]
+25.67 lockpid=none fd-open: [11880 /bin/sh /usr/sbin/batman-slot boot-tidy ] [11955 sleep 1 ] [12789 /bin/sh /usr/sbin/batman-slot bootinfo B ]
+26.53 lockpid=12852  fd-open: [11880 /bin/sh /usr/sbin/batman-slot boot-tidy ] [12789 /bin/sh /usr/sbin/batman-slot bootinfo B ] [12894 /bin/sh /usr/sbin/batman-slot bootinfo B ] [12895 /bin/sh /usr/sbin/batman-slot bootinfo B ] [12897 tr -dc 0-9 ] [12898 wc -c ] [13073 sleep 1 ]
+28.76 lockpid=none fd-open: none
+60.00 end
+20261218-042106 boot=26dd8101 up=28 SLOT DIE cmd=boot-tidy rc=14 msg=another batman-slot is using the slots â€

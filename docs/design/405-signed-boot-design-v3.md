@@ -352,6 +352,8 @@ EEPROM 在板子上、不在卡上：重燒卡不更新它，A/B 也不更新它
 
 ### 3.2 停用另一槽（SL-7 規則 3）
 
+> 2026-12-18：下面的判斷不變；改的是「怎麼拿到鎖」和「之後在同一次拿鎖內試另一槽」，見 `405-tidy-lock-design-v5.md` §4.1。
+
 `boot-tidy` 的判斷，照順序，第一個成立的就做完結束（第三輪 A-D2 後改寫）：
 1. 另一槽的外層**掛不起來** → 不動作，記一行（和今天「讀不到 → 不動作」相同，`batman-slot:1087-1088`）。開機程式本來就略過它（E5a）。`assert_fw_sane` 的 `count_fats` 檢查在這之前就可能 rc 18 結束，結果一樣是不動作。
 2. 外層掛得起來、**沒有 `BOOT.IMG`** → 補做停用缺的部分，只補缺的：root 開頭還在就清；沒有 B 就寫（原因 `disable-finished`）。
@@ -756,7 +758,7 @@ A 槽的外層是 p1，平常掛在 `/boot`；`batman-slot` 寫 A 槽時重用�
 | L1 worker → `batman-slot write` | 寫入的逾時（`node/update.go` 的 `slotWriteT`）；槽鎖一次一個（rc 14，其他呼叫者只等 3 秒，`batman-slot:113-121`）；外層 128 MiB、`boot.img` 恰好 48 MiB | 成功；事前檢查拒絕（rc 13 / 18，槽沒動）；驗證不符而拒絕（rc 13）；鎖被佔（rc 14）；`batman-slot` 不回（被殺或卡住 → 逾時）；helper 中途重啟 | 成功：worker 認為已驗證，實際 S1 → 一致。拒絕：worker 認為沒寫，實際沒動或已停用 → 一致。逾時或中途重啟：worker 沒有紀錄（認為「不知道」），實際是 §9 的某一列；它下一步一定先讀 `bootinfo`，以實際為準 |
 | L2 worker → `batman-slot bootinfo` | `bootinfo` 的逾時；只解析 stdout（`cmd/batman-provhelper/update.go:123`）；讀不到時 600 秒後才重讀、鎖被佔 60 秒（`node/update.go:38-39`） | 每一種槽況都四欄齊全；外層掛不起來（`bad=1`、`bootcfg` 64 個 0；E5a 的情況）；拒絕（rc 18：`ab-layout` 讀不到）；不回（逾時）；helper 中途重啟（快取消失，重讀） | worker 的快取認為的 = 讀的那一刻實際的。之後經同一個 helper 的指令都會重讀；sysupgrade 路徑改了槽時快取要到下一次 `update.check` 才更新（既有），期間 `arm` 自己重驗實際的 V |
 | L3 ssh sysupgrade：第一階段 → 第二階段 → `batman-slot stage-root` / `apply`。**惡意但格式正確的更新包**：這條路沒有更新章（I-6），root 用 sysupgrade 寫一個沒簽的新格式包會被接受，和今天相同；root 本來就是信任的一方 | 第一階段記下的閘門與 EEPROM 結果 600 秒內有效（`OTAGATE`、`RUNDIR/eeprom-ok`）；第二階段讀 ramfs 裡的 `ab-layout`；`/tmp` 要放得下 `boot.img`（`platform-ab.sh:191`）；`stage-root` 的 stdout 只有一行（`batman-slot:653-656`） | 新格式通過；舊格式在第一階段拒絕（服務沒被停）；第二階段拒絕（rc 13 / 18）；第二階段被殺（中途重啟 → 一定重開）；`batman-slot` 不回（第二階段逾時後重開） | 第一階段認為「可以寫」對照第二階段實際的檢查：同一組檢查在第二階段重跑（EEPROM 那一項沿用記下的結果），所以第一階段的認知過期不會造成寫入。`stage-root` 之後 `apply` 認為 root 還在，實際：`begin_write` 冪等，不再清（§3.1） |
-| L4 autocommit → `batman-slot boot-tidy` | 一次性服務，procd 不重啟（既有）；供電檢查；EEPROM 清單 | 另一槽已停用（結束）；停用做到一半（補做缺的）；兩個名字；root 讀成功而不對（寫 B）；低於下限（停用；EEPROM 讀到而不在清單上時只做核心那一層）；外層掛不起來（不動作）；拒絕（rc 14 鎖被佔或外層掛在別處、rc 17 / 18 來自 `assert_fw_sane`）；`batman-slot` 不回（autocommit 不等）；中途被 TERM | autocommit 不記 boot-tidy 的結果，每次開機重問；所以它不會認為「已停用」而實際沒有 |
+| L4 autocommit → `batman-slot boot-tidy` | 一次性服務，procd 不重啟（既有）；供電檢查；EEPROM 清單 | 另一槽已停用（結束）；停用做到一半（補做缺的）；兩個名字；root 讀成功而不對（寫 B）；低於下限（停用；EEPROM 讀到而不在清單上時只做核心那一層）；外層掛不起來（不動作）；拒絕（rc 14 鎖被佔或外層掛在別處、rc 17 / 18 來自 `assert_fw_sane`）；`batman-slot` 不回（autocommit 不等）；中途被 TERM（2026-12-18 改：boot-tidy 等鎖最多 180 秒、F5 時在同一次拿鎖內試另一槽、autocommit 轉送 TERM，見 `405-tidy-lock-design-v5.md` 與 `405-ladders.mmd` L4、L4a） | autocommit 不記 boot-tidy 的結果，每次開機重問；所以它不會認為「已停用」而實際沒有 |
 | L5 CI（`release-build.yml`）→ GitHub → 擁有者的電腦（`release-sign.sh`） | 產物保留 5 天（`build-firmware.yml:328`）；Actions 可能被停；跨邊界 B14 的上游 | 正常；產物過期或抓不到（不回 → 拒簽）；§2.7 表的任何一列不符（拒絕）；run 中途被取消（中途重啟 → 沒有產物）；**惡意但格式正確**：run 本身被動過手腳（R-a），或 main 上有擁有者沒看過的東西（R-b） | `release-sign.sh` 認為「這是我看過的那個 commit 的建置產物」對照實際：commit 是不是擁有者看過的，由本機 clone 與清單保證到「擁有者確認過」；建置是否忠於那個 commit，沒有第二個環境可以比 → R-a |
 | L6 App → 節點 `update.check`，節點是舊格式 | 節點每條連線的頻率限制（既有） | key 8 對不上而拒絕（reason 5）；節點不回；節點中途重啟 | App 認為「這台要重燒卡」，實際節點什麼都沒寫 → 一致 |
 | L7 操作員 → 板子 → 燒卡工具（B9） | 板子目前的卡要能開、能 ssh；工具只信操作員給的值 | 板子回 `vcgencmd` 的值；板子不回（沒有能開的卡）→ 操作員查實驗台的板子紀錄，沒有 → 工具拒絕；值不在更新包的清單上 → 拒絕；**惡意但格式正確**：操作員給了一個清單上的值而板子其實不是 → 卡燒得出來，第一次開機時 `batman-slot` 自己讀 EEPROM，寫槽被拒（rc 21），`halow-status` 顯示 | 工具認為「這塊板子的 EEPROM 在清單上」，實際由操作員保證；不一致時節點自己的檢查在第一次寫槽前抓到 |

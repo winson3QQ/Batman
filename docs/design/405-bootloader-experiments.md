@@ -140,6 +140,6 @@ A 槽的 `boot.img` 換成一個 `config.txt` 只有 `[boot_partition=7] cmdline
 - 產品這一側跟 12-12 不一樣：E5a 時 `fw-part B` 回 2（12-12 是報錯），`bootinfo B` 報 `bad=1`。這是 `batman-slot` 後來改的，跟開機程式無關。
 - 拿掉一槽 `BOOT.IMG` 的實驗（E4a、E4-A1b），開回另一槽時 boot-tidy 會把被拿掉的那一槽停用（`tidy_405` 第 2 種情況：沒有映像、沒有 `BATMAN-BAD`）。所以實驗前先在那一槽放一個實驗用的 `BATMAN-BAD`，開機程式不讀這個檔，做完就刪掉。
 - 每次 `reboot` 後 ssh 回來時的 uptime 約 84 秒，12-12 是 25 秒。差在 rootfs（wsl.3 → wsl.23）開機後段，不在開機程式；原因沒有查。
-- 每次開機都記 `SLOT DIE cmd=boot-tidy rc=14 another batman-slot is using the slots`（autocommit 叫的那一次）。12-17 以前就有，和 EEPROM 版本無關，原因沒有查（❓）。
+- 每次開機都記 `SLOT DIE cmd=boot-tidy rc=14 another batman-slot is using the slots`（autocommit 叫的那一次）。12-17 以前就有，和 EEPROM 版本無關。原因 2026-12-18 查到：開機時 helper 的 `bootinfo A`、`bootinfo B` 拿著 slot lock，boot-tidy 只等 3 秒（45d7 開機 5／5 重現），修法見 `405-tidy-lock-design-v5.md`。
 
 **結論**：11-17 在這一組上的行為都和 09/23 相同，只有 E10 例外，而 E10 的改變往安全的方向（不再卡住）。所以把 `1794947999 e60abc25…` 加進 `eeprom-verified`。**限制**：只有這一塊板、這一組設定；47ee（01-09）、6c89（設定不同）要刷成 11-17、設定和這裡相同之後，清單才對它們有效。

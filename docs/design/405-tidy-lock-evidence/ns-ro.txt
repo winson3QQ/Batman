@@ -1,0 +1,14 @@
+﻿6.6.114.1-microsoft-standard-WSL2
+control: ro after rw+umount OK
+root ns: rw unmounted; child 617 still has its copy
+wsl : mount: /tmp/tmp.8GJ2JwM41F/b: /dev/loop0 already mounted or mount point busy.
+At line:1 char:587
++ ... tch {} } }; wsl -u root -- bash ./ns-ro.sh 2>& ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (mount: /tmp/tmp...unt point busy.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+       dmesg(1) may have more information after failed mount system call.
+ro mount while child alive: rc=32
+rw mount while child alive: rc=0
+ro mount after child exit: rc=0
