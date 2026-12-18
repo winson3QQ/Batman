@@ -125,7 +125,7 @@ bchk_ptt_fw_343() {
 # in the background and is checked with kill -0 (a capture that never started must FAIL, not count as "0 packets").
 p343_mcast_one() {   # $1 sender  $2 receiver
 	local s=$1 d=$2 tag o got
-	tag=dv343-$$-$RANDOM
+	tag=dv343-$RANDOM$RANDOM
 	o=$(sl_ssh "$d" 30 'rm -f /tmp/run/batman-dv.p343m.*; tcpdump -i bat0 -n -l -A "udp and dst host 239.192.41.1 and dst port 38811" > /tmp/run/batman-dv.p343m.cap 2>/dev/null & echo $! > /tmp/run/batman-dv.p343m.pid; sleep 2; kill -0 $(cat /tmp/run/batman-dv.p343m.pid) 2>/dev/null && echo CAPTURING || echo NOCAPTURE')
 	case "$o" in *CAPTURING*) ;; *) echo "FAIL T4 harness: no capture on $d's bat0 [$o]"; sl_ssh "$d" 10 'kill $(cat /tmp/run/batman-dv.p343m.pid) 2>/dev/null; rm -f /tmp/run/batman-dv.p343m.*'; return 1 ;; esac
 	o=$(sl_ssh "$s" 30 'lua -e "local n=require(\"nixio\"); local s=n.socket(\"inet\",\"dgram\"); s:setsockopt(\"socket\",\"bindtodevice\",\"br-ahwlan\"); local k=0; for i=1,5 do if s:sendto(\"'"$tag"'\",\"239.192.41.1\",38811) then k=k+1 end; n.nanosleep(0,200000000) end; print(\"sent\", k)"' 2>&1)
