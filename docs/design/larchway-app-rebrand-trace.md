@@ -27,7 +27,7 @@
 | R-3 | 啟動圖示在 66 dp 安全圓內;XML 由頂點表產生 | T4 | 改頂點或縮放 → FAIL | P | 待寫 |
 | R-4 | applicationId、suffix、namespace、Keystore 前綴為預期值 | T5 | 改任一 → FAIL | P | 待寫 |
 | R-5 | fieldRelease 不得有簽章;dev/dev2 release 用 debug key | T6(1) 建置期純 Kotlin 檢查;T6(2) 一次性 `apksigner` | 把 debug signingConfig 加回 field → 建置 FAIL | P | 待寫 |
-| R-6 | 新 dev app 首次安裝用 Windows debug key(憑證 SHA-256 = Windows 實測值;`f75b4b97…` 是 keystore 檔案的雜湊,不是憑證摘要) | D1 安裝前 `apksigner verify --print-certs` | digest 不符 → 不安裝(流程) | M | 待寫 |
+| R-6 | 新 dev app 首次安裝用 Windows debug key(憑證 SHA-256 = `be005d5a…2871`,2026-12-18 實測;`f75b4b97…` 是 keystore 檔案的雜湊,不是憑證摘要) | D1 安裝前 `apksigner verify --print-certs` | digest 不符 → 不安裝(流程) | M | 待寫 |
 | R-7 | 本單不動舊 app;S20 只用 `adb install -r` | T7(禁止清單:`connected*AndroidTest`、`flutter run/install/drive`、`flutter test -d`、`adb uninstall`、`pm clear`) | 舊碼 `SwCleartextTest.kt:24`、`SwNetDeviceTest.kt:25` → FAIL | P | 待寫 |
 | R-8 | bench 搬遷 | 不在本版:拆到另一張單(擁有者 12-18) | — | — | 不在本版 |
 | R-9 | AI 帳號 `3qq` 非 admin | D4 前 `dseditgroup -o checkmember -m 3qq admin` | 若是 member → 不簽 | M | 已做(12-18 NOT a member) |

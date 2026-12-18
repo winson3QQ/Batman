@@ -1,4 +1,5 @@
 import com.android.build.api.artifact.SingleArtifact
+import java.util.zip.ZipFile
 import org.gradle.api.artifacts.component.ComponentArtifactIdentifier
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -432,7 +433,7 @@ abstract class UnsignedGate : DefaultTask() {
             val bytes = f.readBytes()
             val magic = "APK Sig Block 42".toByteArray(Charsets.US_ASCII)
             val block = (0..bytes.size - magic.size).any { i -> magic.indices.all { bytes[i + it] == magic[it] } }
-            val v1 = java.util.zip.ZipFile(f).use { z ->
+            val v1 = ZipFile(f).use { z ->
                 z.entries().asSequence().map { it.name }.filter {
                     it.startsWith("META-INF/") && Regex("""\.(SF|RSA|EC|DSA)$""", RegexOption.IGNORE_CASE).containsMatchIn(it)
                 }.toList()
