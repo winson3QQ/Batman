@@ -71,6 +71,7 @@
 3. 照今天的規則整理（`tryother_clear`、`tidy_405`，或非 pi4 的規則），寫 `SLOT TIDY result=… verdict=<讀到的裁決或 none>` 一行（§4.4）。今天 `cmd_boot_tidy` 在 pi4 是 `tidy_405; return 0`、非 pi4 有五個提早返回，要改成每條路都會走到 `SLOT TIDY` 和第 4 步。整理途中若 `die`（`tboot_open` 18、`img_bytes` 18），這次就不試另一槽；今天 autocommit 不論 boot-tidy 結果都會叫 tryboot-other（`batman-autocommit:378-383`），這個耦合是新的，接受（§6），因為這種 `die` 代表外層或卡片讀不到，`try_other` 也會因同樣原因拒絕。
 4. **同一次拿鎖裡**：若裁決是 `f5 too-new` 或 `f5 broken`，呼叫 `try_other`。這是從 `cmd_tryboot_other` 抽出來的函式，檢查和步驟照今天（`batman-slot:1458-1491`：標記、`[tryboot]` 指向、`slot_selectable_405`、版本、下限、供電、p6、`ota-armed.mesh`、`arm_tryboot`、寫標記、讀回、`reboot`），只是不再自己拿鎖。在 boot-tidy 這條路上有三點不同：
    - **boot-tidy 路上用 rw 掛另一槽外層，失敗才退回 ro**：`tidy_405` 不改，它照今天自己掛、自己卸（`batman-slot:1165`、`:1217`、`:1227` 等）。`try_other` 判斷「可不可選」時（`slot_selectable_405`，`:911-918`，今天固定 `tboot_try ro`）多一個模式參數：boot-tidy 路上先用 rw（和整理同一種模式），rw 掛不上再試 ro，兩種都不行就 `TRYOTHER-REFUSED why=outer-unmountable`；`tryboot-other` 指令維持 ro。理由（第 4 輪 MAJOR-1，WSL 6.6 已重現，`405-tidy-lock-evidence/ns-ro.txt`）：整理卸載後，若 helper 剛好在私有 mount namespace 啟動了指令（`cmd/batman-provhelper/update.go:29`；`provstore/exec.go:96-99`），rw 掛載的複本還活著，這時 ro 掛同一個裝置會被 kernel 拒絕，但 rw 會成功（`ns-ro.txt`：rw rc 0）。反方向（外面活著的是 ro 複本，例如操作員或 DV 的 `bootinfo` 留下的）則 rw 會失敗、ro 會成功，所以退回 ro。不採用「整理和試共用一個掛載」：`tidy_405` 途中會自己卸載再掛（`:1217`、`:1227`），而第二次掛載前的 `tboot_elsewhere`（`:458`）會把自己的 `/mnt/slotboot.$$` 當成「掛在別處」而 rc 14；改它要重寫 `tidy_405`，而且 rw 掛載會跨過 `slot_info`、`ee_check`（最多 2×10 秒，`:970`）、`power_ok` 一直留著，helper 複製到它的機會變大（第 5 輪 MAJOR-1）。
+   - **2026-12-18 更正（寫測試時實測，`405-tidy-lock-evidence/ns-rmdir.txt`）**：上面的理由不完整。在 init namespace 刪掉掛載點目錄時，kernel 會把**每個** namespace 裡掛在那裡的複本一起卸掉。`tboot_close` 卸載後會 `rmdir` `/mnt/slotboot.$$`，所以整理途中被 helper 複製的 rw 掛載，在整理關掉外層時就跟著消失，之後 ro 掛載會成功。只有掛載點目錄留著的複本才會活下來：別人掛的（不是 batman-slot 的 `/mnt/slotboot.$$`），或 batman-slot 在 `umount` 和 `rmdir` 之間被殺。rw→ro 的退回仍然保留（無害，涵蓋這些少見情況），結構不變；第 4 輪 MAJOR-1 描述的「整理後 helper 的複本還活著」在正常路徑上不會發生。T-L9 依實測改寫（§15）。
    - **重開後明確結束**：busybox `reboot` 只通知 procd 就回來（CI 替身也這樣，`tests/sl7/slot-floor-255.sh:89`、`:132`），所以 `try_other` 呼叫 `reboot` 之後 boot-tidy 立即 `exit 0`，不再做任何事。另外，boot-tidy 開頭若看到 try-other 標記帶著**本次開機**的 boot_id（這次開機已經試過、正在關機），就不整理、不掛載，`SLOT TIDY result=nothing why=try-armed`、rc 0（關機途中第二個 boot-tidy 不會掛到即將試開的槽）。 **順序**（第 5 輪 MINOR-5）：拿鎖 → 讀 try-other 標記看是不是本次開機的 → `assert_fw_sane`、`on_committed`、讀裁決 → 整理 → `try_other`。標記的檢查放在拿鎖之後，因為第二個 boot-tidy（例如操作員 `restart` autocommit：`sl7_committed_boot` 在 autocommit 的單一實例檢查之前，`batman-autocommit:395` 對 `:402-410`）可能已經在等鎖，等第一個試完重開、放鎖後才拿到。標記讀不到 = 視為「不是本次開機」，安全，因為之後 `try_other` 看到標記存在就會以「already tried」拒絕。
    - **arm 到重開之間不被訊號打斷**：從 `arm_tryboot` 之前到 `reboot`，boot-tidy 和 `tryboot-other` 兩條路都忽略 TERM、HUP、INT、PIPE（`trap '' TERM HUP INT PIPE`），並把這段的 stdout／stderr 導到 `/dev/null`（`arm_tryboot` 會寫 warn，`:716`、`:744-745`；DV 和操作員經 ssh 用 `o=$(… 2>&1)` 讀，`slot-floor-255.sh:46`，ssh 斷了下一次寫就會 SIGPIPE，第 5 輪 MINOR-4），結束後恢復。否則轉送的 TERM（§4.3）可能讓節點留在「旗標已設、沒有標記」而繼續運作，之後任何一次重開都變成意外的試用（第 4 輪 MINOR-2）。這一段只有幾個檔案寫入，有上限。 忽略訊號不會讓關機卡住：procd 停止逾時後會 KILL autocommit，最後的 `kill -1 KILL` 也照樣有效；卡片卡住時 `sync` 停在 D 狀態，和訊號無關（既有）。
    - 拒絕時（`try_other` 自己的檢查不過）：不 `die`，寫 `SLOT TRYOTHER-REFUSED why=<單字>` 一行，boot-tidy 照樣 rc 0（整理已經做完）。`try_other` 呼叫的函式裡仍會 `die` 的（`arm_tryboot` 沒設成、標記寫不進去後解除旗標、`img_bytes`）保持 `die`，boot-tidy 以那個 rc 結束（1／18），見 §6。
@@ -401,7 +402,8 @@ batman-slot boot-tidy (root; up to 180 tries, 1 s apart; then tidy and, on f5, t
 | DV 在 120 秒的 ssh 內跑 boot-tidy 和 tryboot-other；第 4 項跳過 f5 | `scripts/dv/slot-floor-255.sh:24`、`:35-50` |
 | CI 抽出 `slot_lock` 測試 | `tests/prov-p1/s5-slot-lock.sh:3-4`、`:33`、`:56-60`；`ci.yml:271` |
 | SL-7 真機 S7-D1、D4、D5 當時開機整理和試另一槽都成功 | PR #467 本文（2026-12-04）：D1「at 25 s: `BELOW-FLOOR-DISABLED`」、D4「at 25 s `TRYOTHER`」、D5 一次試、退回、不再試。所以 #255 不需更正；退化在那之後（§1） |
-| 私有 namespace 裡的 rw 掛載複本會讓同一裝置的 ro 掛載失敗 | WSL `6.6.114`（節點 `6.6.138`）重現：`405-tidy-lock-evidence/ns-ro.sh`／`ns-ro.txt`：對照 ro 成功；複本存在時 ro rc 32「already mounted or mount point busy」、rw 成功；複本結束後 ro 成功 |
+| 私有 namespace 裡的 rw 掛載複本會讓同一裝置的 ro 掛載失敗 | WSL `6.6.114`（節點 `6.6.138`）重現：`405-tidy-lock-evidence/ns-ro.sh`／`ns-ro.txt`：對照 ro 成功；複本存在時 ro rc 32「already mounted or mount point busy」、rw 成功；複本結束後 ro 成功。**2026-12-18 補**：只在複本的掛載點目錄還在時成立；在 init namespace 刪掉掛載點目錄會把所有 namespace 裡的複本卸掉（`ns-rmdir.txt`：留目錄 → 複本在、ro rc 32；刪目錄 → 複本不見、ro rc 0）。batman-slot 自己的 `/mnt/slotboot.$$` 會被 `tboot_close` 刪掉 |
+| 刪掉掛載點會卸掉其他 namespace 的複本 | WSL `6.6.114`：`405-tidy-lock-evidence/ns-rmdir.sh`／`ns-rmdir.txt`（2026-12-18）；`tboot_close` 的 `umount` + `rmdir`（`batman-slot:470`）|
 | busybox `reboot` 會回來 | `tests/sl7/slot-floor-255.sh:89`、`:132` 的替身與期望 rc 0；實作時在 45d7 上確認（T-L8 真機列） |
 
 **升級前的唯讀預覽（T-P1）**：修好後，每台節點下一次已提交的開機都會真的套用規則。實作 PR 合併前，對每台 bench 節點（45d7；47ee、6c89 屬 v2.1，要先問）唯讀列出：另一槽的 `bootinfo`、`slot_info` 版本、和下限的比較、有沒有 try-other 標記、本次裁決，預測第一次會做什麼。另外清點會刻意做出另一槽狀態的 bench 程序：`405-bootloader-experiments.md:139-141`、私有 repo 的 runbook D1–D9、ab-selftest，每項寫一句「會不會被整理掉、怎麼避開」。
@@ -421,6 +423,19 @@ batman-slot boot-tidy (root; up to 180 tries, 1 s apart; then tidy and, on f5, t
 
 ## 15. 追溯表（實作前先有測試）
 
+**測試檔（2026-12-18 寫好，實作前；負對照記在測試 PR 與 #405）**：
+
+| 列 | 檔案 |
+|---|---|
+| T-L1、T-L2、T-L3、T-L4、T-L5、T-L7、T-L8（Pi 4 卡上的列）、T-L9、T-L11、T-L12、T-S1 | `tests/405/tidy-lock-405.sh`（loop 裝置上的新格式卡，真的 `batman-slot`；介面字詞在檔頭定下） |
+| T-L8（S7-T1–T6 經 boot-tidy 再跑一遍） | `tests/sl7/slot-floor-255.sh` 最後一段 |
+| T-L6（CI 部分）、T-L10、A3／A4 改成只呼叫 boot-tidy | `tests/sl7/autocommit-sl7-255.sh`（新列在 busybox ash 下，`log`／`otalog` 是會記錄的替身） |
+| T-D1 | `tests/prov-p1/s5-slot-lock.sh`（`slot_lock 180` 一列） |
+| T-D2 | `tests/405/dv-tidy-405.sh`（真的 `chk_slot_floor_255`，假節點） |
+| T-H1 | `feed/batman-prov/src/node/tidylock405_test.go`（①②③；③ 的翻轉測試：apply 改用快取 → FAIL） |
+| T-L8 的非 pi4 列（五個提早返回、pi3 + f5 → `not-pi4`） | **還沒寫**：要 Pi 3 版面的卡（`build-gpt-ab-card.sh SOC=bcm2710`）；Pi 3 已不量產（擁有者 2026-12-12），待擁有者決定寫或列為不在本版 |
+| T-R1–T-R5、T-L6 真機、T-P1 | 45d7 真機，實作 PR 時做（T-R2、T-R4 的負對照要先在建置 27 上記） |
+
 | 列 | 設計出處 | 測試 | 在建置 27／舊程式上的負對照 |
 |---|---|---|---|
 | T-R0 | §1：開機時拿鎖的是 helper 的 bootinfo | 真機開機紀錄器 | **已做**：5/5 |
@@ -432,7 +447,7 @@ batman-slot boot-tidy (root; up to 180 tries, 1 s apart; then tidy and, on f5, t
 | T-L6 | §4.3、§9：關機轉送 TERM | 真機：手動拿著鎖，重啟 autocommit 讓它進入等待，再跑 `/etc/init.d/batman-autocommit stop` → 2 秒內沒有 `batman-slot boot-tidy` 程序。CI：busybox ash 下，替身 batman-slot 記到 TERM；替身回 14 → log 寫「rc 14」 | 舊 autocommit：替身收不到 TERM → FAIL |
 | T-L7 | §10：write 和 arm 之間跑 boot-tidy | slot-write-405：write → boot-tidy → arm：arm 成功，`TIDY result=nothing`，沒有試另一槽 | 檢查「不誤傷」 |
 | T-L8 | §4.1、§6、§11：只有 f5 才試；同一次拿鎖；拒絕不影響 rc；每條提早返回都走到 `SLOT TIDY` | `tests/sl7/slot-floor-255.sh` 的 S7-T1–T6 改成經 boot-tidy 跑一遍、經 `tryboot-other` 跑一遍；另加：f5 + 背景程序在 boot-tidy 整理完的瞬間搶鎖 → 試另一槽照樣完成（中間不放鎖）；valid／f1／factory-pending → 絕不呼叫 `arm_tryboot`；pi3 layout + f5 → `TRYOTHER-REFUSED why=not-pi4`；rc 1（`arm_tryboot` 失敗、標記寫不進）、18（`img_bytes`）各一列；非 pi4 五個提早返回各一列都有 `SLOT TIDY`；真機列：45d7 上 `reboot` 回來（確認替身的行為）；**f5、另一槽健康、沒有 namespace 複本 → rc 0 而且試了**（抓「沿用自己的掛載時 `tboot_elsewhere` rc 14」這類錯） | 舊程式：boot-tidy 不試 → 「經 boot-tidy」那幾列 FAIL；搶鎖那列在舊的兩段呼叫上 rc 14 → FAIL |
-| T-L9 | §4.1、§8、§10：私有 namespace 保有掛載的複本 | CI（loop 裝置上的 FAT，`unshare -m` 預設 private；另一槽**必須是健康的**，整理才會一路走到 `:1217` 的卸載）：① rw 複本：f5 裁決，整理時在 `unshare -m sleep 5` 裡複製 rw 掛載 → `try_other` 用 rw 判定可選、設旗標、寫標記、呼叫 `reboot` 替身 ② 複本存在時另跑一個 `bootinfo B` → rc 14「mounted at」，複本結束後 rc 0 ③ ro 複本：先在 init namespace ro 掛、在 `unshare -m` 裡複製、卸載，f5 跑 boot-tidy → `try_other` rw 失敗、退回 ro 成功、照樣試；rw 和 ro 都擋住時 → `TRYOTHER-REFUSED why=outer-unmountable` | ① 在今天的兩段呼叫和 v4 的做法（`try_other` 用 ro）上 → 拒絕 → FAIL |
+| T-L9 | §4.1、§8、§10：私有 namespace 保有掛載的複本（2026-12-18 依 `ns-rmdir.txt` 改寫） | `tests/405/tidy-lock-405.sh`（loop 裝置上的 FAT，`unshare -m`）：① 掛載點留著的 rw 複本（對照：此時 ro 掛載失敗）→ `try_other` 用 rw 判定、試了 ② 整理途中被複製的掛載：boot-tidy `umount` + `rmdir` 之後，複本裡的 `bootinfo B` rc 0（複本已被卸掉）③ 掛載點留著的 ro 複本 → rw 失敗、退回 ro、試了；rw 和 ro 都掛不上（保留 FAT 簽名、前 510 位元組清 0）→ `TRYOTHER-REFUSED why=outer-unmountable` | ① 在今天的兩段呼叫和 v4 的做法（`try_other` 用 ro）上 → 拒絕 → FAIL；② 在今天的程式上也通過（記錄 kernel 行為） |
 | T-L10 | §4.2、§8：converge 不給裁決 | autocommit harness（busybox ash，`otalog` 改成會記錄的替身；今天 `autocommit-sl7-255.sh:33`、`:54` 是 `bash -c` 加空替身，看不到）：verdict 檔不出現、`SL7_WAIT=3` → 寫 `AC SL7-SKIP`、不呼叫 boot-tidy | 舊程式沒有那一行 → FAIL |
 | T-L11 | §4.1：重開後明確結束；本次開機已試過就不整理；順序 | `try_other` 成功後（`reboot` 替身回 0、什麼都不做）boot-tidy 立即 rc 0、沒有後續 trace；**第二個 boot-tidy 在第一個設旗標時已經在等鎖** → 拿到鎖後不掛載、`result=nothing why=try-armed`、rc 0；標記檔讀不到 → 當成不是本次開機，之後 `try_other` 以「already tried」拒絕 | 舊程式：`reboot` 回來後繼續跑 → FAIL；檢查放在拿鎖之前的寫法 → 第二個實例掛載 → FAIL |
 | T-L12 | §4.1：arm 到重開之間不被訊號打斷 | harness：在 `arm_tryboot` 替身裡送 TERM 給 boot-tidy → 試照樣完成（標記寫了、`reboot` 呼叫了）；`tryboot-other` 那條路同樣；讀輸出的管線在 `arm_tryboot` 替身執行時關閉（模擬 ssh 斷線）→ 標記照樣寫了 | 舊程式：TERM 在 arm 之後 → 旗標已設、沒有標記 → FAIL |

@@ -1,0 +1,4 @@
+keepdir: copy sees the mount before=1 after=1; ro mount in init while copy lives: rc 32 mount: $W/r: /dev/loop0 already mounted or mount point busy.
+       dmesg(1) may have more information after failed mount system call.
+rmdir: copy sees the mount before=1 after=0; ro mount in init while copy lives: rc 0 
+6.6.114.1-microsoft-standard-WSL2

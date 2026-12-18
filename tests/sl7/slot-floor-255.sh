@@ -248,4 +248,56 @@ slots "$A" "$FA" 1.5.19-wsl.9+b 1.5.19
 trialA; rm -f "$T/rom/etc/init.d/batconverge"; run commit
 expect "C1 commit on a pre-#255 image (no batconverge) without a verdict: committed as before" '[ "$RC" = 0 ] && [ "$(all_is)" = "$FW_A" ]'
 
+# ================= #405 tidy-lock (405-tidy-lock-design-v5.md §4.1, trace row T-L8): the same try-other cases via boot-tidy =====
+# boot-tidy is now the one call autocommit makes: on f5 too-new / broken it runs the same checks in the same lock hold.
+# A refusal is not a failure of boot-tidy (rc 0, SLOT TRYOTHER-REFUSED); the failures after the arm keep their rc (1).
+# On main a3956c42 boot-tidy never tries: the "tried" rows FAIL (negative control); the "not tried" rows pass there too.
+TRL=$T/opt/log/ota-trace.log
+bnothing='[ "$RC" = 0 ] && [ "$(cat "$T/vc.flag")" = 0 ] && ! grep -q "SET 1" "$T/vc.log" && [ ! -s "$T/reboot.log" ] && [ "$(all_is)" = "$FW_A" ]'
+slots "$A" "$FA" 1.5.21-wsl.1+b 1.5.20
+for why in too-new broken; do
+	reset A 0; verdict f5 "$why"; run boot-tidy
+	WHY=$why; expect "T-L8 via boot-tidy, f5 $why: tried (flag, marker, ota-armed.mesh radio, reboot); [all] untouched" "$tried"
+done
+for v in "f5 unreadable" "f5 missing" "f5 identity-lost" "f5 identity" "f5 p6-broken" "f5 internal" "f5 not-converged" "f5 untrusted" valid f1 factory-pending; do
+	reset A 0; verdict $v; run boot-tidy
+	expect "T-L8 via boot-tidy, verdict [$v]: rc 0, not tried, no SLOT TRYOTHER-REFUSED (never asked)" "$bnothing"' && ! grep -q "TRYOTHER-REFUSED" "$TRL" 2>/dev/null'
+done
+reset A 0; run boot-tidy
+expect "T-L8 via boot-tidy, no verdict: rc 0, not tried" "$bnothing"
+reset A 1; verdict f5 too-new; run boot-tidy
+expect "T-L8 via boot-tidy, a tryboot boot: rc 0, not tried" "$bnothing"
+reset A 0; verdict f5 too-new; echo "booted p3, [all]=1" > "$T/run/batman/batman-fw-override"; run boot-tidy
+expect "T-L8 via boot-tidy, the firmware booted the wrong slot: rc 0, not tried" "$bnothing"
+reset A 0; verdict f5 too-new; ab "$FW_A" "$FW_A"; run boot-tidy
+expect "T-L8 via boot-tidy, [tryboot] not aimed at the other slot: rc 0, refused (SLOT TRYOTHER-REFUSED)" \
+	'[ "$RC" = 0 ] && ! grep -q "SET 1" "$T/vc.log" && [ ! -s "$T/reboot.log" ] && grep -q "SLOT TRYOTHER-REFUSED" "$TRL"'
+reset A 0; verdict f5 too-new; mount "${LOOP}p3" "$T/p3m" && echo "test" > "$T/p3m/BATMAN-BAD" && umount "$T/p3m"; run boot-tidy
+expect "T-L8 via boot-tidy, the other slot carries BATMAN-BAD: rc 0, refused" "$bnothing"' && grep -q "SLOT TRYOTHER-REFUSED" "$TRL"'
+for b in "1.5.20-wsl.0+b 1.5.20 lower than the running version" "1.5.20-rel.1 1.5.20 not ordered with the running version" "garbage 1.5.20 unparsable" "-none- - no build stamp"; do
+	set -- $b; v=$1; f=$2; shift 2
+	slots "$A" "$FA" "$v" "$f"; reset A 0; verdict f5 too-new; run boot-tidy
+	expect "T-L8 via boot-tidy, other slot $v ($*): rc 0, refused" "$bnothing"' && grep -q "SLOT TRYOTHER-REFUSED" "$TRL"'
+done
+# below the floor: the tidy disables it first, then the try is refused (tidy before try, §4.1)
+slots "$A" "$FA" 1.5.19-wsl.9+b 1.5.19; reset A 0; verdict f5 too-new; run boot-tidy
+expect "T-L8 via boot-tidy, other slot below the floor: disabled by the tidy, then the try refused (rc 0)" "$bnothing"' && b_bad && grep -q "SLOT TRYOTHER-REFUSED" "$TRL"'
+slots "$A" "$FA" 1.5.21-wsl.1+b 1.5.20 wbox; reset A 0; verdict f5 too-new; run boot-tidy
+expect "T-L8 via boot-tidy, other slot is a -wbox test image: rc 0, refused" "$bnothing"
+slots "$A" "$FA" 1.5.21-wsl.1+b 1.5.20
+reset A 0; verdict f5 too-new; echo "A too-new 00000000-0000-0000-0000-000000000000" > "$T/boot/BATMAN-TRYOTHER"; run boot-tidy
+expect "T-L8 via boot-tidy, marker from an earlier boot present: rc 0, refused, marker kept" "$bnothing"' && [ -e "$T/boot/BATMAN-TRYOTHER" ]'
+reset A 0; verdict f5 too-new; echo 50001 > "$T/throttled"; run boot-tidy
+expect "T-L8 via boot-tidy, under-voltage now: rc 0, refused" "$bnothing"
+reset A 0; verdict f5 too-new; umount "$T/opt"; run boot-tidy
+expect "T-L8 via boot-tidy, p6 not mounted: rc 0, not tried" '[ "$RC" = 0 ] && ! grep -q "SET 1" "$T/vc.log" && [ ! -e "$T/boot/BATMAN-TRYOTHER" ] && [ ! -s "$T/reboot.log" ]'
+reset A 0; verdict f5 too-new; mount -o remount,ro "$T/opt"; run boot-tidy
+expect "T-L8 via boot-tidy, p6 read-only (ota-armed.mesh cannot be written): rc 0, flag never set" '[ "$RC" = 0 ] && ! grep -q "SET 1" "$T/vc.log" && [ ! -e "$T/boot/BATMAN-TRYOTHER" ] && [ ! -s "$T/reboot.log" ]'
+reset A 0; verdict f5 too-new; touch "$T/vc.ignore"; run boot-tidy
+expect "T-L8 via boot-tidy, the firmware ignores the SET: rc 1 (die kept), no marker, no reboot" '[ "$RC" = 1 ] && grep -q "SET 1" "$T/vc.log" && [ ! -e "$T/boot/BATMAN-TRYOTHER" ] && [ ! -s "$T/reboot.log" ]'
+reset A 0; verdict f5 too-new; mount -o remount,ro "$T/boot"; run boot-tidy; mount -o remount,rw "$T/boot"
+expect "T-L8 via boot-tidy, marker cannot be written: rc 1, SET 1 then SET 0, no reboot" \
+	'[ "$RC" = 1 ] && [ "$(grep SET "$T/vc.log" | tr "\n" " ")" = "SET 1 SET 0 " ] && [ "$(cat "$T/vc.flag")" = 0 ] && [ ! -s "$T/reboot.log" ]'
+# tryboot-other (the operator / DV verb) keeps dying on a refusal (§4.1): checked by the T1-T6 rows above, unchanged
+
 echo "SL7-SLOT-FLOOR cases=$cases fails=$fails"; [ "$cases" -gt 0 ] && [ "$fails" = 0 ]

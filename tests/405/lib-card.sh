@@ -85,7 +85,7 @@ EOF
 cat > "$T/bin/vcmailbox" <<EOF
 #!/bin/sh
 case "\$1" in
-0x00038064) echo "SET \$4" >> "$T/vc.log"; echo "\$4" > "$T/vc.flag"
+0x00038064) echo "SET \$4" >> "$T/vc.log"; [ -f "$T/vc.ignore" ] || echo "\$4" > "$T/vc.flag"
 	echo "0x0000001c 0x80000000 0x00038064 0x00000004 0x80000004 0x0000000\$4 0x00000000" ;;
 0x00030064) v=\$(cat "$T/vc.flag" 2>/dev/null || echo 0)
 	echo "0x0000001c 0x80000000 0x00030064 0x00000004 0x80000004 0x0000000\$v 0x00000000" ;;
@@ -129,7 +129,7 @@ reset(){
 	echo "$CMDLINE_COMMON root=PARTUUID=${G}2 batman_slot=A" > "$T/cmdline"
 	printf '\000\000\000\000' > "$T/dt/chosen/bootloader/tryboot"; printf '\000\000\000\001' > "$T/dt/chosen/bootloader/partition"
 	rm -rf "$T/run/batman"; mkdir -m 700 "$T/run/batman"
-	echo 0 > "$T/vc.flag"; : > "$T/vc.log"; : > "$T/reboot.log"; rm -f "$T/ee."*
+	echo 0 > "$T/vc.flag"; : > "$T/vc.log"; : > "$T/reboot.log"; rm -f "$T/ee."* "$T/vc.ignore"
 	printf 'BATMAN_VERSION=%s\nBATMAN_BOARD=ekh-bcm2711\n' "$A" > "$T/rom/etc/batman-build"
 	[ "${1:-}" = bench ] && echo BATMAN_BENCH_TRUST=T >> "$T/rom/etc/batman-build"
 	echo "$FA" > "$T/rom/usr/share/batman/release-min-version"; touch "$T/rom/etc/init.d/batconverge"; }

@@ -30,6 +30,8 @@ ok(){ if [ "$1" = "$2" ]; then pass=$((pass+1)); echo "ok   $3 (got $1)"; else f
 fn(){ sed -n "/^$1() {/,/^}/p" "$SLOT"; }
 { echo 'die_c() { _rc=$1; shift; echo "die_c $_rc: $*" >&2; exit "$_rc"; }'
   echo 'need_rundir() { :; }'
+  # #405 tidy-lock: what a bounded slot_lock may call (no trace, a production rom: no test knob)
+  echo 'bench_rom(){ return 1; }; st(){ :; }; otalog(){ :; }; otalog_k(){ :; }; warn(){ :; }'
   fn slot_lock; fn sums_check; fn boot_class; } > "$T/slotfns.sh"
 n=$(grep -c '() {' "$T/slotfns.sh"); [ "$n" = 5 ] || { echo "FAIL extracted $n functions (want 5)"; fail=$((fail+1)); }
 mkdir -m 700 "$T/rd"
@@ -60,6 +62,13 @@ t0=$(date +%s%3N); r=$(run "HOLD=2 sh $T/holder.sh & sleep 1; sh $T/writer.sh 2>
 ok "$r" locked "slot_lock: a 2 s holder -> locked after a retry ($((t1-t0)) ms)"
 t0=$(date +%s%3N); r=$(run "HOLD=6 sh $T/holder.sh & sleep 1; sh $T/writer.sh >/dev/null 2>&1; echo \$?; wait"); t1=$(date +%s%3N)
 ok "$r" 14 "slot_lock: a 6 s holder -> rc 14 ($((t1-t0)) ms, about 4 s)"
+# #405 tidy-lock (405-tidy-lock-design-v5.md §4.1, row T-D1): boot-tidy calls slot_lock 180 (up to 180 tries); the
+# other verbs keep the 4 tries (the row above). On main a3956c42 the argument is ignored: rc 14 = negative control.
+cat > "$T/writer180.sh" <<'EOS'
+. "$FNS"; LOCKF=$LOCKF; slot_lock 180; echo locked
+EOS
+t0=$(date +%s%3N); r=$(run "HOLD=6 sh $T/holder.sh & sleep 1; sh $T/writer180.sh 2>&1 | tail -1; wait"); t1=$(date +%s%3N)
+ok "$r" locked "slot_lock 180: a 6 s holder -> locked after waiting ($((t1-t0)) ms, #405)"
 ok "$(run "PATH=/nonexistent; . $T/slotfns.sh; LOCKF=\$LOCKF; (slot_lock) 2>/dev/null; echo \$?")" 18 "slot_lock: no flock -> rc 18"
 
 # sums_check: what build-ab-payload.sh produces (kernel8 / start* / fixup* / dtbs / overlays incl. README, root.squashfs)
