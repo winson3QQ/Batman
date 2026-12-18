@@ -433,7 +433,7 @@ batman-slot boot-tidy (root; up to 180 tries, 1 s apart; then tidy and, on f5, t
 | T-D1 | `tests/prov-p1/s5-slot-lock.sh`（`slot_lock 180` 一列） |
 | T-D2 | `tests/405/dv-tidy-405.sh`（真的 `chk_slot_floor_255`，假節點） |
 | T-H1 | `feed/batman-prov/src/node/tidylock405_test.go`（①②③；③ 的翻轉測試：apply 改用快取 → FAIL） |
-| T-L8 的非 pi4 列（五個提早返回、pi3 + f5 → `not-pi4`） | **還沒寫**：要 Pi 3 版面的卡（`build-gpt-ab-card.sh SOC=bcm2710`）；Pi 3 已不量產（擁有者 2026-12-12），待擁有者決定寫或列為不在本版 |
+| T-L8 的非 pi4 列（五個提早返回、pi3 + f5 → `not-pi4`） | **不在本版**（擁有者 2026-12-18）：Pi 3 已不量產（擁有者 2026-12-12）；要 Pi 3 版面的卡才能測。實作照設計寫（非 pi4 路徑也寫 `SLOT TIDY`），但沒有測試佐證 |
 | T-R1–T-R5、T-L6 真機、T-P1 | 45d7 真機，實作 PR 時做（T-R2、T-R4 的負對照要先在建置 27 上記） |
 
 | 列 | 設計出處 | 測試 | 在建置 27／舊程式上的負對照 |

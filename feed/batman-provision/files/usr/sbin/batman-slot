@@ -24,7 +24,10 @@
 #   batman-slot tryboot-other          -> #255 SL-7: the committed slot cannot use R (f5 too-new / broken): boot the other
 #                                         slot ONCE as a trial (marker BATMAN-TRYOTHER on p1 stops a second try)
 #   batman-slot boot-tidy              -> #255 SL-7: on the committed slot, each boot: clear the try-other marker when
-#                                         the verdict is valid / f1; disable the other slot if it is below the floor
+#                                         the verdict is valid / f1; disable the other slot if it is below the floor.
+#                                         #405 (405-tidy-lock-design-v5.md): waits up to 180 s for the slot lock, and on
+#                                         an f5 too-new / broken node it TRIES THE OTHER SLOT AND REBOOTS (the same
+#                                         checks as tryboot-other, in the same lock hold; a refusal is rc 0)
 #
 # Exit codes (254-p3-impl §3.7.3; callers that only test rc != 0 are unaffected): 0 ok, 10 trial running, 11 / 12 / 16
 # (v1.6's .txn / p5 stale / p5 not seeded: not raised since #255 SL-3 S7), 13 payload / read-back / BATMAN-VERIFIED mismatch or a name not
@@ -108,18 +111,20 @@ allowed() { [ "$(eval echo "\${BATMAN_ALLOW_$1:-0}")" = 1 ] || opf "/tmp/batman-
 # dir (root 0700) is the protection; it is checked first, so a lock file is never created anywhere else. Readers test
 # it with slot_busy (rundir.sh). A background child started while holding it must close fd 9 (`9>&-`).
 # busybox: no `flock -w` and no fractional sleep (CONFIG_FLOAT_DURATION is off) — 4 tries, 1 s apart.
+# #405 (405-tidy-lock-design-v5.md §4.1): `slot_lock N` tries N times; only boot-tidy passes one (180: at boot the
+# helper's start-up bootinfo A / B hold the lock for seconds). LOCK_WAITED = the seconds slept before it was taken.
 LOCKF=$RUNDIR/batman-slot.flock
 
 slot_lock() {
 	need_rundir
 	command -v flock >/dev/null 2>&1 || die_c 18 "flock missing — cannot lock the slots (a sysupgrade ramfs without it in RAMFS_COPY_BIN?)"
 	exec 9>>"$LOCKF"
-	_n=1
+	_n=1; _nmax=${1:-4}
 	while ! flock -n 9; do
-		[ "$_n" -ge 4 ] && die_c 14 "another batman-slot is using the slots — refusing to run concurrently"
+		[ "$_n" -ge "$_nmax" ] && die_c 14 "another batman-slot is using the slots — refusing to run concurrently"
 		_n=$((_n + 1)); sleep 1
 	done
-
+	LOCK_WAITED=$((_n - 1))
 }
 
 active_slot() { sed -n 's/.*batman_slot=\([AB]\).*/\1/p' /proc/cmdline; }
@@ -908,11 +913,19 @@ ss_why() {
 	[ "$SS_SZ" = "$IMGB" ] || { echo "$IMGN is ${SS_SZ:-?} bytes, not $IMGB"; return; }
 	echo "$CFGN is not boot_ramdisk=1"
 }
-# slot_selectable_405 SLOT: mount its outer read-only and tell; rc 1 with SEL_WHY set when it cannot be chosen
+# slot_selectable_405 SLOT [rwro]: mount its outer read-only and tell; rc 1 with SEL_WHY set when it cannot be chosen.
+# rwro (#405 tidy-lock §4.1, boot-tidy's try only): rw first, the mode boot-tidy's tidy used, then ro. A copy of an rw
+# mount left in another mount namespace makes a ro mount of the device fail and an rw one work; a ro copy the other way
+# (405-tidy-lock-evidence/ns-ro.txt; such a copy survives only while its mount point does, ns-rmdir.txt). SEL_UNMOUNT=1:
+# it mounted neither way.
 slot_selectable_405() {
 	img_bytes
-	TBOOT=$(slot_bootdev "$1")
-	tboot_try ro || { SEL_WHY="its boot partition does not mount"; return 1; }
+	TBOOT=$(slot_bootdev "$1"); SEL_UNMOUNT=0
+	if [ "${2:-}" = rwro ]; then
+		tboot_try rw || tboot_try ro || { SEL_WHY="its boot partition mounts neither rw nor ro"; SEL_UNMOUNT=1; return 1; }
+	else
+		tboot_try ro || { SEL_WHY="its boot partition does not mount"; SEL_UNMOUNT=1; return 1; }
+	fi
 	ss_scan; SEL_WHY=$(ss_why); _r=1; ss_selectable && _r=0
 	tboot_close; return $_r
 }
@@ -1157,12 +1170,14 @@ cmd_bootinfo_405() {
 	tboot_close
 }
 
+# #405 tidy-lock §4.4: what this boot-tidy did, for its SLOT TIDY line (acted | nothing | deferred = cannot tell now)
+td() { TD_RES=$1; TD_RULE=$2; TD_WHY=$3; }
 # §3.2: boot-tidy on the committed slot, the first rule that holds acts, then done
 tidy_405() {
 	img_bytes
 	TROOT=$(slot_rootdev "$T"); TBOOT=$(slot_bootdev "$T")
 	# 1. the outer does not mount: nothing (the bootloader skips it, E5a; it may be a read error this once)
-	if ! tboot_try rw; then echo "batman-slot: boot-tidy: slot $T's boot partition does not mount — left alone"; return 0; fi
+	if ! tboot_try rw; then td deferred outer unmountable; echo "batman-slot: boot-tidy: slot $T's boot partition does not mount — left alone"; return 0; fi
 	ss_scan
 	# 2. no BOOT.IMG: finish a cut disable, only what is missing (with B it is already recorded: nothing)
 	if [ "$SS_I" = 0 ]; then
@@ -1172,19 +1187,22 @@ tidy_405() {
 			echo "disable-finished: $(date 2>/dev/null)" > "$BM/$BADMARK"; sync
 			otalog_k SLOT DISABLE-FINISHED slot="$T"
 			echo "batman-slot: boot-tidy: slot $T's interrupted disable finished"
-		fi
+			td acted disable-finish no-image
+		else td nothing disabled already; fi
 		tboot_close; return 0
 	fi
 	# I H B with B = writing: a write cut after its last step (content complete) — say so, never choose it
 	if [ "$SS_B" = 1 ]; then
 		_br=$(head -c 120 "$BM/$BADMARK" 2>/dev/null)
+		td nothing disabled marked
 		case "$_br" in
-		writing*) [ "$(root_head "$TROOT")" = hsqs ] && otalog_k SLOT WRITE-CUT slot="$T" ;;
+		writing*) td nothing write-cut writing; [ "$(root_head "$TROOT")" = hsqs ] && otalog_k SLOT WRITE-CUT slot="$T" ;;
 		below-floor*)
 			# 5. I – B below the floor, root head cleared, the EEPROM read and on the list now: do ①
 			if [ "$SS_OFF" = 0 ] && [ "$(root_head "$TROOT")" != hsqs ] && ee_check; then
 				mv "$BM/$IMGN" "$BM/$IMGOFF" 2>/dev/null; sync
 				otalog_k SLOT DISABLED slot="$T" how=full reason=below-floor
+				td acted switch-off below-floor
 				echo "batman-slot: boot-tidy: slot $T's image switched off (bootloader now verified)"
 			fi ;;
 		esac
@@ -1193,11 +1211,14 @@ tidy_405() {
 	# 3. two image names: never a rename on a shared chain; below the floor -> ② ③ only
 	if [ "$SS_OFF" = 1 ]; then
 		tboot_close
+		td deferred two-names unreadable
 		_rf=$(oneline "$ROMFLOOR") || return 0
 		slot_info "$T" || return 0
+		td nothing two-names not-below
 		vge "$SI_V" "$_rf"; [ $? = 1 ] || return 0
 		tboot_open; invalidate_405 kernel-only below-floor "$SI_V < $_rf (two image names: name left)"; tboot_close
 		otalog_k SLOT DISABLED slot="$T" how=kernel-only reason=below-floor
+		td acted two-names below-floor
 		return 0
 	fi
 	# 4. BOOT.IMG, the root head READ and not a squashfs, no B, the supply good: mark it (a read failure: nothing)
@@ -1205,30 +1226,35 @@ tidy_405() {
 	if [ "$_h" != hsqs ]; then
 		# read and not a squashfs (a NUL head comes back empty: the byte count tells it from a failed read)
 		if [ -n "$_h" ] || [ "$(dd if="$TROOT" bs=4 count=1 2>/dev/null | wc -c | tr -dc 0-9)" = 4 ]; then
-			power_ok tidy || { tboot_close; warn "boot-tidy: supply low — slot $T not marked this boot"; return 0; }
+			power_ok tidy || { tboot_close; td deferred root supply; warn "boot-tidy: supply low — slot $T not marked this boot"; return 0; }
 			echo "root-unusable: $(date 2>/dev/null)" > "$BM/$BADMARK"; sync
 			otalog_k SLOT DISABLED slot="$T" how=kernel-only reason=root-unusable
+			td acted root root-unusable
 			echo "batman-slot: boot-tidy: slot $T's root is not a squashfs — marked $BADMARK"
 		else
+			td deferred root unreadable
 			echo "batman-slot: boot-tidy: slot $T's root unreadable — left alone"
 		fi
 		tboot_close; return 0
 	fi
 	tboot_close
 	# 6. today's rule: definitely below the floor -> switch off (EEPROM on the list: ①②③; read and off the list: ②③)
-	_rf=$(oneline "$ROMFLOOR") || { warn "boot-tidy: no readable version floor — slot $T not checked"; return 0; }
-	slot_info "$T" || { echo "batman-slot: boot-tidy: slot $T unreadable — left alone"; return 0; }
+	_rf=$(oneline "$ROMFLOOR") || { td deferred floor no-floor; warn "boot-tidy: no readable version floor — slot $T not checked"; return 0; }
+	slot_info "$T" || { td deferred floor unreadable; echo "batman-slot: boot-tidy: slot $T unreadable — left alone"; return 0; }
 	vge "$SI_V" "$_rf"; _r=$?
+	[ "$_r" = 0 ] && td nothing floor at-or-above
+	[ "$_r" = 2 ] && td deferred floor not-comparable
 	[ "$_r" = 1 ] || { [ "$_r" = 2 ] && warn "boot-tidy: slot $T ($SI_V) not comparable with the floor $_rf — left alone"; return 0; }
-	power_ok tidy || { warn "boot-tidy: supply low — slot $T ($SI_V, below the floor $_rf) not disabled this boot"; return 0; }
+	power_ok tidy || { td deferred floor supply; warn "boot-tidy: supply low — slot $T ($SI_V, below the floor $_rf) not disabled this boot"; return 0; }
 	ee_check; _er=$?
-	[ "$_er" = 1 ] && { warn "boot-tidy: bootloader unreadable — slot $T ($SI_V, below the floor) not disabled this boot"; return 0; }
+	[ "$_er" = 1 ] && { td deferred floor eeprom-unreadable; warn "boot-tidy: bootloader unreadable — slot $T ($SI_V, below the floor) not disabled this boot"; return 0; }
 	_how=full; [ "$_er" = 2 ] && _how=kernel-only
 	tboot_open
 	invalidate_405 "$_how" below-floor "$SI_V < $_rf" || warn "boot-tidy: slot $T disable incomplete"
 	tboot_close
 	otalog_k SLOT DISABLED slot="$T" how="$_how" reason=below-floor
 	otalog_k SLOT BELOW-FLOOR-DISABLED slot="$T" version="$SI_V" floor="$_rf"
+	td acted floor below-floor
 	echo "batman-slot: boot-tidy: slot $T ($SI_V) is below the version floor $_rf — disabled ($_how) until an update rewrites it"
 }
 
@@ -1401,6 +1427,7 @@ on_committed() {
 tryother_clear() {   # $1 why
 	[ -e "$BOOTMNT/$TRYMARK" ] || return 0
 	rm -f "$BOOTMNT/$TRYMARK"; sync
+	TD_CLEARED=1
 	otalog_k SLOT TRYOTHER-CLEARED why="$1"
 }
 
@@ -1454,6 +1481,56 @@ commit_gates() {
 # §4.1: the committed slot cannot use R (f5 too-new / broken): boot the other slot ONCE. Order: ota-armed.mesh (the
 # trial needs no mesh neighbour) -> arm the one-shot flag, read back -> the marker on p1, read back -> reboot. A cut
 # between any two steps either repeats the whole thing (no marker yet) or leaves the marker = no second try.
+# #405 tidy-lock (405-tidy-lock-design-v5.md §4.1): try_other MODE VERDICT runs these checks for both callers, under the
+# caller's lock. MODE verb (tryboot-other): a refusal dies, as before. MODE tidy (boot-tidy): a refusal is one trace line
+# SLOT TRYOTHER-REFUSED why=<word> and rc 0 (the tidy is done). In both, what dies after the checks keeps its rc
+# (arm_tryboot 1, the marker 1, img_bytes 18). From before the arm until the reboot no signal ends it (TERM / HUP / INT
+# / PIPE ignored, output to /dev/null): a signal there would leave the flag armed without its marker. reboot returns
+# (busybox asks procd): the caller exits 0 right after it.
+try_no() {   # $1 word, $2 message: a refusal in the caller's mode
+	[ "$TOR_MODE" = verb ] && die "$2"
+	otalog_k SLOT TRYOTHER-REFUSED why="$1"
+	echo "batman-slot: boot-tidy: not trying the other slot: $2"
+	return 1
+}
+try_other() {
+	TOR_MODE=$1; _v=$2
+	[ "$(layout)" = pi4 ] || { try_no not-pi4 "tryboot-other: Pi 4 cards only"; return 0; }
+	[ -e "$BOOTMNT/$TRYMARK" ] && { try_no already-tried "already tried once ($(head -c 120 "$BOOTMNT/$TRYMARK" 2>/dev/null | tr -cd '[:print:]')) — not again"; return 0; }
+	TBOOT=$(slot_bootdev "$T")
+	[ "$(ab_section tryboot)" = "$(fw_part "$T")" ] || { try_no tryboot-not-other "autoboot.txt [tryboot] does not aim at slot $T — not trying"; return 0; }
+	_sm=""; [ "$TOR_MODE" = tidy ] && _sm=rwro
+	if ! slot_selectable_405 "$T" $_sm; then
+		_sw=not-selectable; [ "$SEL_UNMOUNT" = 1 ] && _sw=outer-unmountable
+		try_no "$_sw" "slot $T cannot be chosen ($SEL_WHY) — not trying"; return 0
+	fi
+	_rv=$(rom_release); [ -n "$_rv" ] || { try_no no-version "this image's version is unreadable — not trying"; return 0; }
+	_rf=$(oneline "$ROMFLOOR") || { try_no no-floor "this image has no readable version floor — not trying"; return 0; }
+	slot_info "$T" || { try_no unreadable "slot $T: build stamp unreadable — not trying"; return 0; }
+	[ "$SI_W" = 1 ] || { try_no wbox "slot $T holds a -wbox test image — not trying"; return 0; }
+	vge "$SI_V" "$_rf" || { try_no below-floor "slot $T runs $SI_V, below the version floor $_rf (or not comparable) — not trying"; return 0; }
+	vcmp "$SI_V" "$_rv" || { try_no older "slot $T runs $SI_V, older than this $_rv or not ordered with it — not trying"; return 0; }
+	power_ok tryother || { try_no supply "supply not good enough right now — not trying slot $T"; return 0; }
+	grep -q ' /opt/batdata ' /proc/mounts || { try_no p6 "p6 not mounted (the trial could not be committed) — not trying"; return 0; }
+	arm_mesh_record "$T" || { try_no mesh-record "cannot write /opt/batdata/state/ota-armed.mesh — not trying"; return 0; }
+	rm -f /opt/batdata/state/autocommit-skip-once   # a real trial is always gated (precheck's rule)
+	st TRYOTHER-BEGIN from="$A" to="$T" verdict="$_v" this="$_rv" other="$SI_V" floor="$_rf"
+	echo "batman-slot: slot $A cannot use R ($_v): trying slot $T ($SI_V) once"
+	# the critical section: arm .. reboot (§4.1)
+	trap '' TERM HUP INT PIPE
+	exec >/dev/null 2>&1
+	arm_tryboot
+	_mk="$A ${_v#f5 } $(cat /proc/sys/kernel/random/boot_id)"
+	if ! { echo "$_mk" > "$BOOTMNT/$TRYMARK" && sync && [ "$(cat "$BOOTMNT/$TRYMARK")" = "$_mk" ]; } 2>/dev/null; then
+		rm -f "$BOOTMNT/$TRYMARK" 2>/dev/null
+		disarm_tryboot
+		die "cannot write $BOOTMNT/$TRYMARK — the tryboot flag was cleared, not trying slot $T"
+	fi
+	otalog_k SLOT TRYOTHER from="$A" to="$T" why="${_v#f5 }" other="$SI_V"
+	reboot
+	exit 0
+}
+# operators and the daily validation: its own lock (4 tries); a refusal dies (rc != 0), as before #405
 cmd_tryboot_other() {
 	slot_lock
 	assert_fw_sane
@@ -1463,55 +1540,69 @@ cmd_tryboot_other() {
 	on_committed || die "not on the committed default slot (a trial, a wrong-slot boot or a fallback) — not trying slot $T"
 	_v=$(settled_verdict) || die "no settled verdict this boot — not trying slot $T"
 	case "$_v" in "f5 too-new"|"f5 broken") ;; *) die "this boot's verdict is '$_v' — only f5 too-new / broken try the other slot" ;; esac
-	[ -e "$BOOTMNT/$TRYMARK" ] && die "already tried once ($(head -c 120 "$BOOTMNT/$TRYMARK" 2>/dev/null)) — not again"
-	TBOOT=$(slot_bootdev "$T")
-	[ "$(ab_section tryboot)" = "$(fw_part "$T")" ] || die "autoboot.txt [tryboot] does not aim at slot $T — not trying"
-	slot_selectable_405 "$T" || die "slot $T cannot be chosen ($SEL_WHY) — not trying"
-	_rv=$(rom_release); [ -n "$_rv" ] || die "this image's version is unreadable — not trying"
-	_rf=$(oneline "$ROMFLOOR") || die "this image has no readable version floor — not trying"
-	slot_info "$T" || die "slot $T: build stamp unreadable — not trying"
-	[ "$SI_W" = 1 ] || die "slot $T holds a -wbox test image — not trying"
-	vge "$SI_V" "$_rf" || die "slot $T runs $SI_V, below the version floor $_rf (or not comparable) — not trying"
-	vcmp "$SI_V" "$_rv" || die "slot $T runs $SI_V, older than this $_rv or not ordered with it — not trying"
-	power_ok tryother || die "supply not good enough right now — not trying slot $T"
-	grep -q ' /opt/batdata ' /proc/mounts || die "p6 not mounted (the trial could not be committed) — not trying"
-	arm_mesh_record "$T" || die "cannot write /opt/batdata/state/ota-armed.mesh — not trying"
-	rm -f /opt/batdata/state/autocommit-skip-once   # a real trial is always gated (precheck's rule)
-	st TRYOTHER-BEGIN from="$A" to="$T" verdict="$_v" this="$_rv" other="$SI_V" floor="$_rf"
-	arm_tryboot
-	_mk="$A ${_v#f5 } $(cat /proc/sys/kernel/random/boot_id)"
-	if ! { echo "$_mk" > "$BOOTMNT/$TRYMARK" && sync && [ "$(cat "$BOOTMNT/$TRYMARK")" = "$_mk" ]; } 2>/dev/null; then
-		rm -f "$BOOTMNT/$TRYMARK" 2>/dev/null
-		disarm_tryboot
-		die "cannot write $BOOTMNT/$TRYMARK — the tryboot flag was cleared, not trying slot $T"
-	fi
-	otalog_k SLOT TRYOTHER from="$A" to="$T" why="${_v#f5 }" other="$SI_V"
-	echo "batman-slot: slot $A cannot use R ($_v): trying slot $T ($SI_V) once"
-	reboot
+	try_other verb "$_v"
 }
+
+# the bound boot-tidy waits for the slot lock: 180 s; a bench rom may shorten it for tests (§4.6) with the env
+# BATMAN_FAULT_LOCKWAIT=<s> or the root-owned flag /tmp/batman-fault.lockwait holding <s>: decimal 1..180, anything else
+# 180; the bound in force is traced (SLOT LOCK-KNOB). A production rom ignores both.
+LB=180
+lockwait_bound() {
+	LB=180
+	bench_rom || return 0
+	if [ -n "${BATMAN_FAULT_LOCKWAIT+x}" ]; then _k=$BATMAN_FAULT_LOCKWAIT
+	elif opf /tmp/batman-fault.lockwait 2>/dev/null; then _k=$(head -c 8 /tmp/batman-fault.lockwait 2>/dev/null | tr -d '\n')
+	else return 0; fi
+	_k=$(echo "$_k" | sed 's/^0*//')
+	case "$_k" in ''|*[!0-9]*) ;; ?|??|???) [ "$_k" -ge 1 ] && [ "$_k" -le 180 ] && LB=$_k ;; esac
+	st LOCK-KNOB s="$LB"
+}
+# this boot already tried the other slot (the marker carries this boot's id): it is shutting down for the trial
+tried_this_boot() {
+	[ -f "$BOOTMNT/$TRYMARK" ] || return 1
+	# shellcheck disable=SC2046
+	set -- $(head -n 1 "$BOOTMNT/$TRYMARK" 2>/dev/null)
+	[ -n "${3:-}" ] && [ "$3" = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" ]
+}
+tidy_line() { st TIDY result="$TD_RES" rule="$TD_RULE" why="$TD_WHY" verdict="$(echo "${_v:-none}" | tr ' ' '-')" waited="${LOCK_WAITED:-0}"; }
 
 # §4.2 rule 3, each boot on the committed slot (autocommit): clear the marker once healthy again; disable the other
 # slot when it is DEFINITELY below the floor (vge rc 1). Cannot tell, cannot read, low supply -> nothing this boot.
+# #405 tidy-lock: one lock hold (up to 180 s) for the tidy AND, on f5 too-new / broken, the try of the other slot.
 cmd_boot_tidy() {
-	slot_lock
-	assert_fw_sane
+	lockwait_bound
+	slot_lock "$LB"
+	[ "${LOCK_WAITED:-0}" -ge 4 ] && st LOCK-WAITED cmd=boot-tidy s="$LOCK_WAITED"
 	need_rundir
+	_v=""; td nothing - -; TD_CLEARED=0
+	# a second boot-tidy that waited while the first armed the try and rebooted: never mounts the slot it will boot
+	if tried_this_boot; then td nothing - try-armed; tidy_line; echo "batman-slot: boot-tidy: this boot already tried the other slot — nothing to do"; return 0; fi
+	assert_fw_sane
 	A=$(active_slot); T=$(other_slot "$A")
-	on_committed || { echo "batman-slot: boot-tidy: not on the committed default slot — nothing to do"; return 0; }
+	on_committed || { td nothing - not-committed; tidy_line; echo "batman-slot: boot-tidy: not on the committed default slot — nothing to do"; return 0; }
 	_v=$(settled_verdict) || _v=""
 	case "$_v" in valid|f1) tryother_clear "verdict $_v" ;; esac
-	if [ "$(layout)" = pi4 ]; then tidy_405; return 0; fi
-	slot_is_bad "$T" && { echo "batman-slot: boot-tidy: slot $T already disabled"; return 0; }
-	_rf=$(oneline "$ROMFLOOR") || { warn "boot-tidy: no readable version floor — slot $T not checked"; return 0; }
-	slot_info "$T" || { echo "batman-slot: boot-tidy: slot $T unreadable — left alone"; return 0; }
+	if [ "$(layout)" = pi4 ]; then tidy_405; else tidy_old; fi
+	[ "$TD_CLEARED" = 1 ] && [ "$TD_RES" = nothing ] && td acted marker tryother-cleared
+	tidy_line
+	case "$_v" in "f5 too-new"|"f5 broken") try_other tidy "$_v" ;; esac
+	return 0
+}
+# the rule before the new boot format (not a Pi 4 A/B card of #405)
+tidy_old() {
+	slot_is_bad "$T" && { td nothing disabled already; echo "batman-slot: boot-tidy: slot $T already disabled"; return 0; }
+	_rf=$(oneline "$ROMFLOOR") || { td deferred floor no-floor; warn "boot-tidy: no readable version floor — slot $T not checked"; return 0; }
+	slot_info "$T" || { td deferred floor unreadable; echo "batman-slot: boot-tidy: slot $T unreadable — left alone"; return 0; }
 	vge "$SI_V" "$_rf"; _r=$?
-	[ "$_r" = 1 ] || { [ "$_r" = 2 ] && warn "boot-tidy: slot $T ($SI_V) not comparable with the floor $_rf — left alone"; return 0; }
-	power_ok tidy || { warn "boot-tidy: supply low — slot $T ($SI_V, below the floor $_rf) not disabled this boot"; return 0; }
+	[ "$_r" = 0 ] && td nothing floor at-or-above
+	[ "$_r" = 1 ] || { [ "$_r" = 2 ] && { td deferred floor not-comparable; warn "boot-tidy: slot $T ($SI_V) not comparable with the floor $_rf — left alone"; }; return 0; }
+	power_ok tidy || { td deferred floor supply; warn "boot-tidy: supply low — slot $T ($SI_V, below the floor $_rf) not disabled this boot"; return 0; }
 	TBOOT=$(slot_bootdev "$T")
 	tboot_open
 	invalidate_slot "$T" "$BM" "below-floor: $SI_V < $_rf"
 	tboot_close
 	otalog_k SLOT BELOW-FLOOR-DISABLED slot="$T" version="$SI_V" floor="$_rf"
+	td acted floor below-floor
 	echo "batman-slot: boot-tidy: slot $T ($SI_V) is below the version floor $_rf — disabled until an update rewrites it"
 }
 
