@@ -95,6 +95,13 @@ No patent documents met during this search.
 
 ## Implications for the design (⚠️ inference)
 
+> **Note (2026-12-19, design v3).** The bullets below are the inferences drawn for design v1, when a PC-side
+> `gh attestation verify` was the card tool's gate. The owner chose structure ① on 2026-12-18: the image hashes go
+> through a PR into the firmware (`payload-images/`), signed with `root.squashfs` by S, and the card tool compares
+> offline against that list. Attestation is audit only; the bullets about the PC verify policy, offline bundles and
+> repo visibility no longer describe the design. The pip, apt, digest and "attest the exact shipped tar" bullets still
+> apply.
+
 - **The structure is established.** Our "PC tool writes images into the data partition at flash time" matches balena preload (data partition, grown) and Foundries (`/var/sota/...`), not the Yocto rootfs-embedding style. The difference: balena loads into a dockerd store on the PC, while we carry tars that the device `docker load`s on first boot (Mender/Yocto `container-import` style). The design should state that choice and why (no dockerd on the Windows PC, A/B rootfs stays clean).
 - **Close the gap the surveyed tools leave.** balena checks no digests at preload time. Only Ubuntu Core verifies seeds against signed metadata on the device. Our PC-side `gh attestation verify` covers the PC → card step. The design must also say what the device checks at first boot (at least the tar sha256 against a manifest written by the verified step), or record "device trusts the card" as an assumption in the threat model.
 - **OTS cannot use `pip install git+...@sha` under `--require-hashes`** (pip refuses VCS URLs). Use two stages: a hashed, pinned build venv, then `pip wheel --no-build-isolation` from the pinned checkout, then install the hashed local wheel. Otherwise the build deps (poetry-core, poetry-dynamic-versioning) stay unhashed (pypa/pip#12942).

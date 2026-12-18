@@ -1,6 +1,8 @@
-%% #405 A group (405-card-ots-design-v2.md, structure 1: the image hashes are in the signed firmware). The card tool's
-%% P6_IMAGES steps as a flowchart (steps, not states: the node gets no new state, design §10), and the two baseline
-%% ladders it extends (405-ladders.mmd L5, L7). New parts only.
+%% #405 A group (405-card-ots-design-v3.md, structure 1: the image hashes are in the signed firmware). The card tool's
+%% P6_IMAGES steps as a flowchart (steps, not states: the node gets no new state, design §10), and the baseline
+%% ladders it extends (405-ladders.mmd L5, L7) plus L8 (card -> node first boot). New parts only.
+%% v3 changes against v2: hash list outside payload-golden (payload-images/), images.source, PR check, R11/R1 rows,
+%% dockerd 27.3.1 build+load in CI, SBOMs to Batman-P, p6 rule with the docker-load peak, uid != 0, gunzip as the user.
 
 %% ---------------------------------------------------------------- flowchart: card405.sh with P6_IMAGES (§4.3)
 flowchart TD
@@ -8,57 +10,101 @@ flowchart TD
     B -- no --> Z[empty p6, as today]
     B -- yes --> C{TRUST rel or bench?<br/>not REPAIR_P1, no P6_PAYLOAD}
     C -- no --> R1[REFUSED]
-    C -- yes --> D[read from the S-verified rootfs, file by file:<br/>golden images.sha256, images.size, ots.manifest]
-    D -- missing / malformed --> R2[REFUSED: this firmware has no preload list]
-    D --> E{SUDO_USER set?}
+    C -- yes --> D[read from the S-verified rootfs, file by file, lstat regular, size cap:<br/>payload-images/opentakserver/images.sha256, images.size;<br/>payload-golden/opentakserver/ots.manifest]
+    D -- missing / malformed / name not a-z0-9._- .tar --> R2[REFUSED: no preload list or bad list]
+    D --> E{SUDO_USER set and its uid != 0?}
     E -- no --> R3[REFUSED]
-    E -- yes --> F[read sources AS SUDO_USER, gunzip into root's TMP 0700<br/>parts joined in order; size cap 2x images.size; timeout]
+    E -- yes --> F[AS SUDO_USER: cat parts in order, gunzip;<br/>root only receives the byte stream into its TMP 0700 on disk;<br/>cap 2x images.size per tar; timeout]
     F -- read fails / cap / timeout / bad gzip --> R4[REFUSED]
-    F --> G{tars == lines of the SIGNED images.sha256<br/>and every sha256 equal?}
+    F --> G{tar set == lines of images.sha256<br/>and every sha256 equal?}
     G -- no --> R5[REFUSED]
-    G -- yes --> H{RepoTags union == IMAGE set of this card's ots.manifest,<br/>every tar matches one?}
+    G -- yes --> H{RepoTags union of manifest.json, size cap, parsed by python3<br/>== IMAGE set of this card's ots.manifest, each tar matches one?}
     H -- no --> R6[REFUSED]
-    H -- yes --> I[p6 size: P6_MB >= tars + images.size + 2 GiB]
-    I -- too small --> R7[REFUSED]
-    I --> J[write OUT.part: p6 images/ = the tars + manifest.sha256 = signed list;<br/>apps/opentakserver/ots.manifest from golden, 0644 root]
-    J --> K[rename OUT.part to OUT; print P6: n images preloaded, verified against the signed list]
-    %% interruptions (§12): before K only files under root's TMP and OUT.part exist; TERM / INT exit through the EXIT
-    %% trap, which also ends the recorded reader child; SIGKILL / power cut leaves OUT.part (name shows it is unfinished)
+    H -- yes --> I[P6_MB >= ceil T+I+M over 0.95, x1.02 + 2048 MiB<br/>T tars, I images.size, M largest tar;<br/>card image 4016+P6_MB+2 <= 28672 MiB]
+    I -- too small / too big --> R7[REFUSED]
+    I --> J[write OUT.part: p6 apps/opentakserver/images/ = tars + manifest.sha256 = the signed list, 0755/0644 root;<br/>apps/opentakserver/ots.manifest from golden, 0644 root]
+    J --> K[rename OUT.part to OUT; print P6: n images preloaded, verified against<br/>rel: the list signed with the image / bench: test root T, public - not an authenticity check]
+    %% interruptions (§12): before K only files under root's TMP and OUT.part exist; TERM / INT / HUP exit through the
+    %% EXIT trap, which also ends the recorded reader child; SIGKILL / power cut leaves OUT.part (name shows unfinished)
 
 %% ---------------------------------------------------------------- L5 extension: CI -> owner -> firmware (B17, then B14's upstream part)
 sequenceDiagram
     autonumber
     participant U as upstream (Docker Hub, Debian snapshot, PyPI, OTS repo)<br/>pinned: digest, snapshot time, hashes, commit == tag^{}
-    participant B as ots-images.yml build<br/>ubuntu-24.04-arm; contents: read; no cache; uses pinned 40-hex
-    participant T as ots-images.yml attest<br/>main + workflow_dispatch, no inputs
-    participant P as publish script (owner's gh)
-    participant R as Batman-P release (private)
-    participant F as PR -> golden -> firmware build -> S (offline key)
-    B->>U: fetch by pin
+    participant B as ots-images.yml build (dispatch on main only makes a set)<br/>ubuntu-24.04-arm; contents: read; no cache;<br/>dockerd 27.3.1 static, sha256-pinned, builds + saves + loads
+    participant P as publish script (owner's PC; fine-grained token:<br/>Batman-P contents:write, Batman actions:read)
+    participant R as Batman-P (private): release ots-<ver>-run<id> + ots/<set>/ SBOMs
+    participant Q as PR check (actions: read, every PR)
+    participant S as owner at release_sign.py (R1, R11) -> S (offline key)
+    B->>U: fetch by pin (fetch-pinned.sh URL SHA256 only)
     alt any input differs from its pin
         B->>B: FAIL (no artifact)
     else
-        B->>B: build, save, manifest.sha256, size, SBOM, reader tests (tags, OTS version, firstload)
+        B->>B: build, save, manifest.sha256, size, source, SBOM, reader tests on 27.3.1
     end
-    T->>T: attest the artifact's tars + manifest.sha256 (audit only)
-    P->>T: gh attestation verify (audit record)
-    P->>R: gzip (+ split) and upload; note run, commit
-    P->>F: print images.sha256 + images.size for the PR
-    F->>F: reviewed PR; firmware carries them; S signs root.squashfs
-    Note over B,F: end: the only list a card accepts is the one inside an S-signed rootfs; the release and the attestation are not trust roots
+    P->>B: gh run download (artifact)
+    alt no answer / 5xx
+        P->>P: stop, nothing uploaded; rerun later
+    else artifact present
+        P->>P: gh attestation verify (audit record only)
+        P->>R: release exists? same files -> add missing only; different -> REFUSE (never delete)
+        alt upload cut mid-way
+            P->>P: release partial; rerun fills missing; card tool refuses partial sets anyway
+        end
+        P->>P: print images.sha256, images.size, images.source for the PR
+    end
+    Note over B,R: hostile B17 side (compromised upstream / CI / runner): sends well-formed malicious tars with matching<br/>source lines. Checked: pins (build fails if inputs differ), PR check, R1 human review, R11 lint. Not checked:<br/>what the bytes do (R-a residual) - same as the firmware itself.
+    Q->>Q: every PR: pins unchanged since images.source commit? (git diff)<br/>PR touching images.*: artifact of that run (main, dispatch) hashes == images.sha256;<br/>file names <-> IMAGE set (check-payload-manifest.sh)
+    alt artifact expired (>90 days) on a PR touching images.*
+        Q->>Q: RED: rebuild and republish
+    end
+    S->>S: R11: lint ots-images.yml at the R8 Batman pin; R1 lists deploy/ots/images.* changes apart;<br/>IMAGE set differs from the previous release -> refuse unless --allow-ots-image-change
+    Note over B,S: end: the only list a card accepts is inside an S-signed rootfs. The owner believes "this list is what CI built<br/>from the reviewed pins" == true when the PR check and R11 passed; the release and attestation are not trust roots.
 
 %% ---------------------------------------------------------------- L7 extension: operator -> card tool (B9)
 sequenceDiagram
     autonumber
-    participant Op as operator (non-root, owns P6_IMAGES)
+    participant Op as operator (non-root uid, owns P6_IMAGES)
     participant C as card405.sh (root via sudo)
-    participant S as the payload's root.squashfs (S-verified)
+    participant S as the payload's root.squashfs (S-verified; bench: T, public)
     Op->>C: P6_IMAGES=dir (downloaded from the Batman-P release)
-    C->>S: read golden images.sha256, images.size, ots.manifest (file by file)
-    C->>Op: read sources as SUDO_USER (no root open of user paths)
-    alt hashes and tags match the signed list
-        C->>C: write p6; card done
-    else another set / changed tag / truncated / oversized / slow
+    C->>S: read images.sha256, images.size, ots.manifest (file by file, untrusted input in every channel)
+    C->>Op: sudo -u SUDO_USER: cat parts | gunzip (user's own rights open the paths)
+    alt reader hangs (FIFO, slow disk)
+        C->>C: timeout -> REFUSED, child ended, TMP removed
+    else hashes and tags match the list
+        C->>C: size rule; write p6; card done
+    else another set / changed tag / truncated / oversized / name outside the contract
         C->>C: REFUSED, no OUT
     end
-    Note over Op,S: end: "the card carries exactly the images this signed firmware names" == true, or no card.<br/>B8 (whoever holds the card before first boot) is not covered: S-c, design §16.
+    Note over Op,S: hostile operator side (B9): well-formed tars of another valid set -> hash not in list -> refused;<br/>hardlink to a root file -> opened as the user -> read fails. Same-uid malware owning sudo: out of scope.<br/>end: rel: "card carries exactly the images this signed firmware names" == true, or no card.<br/>bench: only "matches the list in this bench image" (T is public). B8 before first boot: S-c, §16.
+
+%% ---------------------------------------------------------------- L8: card -> node first boot (B8; existing #159/#216 parts drawn)
+sequenceDiagram
+    autonumber
+    participant St as 95-batman-storage (S10)
+    participant H as provhelper (claim)
+    participant FL as batman-ots-firstload<br/>LOAD_TIMEOUT 600 s (:43), FAILCAP 3
+    participant D as dockerd 27.3.1 (data-root /opt/batdata/docker on p6)<br/>load: whole tar to data-root/tmp, then layers (moby load.go)
+    participant G as guardian -> payload-run (no pull; MEMTOTAL >= 7000 MB)
+    participant AC as autocommit
+    St->>St: grow p6 (or fail-open: sgdisk :281, e2fsck/resize2fs :349-351 -> p6 stays P6_MB, permanent)
+    St->>St: mount; refresh golden files beside ots.manifest; guardian start refused (factory-pending)
+    H->>FL: claim, V0=f1: firstload boot (latch set, guardian stopped)
+    loop each tar in images/
+        FL->>D: docker load -i tar
+        alt ok
+            D-->>FL: loaded; tar -> loaded/
+        else ENOSPC / error / > 600 s
+            D-->>FL: fail; count +1; 3 -> failed/ (quarantine)
+        else power cut mid-load
+            D-->>FL: next boot: retry (tar still in images/; leftover data-root/tmp: see design §12)
+        end
+    end
+    FL->>G: start guardian
+    alt image for every IMAGE tag present and RAM >= 7000 MB
+        G-->>AC: drift OK
+    else tag missing (quarantined, or OTA changed the tag)
+        G-->>AC: drift not OK -> on a trial slot: no commit -> revert
+    end
+    Note over St,AC: end: owner believes "OTS is up"; true only on the first branch. Seen by the owner: halow-status payload line,<br/>guardian error, failed/ dir. Quarantine has no automatic exit: reflash the card or copy the tars back (person).
