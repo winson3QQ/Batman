@@ -1,0 +1,39 @@
+== boot 5d273dd7
+23.80 lockfile inode 201
+23.80 holders: [10521 ]
+25.66 holders: none
+25.76 holders: [12944 ]
+29.01 holders: none
+60.00 end
+20261218-041536 boot=5d273dd7 up=28 SLOT DIE cmd=boot-tidy rc=14 msg=another batman-slot is using the slots — refusing to run concurrently
+Fri Dec 18 04:15:31 2026 daemon.info batman-provhelper[10120]: serving
+Fri Dec 18 04:15:33 2026 user.notice batman-autocommit: running slot is already the committed default — nothing to com
+Fri Dec 18 04:15:33 2026 user.warn kernel: [   25.085198] batman-autocommit: running slot is already the committed defau
+Fri Dec 18 04:15:36 2026 user.notice batman-autocommit: sl7: batman-slot boot-tidy rc 14
+Fri Dec 18 04:15:36 2026 user.warn kernel: [   28.638667] batman-autocommit: sl7: batman-slot boot-tidy rc 14
+== boot 26554657
+23.94 lockfile inode 222
+23.94 holders: [10692 ]
+25.84 holders: none
+25.89 holders: [12949 ]
+28.39 holders: none
+60.00 end
+20261218-041653 boot=26554657 up=27 SLOT DIE cmd=boot-tidy rc=14 msg=another batman-slot is using the slots — refusing to run concurrently
+Fri Dec 18 04:16:49 2026 daemon.info batman-provhelper[9875]: serving
+Fri Dec 18 04:16:50 2026 user.notice batman-autocommit: running slot is already the committed default — nothing to com
+Fri Dec 18 04:16:50 2026 user.warn kernel: [   24.775441] batman-autocommit: running slot is already the committed defau
+Fri Dec 18 04:16:53 2026 user.notice batman-autocommit: sl7: batman-slot boot-tidy rc 14
+Fri Dec 18 04:16:53 2026 user.warn kernel: [   27.947168] batman-autocommit: sl7: batman-slot boot-tidy rc 14
+== boot 63f44266
+23.82 lockfile inode 203
+23.82 holders: [10577 ]
+25.64 holders: none
+25.71 holders: [12923 ]
+30.51 holders: none
+60.00 end
+20261218-041812 boot=63f44266 up=28 SLOT DIE cmd=boot-tidy rc=14 msg=another batman-slot is using the slots — refusing to run concurrently
+Fri Dec 18 04:18:08 2026 daemon.info batman-provhelper[10083]: serving
+Fri Dec 18 04:18:09 2026 user.notice batman-autocommit: running slot is already the committed default — nothing to com
+Fri Dec 18 04:18:09 2026 user.warn kernel: [   24.992024] batman-autocommit: running slot is already the committed defau
+Fri Dec 18 04:18:13 2026 user.notice batman-autocommit: sl7: batman-slot boot-tidy rc 14
+Fri Dec 18 04:18:13 2026 user.warn kernel: [   28.203385] batman-autocommit: sl7: batman-slot boot-tidy rc 14

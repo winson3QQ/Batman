@@ -1,0 +1,9 @@
+boot=2b829ab6 up=85.07
+-rwxr-xr-x    1 root     root            30 Dec 18 04:09 /boot/BATMAN-TRYOTHER
+20261218-000006 boot=2b829ab6 up=16 BOOT slot=A ver=2.0.2-wsl.27+93c9767.fwdbfc0dc.bench dt_tryboot=00000000 dt_partition=00000001 dt_rsts=00000020 dt
+20261218-040927 boot=2b829ab6 up=27 SLOT DIE cmd=boot-tidy rc=14 msg=another batman-slot is using the slots — refusing to run concurrently
+v1 2b829ab6-5be8-4e21-a1a9-7981ca4f12e7 valid
+rc=0
+ls: /boot/BATMAN-TRYOTHER: No such file or directory
+20261218-040927 boot=2b829ab6 up=27 SLOT DIE cmd=boot-tidy rc=14 msg=another batman-slot is using the slots — refusing to run concurrently
+20261218-041029 boot=2b829ab6 up=89 SLOT TRYOTHER-CLEARED why=verdict valid

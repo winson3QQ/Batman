@@ -112,7 +112,7 @@
 使用者 2026-12-01：v3.0 之前不 release、不真佈署，沒有 v1.6 節點要帶過來。p5 只有 v1.6 紀錄 → factory-pending（§5）；bench 節點走遠端升級：在 v1.6 槽上備份 p5 與 p6 `state/prov-state`，清掉 p6 的見證（#255 ⑦ 之前的映像：否則第二段判 F5 出廠不可信；⑦ 起第二段不讀它）→ OTA 試用 → lab 金鑰 ssh → bench owner 遠端認領 → 健康才提交，否則自動退回。
 
 ## 11. F5 與換槽、防降版
-- 讀取錯誤類、太新 → `batman-slot tryboot-other`（新子命令，只試一次）；內部錯誤 → 不換槽；S11 內對暫時性原因有上限地重來，仍失敗由 joinwatch 自動重開帳本處理（§6.1）；出廠不可信、p6 壞、身分不符 → 不換槽。F5 不接受推送。
+- 讀取錯誤類、太新 → `batman-slot tryboot-other`（新子命令，只試一次2026-12-18 起由 `boot-tidy` 在同一次拿鎖內做，autocommit 不再另外呼叫 `tryboot-other`；`405-tidy-lock-design-v5.md` §4.1）；內部錯誤 → 不換槽；S11 內對暫時性原因有上限地重來，仍失敗由 joinwatch 自動重開帳本處理（§6.1）；出廠不可信、p6 壞、身分不符 → 不換槽。F5 不接受推送。
 - 防降版：已出貨的 `release.Decide` 為基準；rom 加 `release-min-version`（單調，缺了不准 build）；`tryboot-other`、`rollback` 檢查目標槽；**執行中的槽已提交**時，每次開機把低於下限的另一槽標 BAD。
 - T8、安全版之後到下一次 OTA 之前是單槽節點。
 

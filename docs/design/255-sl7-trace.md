@@ -25,8 +25,8 @@
 | F4 | 規則 4：更新的版本低於下限 → 拒絕（理由 6），簽章清單 key 6 的允許降版也越不過；下限讀不到或格式不對 → 拒絕 | `release/floor_test.go` `TestSL7DecideWithFloor`、`TestSL7LoadFloor` | 編譯不過 |
 | F4b | 規則 4 接在 App 更新路徑上（`node/update.go`） | node 套件的更新測試（實作時寫，先紅後綠） | — |
 | A1 | autocommit 只在「已是認定的預設槽」的分支呼叫 SL-7 | `tests/sl7/autocommit-sl7-255.sh` A1 | FAIL（沒有函式） |
-| A2 | 已定案的判定 → 呼叫 `boot-tidy` | 同上 A2 的 3 例 | FAIL |
-| A3 | 只有 too-new / broken 再呼叫 `tryboot-other` | 同上 A3 的 9 例 | FAIL |
+| A2 | 已定案的判定 → 呼叫 `boot-tidy`（2026-12-18 起是唯一的呼叫，`405-tidy-lock-design-v5.md` §4.2） | 同上 A2 的 3 例 | FAIL |
+| A3 | 只有 too-new / broken 再呼叫 `tryboot-other`（2026-12-18 起由 `boot-tidy` 在同一次拿鎖內做，autocommit 不再另外呼叫 `tryboot-other`；`405-tidy-lock-design-v5.md` §4.1） | 同上 A3 的 9 例 | FAIL |
 | A4 | 等判定定案，上限 120 秒（測試用 3 秒）；沒定案、別次開機、沒有判定 → 都不呼叫；等待中定案 → 照做 | 同上 A4 的 5 例 | FAIL |
 | A5 | dry run（每日驗證）不呼叫 | 同上 A5 | FAIL |
 | B1 | build：有戳記的 rootfs 必須有下限檔，一行 X.Y.Z、不高於自己的 X.Y.Z；沒戳記的舊 rootfs 照舊 | `tests/sl7/min-version-build-255.sh` B1 的 11 例 | 6 例 FAIL（該拒絕的都放行）；5 例 PASS（該放行的） |

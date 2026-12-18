@@ -76,6 +76,8 @@
 
 **誰觸發**：`batman-autocommit`（它在 S99 啟動；這時判定可能還沒定案 —— 等到定案為止，上限 120 秒，逾時就不試）。它本來就是每次開機決定槽去留的那支程式，在「這一槽已經是認定的預設槽」的分支（`batman-autocommit:361-362`）現在直接結束；改成先讀這次開機已定案的判定，是 F5 且原因在下表「試」的那幾列，就呼叫 `batman-slot tryboot-other`。
 
+> **2026-12-18 改（#405，`405-tidy-lock-design-v5.md` §4.1–4.2）**：autocommit 不再呼叫 `tryboot-other`。它只呼叫 `batman-slot boot-tidy`；boot-tidy 在同一次拿鎖內先整理，裁決是 F5 too-new／broken 時再呼叫同一套檢查（`try_other`）試另一槽。拒絕時寫 `SLOT TRYOTHER-REFUSED`、rc 0。`tryboot-other` 指令保留給操作員與每日驗證。原因：開機時 helper 的 `bootinfo` 拿著鎖，boot-tidy 只等 3 秒就 rc 14（45d7 開機 5／5 重現）。階梯圖見 `405-ladders.mmd` L4、L4a。
+
 - 狀態圖 S-slot 寫的是「由 helper 經 batman-slot 執行」。改由 autocommit 的理由：autocommit 本來就是決定槽去留的程式、每次開機都跑、不依賴 helper 在服務；而且這條路不能走 procd 同步路徑（`power_ok` 會問 procd，2026-12-02 的互等事故，`batman-slot:568-571`）。autocommit 是 procd 的一般服務，以 root 跑，不在同步路徑上。狀態圖這一句隨本設計更新。
 
 **哪些原因試、哪些不試**（照狀態圖 §3，不新增）：
@@ -126,7 +128,7 @@
 |---|---|---|---|
 | 1 | `rollback`、`tryboot-other` | 目標槽的版本 ≥ F；F 或目標版本讀不到 → 拒絕 | 拒絕，不改 autoboot、不設旗標 |
 | 2 | `commit`（含 autocommit 呼叫的） | 另一槽沒有 BAD、讀得到它的下限 F' 時：執行中的版本 ≥ F'。另外：這次開機的判定是 f5 → 拒絕（§1 第 3 點） | 拒絕 |
-| 3 | 每次開機，執行中的槽已認定（`boot-tidy` 自己驗：非試用、沒開錯槽、執行中的槽 = `[all]`；絕不對 `[all]` 指向的槽動作） | 另一槽的版本明確低於 F（rc = 1）→ 停用另一槽（做法見下「停用的做法」）。同一步：判定是 valid 或 f1 時清 `BATMAN-TRYOTHER` | 供電不足、另一槽讀不到、比不出先後 → 這次不做，記一行，下次開機再做 |
+| 3 | 每次開機，執行中的槽已認定（`boot-tidy` 自己驗：非試用、沒開錯槽、執行中的槽 = `[all]`；絕不對 `[all]` 指向的槽動作） | 另一槽的版本明確低於 F（rc = 1）→ 停用另一槽（做法見下「停用的做法」）。同一步：判定是 valid 或 f1 時清 `BATMAN-TRYOTHER` | 供電不足、另一槽讀不到、比不出先後 → 這次不做，記一行，下次開機再做。拿鎖最多等 180 秒（2026-12-18 起，`405-tidy-lock-design-v5.md` §4.1），等不到 rc 14、下次開機再做 |
 | 4 | 更新驗證 `release.Decide` | 目標版本 ≥ F；清單 key 6 的「允許降版」不能越過它 | 回既有的降版拒絕碼（6） |
 
 - 規則 3 由新的 `batman-slot boot-tidy` 做，autocommit 只在「這次開機一開始就已經是認定的預設槽」的分支呼叫，認定當下不呼叫（基準 §11：「執行中的槽已提交時，每次開機」）。注意這**不是**為了保住退路：規則 1 在新版一認定就擋住退回低於下限的舊槽了。延後到下一次開機只是因為那是 autocommit 自然會走到的地方。在那之前若開機程式開錯槽落到舊槽，由既有的修正重開處理（上限 2 次，舊槽不會被認定）。
@@ -198,7 +200,7 @@
 | 另一槽的戳記與下限 | 那個映像的 build / batman-slot（唯讀掛載） | 同上 | 讀不到 → 規則 1 拒絕；規則 2 不加限制；規則 3 不動作 | 寫得到另一槽分割區的人 = root |
 | `--version-ge` 的 rc | helper / batman-slot | 0 / 1 / 2 | 執行不了或 2：規則 1、2、4 拒絕；規則 3 不動作（§4.2） | — |
 | p6 `state/ota-armed.mesh` | 既有：sysupgrade 第一階段（`platform-ab.sh:85-116`）；新增：`batman-slot tryboot-other` / autocommit | 一行 `<設旗標那次開機的 boot_id 前 8 碼> <目標槽> radio`；只對緊接著的那一次開機、那一槽有效（`batman-autocommit:450-455`） | 缺、舊、格式不對 → autocommit 要求鄰居（fail-closed） | root（p6 `state/` 0700）。兩個寫入者不會同時：都在 slot lock 內、都是設旗標前的那一步 |
-| `tryboot-other` 的 rc | batman-slot / autocommit | 0 = 已設旗標並重開；非 0 = 沒做，原因在 log | autocommit 不重試 | — |
+| `tryboot-other` 的 rc | batman-slot / 操作員、每日驗證（2026-12-18 起不再是 autocommit：autocommit 只讀 `boot-tidy` 的 rc，`405-tidy-lock-design-v5.md` §4.2） | 0 = 已設旗標並重開；非 0 = 沒做，原因在 log | 不重試 | — |
 
 ## 7. 指令 × 欄位
 
@@ -220,7 +222,7 @@ SL-7 的任何指令都不寫 R。
 | autocommit 的 hold-commit / hold-once / skip-once（操作員旗標） | 換槽的試用同樣吃這些旗標：hold 會讓它不認定也不退回，skip-once 會跳過整個檢查 | 不改；`tryboot-other` 設旗標前照 `precheck` 的做法清掉 skip-once |
 | S-p6（p6 不可用） | 試用不會被認定 | 八項檢查加第 9 項：p6 不可用就不試 |
 | 開錯槽自我修正（`batman-fw-override`） | 開錯槽時不試另一槽、不做 boot-tidy | §4.1 第 2 點、規則 3 的條件 |
-| 維護模式 / OTA 進行中 | slot lock 互斥；OTA 寫入中不會同時 boot-tidy | 既有的 lock |
+| 維護模式 / OTA 進行中 | slot lock 互斥；OTA 寫入中不會同時 boot-tidy。開機時 helper 會先讀兩槽（`bootinfo A`、`bootinfo B`，各拿一次鎖），所以 boot-tidy 最多等 180 秒（`405-tidy-lock-design-v5.md` §4.1、`405-ladders.mmd` L4a） | 既有的 lock；等待上限 2026-12-18 改 |
 | joinwatch 自動重開 | F5 時 joinwatch 不重開（S-joinwatch）；試另一槽只一次 | 不疊加 |
 | 靜默 | 靜默不影響判定原因；換槽後新槽照 R 保持靜默 | 不變 |
 | 恢復原廠（T8，#255 ⑦） | 基準 §11：T8 之後另一槽標不可開機 —— 用同一個 `invalidate_slot`，在 ⑦ 做 | 不在本單，介面相容 |
