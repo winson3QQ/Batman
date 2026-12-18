@@ -26,7 +26,7 @@ sequenceDiagram
 %% L7 a holder of the mesh key [B12]: can disturb the channel (V1).
 %% L8 local non-root process [B15]: batman_comms_out skuid != 0 drop (to the group, and to a voice port on any address, lo included); nothing leaves. Residual risk V4 (see the private record).
 %% L9 A's address changes mid-talk (#463 repick): P3 sees new IPv4 within 5 s, restarts comms, rebinds; gap; resumes (T15).
-%% L11 crafted packet panics in the playback callback: recover in callback -> round ends -> backoff; 5 in 10 min -> 10-min backoff; other openmanetd functions continue (cgo crash excepted, V3).
+%% L11 crafted packet panics in the playback callback: recover in callback -> round ends -> backoff; 5 in 10 min -> 10-min backoff; other openmanetd functions continue (a crash of the openmanetd process is recovered by procd restart).
 
 %% L12 nodes A and B with eth0 on the same wired network (violates D21). Source: batman-adv 2024.3 bridge_loop_avoidance.c batadv_bla_rx(): unclaimed source -> claim it and accept; source claimed by another backbone gateway -> drop multicast.
 sequenceDiagram

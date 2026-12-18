@@ -222,7 +222,7 @@
   - malgo 的 `onData`、`captureCallback`，以及 3 個 timer 回呼，入口都加上 `recover`；
   - 回呼裡發生 panic 時，靜音並以不阻塞的方式通知監督迴圈，把這一輪結束；
   - 10 分鐘內 panic 達到 5 次，退避改成 **10 分鐘**，而且之後一直維持 10 分鐘，直到連續成功跑滿 5 分鐘。**不會停住不動**；
-  - cgo 的 segfault 救不回來（V3）。
+  - openmanetd 程序崩潰時由 procd 重啟。
 - 勘誤（2026-12-18，實機，firmware#55）：停止 comms 時 stack overflow。上游 `startHardwareAudio` 的具名回傳值 `cleanup` 被 `:=` 寫入，再被 `return wrapped` 換成 wrapped 自己，wrapped 就一直呼叫自己；音效起來過之後，每次結束一輪或停止都會 `fatal error: stack overflow`，procd 再送 SIGKILL。P3 在同一個程序裡結束一輪再重來，所以每一輪結束都會碰到。修正：硬體的 cleanup 用另一個名字。實機負對照：沒修的 7 秒、SIGKILL；修正版 2 秒乾淨結束。測試：`TestBatman343_AudioCleanupRunsOnce`、`TestBatman343_StartHardwareAudioDoesNotCallItsOwnResult`（舊檔案會 FAIL）。
 - **一開機就寫狀態**：openmanetd 啟動時，即使不呼叫 `Enable()`，也要寫出狀態：
   - 板子不支援時寫 `unsupported`；
@@ -367,7 +367,7 @@ v3 的 `batman-voice-eth`（`eth0` 的臨時維修開關）依 D19 拿掉。要�
 | 退回舊 slot、降版（downgrade） | — | 舊映像沒有狀態檔，舊的 halow-status 也沒有 voice 那一行 | T18 |
 | 斷電 | — | 新程式不寫任何持久的東西 | — |
 | comms 自己失敗（panic、啟動失敗） | 程序倒掉，或停在錯誤 | 退避重試；panic 太多時改成 10 分鐘退避 | T12 |
-| openmanetd crash loop（cgo） | procd 5 次後放棄 | 同（V3） | 既有 |
+| openmanetd 程序一再崩潰 | procd 重啟，一小時內 5 次後不再重啟（上游既有設定） | 同 | 既有 |
 | 依賴重啟：netifd | — | 綁定的位址不見了 → 重建。實測（2026-12-18）：`/etc/init.d/network restart` 重建 br-ahwlan 時，procd 的 bat0 介面觸發器直接重啟 openmanetd，語音 4–10 秒回到 `up`；程式內的位址監看那條路在實機上還沒走到 | T15 |
 | bench 換檔還原：只刪 `batman-comms.nft` 再 `fw4 reload` | — | 兩張語音表留在 kernel，直到手動刪或重開機（fw4 不會清掉檔案已不在的 ruleset-post 表；2026-12-17 實機）。A/B 退回、降版會重開機，不受影響 | bench 還原腳本手動刪表 |
 | 依賴重啟：fw4 | — | 表先刪再建（rom 檔），規則數不變 | T21、T22 |
@@ -420,7 +420,7 @@ v5 的任何一個動作都不需要重開機，也沒有讓擁有者等待的�
 | S5 | `up`，收聽中（floor 已鎖定） |
 | S6 | `up`，發射中 |
 | S7 | `up`，已逾時，但還按著 |
-| S9 | openmanetd 被 procd 放棄（cgo crash，V3） |
+| S9 | openmanetd 被 procd 放棄（重啟次數用完） |
 
 | 從 | 條件 / 動作 | 到 |
 |---|---|---|
@@ -454,7 +454,7 @@ v5 的任何一個動作都不需要重開機，也沒有讓擁有者等待的�
 | S5 被**意外**佔住（卡住的 PTT、兩人同時按） | 發話端的 P1（出廠的節點都有，D13） | 120 秒；**互助單位帶進來、沒打補丁的節點如果 PTT 卡住，也是意外，而且沒有上限**（R3-B3） |
 | S5 被**有心人**佔住（V1） | — | **沒有上限**（D3、D13） |
 | VLM 插拔 → S1 | 人 | 實體，既有行為 |
-| cgo crash → S9 | procd | 5 次以後就放棄（V3） |
+| 程序一再崩潰 → S9 | procd | 5 次以後就放棄（上游既有設定） |
 
 **死路**：
 - S9 要重開機才出得來，halow-status 看得到；
@@ -537,7 +537,7 @@ v5 的任何一個動作都不需要重開機，也沒有讓擁有者等待的�
 | L8 | 本機非 root 程序（**B15**） | 送不出去，送往群組或任何位址的語音 port 都一樣；殘餘風險 V4（見私有紀錄） |
 | L9 | 位址在中途改變 | 5 秒內恢復 |
 | L12 | 節點 A、B 的 `eth0` 接在同一個有線網路（違反 D21）。(a) A 講話：B 從 mesh 收到的那一份被 BLA 丟掉，A 的 `eth0` 那一份在 A 的 bridge output 被丟掉；**A 以為 B 聽到了，B 以為沒人講話，兩邊都錯**。(b) mesh 上的 C 講話：C 的來源被 A 認領，A 收到並播放；B 收到的那一份被 BLA 丟掉，A 經有線轉給 B 的那一份被 `batman_comms` 丟掉；**C 以為 A、B 都聽到了，B 實際沒有**。兩台的 halow-status 都有提示。來源：batman-adv 2024.3 `net/batman-adv/bridge_loop_avoidance.c` `batadv_bla_rx()`；(b) 還沒實測（T25） |
-| L11 | 惡意封包觸發回呼裡的 panic | 這一輪結束，退避；觸發太多次時，每 10 分鐘試一次；GNSS 等其他功能不受影響（cgo crash 除外，V3） |
+| L11 | 惡意封包觸發回呼裡的 panic | 這一輪結束，退避；觸發太多次時，每 10 分鐘試一次；GNSS 等其他功能不受影響（openmanetd 程序崩潰時由 procd 重啟） |
 
 ## 11. 假設與證據
 
