@@ -56,7 +56,7 @@ Status: **APPROVED v1.0**(reviewer A r7、reviewer B r2 皆無 BLOCKER/MAJOR)(20
 | `LICENSE`、`AUTHORS` | repo(擁有者決定內容) | 全 repo、授權頁 |
 | 標誌幾何 | `lib/ui/brand.dart` 頂點表(唯一來源);`ic_launcher_foreground.xml` (與 `ic_launcher_monochrome.xml`)由 `app/test/support/launcher_vector.dart` 產生(`UPDATE_LAUNCHER_ICON=1 flutter test test/brand_icon_test.dart`)並提交 | 頁面、launcher |
 | field release 金鑰 | 擁有者,iMac 簽章帳號(加密磁碟區);密碼在擁有者密碼管理器;建議 ≥ 2 份加密離線備份(份數與地點由擁有者定) | 簽章帳號內的 `apksigner` |
-| dev / dev2 簽章金鑰,以及所有 debug、profile build type(Flutter `profile` = `initWith(debug)`) | Windows 建置機使用者目錄下的 `.android/debug.keystore`(**keystore 檔案**的 sha256 前 16 hex `f75b4b97d52309cb`,不是簽章憑證的摘要;簽章憑證 SHA-256 以 Windows 上 `apksigner verify --print-certs` 的實測值為準(記在 PR #591)) | Windows 上的 dev 建置 |
+| dev / dev2 簽章金鑰,以及所有 debug、profile build type(Flutter `profile` = `initWith(debug)`) | Windows 建置機使用者目錄下的 `.android/debug.keystore`(**keystore 檔案**的 sha256 前 16 hex `f75b4b97d52309cb`,不是簽章憑證的摘要;簽章憑證 SHA-256 = `be005d5ac5872c1c2b393d3833d916e88af9199161cebce2f66259f2bbba2871`(2026-12-18 Windows `apksigner verify --print-certs` 實測,dev / dev2 release)) | Windows 上的 dev 建置 |
 | app 內的 `LICENSE` 複本 `assets/legal/LICENSE` | 複本,來源 = repo 根 `LICENSE`(Flutter asset 不能引用 `../`) | 授權頁;T2 比對兩份逐字相同 |
 | 手機上的擁有者金鑰 | 各 app(依 applicationId 隔離的 Keystore) | 只有該 app |
 | S20 上已安裝的 app(舊 `dev.batman.app.*` 握有三台 bench 的擁有者金鑰;搬遷後是新 `app.larchway.mesh.dev`) | 唯一允許的寫入:`adb -s <S20> install -r`,安裝前比對 digest。**禁止對 S20**:gradle `connected*`(跑完會解除安裝被測 APK)、`flutter run`、`flutter install`(簽章不符時會自動「Uninstalling old version」)、`flutter test -d <手機>`、`flutter drive`(會在裝置上解除安裝 app,`device_check/t_u2_main.dart:2`)、`adb uninstall`、`pm clear` | 擁有者;其他 session 只讀(`dumpsys package`、`pm list`) |
@@ -116,7 +116,7 @@ app-only 變更(另含根目錄 `LICENSE`/`AUTHORS` 文字);節點各列(boot、
 |---|---|---|---|
 | 新安裝新 id | — | 「Larchway」、落葉松;與舊 app 並存 | D1 |
 | 舊 app | 照舊 | 本單不動它(不升級、不移除、不清資料);搬遷單另定 | §6 契約 2、4 |
-| 新 dev app 首次安裝 | — | 必須是 Windows debug key 簽的(安裝前 `apksigner verify --print-certs` 的憑證 SHA-256 比對 Windows debug key 的實測憑證摘要) | D1 |
+| 新 dev app 首次安裝 | — | 必須是 Windows debug key 簽的(安裝前 `apksigner verify --print-certs` 的憑證 SHA-256 = `be005d5ac5872c1c2b393d3833d916e88af9199161cebce2f66259f2bbba2871`) | D1 |
 | 新 dev app 後續升級 | — | 同一把 key 才能升級;不符 → 停下來問擁有者,**禁止為安裝而移除**;禁止 `connected*`/`flutter run`/`flutter install` 對 S20 | §1、T7 |
 | devRelease / dev2Release | debug key 簽 | 照舊 debug key 簽(R7) | T6 |
 | 所有 debug / profile(含 fieldProfile) | debug key 簽 | 照舊(Flutter `profile` = `initWith(debug)`);只供開發,不交接 | T6(1) 只鎖 fieldRelease |
@@ -211,7 +211,7 @@ HEAD 實測(r7,138 檔):不套豁免 81 個常值命中;套上述豁免後 16(= 
 | T3 | 建立網路:初始空白不可按;只空格不可按;輸入後可按、送出 trim 值;加入模式不受影響;`goMake` 後保留;`makeNetwork('')` 回 notSent | 舊碼 FAIL |
 | T4 | `test/brand_icon_test.dart`:`launcher_vector.dart` 由頂點表產生的輸出與提交的兩個 XML 逐字相同;含半徑與半線寬的最大距離 ≤ 33 | 改頂點或縮放 → FAIL |
 | T5 | applicationId、suffix、`Keys` 前綴 `batman`、namespace 為預期值 | 改任一 → FAIL |
-| T6 | (1) 建置期產物檢查:`onVariants` 對 fieldRelease 以 `artifacts.get(SingleArtifact.APK)` + `BuiltArtifactsLoader` 讀 APK,用純 Kotlin 檢查 APK Signing Block magic(`APK Sig Block 42`)與 `META-INF/*.SF|.RSA|.EC|.DSA`,**有簽章就 FAIL**(不呼叫外部工具,沒有「工具不存在 → 當未簽」的 fail-open);task 以 `finalizedBy` 掛在 `assembleFieldRelease`(CI 不建 release,這是建置者本機的守衛);(2) 一次性產物檢查(Windows):三個 release APK,`apksigner verify --print-certs` 對 dev/dev2 PASS 且憑證 SHA-256 = Windows debug key 的實測值、field(AGP 路徑與 `flutter-apk/` 複本兩處)FAIL | (1) 把 debug signingConfig 加回 field → 建置 FAIL;(2) 舊碼 field 有簽章 → FAIL |
+| T6 | (1) 建置期產物檢查:`onVariants` 對 fieldRelease 以 `artifacts.get(SingleArtifact.APK)` + `BuiltArtifactsLoader` 讀 APK,用純 Kotlin 檢查 APK Signing Block magic(`APK Sig Block 42`)與 `META-INF/*.SF|.RSA|.EC|.DSA`,**有簽章就 FAIL**(不呼叫外部工具,沒有「工具不存在 → 當未簽」的 fail-open);task 以 `finalizedBy` 掛在 `assembleFieldRelease`(CI 不建 release,這是建置者本機的守衛);(2) 一次性產物檢查(Windows):三個 release APK,`apksigner verify --print-certs` 對 dev/dev2 PASS 且憑證 SHA-256 = `be005d5a…2871`、field(AGP 路徑與 `flutter-apk/` 複本兩處)FAIL | (1) 把 debug signingConfig 加回 field → 建置 FAIL;(2) 舊碼 field 有簽章 → FAIL |
 | T7 | `test/no_connected_on_phone_test.dart`:`app/android/app/src/androidTest/**`、`app/device_check/**`、`app/tools/**`、`app/**/*.md` 中不得出現禁止清單:`connected[A-Za-z]*AndroidTest`、`flutter (run|install|drive)`、`flutter test .*-d`、`adb .*uninstall`、`pm clear`(既有明確寫「不要」的說明列入逐條豁免) | 舊碼(`SwCleartextTest.kt:24`、`SwNetDeviceTest.kt:25`)FAIL |
 | 既有 | `flutter test`、`cargo test`、gradle manifest gate | — |
 | D1 | S20 以 `adb install -r` 安裝新 dev app(安裝前比對簽章 digest;不認領任何節點);截圖:桌面圖示、歡迎、首頁、關於、授權頁、技術資訊、深色模式;`pm list packages` 新舊並存 | — |
