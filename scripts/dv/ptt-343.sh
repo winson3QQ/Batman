@@ -7,7 +7,7 @@
 #     chk_ptt_343 <node...>   on each node:
 #       T1   /etc/openmanetd/config.yml: comms on, controlSource openvlm, maxTxSeconds 120, playbackLatencyMs 20
 #       T8   batman_fw_ok (fwcheck) answers rc 0 and both voice tables carry their rule
-#       T16  /tmp/run/openmanetd-comms/comms-status: root's regular file, rewritten within 15 s, a known state and
+#       T16  /tmp/run/openmanetd-comms/comms-status: root's regular file, 0600 in a 0700 directory, unreadable as nobody, rewritten within 15 s, a known state and
 #            reason, and NOT on #41's DB tmpfs (/tmp/run/openmanetd: a DB flood fills that mount and would hide the voice
 #            status — #343 / #41 review 2026-12-17, owner); halow-status has exactly one voice line, at INFO or OK
 #       T17  a plugged 0d8c:0012 (OpenVLM-class CM108) is in use: state up (firmware#55); none plugged -> one INFO line
@@ -52,6 +52,15 @@ chk_ptt_343() {
 				st=$(sed -n "s/^state=//p" "$S"); rs=$(sed -n "s/^reason=//p" "$S")
 				case "$st" in up|waiting|disabled|unsupported|invalid|backoff_panic) echo "PASS T16 state=$st reason=$rs" ;; *) echo "FAIL T16 unknown state [$st]" ;; esac
 				case "$rs" in none|no_iface|no_ipv4|listen|no_openvlm|hid|panic|config) ;; *) echo "FAIL T16 unknown reason [$rs]" ;; esac
+				# only root reads it (owner 2026-12-18): 0600 in a 0700 directory, and a read as nobody is refused
+				[ -n "$(find "$S" -maxdepth 0 -perm 600 2>/dev/null)" ] && echo "PASS T16 $S is 0600" || echo "FAIL T16 $S is not 0600 [$(ls -ln "$S" | cut -c1-10)]"
+				[ -n "$(find "${S%/*}" -maxdepth 0 -perm 700 2>/dev/null)" ] && echo "PASS T16 ${S%/*} is 0700" || echo "FAIL T16 ${S%/*} is not 0700 [$(ls -lnd "${S%/*}" | cut -c1-10)]"
+				P=/tmp/run/batman-dv.p343r.pid; rm -f $P
+				if lua -e "require \"nixio\"" 2>/dev/null; then
+					o=$(start-stop-daemon -S -p $P -c nobody -x /usr/bin/lua -- -e "print(io.open([[$S]]) and [[nobody-read]] or [[nobody-denied]])" 2>&1)
+					case "$o" in *nobody-denied*) echo "PASS T16 nobody cannot read $S" ;; *nobody-read*) echo "FAIL T16 nobody can read $S" ;; *) echo "FAIL T16 harness: the read as nobody did not run [$o]" ;; esac
+				else echo "FAIL T16 harness: no lua in the image (no read as nobody)"; fi
+				rm -f $P
 				mp=$(df -P "$S" 2>/dev/null | awk "NR==2{print \$6}")
 				case "$mp" in /tmp/run/openmanetd|/tmp/run/openmanetd/*|"") echo "FAIL T16 $S is on mount [$mp] (the #41 DB tmpfs, or unknown)" ;; *) echo "PASS T16 $S is on $mp, not the #41 DB tmpfs" ;; esac
 			fi
