@@ -54,7 +54,7 @@
 |---|---|---|---|
 | IC-1 | `comms.maxTxSeconds` | comms：T11、T11b | ⬜ |
 | IC-2 | 語音 RTP（PT 111，1..400 bytes） | comms：T4、T5、T13、T14 | ⬜ |
-| IC-3 | `comms-status`（15 秒內更新過才算有效；不能是 symlink） | halow-status：T16 | ⬜ |
+| IC-3 | `comms-status`（15 秒內更新過才算有效；不能是 symlink；0600、資料夾 0700，非 root 讀不到） | halow-status：T16；openmanetd 狀態檔測試（0600／0700）；DV T16 以 nobody 開檔被拒（#585） | ⬜ |
 | IC-4 | halow-status 的 `voice` 檢查 | `node/status_test.go` 兩個案例（verdict 不變；鍵 15 帶 `voice`，超過 200 bytes 就截斷）；`tests/prov-p1/halow-status-txn.sh`；T16 | ⬜ |
 | IC-5 | 鍵 15 的 `voice` 欄位 | App：**缺口**，由 #219 的 PR 補上（App 讀到並顯示）。節點端由 `node/status_test.go` 測；隊員的回覆裡不能有這個欄位（R3-B-D16-1） | ⬜（App 那一側：#219） |
 | IC-6 | `batctl bbt -H` → 共用有線的提示 | halow-status：T25；單元測試：只有表頭、讀不到 → 不顯示提示 | ⬜ |

@@ -229,8 +229,9 @@
   - `enable=false` 時寫 `disabled`；
   - `Validate` 失敗時寫 `invalid`。
 
-**P4 狀態檔** `/tmp/run/openmanetd-comms/comms-status`（root，0644）：
-- 勘誤（2026-12-17，擁有者）：原本放在 `/tmp/run/openmanetd/` 底下，和 #41 的資料庫 tmpfs（16 MiB，`batman-omd-db`）是同一個掛載。資料庫由 mesh 餵資料、沒有老化，持有 mesh 金鑰的人可以把它塞滿，一直到重開機；塞滿後狀態檔寫不進去，halow-status 15 秒後顯示「status unknown」，看不出原因。改成自己的資料夾 `/tmp/run/openmanetd-comms/`（root 0755，openmanetd 建立；`/tmp/run` 是 root 0755，非 root 不能預先建立）。兩邊的設計都沒有寫到對方，這是 #41 的審查（v2.0-3）發現的。測試：`tests/343/halow-status-voice-343.sh` 的「不在 #41 掛載底下」、openmanetd 的 `TestBatman343_StatusPathOutsideDBMount`、DV T16 的掛載點檢查。
+**P4 狀態檔** `/tmp/run/openmanetd-comms/comms-status`（root，0600，資料夾 0700）：
+- 勘誤（2026-12-18，擁有者）：原本是 0644。檔案裡有最近講話者的位址，讀它的只有 root（halow-status、DV），所以改成 0600、資料夾 0700；搬出 #41 的 0700 tmpfs 之後它曾經任何人都讀得到。舊版 openmanetd 留下的 0755 資料夾也會被收緊。測試：openmanetd 的狀態檔測試要求 0600／0700（舊模式 FAIL）、DV T16 以 `nobody` 開檔必須被拒（#585）。firmware#58。
+- 勘誤（2026-12-17，擁有者）：原本放在 `/tmp/run/openmanetd/` 底下，和 #41 的資料庫 tmpfs（16 MiB，`batman-omd-db`）是同一個掛載。資料庫由 mesh 餵資料、沒有老化，持有 mesh 金鑰的人可以把它塞滿，一直到重開機；塞滿後狀態檔寫不進去，halow-status 15 秒後顯示「status unknown」，看不出原因。改成自己的資料夾 `/tmp/run/openmanetd-comms/`（root 0755，2026-12-18 改為 0700，見上一條；openmanetd 建立；`/tmp/run` 是 root 0755，非 root 不能預先建立）。兩邊的設計都沒有寫到對方，這是 #41 的審查（v2.0-3）發現的。測試：`tests/343/halow-status-voice-343.sh` 的「不在 #41 掛載底下」、openmanetd 的 `TestBatman343_StatusPathOutsideDBMount`、DV T16 的掛載點檢查。
 - 每 5 秒寫一次心跳，**每個狀態都寫**；先寫暫存檔再 rename。
 - 格式是每行一個 `key=value`：
   - `state`：`up`、`waiting`、`disabled`、`unsupported`、`invalid`、`backoff_panic`
