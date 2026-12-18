@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
  *   ./gradlew --offline -Pemulator-abi=true :app:assembleDevDebug :app:assembleDevDebugAndroidTest
  *   adb -s emulator-5554 install -r <app-dev-debug.apk>; adb -s emulator-5554 install -r <app-dev-debug-androidTest.apk>
  *   adb -s emulator-5554 shell am instrument -w -e class dev.batman.batman_app.keystore.KeyHandlersDeviceTest \
- *     dev.batman.app.dev.test/androidx.test.runner.AndroidJUnitRunner
+ *     app.larchway.mesh.dev.test/androidx.test.runner.AndroidJUnitRunner
  * Negative controls: Keys.handlers' levels replaced by constant STRONGBOX, or devTrust by `true` -> this FAILs.
  */
 @RunWith(AndroidJUnit4::class)

@@ -242,7 +242,8 @@ void main() {
       lease: l,
       ids: const [id],
       makes: true,
-      flow: (go, _, _, _) => NetRun(npt.deps(w, l), ids: const [id], makes: true, askGoOn: go),
+      name: '測試網路',
+      flow: (go, _, _, _) => NetRun(npt.deps(w, l), ids: const [id], makes: true, name: '測試網路', askGoOn: go),
       checkFlow: (lease, i) =>
           CheckRun(npt.deps(w, lease), id: i, snapshot: () async => NetSnapshot(netFiles: 1, nets: [pend('n1', 'd4')])),
     )));

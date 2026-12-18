@@ -530,7 +530,7 @@ pub fn tech_lines(a: Answer) -> Vec<String> {
                 out.push(format!("健康等級（key 2）：{n}（{w}）"));
             }
             if let Some(n) = v.get(3).and_then(Value::as_uint) {
-                out.push(format!("batman 鄰居數（key 3，含過期）：{n}"));
+                out.push(format!("batman-adv 鄰居數（key 3，含過期）：{n}"));
             }
             if let Some(j) = v.get(5) {
                 let c = j.get(1).and_then(Value::as_uint).map(|c| c.to_string()).unwrap_or_else(|| "?".into());

@@ -35,7 +35,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.batman.app"
+        // #587 R6: the permanent id (owner 2026-12-18). namespace and the Kotlin package stay dev.batman.batman_app.
+        applicationId = "app.larchway.mesh"
         minSdk = 31  // Android 12+ (design §1): PURPOSE_AGREE_KEY, KeyInfo.securityLevel
         // 254-app-update D6: a literal, not flutter.targetSdkVersion — at 37 (Android 17) local network protection needs
         // ACCESS_LOCAL_NETWORK for the update's raw-socket PUT to the node (F24); raising this line is a decision of its
@@ -58,7 +59,9 @@ android {
         create("dev") {
             dimension = "trust"
             applicationIdSuffix = ".dev"
-            resValue("string", "app_name", "Batman dev")
+            resValue("string", "app_name", "Larchway dev")
+            // #587 R7: dev builds keep the build machine's debug key, release type included
+            signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "DEV_TRUST", "true")
         }
         // 254-app-member-join §9: a second dev install on the same phone (the remote member's app in bench tests):
@@ -66,22 +69,21 @@ android {
         create("dev2") {
             dimension = "trust"
             applicationIdSuffix = ".dev2"
-            resValue("string", "app_name", "Batman dev2")
+            resValue("string", "app_name", "Larchway dev2")
+            signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "DEV_TRUST", "true")
         }
         create("field") {
             dimension = "trust"
-            resValue("string", "app_name", "Batman")
+            resValue("string", "app_name", "Larchway")
+            // #587 R7: no signingConfig. fieldRelease comes out unsigned; the owner signs it by hand in the signing
+            // account (design §2). verify<Variant>Unsigned below fails the build if it is signed after all.
             buildConfigField("boolean", "DEV_TRUST", "false")
         }
     }
 
-    buildTypes {
-        release {
-            // TODO: release signing (not before the field build exists, #255)
-            signingConfig = signingConfigs.getByName("debug")
-        }
-    }
+    // #587 R7: no signingConfig on the release build type (it would override the flavors'): dev / dev2 release use the
+    // debug key through their flavor, field release is unsigned. No keystore path or password is ever in this file.
 
     testOptions {
         unitTests.isReturnDefaultValues = false
@@ -414,9 +416,45 @@ abstract class ManifestGate : DefaultTask() {
     }
 }
 
+// #587 R7 / T6 (design §11): a field release APK must come out unsigned (the owner signs it by hand). Read in Kotlin,
+// no external tool (a missing tool must not read as "unsigned"): no APK Signing Block (v2/v3/v4) and no v1 signature
+// files under META-INF. Wired after assemble<Variant> of every field release variant.
+abstract class UnsignedGate : DefaultTask() {
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.NONE) abstract val apkDir: DirectoryProperty
+    @get:Internal abstract val loader: Property<com.android.build.api.variant.BuiltArtifactsLoader>
+
+    @TaskAction
+    fun check() {
+        val built = loader.get().load(apkDir.get()) ?: throw GradleException("$name: no APK in ${apkDir.get()}")
+        if (built.elements.isEmpty()) throw GradleException("$name: no APK in ${apkDir.get()}")
+        for (e in built.elements) {
+            val f = File(e.outputFile)
+            val bytes = f.readBytes()
+            val magic = "APK Sig Block 42".toByteArray(Charsets.US_ASCII)
+            val block = (0..bytes.size - magic.size).any { i -> magic.indices.all { bytes[i + it] == magic[it] } }
+            val v1 = java.util.zip.ZipFile(f).use { z ->
+                z.entries().asSequence().map { it.name }.filter {
+                    it.startsWith("META-INF/") && Regex("""\.(SF|RSA|EC|DSA)$""", RegexOption.IGNORE_CASE).containsMatchIn(it)
+                }.toList()
+            }
+            if (block || v1.isNotEmpty()) {
+                throw GradleException("$name: ${f.name} is signed (signing block: $block, v1 files: $v1); a field release must be unsigned (#587)")
+            }
+            logger.lifecycle("$name: ${f.name} is unsigned, as a field release must be")
+        }
+    }
+}
+
 androidComponents {
     onVariants { v ->
         val cap = v.name.replaceFirstChar { it.uppercase() }
+        if (v.flavorName == "field" && v.buildType == "release") {
+            val unsignedGate = tasks.register<UnsignedGate>("verify${cap}Unsigned") {
+                apkDir.set(v.artifacts.get(SingleArtifact.APK))
+                loader.set(v.artifacts.getBuiltArtifactsLoader())
+            }
+            tasks.matching { it.name == "assemble${cap}" }.configureEach { finalizedBy(unsignedGate) }
+        }
         val gate = tasks.register<DependencyGate>("check${cap}DependencyGroups") {
             allowed.set(allowedModules)
             root.set(v.runtimeConfiguration.incoming.resolutionResult.rootComponent)
