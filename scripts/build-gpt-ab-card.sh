@@ -73,8 +73,14 @@ fi
 card_wbox_check "$SQUASH_SRC" lenient || exit 1
 # #405: a Pi 4 rootfs that carries ab-layout needs the new-format card ($SRC/boot.img + boot.sig); a loose-file card of it
 # could not be updated (code review 2026-12-13)
-if [[ $NEWFMT == 0 && $SOC == bcm2711 ]] && unsquashfs -l "$SQUASH_SRC" 2>/dev/null | grep -qx 'squashfs-root/usr/share/batman/ab-layout'; then
-  echo "refusing: a #405 rootfs (it carries ab-layout) needs \$SRC/boot.img and boot.sig (make-boot-img.sh's output)"; exit 1
+# List first, then match, with no pipe: under pipefail `unsquashfs -l | grep -qx` failed OPEN (SIGPIPE, 141 — #405, 2026-12-18);
+# a listing that fails refuses.
+if [[ $NEWFMT == 0 && $SOC == bcm2711 ]]; then
+  _ls=$(unsquashfs -l "$SQUASH_SRC" 2>/dev/null) || { echo "refusing: cannot list $SQUASH_SRC (unsquashfs) to tell whether it is a #405 rootfs"; exit 1; }
+  if grep -qx 'squashfs-root/usr/share/batman/ab-layout' <<<"$_ls"; then
+    echo "refusing: a #405 rootfs (it carries ab-layout) needs \$SRC/boot.img and boot.sig (make-boot-img.sh's output)"; exit 1
+  fi
+  unset _ls
 fi
 [[ -d $DATA_SRC ]] || { echo "no data source dir $DATA_SRC - refusing (it is needed AFTER the repartition)"; exit 1; }
 # An empty or non-numeric SQUASH_BYTES makes every `count=` below evaluate to 0, so dd writes

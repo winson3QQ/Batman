@@ -125,8 +125,15 @@ fi
 card_wbox_check "$TMP/root.squashfs" strict || exit 1
 # #405: a Pi 4 image that carries ab-layout is a new-format image; a loose-file card of it cannot be updated (batman-slot
 # expects BOOT.IMG / CONFIG.TXT) — use the new mode (PAYLOAD=, scripts/lib/card405.sh). Code review 2026-12-13.
-if [ "$SOC" = bcm2711 ] && unsquashfs -l "$TMP/root.squashfs" 2>/dev/null | grep -qx 'squashfs-root/usr/share/batman/ab-layout'; then
-	echo "refusing: this is a #405 image (it carries /usr/share/batman/ab-layout) — build its card with PAYLOAD=/MANIFEST=/EEPROM= (new format)"; exit 1
+# List first, then match, with no pipe: `unsquashfs -l | grep -qx` under pipefail failed OPEN on a real rootfs (grep stops at
+# the match, unsquashfs gets SIGPIPE, the pipeline is 141, the guard let it through — #405, 2026-12-18). A listing that
+# fails refuses too: this guard is the only thing between a #405 image and a card batman-slot cannot update.
+if [ "$SOC" = bcm2711 ]; then
+	_ls=$(unsquashfs -l "$TMP/root.squashfs" 2>/dev/null) || { echo "refusing: cannot list the rootfs (unsquashfs) to tell whether it is a #405 image"; exit 1; }
+	if grep -qx 'squashfs-root/usr/share/batman/ab-layout' <<<"$_ls"; then
+		echo "refusing: this is a #405 image (it carries /usr/share/batman/ab-layout) — build its card with PAYLOAD=/MANIFEST=/EEPROM= (new format)"; exit 1
+	fi
+	unset _ls
 fi
 
 # --- 2. create the output image file and GPT (small p6) ----------------------------------------
