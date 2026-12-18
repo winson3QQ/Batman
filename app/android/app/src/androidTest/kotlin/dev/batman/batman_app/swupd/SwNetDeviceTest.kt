@@ -22,8 +22,12 @@ import java.net.InetSocketAddress
 /**
  * 254-app-update v0.4 §8 T9 (D5 on the real S20 with a bench node; WRITTEN, NOT RUN — needs the phone, a node whose
  * phone AP is on, and a person to answer the system dialog). One arm per run, chosen with `-e arm <x>`:
- *   ./gradlew :app:connectedDevDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.batman.batman_app.swupd.SwNetDeviceTest \
- *     -Pandroid.testInstrumentationRunnerArguments.arm=a -Pandroid.testInstrumentationRunnerArguments.nodeIp=<node AP IP>
+ * Never with gradle connected* tasks or flutter run / install / test -d on a phone that holds owner keys: they uninstall
+ *   the app, and its Keystore keys and records with it (#587 design §1). Build, then adb install -r and am instrument:
+ *   ./gradlew :app:assembleDevDebug :app:assembleDevDebugAndroidTest
+ *   adb -s <phone> install -r <app-dev-debug.apk>; adb -s <phone> install -r <app-dev-debug-androidTest.apk>
+ *   adb -s <phone> shell am instrument -w -e class dev.batman.batman_app.swupd.SwNetDeviceTest -e arm a \
+ *     -e nodeIp <node AP IP> app.larchway.mesh.dev.test/androidx.test.runner.AndroidJUnitRunner
  * Arguments: arm, nodeIp, and for b / c / f / g the bench AP's ssid and pass (a bench test value only; it shows in the
  * instrumentation command line — never a field passphrase). Every run reports the Android version (§6: 12 / 12L ⚠️).
  * Arms:

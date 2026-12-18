@@ -21,7 +21,12 @@ import javax.net.SocketFactory
 
 /**
  * 254-app-update v0.4 §8 T12 (instrumented, on the S20; WRITTEN, NOT RUN — needs the phone):
- *   ./gradlew :app:connectedDevDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.batman.batman_app.swupd.SwCleartextTest
+ * Never with gradle connected* tasks or flutter run / install / test -d on a phone that holds owner keys: they uninstall
+ *   the app, and its Keystore keys and records with it (#587 design §1). Build, then adb install -r and am instrument:
+ *   ./gradlew :app:assembleDevDebug :app:assembleDevDebugAndroidTest
+ *   adb -s <phone> install -r <app-dev-debug.apk>; adb -s <phone> install -r <app-dev-debug-androidTest.apk>
+ *   adb -s <phone> shell am instrument -w -e class dev.batman.batman_app.swupd.SwCleartextTest \
+ *     app.larchway.mesh.dev.test/androidx.test.runner.AndroidJUnitRunner
  * Run it once on a release build too (both flavors; §8 T12: the debug manifest hides a missing INTERNET).
  * - the raw-socket PUT to a local fake node succeeds although cleartext is not permitted app-wide;
  * - negative control (in the same app): HttpURLConnection to the same http:// fails with "CLEARTEXT communication …

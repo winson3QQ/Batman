@@ -14,6 +14,7 @@ import '../src/nodelink/raw_use.dart';
 import '../src/rust/api/owner.dart' show StatusView, listPending;
 import '../src/flows/net_index.dart' show JoinTodo;
 import 'add_pages.dart';
+import 'brand.dart';
 import 'home_logic.dart';
 import 'intro_pages.dart';
 import 'join_pages.dart' show JoinTeamPage, MyRequestPage;
@@ -347,7 +348,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
       _ => null,
     };
     return BatPage(
-      title: 'Batman',
+      title: appName,
       badge: true,
       actions: [
         IconButton(

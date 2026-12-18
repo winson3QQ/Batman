@@ -107,19 +107,26 @@ class NetRun extends ChangeNotifier {
     required List<String> ids,
     required this.makes,
     this.joinRel,
-    this.name = 'Batman',
+    this.name,
     this.channel = 40,
     this.member = false,
     required this.askGoOn,
   }) : rows = [for (var i = 0; i < ids.length; i++) RunRow(ids[i], makes: makes && i == 0)] {
     if (!makes && joinRel == null) throw ArgumentError('join mode needs the network record');
     if (member && makes) throw ArgumentError('a member does not make a network'); // R16: never 建網
+    // #587 R5: a trimmed, non-empty name when making; none when joining
+    if (makes && (name == null || name!.trim().isEmpty || name != name!.trim())) {
+      throw ArgumentError('making a network needs its name');
+    }
+    if (!makes && name != null) throw ArgumentError('joining takes no name');
   }
 
   final FlowDeps deps;
   final List<RunRow> rows;
   final bool makes;
-  final String name;
+
+  /// #587 R5: the network name when [makes] (trimmed, non-empty); null when joining.
+  final String? name;
   final int channel;
 
   /// #329 PR 5 R16: a member's own node joins the team network of [joinRel] (an mnet record): memberJoin, and the new
@@ -273,7 +280,7 @@ class NetRun extends ChangeNotifier {
 
   Future<bool> _make(RunRow r, OwnerConsole c, bool retrying) async {
     _set(r, RowState.running, '正在建立網路，這一步最多 6 分鐘');
-    final m = await c.makeNetwork(name: name, channel: channel);
+    final m = await c.makeNetwork(name: name!, channel: channel);
     r.line = m.text;
     r.persistedRel = m.persistedRel;
     if (m.keyError) return _failed(r, retrying, key: true); // §2.9: no reread, no automatic check
