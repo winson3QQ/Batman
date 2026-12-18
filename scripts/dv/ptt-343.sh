@@ -10,6 +10,7 @@
 #       T16  /tmp/run/openmanetd-comms/comms-status: root's regular file, rewritten within 15 s, a known state and
 #            reason, and NOT on #41's DB tmpfs (/tmp/run/openmanetd: a DB flood fills that mount and would hide the voice
 #            status — #343 / #41 review 2026-12-17, owner); halow-status has exactly one voice line, at INFO or OK
+#       T17  a plugged 0d8c:0012 (OpenVLM-class CM108) is in use: state up (firmware#55); none plugged -> one INFO line
 #       T9   a datagram from `nobody` to 239.192.41.1:38801 is dropped by "batman-comms: non-root" (its counter moves);
 #            sent with start-stop-daemon -c nobody (the image has no su and no UDP nc) via lua + nixio
 #   tier B (changes the firewall for a moment: fw4 reload three times):
@@ -54,6 +55,16 @@ chk_ptt_343() {
 				mp=$(df -P "$S" 2>/dev/null | awk "NR==2{print \$6}")
 				case "$mp" in /tmp/run/openmanetd|/tmp/run/openmanetd/*|"") echo "FAIL T16 $S is on mount [$mp] (the #41 DB tmpfs, or unknown)" ;; *) echo "PASS T16 $S is on $mp, not the #41 DB tmpfs" ;; esac
 			fi
+			# T17: a plugged OpenVLM-class CM108 (0d8c:0012) is used: voice up. waiting(no_openvlm) with one plugged is the
+			# fault seen 2026-12-18 (sysfs discovery skipped the /sys/bus/usb/devices symlinks, firmware#55). No such device:
+			# one INFO line, not a PASS. The strap itself cannot be read from a shell; openmanetd decides that.
+			vlm=""
+			for d in /sys/bus/usb/devices/*; do
+				[ "$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)" = "0d8c:0012" ] && vlm="$vlm ${d##*/}"
+			done
+			if [ -z "$vlm" ]; then echo "INFO T17 no 0d8c:0012 on USB: the VLM check is not run on this node"
+			elif [ "$(sed -n "s/^state=//p" "$S" 2>/dev/null)" = up ]; then echo "PASS T17 VLM plugged at$vlm and voice is up"
+			else echo "FAIL T17 VLM plugged at$vlm but voice is [$(sed -n "s/^state=//p" "$S" 2>/dev/null)/$(sed -n "s/^reason=//p" "$S" 2>/dev/null)], not up"; fi
 			vl=$(halow-status 2>/dev/null | grep -E "^    \[[A-Z]+\] voice: ")
 			nv=$(printf "%s\n" "$vl" | grep -c "voice: ")
 			[ "$nv" = 1 ] || echo "FAIL T16 halow-status has $nv voice lines [$vl]"
