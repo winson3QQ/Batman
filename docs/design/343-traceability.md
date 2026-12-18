@@ -42,6 +42,7 @@
 |---|---|---|---|
 | FR-no_iface | 沒入網，或在 F5 | T3 | ⬜ |
 | FR-no_openvlm | 沒插 VLM；log 不能洗版 | T6 | ⬜ |
+| FR-no_openvlm-false | 插著有 strap 的 VLM 卻停在 `no_openvlm`（2026-12-18 實機：sysfs symlink，firmware#55） | DV T17（#582）；`TestBatman343_DiscoverFollowsSysfsSymlinks` | ✅ 負對照：沒修的 openmanetd `FAIL T17 … [waiting/no_openvlm]`，修正版 PASS |
 | FR-hid | HID 錯誤 | T6b | ⬜ |
 | FR-listen | port 被佔（V4） | T9b（V4，見私有紀錄） | ⬜ |
 | FR-panic | panic 太多 → S3p | T12 | ⬜ |
@@ -68,7 +69,7 @@
 | OW-2 | 監督狀態只由監督迴圈寫（atomic） | Go race 單元測試（CI） | ⬜ |
 | OW-3 | 狀態檔只由 P4 寫；寫法是暫存檔加 rename | T16 加上中斷表 IT-1 | ⬜ |
 | OW-4 | 三張 nft 表是 rom 檔，執行中沒有任何程式寫它們 | T22（`fw4 reload` 三次與重開機後，規則數不變） | ⬜ |
-| OW-5 | `ALSA_CARD` 每一輪先清再設；mixer 是第二個寫入者（R3-A1） | 新增 T20b：先插一張普通 CM108，再插一台有 strap 的 VLM，在重啟期間呼叫 mixer，確認不會選錯 | ⬜ |
+| OW-5 | `ALSA_CARD` 每一輪先清再設；openvlm 模式只有 `SelectOpenVLMCard` 寫（2026-12-18 起 mixer 與音效恢復都不寫，firmware#55） | `TestBatman343_MixerCardDetector`、`TestBatman343_RecoveryNeverDetectsCardInOpenVLMMode`（舊條件 FAIL）；T20b（普通 CM108 加 VLM，在重啟期間呼叫 mixer）仍要上機 | 🧪 單元測試 |
 | OW-6 | 空中時間沒有單一擁有者；上限由量測定出 | T19（M1–M5）；✅ M4 已在 2026-12-17 通過（§12a） | ⬜（M4 已有） |
 
 ## 6. 生命週期（§6）與重開、等待（§6a）
@@ -81,6 +82,7 @@
 | LC-4 | A/B 更新、退回、降版 | T18 | ⬜ |
 | LC-5 | autocommit 沒看到兩張新表 → 不提交 | T8 | ⬜ |
 | LC-6 | comms 失敗、panic | T12 | ⬜ |
+| LC-6b | 停止 comms（結束一輪、SIGTERM）不會 stack overflow（2026-12-18 實機，firmware#55） | `TestBatman343_StartHardwareAudioDoesNotCallItsOwnResult`、`TestBatman343_AudioCleanupRunsOnce`；節點上語音 up 後停止 | ✅ 負對照：沒修的 7 秒、procd SIGKILL；修正版 2 秒乾淨結束 |
 | LC-7 | fw4 重啟 | T21、T22 | ⬜ |
 | LC-8 | VLM 重啟；重啟後要先放開才能再發射 | T6、T11c | ⬜ |
 | LC-9 | HaLow 卡住、無線電靜默 | T10 | ⬜ |
