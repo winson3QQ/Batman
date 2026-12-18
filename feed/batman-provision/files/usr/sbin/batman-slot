@@ -1551,7 +1551,8 @@ lockwait_bound() {
 	LB=180
 	bench_rom || return 0
 	if [ -n "${BATMAN_FAULT_LOCKWAIT+x}" ]; then _k=$BATMAN_FAULT_LOCKWAIT
-	elif opf /tmp/batman-fault.lockwait 2>/dev/null; then _k=$(head -c 8 /tmp/batman-fault.lockwait 2>/dev/null | tr -d '\n')
+	elif opf /tmp/batman-fault.lockwait 2>/dev/null; then
+		_k=$(head -c 8 /tmp/batman-fault.lockwait 2>/dev/null | tr -d '\n')   # opf above: root-owned regular file, one link
 	else return 0; fi
 	_k=$(echo "$_k" | sed 's/^0*//')
 	case "$_k" in ''|*[!0-9]*) ;; ?|??|???) [ "$_k" -ge 1 ] && [ "$_k" -le 180 ] && LB=$_k ;; esac

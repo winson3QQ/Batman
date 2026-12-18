@@ -7,7 +7,7 @@
 #   M1 batman-slot arm_mesh_record <slot>: writes /opt/batdata/state/ota-armed.mesh "<boot_id 8> <slot> <joined|radio>"
 #      (0600, atomic): joined when joinwatch recorded a join this boot ($RUNDIR/joinwatch.lastjoined), else radio; no p6 =
 #      nothing written, rc 1
-#   M2 cmd_arm calls it before the flag is set (the app update path); tryboot-other too (slot-floor-255.sh T1)
+#   M2 cmd_arm calls it before the flag is set (the app update path); try_other too (tryboot-other and boot-tidy, #405)
 #   M3 autocommit on a #255 image (batconverge present) without this boot's prov-state: the arm record decides — radio
 #      for this slot from the arm boot = no neighbours required (radio must come up); joined / missing / another boot's /
 #      another slot's / malformed = neighbours required (fail-closed). A node with no mesh marker needs none, as before.
@@ -49,8 +49,10 @@ fi
 arm=$(sed -n '/^cmd_arm() {/,/^}/p' "$BS")
 a1=$(echo "$arm" | grep -n 'arm_mesh_record' | head -1 | cut -d: -f1); a2=$(echo "$arm" | grep -n 'arm_tryboot' | head -1 | cut -d: -f1)
 ck "M2 cmd_arm records the mesh state before arm_tryboot" "$([ -n "$a1" ] && [ -n "$a2" ] && [ "$a1" -lt "$a2" ] && echo yes)" yes
-tro=$(sed -n '/^cmd_tryboot_other() {/,/^}/p' "$BS")
-ck "M2 tryboot-other uses arm_mesh_record (no fixed 'radio' line of its own)" "$(echo "$tro" | grep -c 'arm_mesh_record "\$T"')" 1
+# #405 tidy-lock: the try-other checks and steps live in try_other, called by tryboot-other and by boot-tidy
+tro=$(sed -n '/^try_other() {/,/^}/p' "$BS")
+ck "M2 try_other uses arm_mesh_record (no fixed 'radio' line of its own)" "$(echo "$tro" | grep -c 'arm_mesh_record "\$T"')" 1
+ck "M2 tryboot-other and boot-tidy both go through try_other" "$(sed -n '/^cmd_tryboot_other() {/,/^}/p' "$BS" | grep -c '^	try_other verb'):$(sed -n '/^cmd_boot_tidy() {/,/^}/p' "$BS" | grep -c 'try_other tidy')" "1:1"
 
 # ---- M3 / M4: the decision block of autocommit
 blk=$(sed -n '/^NEED_MESH=0; expected_in_mesh && NEED_MESH=1$/,/^log "mesh join required/p' "$AC")

@@ -79,6 +79,7 @@ deploy/ots/build-arm64.sh	^OUT=\$\{OUT:-/tmp/ots-arm64\.tar\}$	build host output
 scripts/soak-stress.sh	\[ -f /tmp/soakstress\.STOP \]	operator stop file on the HOST that drives the soak
 scripts/verify-profile.sh	(\*'/tmp:'\*|tmpfs /tmp (present|missing))	matches a container's tmpfs mount key (assertion text)
 feed/batman-provision/files/usr/sbin/batman-slot	override: touch /tmp/batman-slot\.allow-unseeded \(as root\)	message text naming the opf-checked operator flag
+feed/batman-provision/files/usr/sbin/batman-slot	_k=\$\(head -c 8 /tmp/batman-fault\.lockwait 	#405 tidy-lock §4.6: the value of the bench-only lock-wait knob, read on the line after opf accepted it (root-owned, regular, one link; /tmp is sticky, so a non-root user cannot replace it); a bench rom only; parsed as decimal 1..180, anything else = 180
 scripts/node/tmp-trust-280.sh	.	the attacker simulation: plants /tmp markers AS NOBODY on purpose and removes them (root guard)
 scripts/daily-validation.sh	^ *suite tmp-trust-280 ".*$	suite description text
 scripts/daily-validation.sh	scripts/node/tmp-trust-280\.sh	the file name of the #280 node check (not a /tmp path)
