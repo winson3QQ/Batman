@@ -207,9 +207,10 @@ T9b、T14b 與 T25 的一個子項只在私有紀錄（擁有者 2026-12-17）�
 
 | 列 | 規格 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| TN-1 | 預警：3 個脈衝，每個 150 ms、間隔 100 ms，基頻 1 kHz；在 `max − 10` 與 `max − 5` 秒各一次 | `TestBatman343WarnTonePattern`、`TestBatman343WarnTwice` | 舊產生器：1 個 20 ms 音框 → FAIL | ⬜ |
-| TN-2 | 超時：持續低音（基頻 400 Hz）一直排入，直到 PTTUp；PTT 已放開時不排入；這一輪結束時停 | `TestBatman343TimeoutToneUntilRelease`、`TestBatman343TimeoutToneStopsOnRoundEnd` | 舊程式只排入一次 → FAIL | ⬜ |
-| TN-3 | 撞頻：5 個脈衝，每個 80 ms、間隔 40 ms，2000／800 Hz 交替；每次發射一次 | `TestBatman343CollisionTonePattern` | 舊產生器 → FAIL | ⬜ |
+| TN-1 | 預警：3 個脈衝，每個 160 ms、間隔 100 ms，基頻 1000 Hz；在 `max − 10` 與 `max − 5` 秒各一次 | `TestBatman343WarnTonePattern`、`TestBatman343WarnTwice` | 舊產生器：1 個 20 ms 音框 → FAIL | ⬜ |
+| TN-2 | 超時：持續低音（基頻 200 Hz）一直排入，直到 PTTUp；PTT 已放開時不排入；這一輪結束時停 | `TestBatman343TimeoutToneUntilRelease`、`TestBatman343TimeoutToneStopsOnRoundEnd` | 舊程式只排入一次 → FAIL | ⬜ |
+| TN-3 | 撞頻：5 個脈衝，每個 80 ms、間隔 40 ms，1000／800 Hz 交替；每次發射一次 | `TestBatman343CollisionTonePattern` | 舊產生器 → FAIL | ⬜ |
 | TN-4 | 三種音都帶基頻以外的諧波（至少 3 個，到 4 kHz 以內） | `TestBatman343TonesHaveHarmonics` | 純正弦 → FAIL | ⬜ |
+| TN-5 | 音量 0.5 滿刻度（擁有者 2026-12-18 選定），峰值不超過 0.55 | `TestBatman343_AlertToneLevel` | 常數改回 0.2 → FAIL | ⬜ |
 | T11、T13（重聽） | 擁有者在新映像上聽得出預警、超時、撞頻音 | 現場，擁有者 | 舊映像：聽不到（2026-12-18） | ⬜ |
 | M5 | 延遲量測 | **擁有者 2026-12-18 決定跳過** | — | 不做 |
