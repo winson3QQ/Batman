@@ -37,3 +37,4 @@ reset-refuse-255	^FAIL pre-owner-reset image: 	255	expires=2026-12-31
 # pre-#343 image. Expiry = an ESTIMATE of v2.1's ship date + 2 weeks (2026-12-17 estimate: 1.5-2.5 weeks).
 ptt-343	^FAIL pre-#343 image: [^ ]+ runs [^ ]+ \(no batman-comms\.nft\)$	343	expires=2027-01-15
 ptt-fw-343	^FAIL pre-#343 image: [^ ]+ runs [^ ]+ \(no batman-comms\.nft\)$	343	expires=2027-01-15
+ptt-mcast-343	^FAIL pre-#343 image: [^ ]+ runs [^ ]+ \(no batman-comms\.nft\)$	343	expires=2027-01-15

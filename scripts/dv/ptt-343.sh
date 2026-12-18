@@ -117,3 +117,29 @@ bchk_ptt_fw_343() {
 		. /usr/lib/batman/fwcheck.sh; w=$(batman_fw_ok) && echo "PASS T22 batman_fw_ok rc 0 after the reloads" || echo "FAIL T22 $w"
 		echo SLDONE' | sl_tag "$n"
 }
+
+# T4 / daily (#343 checklist "multicast send and receive"): a voice-group datagram sent by root on one node arrives on the
+# other node's bat0, both ways. Catches what made two joined nodes deaf on the bench (2026-12-18): both eth0 on one wired
+# network (D21/F23, BLA drops the mesh copy), a lost mesh, a bridge filter that eats the group. Port 38811 is in the
+# voice range but no talkgroup uses it, so openmanetd never sees the probe. Nodes' BusyBox has no `timeout`: tcpdump runs
+# in the background and is checked with kill -0 (a capture that never started must FAIL, not count as "0 packets").
+p343_mcast_one() {   # $1 sender  $2 receiver
+	local s=$1 d=$2 tag o got
+	tag=dv343-$RANDOM$RANDOM
+	o=$(sl_ssh "$d" 30 'rm -f /tmp/run/batman-dv.p343m.*; tcpdump -i bat0 -n -l -A "udp and dst host 239.192.41.1 and dst port 38811" > /tmp/run/batman-dv.p343m.cap 2>/dev/null & echo $! > /tmp/run/batman-dv.p343m.pid; sleep 2; kill -0 $(cat /tmp/run/batman-dv.p343m.pid) 2>/dev/null && echo CAPTURING || echo NOCAPTURE')
+	case "$o" in *CAPTURING*) ;; *) echo "FAIL T4 harness: no capture on $d's bat0 [$o]"; sl_ssh "$d" 10 'kill $(cat /tmp/run/batman-dv.p343m.pid) 2>/dev/null; rm -f /tmp/run/batman-dv.p343m.*'; return 1 ;; esac
+	o=$(sl_ssh "$s" 30 'lua -e "local n=require(\"nixio\"); local s=n.socket(\"inet\",\"dgram\"); s:setsockopt(\"socket\",\"bindtodevice\",\"br-ahwlan\"); local k=0; for i=1,5 do if s:sendto(\"'"$tag"'\",\"239.192.41.1\",38811) then k=k+1 end; n.nanosleep(0,200000000) end; print(\"sent\", k)"' 2>&1)
+	got=$(sl_ssh "$d" 30 'sleep 2; kill -INT $(cat /tmp/run/batman-dv.p343m.pid) 2>/dev/null; sleep 1; grep -c "'"$tag"'" /tmp/run/batman-dv.p343m.cap; rm -f /tmp/run/batman-dv.p343m.*')
+	case "$o" in "sent	5"*) ;; *) echo "FAIL T4 harness: the sender on $s did not send 5 [$o]"; return 1 ;; esac
+	if [ "${got:-0}" -ge 1 ] 2>/dev/null; then echo "PASS T4 $s -> $d: $got of 5 voice-group datagrams arrived on bat0"
+	else echo "FAIL T4 $s -> $d: 0 of 5 voice-group datagrams arrived on bat0 [${got:-no answer}] (both eth0 on one wired network? see docs/343-ptt-operations.md §1)"; return 1; fi
+}
+
+chk_ptt_mcast_343() {   # $1 $2: two joined nodes of one network
+	local r=0
+	[ -n "${1:-}" ] && [ -n "${2:-}" ] && [ "$1" != "$2" ] || { echo "FAIL T4 harness: needs two different nodes [${1:-} ${2:-}]"; return 1; }
+	p343_fixed "$1" && p343_fixed "$2" || return 1
+	p343_mcast_one "$1" "$2" || r=1
+	p343_mcast_one "$2" "$1" || r=1
+	return $r
+}
