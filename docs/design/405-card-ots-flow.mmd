@@ -1,0 +1,64 @@
+%% #405 A group (405-card-ots-design-v2.md, structure 1: the image hashes are in the signed firmware). The card tool's
+%% P6_IMAGES steps as a flowchart (steps, not states: the node gets no new state, design §10), and the two baseline
+%% ladders it extends (405-ladders.mmd L5, L7). New parts only.
+
+%% ---------------------------------------------------------------- flowchart: card405.sh with P6_IMAGES (§4.3)
+flowchart TD
+    A[payload checked, S verified<br/>existing steps 1-2; EEPROM checked] --> B{P6_IMAGES given?}
+    B -- no --> Z[empty p6, as today]
+    B -- yes --> C{TRUST rel or bench?<br/>not REPAIR_P1, no P6_PAYLOAD}
+    C -- no --> R1[REFUSED]
+    C -- yes --> D[read from the S-verified rootfs, file by file:<br/>golden images.sha256, images.size, ots.manifest]
+    D -- missing / malformed --> R2[REFUSED: this firmware has no preload list]
+    D --> E{SUDO_USER set?}
+    E -- no --> R3[REFUSED]
+    E -- yes --> F[read sources AS SUDO_USER, gunzip into root's TMP 0700<br/>parts joined in order; size cap 2x images.size; timeout]
+    F -- read fails / cap / timeout / bad gzip --> R4[REFUSED]
+    F --> G{tars == lines of the SIGNED images.sha256<br/>and every sha256 equal?}
+    G -- no --> R5[REFUSED]
+    G -- yes --> H{RepoTags union == IMAGE set of this card's ots.manifest,<br/>every tar matches one?}
+    H -- no --> R6[REFUSED]
+    H -- yes --> I[p6 size: P6_MB >= tars + images.size + 2 GiB]
+    I -- too small --> R7[REFUSED]
+    I --> J[write OUT.part: p6 images/ = the tars + manifest.sha256 = signed list;<br/>apps/opentakserver/ots.manifest from golden, 0644 root]
+    J --> K[rename OUT.part to OUT; print P6: n images preloaded, verified against the signed list]
+    %% interruptions (§12): before K only files under root's TMP and OUT.part exist; TERM / INT exit through the EXIT
+    %% trap, which also ends the recorded reader child; SIGKILL / power cut leaves OUT.part (name shows it is unfinished)
+
+%% ---------------------------------------------------------------- L5 extension: CI -> owner -> firmware (B17, then B14's upstream part)
+sequenceDiagram
+    autonumber
+    participant U as upstream (Docker Hub, Debian snapshot, PyPI, OTS repo)<br/>pinned: digest, snapshot time, hashes, commit == tag^{}
+    participant B as ots-images.yml build<br/>ubuntu-24.04-arm; contents: read; no cache; uses pinned 40-hex
+    participant T as ots-images.yml attest<br/>main + workflow_dispatch, no inputs
+    participant P as publish script (owner's gh)
+    participant R as Batman-P release (private)
+    participant F as PR -> golden -> firmware build -> S (offline key)
+    B->>U: fetch by pin
+    alt any input differs from its pin
+        B->>B: FAIL (no artifact)
+    else
+        B->>B: build, save, manifest.sha256, size, SBOM, reader tests (tags, OTS version, firstload)
+    end
+    T->>T: attest the artifact's tars + manifest.sha256 (audit only)
+    P->>T: gh attestation verify (audit record)
+    P->>R: gzip (+ split) and upload; note run, commit
+    P->>F: print images.sha256 + images.size for the PR
+    F->>F: reviewed PR; firmware carries them; S signs root.squashfs
+    Note over B,F: end: the only list a card accepts is the one inside an S-signed rootfs; the release and the attestation are not trust roots
+
+%% ---------------------------------------------------------------- L7 extension: operator -> card tool (B9)
+sequenceDiagram
+    autonumber
+    participant Op as operator (non-root, owns P6_IMAGES)
+    participant C as card405.sh (root via sudo)
+    participant S as the payload's root.squashfs (S-verified)
+    Op->>C: P6_IMAGES=dir (downloaded from the Batman-P release)
+    C->>S: read golden images.sha256, images.size, ots.manifest (file by file)
+    C->>Op: read sources as SUDO_USER (no root open of user paths)
+    alt hashes and tags match the signed list
+        C->>C: write p6; card done
+    else another set / changed tag / truncated / oversized / slow
+        C->>C: REFUSED, no OUT
+    end
+    Note over Op,S: end: "the card carries exactly the images this signed firmware names" == true, or no card.<br/>B8 (whoever holds the card before first boot) is not covered: S-c, design §16.
