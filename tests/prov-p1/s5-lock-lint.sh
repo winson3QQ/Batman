@@ -65,6 +65,10 @@ feed/batman-provision/files/usr/sbin/batman-slot :: slot_lock :: exec 9>>"$LOCKF
 # cmd_write keeps the caller's stdin on fd 3 for the rootfs dd only, and closes it (not the lock)
 feed/batman-provision/files/usr/sbin/batman-slot :: cmd_write :: exec 3<&0 0</dev/null # only the rootfs dd reads the caller's stdin
 feed/batman-provision/files/usr/sbin/batman-slot :: cmd_write :: exec 3<&-
+# #405 tidy-lock (405-tidy-lock-design-v5.md §4.1): try_other's arm..reboot section sends stdout / stderr to /dev/null
+# so a reader that goes away (an operator's ssh) cannot raise SIGPIPE there; fd 1 / 2 only, fd 9 (the lock) untouched,
+# nothing in the background; the section ends in reboot + exit or a die
+feed/batman-provision/files/usr/sbin/batman-slot :: try_other :: exec >/dev/null 2>&1
 # cmd_reboot's safety net: `exec` inside the sh -c string replaces that shell (no fd opened); cmd_reboot never holds the lock
 feed/batman-provision/files/usr/sbin/batman-slot :: cmd_reboot :: setsid sh -c "sleep 240; exec /usr/sbin/batman-reboot $n" </dev/null >/dev/null 2>&1 &
 EOF
