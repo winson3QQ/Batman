@@ -162,6 +162,10 @@ else cases=$((cases + 1)); no "R3: no good image"; fi
 # R4 the old loose-file mode refuses a #405 Pi 4 rootfs (it would make a card the new batman-slot cannot update)
 mkdir -p "$T/oldboot"; for f in start4.elf fixup4.dat kernel8.img bcm2711-rpi-4-b.dtb config.txt; do echo "$f" > "$T/oldboot/$f"; done
 r=$T/root.r4; mkdir -p "$r/usr/share/batman" "$r/etc"; printf 'BATMAN_VERSION=1.5.22-wsl.1+n\n' > "$r/etc/batman-build"; echo x > "$r/usr/share/batman/ab-layout"
+# a real rootfs lists ~5700 entries, many AFTER ab-layout: `unsquashfs -l | grep -qx` under pipefail then failed OPEN
+# (grep stopped at the match, unsquashfs got SIGPIPE, the pipeline said 141, the guard let it through — #405 2026-12-18).
+# 6000 names that sort after usr/ give the same long tail here.
+mkdir -p "$r/zz"; ( cd "$r/zz" && seq -w 1 6000 | xargs touch )
 mksquashfs "$r" "$T/r4.sq" -comp xz -no-xattrs -all-root -noappend -nopad -quiet -no-progress >/dev/null 2>&1; rm -rf "$r"
 rm -f "$T/out.img"; env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin OUT="$T/out.img" P6_MB=64 ROOTFS="$T/r4.sq" BOOTDIR="$T/oldboot" SOC=bcm2711 bash "$TOOL" > "$T/out" 2>&1; RC=$?
 expect "R4 old mode, a #405 rootfs on bcm2711: refused before any card is made" '[ "$RC" != 0 ] && grep -q "#405 image" "$T/out" && [ ! -s "$T/out.img" ]'
