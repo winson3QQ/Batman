@@ -68,7 +68,8 @@ low=$(sort -n "$W/free.log" | head -n 1); echo "T-O6 lowest free space during th
 while read -r t; do D image inspect "$t" > /dev/null 2>&1 && ok "T-O2 $t inspectable" || no "T-O2 $t not loaded"; done < "$IMG/images.tags"
 ots=$(grep '^batman/ots:' "$IMG/images.tags")
 gw=$(sed -n 's/.*GATEWAY_OTS_VERSION: *"\([^"]*\)".*/\1/p' "$R/deploy/ots/profile.yaml" | head -n 1)
-v=$(D run --rm --network none --entrypoint /app/venv/bin/python "$ots" -c 'import importlib.metadata as m; print(m.version("opentakserver"))' 2>/dev/null)
-[ -n "$gw" ] && [ "$v" = "$gw" ] && ok "T-O5 OTS $v = GATEWAY_OTS_VERSION" || no "T-O5 OTS version [$v] != GATEWAY_OTS_VERSION [$gw]"
+v=$(D run --rm --network none --entrypoint /app/venv/bin/python "$ots" -c 'import importlib.metadata as m; print(m.version("opentakserver"))' 2> "$W/t5.err")
+[ -n "$gw" ] && [ "$v" = "$gw" ] && ok "T-O5 OTS $v = GATEWAY_OTS_VERSION" || { no "T-O5 OTS version [$v] != GATEWAY_OTS_VERSION [$gw]"
+	echo "T-O5 docker run stderr:"; tail -n 20 "$W/t5.err"; echo "T-O5 dockerd log tail:"; sudo tail -n 20 "$W/dockerd.log"; }
 echo "reader-test: $((n - bad)) ok, $bad fail, $n run"
 [ "$n" -gt 0 ] && [ "$bad" = 0 ]
