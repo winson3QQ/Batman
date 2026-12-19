@@ -10,8 +10,8 @@ Contract fixed here (the design leaves the words to the implementation):
   token: the file $OTS_PUBLISH_TOKEN_FILE (default ~/.config/batman/ots-publish.token), mode 0600, read into GH_TOKEN
   rc 0 = published; last line "ots-publish: done <set>"; <out>/ots/<set>/ holds the three SBOMs and the four list
        files (for the owner to commit to Batman-P), <out>/pr2/ holds images.sha256/.size/.tags/.source and tag.txt
-  rc 1 = stopped, one line "ots-publish: STOP <word>: <detail>" (words: token, run, download, format, sha, sbom,
-       attest, api, release-differs); nothing uploaded, created or deleted after a STOP before the upload step
+  rc 1 = stopped, one line "ots-publish: STOP <word>: <detail>" (words: token, gh, run, download, format, sha, sbom,
+       attest, api, release-differs), printable characters only; gh older than 2.63.1 (CVE-2024-54132) -> STOP gh; nothing uploaded, created or deleted after a STOP before the upload step
   gh calls: run view, run download (-n ots-images / -n ots-sbom), attestation verify, release view / download /
   create / upload / delete-asset. Never a call that writes repository contents (no `gh api`, no git).
   OTS_PUBLISH_PART_BYTES (test knob, default 1.9 GiB): a .tar.gz over it goes up as .tar.gz.partNN.
@@ -46,6 +46,8 @@ st = json.load(open(S))
 a = sys.argv[1:]
 st["log"].append(a)
 def save(): json.dump(st, open(S, "w"))
+if a == ["--version"]:
+    print("gh version %s (2026-04-22)" % st.get("gh_version", "2.91.0")); save(); sys.exit(0)
 def die(msg, rc=1):
     save(); sys.stderr.write(msg + "\n"); sys.exit(rc)
 def opt(name):
@@ -313,6 +315,13 @@ def main():
              state_mut=lambda st, i: st.update(attest_fail=["images.tags"]))
     scenario("attestation of an SBOM fails -> STOP attest", 1, "attest",
              state_mut=lambda st, i: st.update(attest_fail=["sbom-rabbitmq_4.3.6.cdx.json"]))
+    scenario("gh 2.63.0 (before the CVE-2024-54132 fix) -> STOP gh, nothing downloaded", 1, "gh",
+             state_mut=lambda st, i: st.update(gh_version="2.63.0"),
+             check=lambda st, o, t, i: "downloaded" if any(c[:2] == ["run", "download"] for c in st["log"]) else "")
+    scenario("gh 2.63.1 is enough", 0, state_mut=lambda st, i: st.update(gh_version="2.63.1"), check=chk_happy)
+    scenario("an escape sequence in a file name never reaches the terminal", 1, "sha",
+             mutate=lambda i, s: open(os.path.join(i, "x\x1b[2Jy.tar"), "wb").write(b"x"),
+             check=lambda st, o, t, i: "ESC printed" if "\x1b" in t else "")
     scenario("5xx on run view -> STOP api", 1, "api", state_mut=lambda st, i: st.update(fail5xx=["run"]))
     scenario("5xx on attestation -> STOP attest", 1, "attest", state_mut=lambda st, i: st.update(fail5xx=["attestation"]))
     scenario("5xx on release view -> STOP api, nothing created", 1, "api",

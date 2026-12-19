@@ -14,7 +14,7 @@
 #      <out>/pr2/ (the four list files and the new OTS tag) for PR②
 # Token: $OTS_PUBLISH_TOKEN_FILE (default ~/.config/batman/ots-publish.token), mode 0600, yours; read into GH_TOKEN
 # (fine-grained: Batman-P contents:write, Batman actions:read). rc 0 = published ("ots-publish: done <set>");
-# rc 1 = one "ots-publish: STOP <word>: <detail>" line; rc 2 = usage. Any GitHub 5xx or unclear answer stops.
+# rc 1 = one "ots-publish: STOP <word>: <detail>" line (printable characters only); rc 2 = usage. Any GitHub 5xx or unclear answer stops.
 set -u
 B=winson3QQ/Batman
 P=winson3QQ/Batman-P
@@ -22,13 +22,20 @@ WF=.github/workflows/ots-images.yml
 PART=${OTS_PUBLISH_PART_BYTES:-2040109465}   # 1.9 GiB; GitHub's limit for one release asset is 2 GiB
 LISTS="images.sha256 images.size images.tags images.source"
 
-say(){ echo "ots-publish: $*"; }
-stop(){ echo "ots-publish: STOP $1: $2"; exit 1; }
+# text from the artifact or from gh goes through clean: no terminal escapes reach the owner's terminal
+clean(){ printf '%s\n' "$*" | tr -cd '[:print:]\n'; }
+say(){ clean "ots-publish: $*"; }
+stop(){ clean "ots-publish: STOP $1: $2"; exit 1; }
 [ "$#" = 2 ] || { echo "usage: ots-images-publish.sh <run id> <out dir>" >&2; exit 2; }
 RUN=$1 OUT=$2
 case $RUN in ''|*[!0-9]*) stop format "run id [$RUN] is not a number" ;; esac
 case $PART in ''|*[!0-9]*) stop format "OTS_PUBLISH_PART_BYTES [$PART] is not a number" ;; esac
 command -v python3 > /dev/null || stop format "python3 is needed"
+# gh >= 2.63.1: older `gh run download` could write outside -D from a crafted artifact zip (CVE-2024-54132)
+GHV=$(gh --version 2>/dev/null | sed -n '1s/^gh version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
+[ -n "$GHV" ] || stop gh "cannot read gh --version"
+echo "$GHV" | awk -F. '{ exit !($1 > 2 || ($1 == 2 && ($2 > 63 || ($2 == 63 && $3 >= 1)))) }' \
+	|| stop gh "gh $GHV is older than 2.63.1 (CVE-2024-54132 in gh run download)"
 if command -v sha256sum > /dev/null; then sha(){ sha256sum < "$1" | cut -d' ' -f1; }
 else sha(){ shasum -a 256 < "$1" | cut -d' ' -f1; }; fi
 size(){ wc -c < "$1" | tr -d ' '; }
