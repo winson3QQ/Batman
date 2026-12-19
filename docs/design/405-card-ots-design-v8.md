@@ -10,6 +10,7 @@ v7 時的背景：第六輪後依停止規則帶回擁有者，擁有者選 (a)�
 - 設計：v1–v7，`405-card-ots-design-v1-history.md` … `-v7-history.md`。
 - 審查：`405-card-ots-reviews/review-v1-A.md` … `-v8-B.md`。
 - 流程圖與階梯圖：`405-card-ots-flow.mmd`。
+- 追溯表：`405-card-ots-trace.md`（凍結後寫）。凍結時已更新基準：`255-threat-model.md`（B17、X22、F-card、§10 第 25 項、R39）、`405-ladders.mmd`（併入 L5、L7 的延伸與 L8）；`405-slot-states.svg` 不改。
 - 上層：#405 清單三項；來源：#108 `108-sbom-design-v9.md` 的「選 A」。
 
 **擁有者的決定**
