@@ -2,7 +2,7 @@
 
 日期：2026-12-19。只讀原始碼與文件；沒有碰真機、沒有連網、沒有改任何 repo 檔。
 - Batman 工作樹在 `5d4d5e33`（v3 設計 commit）。
-- Batman-P #108 分支 `test/108-cve-collect`（`C:/src/v203/BP-108`，`699811f`）。
+- Batman-P #108 分支 `test/108-cve-collect`（本機 clone，`699811f`）。
 - firmware 本機樹。
 
 本輪重點：供應鏈與 CI。具體範圍：

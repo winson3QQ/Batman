@@ -2,7 +2,7 @@
 
 日期：2026-12-19。只讀；沒有改任何 repo、沒有 commit。網路只用來讀一份公開上游原始碼（moby `load.go`）。
 - Batman 工作樹 `design/405-card-ots` @ `94b0f874`（v4 commit）。
-- Batman-P #108 分支 `test/108-cve-collect`（`C:/src/v203/BP-108` @ `699811f`）。
+- Batman-P #108 分支 `test/108-cve-collect`（本機 clone @ `699811f`）。
 - firmware 本機樹（`scripts/build-board.sh`）。
 
 本輪重點：供應鏈與 CI。也看了整份設計，節點那段只做抽查。
