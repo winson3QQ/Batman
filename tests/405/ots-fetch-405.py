@@ -67,7 +67,8 @@ def fetch(lock_text, name, extra_env=None):
         f.write(lock_text)
     if not os.path.isfile(FP):
         return 127, "", "fetch-pinned.sh missing", out
-    env = dict(os.environ, CURL_CA_BUNDLE=CRT, **(extra_env or {}))
+    env = dict(os.environ, CURL_CA_BUNDLE=CRT)
+    env.update(extra_env or {})
     p = subprocess.run(["sh", FP, "--lock", lock, name, out], capture_output=True, text=True, timeout=60, env=env)
     return p.returncode, p.stdout.strip(), p.stderr.strip(), out
 
