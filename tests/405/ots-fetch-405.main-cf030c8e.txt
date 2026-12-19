@@ -1,0 +1,12 @@
+# negative control: tests/405/ots-fetch-405.py on main cf030c8e (+ docs-only design branch), WSL Python 3.12.3, 2026-12-19T12:48Z
+FAIL C2 pinned download: exact bytes, 0644, path on stdout, nothing else left — rc=127 out= err=fetch-pinned.sh missing
+FAIL C2 http url -> scheme — rc=127 err=fetch-pinned.sh missing left=[]
+FAIL C2 hash differs -> hash — rc=127 err=fetch-pinned.sh missing left=[]
+FAIL C2 more than max bytes -> size — rc=127 err=fetch-pinned.sh missing left=[]
+FAIL C2 name not in the lock -> name — rc=127 err=fetch-pinned.sh missing left=[]
+FAIL C2 malformed lock line (4 fields) -> lock — rc=127 err=fetch-pinned.sh missing left=[]
+FAIL C2 malformed sha256 in the lock -> lock — rc=127 err=fetch-pinned.sh missing left=[]
+FAIL C2 404 -> fetch — rc=127 err=fetch-pinned.sh missing left=[]
+FAIL C2 certificate not trusted -> fetch — rc=127 err=fetch-pinned.sh missing left=[]
+ots-fetch-405: 0 pass, 9 fail, 9 run
+exit=1
