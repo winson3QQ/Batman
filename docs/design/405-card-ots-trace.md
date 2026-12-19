@@ -78,8 +78,8 @@
 | L3 | 四檔都不在：IMAGE = `LEGACY_OTS_IMAGES` | OK：換成 `-s1`、或不帶 `-s` 的新 tag → 非 0 | v7（只擋 `-s<k>`）→ 不帶 `-s` 的新 tag 通過 | 實作通過（OK 19/19，WSL 2026-12-19）；main 負對照 `tests/405/ots-consistent-405.main-cf030c8e.txt` |
 | L4 | 只有一部分在 → 失敗 | OK | — | 實作通過（OK 19/19，WSL 2026-12-19）；main 負對照 `tests/405/ots-consistent-405.main-cf030c8e.txt` |
 | L5 | sh 版與 Python 版同一張向量表 | OK＋RS 共用向量檔 | 兩版分歧時測試失敗 | 待寫 |
-| L6 | `PKG_FILE_DEPENDS` 含 `deploy/ots` 與一致性腳本：增量建置會重跑 | FW（T-L2）：已建過的樹上只改 `ots.manifest` 的 tag → 編譯停在 `batman-payload-ots`；只改腳本 → 重跑 | 拿掉 `PKG_FILE_DEPENDS`（或不列腳本）→ 編得過、裝舊快照 | 待寫 |
-| L7 | 檢查從 PR① 起就在；迴圈每次 `\|\| exit 1`；`check-payload-manifest.sh` §3 不檢查 `images.*` | FW、T-L1 | v7：PR② 才加 | 待寫 |
+| L6 | `PKG_FILE_DEPENDS` 含 `deploy/ots` 與一致性腳本：增量建置會重跑 | FW（T-L2）：已建過的樹上只改 `ots.manifest` 的 tag → 編譯停在 `batman-payload-ots`；只改腳本 → 重跑 | 拿掉 `PKG_FILE_DEPENDS`（或不列腳本）→ 編得過、裝舊快照 | 實作通過（WSL 已建樹：只改 tag → 編譯 rc 2、`ots-consistent: legacy`；只改腳本 → 重跑；拿掉 `PKG_FILE_DEPENDS` → rc 0 舊快照，`tests/405/ots-l6-wsl-2026-12-19.txt`） |
+| L7 | 檢查從 PR① 起就在；迴圈每次 `\|\| exit 1`；`check-payload-manifest.sh` §3 不檢查 `images.*` | FW、T-L1 | v7：PR② 才加 | 實作（PR① 的 Makefile 已含檢查與 `|| exit 1`；§3 的正則對 `images.$$$$f` 行不比對）；T-L1 待跑 |
 | L8 | `images.*` 不進 `payload-golden/` | T-L1：refresh 白箱，p6 沒有 `images.*` | 裝進 golden 的變體 → p6 多檔 | 待寫 |
 
 ## 5. 簽章時 R11-OTS（設計 §4.5）

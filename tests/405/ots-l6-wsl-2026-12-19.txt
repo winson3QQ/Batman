@@ -1,0 +1,11 @@
+# #405 A trace L6 (owner decision 4): an incremental firmware build reruns the consistency check.
+# WSL firmware tree (already built, OpenWrt package.mk with PKG_FILE_DEPENDS support), Batman feed at 9c11c42 with this
+# branch's feed/batman-payload-host/Makefile and scripts/ci/ots-check/ots-images-consistent.sh copied over (uncommitted);
+# target: make package/feeds/batman/batman-payload-host/compile -j1. Tree restored afterwards (feed back to 9c11c42,
+# clean status, package rebuilt rc 0). 2026-12-19.
+1 baseline, legacy tags, no images.*                                   rc=0
+2 only deploy/ots/ots.manifest OTS tag -> -s1 (incremental)            rc=2
+  V=s log: "ots-consistent: legacy: no images.* but ots.manifest names [batman/ots:1.7.13-arm64-s1 imresamu/postgis:18-3.6 rabbitmq:4.3.6], not the legacy set"
+3 manifest restored                                                    rc=0
+negative control: PKG_FILE_DEPENDS line removed, same change            baseline rc=0, change rc=0, "ots-consistent" lines 0  (stale snapshot shipped)
+script arm: only the check script changed (probe: exit 1)              rc=2, probe line 1  (rerun)
