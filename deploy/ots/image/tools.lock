@@ -1,0 +1,7 @@
+# #405 A (design 405-card-ots-design-v8.md §4.1, §6): what scripts/ci/ots-build/fetch-pinned.sh may download.
+# <name> <version> <https url> <sha256> <max bytes>. 2026-12-19: buildx and syft hashes equal their releases' published
+# checksums; Docker publishes no checksum for the static tgz — this hash is the one computed from the download
+# (single source; its embedded version string is 27.3.1). R11 step 6 reads the dockerd version from this file.
+dockerd 27.3.1 https://download.docker.com/linux/static/stable/aarch64/docker-27.3.1.tgz 4da6a6c7502b7ab561675a5ff5ac192d9b49d76d0b8847cf17ade246122279f4 80000000
+buildx 0.39.1 https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-arm64 05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8 80000000
+syft 1.58.0 https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_arm64.tar.gz 3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2 40000000

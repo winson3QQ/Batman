@@ -170,4 +170,5 @@ scripts/fault-injection.sh	/tmp/batman-slot\.allow-no-maint	the bench-rom operat
 scripts/dv/chip-255.sh	/tmp/run/batman-prov([^-a-z]|$)	host side, read only: an existence test of the helper socket (root-only /tmp/run; the helper makes the dir root:provd 0750)
 scripts/dv/chip-s89-fail-255.sh	/tmp/run/batman-prov([^-a-z]|$)	read only: an existence test of the helper socket while the white-box seam is armed (same as chip-255.sh)
 scripts/dv/chip-s89-fail-255.sh	^SEAM=/tmp/run/batman-prov-test$	the white-box seam dir under root-only /tmp/run (seam.Dir): made root 0700 by this unit, holds only the one-shot se-fail file the helper consumes; removed on every exit (trap) — the same dir prov-wbox-254 uses as KD
-
+feed/batman-payload-host/Makefile	\$\$	make escapes ($$ = a literal $ in the recipe; #405 A images.* install loop)
+scripts/ci/ots-check/reader-test.sh	%s/run/batman	CI runner only (#405 A reader-test): the firstload loader's run dir inside the test's own fake root under mktemp -d, never on a node

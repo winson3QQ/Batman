@@ -1,0 +1,22 @@
+# negative control: tests/405/ots-consistent-405.py on main cf030c8e (+ docs-only design branch), WSL Python 3.12.3, 2026-12-19T12:48Z
+FAIL L1 four files, IMAGE == images.tags, one set -> ok — rc=127 ots-images-consistent.sh missing
+FAIL L2 set-ahead: deploy/ots/image/set already names the next set (never read) -> ok — rc=127 ots-images-consistent.sh missing
+FAIL L1 IMAGE has one more tag -> tags — rc=127 ots-images-consistent.sh missing
+FAIL L1 IMAGE misses one tag -> tags — rc=127 ots-images-consistent.sh missing
+FAIL L1 OTS tag differs (-s2 in manifest) -> tags — rc=127 ots-images-consistent.sh missing
+FAIL L1 images.size not an integer -> format — rc=127 ots-images-consistent.sh missing
+FAIL L1 images.sha256 one field -> format — rc=127 ots-images-consistent.sh missing
+FAIL L1 images.source commit not 40 hex -> format — rc=127 ots-images-consistent.sh missing
+FAIL L1 images.source set name with / -> format — rc=127 ots-images-consistent.sh missing
+FAIL L1 images.tags not sorted -> format — rc=127 ots-images-consistent.sh missing
+FAIL L1 images.sha256 with CRLF -> format — rc=127 ots-images-consistent.sh missing
+FAIL L1 four files from two sets: source names s2, tags carry s1 -> set — rc=127 ots-images-consistent.sh missing
+FAIL L1 file names in images.sha256 not derived from images.tags -> names — rc=127 ots-images-consistent.sh missing
+FAIL L3 no images.*, IMAGE == LEGACY_OTS_IMAGES -> ok — rc=127 ots-images-consistent.sh missing
+FAIL L3 no images.*, OTS tag -s1 -> legacy — rc=127 ots-images-consistent.sh missing
+FAIL L3 no images.*, a new tag without -s -> legacy — rc=127 ots-images-consistent.sh missing
+FAIL L3 no images.*, upstream rabbitmq changed -> legacy — rc=127 ots-images-consistent.sh missing
+FAIL L4 only three of the four files -> partial — rc=127 ots-images-consistent.sh missing
+FAIL L4 only images.sha256 -> partial — rc=127 ots-images-consistent.sh missing
+ots-consistent-405: 0 pass, 19 fail, 19 run
+exit=1

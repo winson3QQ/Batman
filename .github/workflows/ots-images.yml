@@ -1,0 +1,86 @@
+# #405 A group (docs/design/405-card-ots-design-v8.md §4.1): build the three OTS images from pinned inputs, test them
+# with the reader's engine, and (main dispatch only) attest every output. In the input floor (R11 step 4): every change
+# here and in deploy/ots/image, scripts/ci/ots-build shows in R1. Rules: lint_ots_images
+# (scripts/ci/ots-check/lint-ots-images.py; release_sign.py at signing). Actions: actions/checkout v7.0.1,
+# upload-artifact v7.0.2, download-artifact v8.0.2, attest-build-provenance v4.2.2 (which calls actions/attest v4.2.1).
+name: ots-images
+on:
+  pull_request:
+    paths:
+      - deploy/ots/image/**
+      - .github/workflows/ots-images.yml
+      - scripts/ci/ots-build/**
+      - scripts/ci/ots-check/**
+  workflow_dispatch:
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    outputs:
+      images-id: ${{ steps.up-images.outputs.artifact-id }}
+      sbom-id: ${{ steps.up-sbom.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: |
+            deploy/ots/image
+            .github/workflows/ots-images.yml
+            scripts/ci/ots-build
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: floor assertion
+        run: sh scripts/ci/ots-build/floor-assert.sh "$GITHUB_SHA" deploy/ots/image .github/workflows/ots-images.yml scripts/ci/ots-build && rm -rf .git
+      - name: build
+        run: sh scripts/ci/ots-build/build.sh "${{ runner.temp }}"
+      - id: up-images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ots-images
+          path: images/
+      - id: up-sbom
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ots-sbom
+          path: sbom/
+          retention-days: 5
+  reader-test:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.images-id }}
+          path: dl/images
+      - run: sh scripts/ci/ots-check/reader-test.sh dl/images
+  attest:
+    needs: [build, reader-test]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      id-token: write
+      attestations: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.images-id }}
+          path: dl/images
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build.outputs.sbom-id }}
+          path: dl/sbom
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: dl/images/*
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: dl/sbom/*

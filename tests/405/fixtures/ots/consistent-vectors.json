@@ -1,0 +1,229 @@
+{
+ "comment": "shared vectors: tests/405/ots-consistent-405.py (sh version) and tests/405/release-sign-405.sh R11 step 11 (Python version), trace row L5",
+ "legacy": [
+  "imresamu/postgis:18-3.6",
+  "rabbitmq:4.3.6",
+  "batman/ots:1.7.13-arm64"
+ ],
+ "base": {},
+ "cases": [
+  {
+   "row": "L1",
+   "name": "four files, IMAGE == images.tags, one set",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "ok"
+  },
+  {
+   "row": "L2",
+   "name": "set-ahead: deploy/ots/image/set already names the next set (never read)",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n",
+    "image/set": "ots-1.7.13-s2\n"
+   },
+   "expect": "ok"
+  },
+  {
+   "row": "L1",
+   "name": "IMAGE has one more tag",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n\nCONTAINER c3\nIMAGE extra/x:1\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "tags"
+  },
+  {
+   "row": "L1",
+   "name": "IMAGE misses one tag",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "tags"
+  },
+  {
+   "row": "L1",
+   "name": "OTS tag differs (-s2 in manifest)",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s2\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "tags"
+  },
+  {
+   "row": "L1",
+   "name": "images.size not an integer",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4.5G\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "format"
+  },
+  {
+   "row": "L1",
+   "name": "images.sha256 one field",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "format"
+  },
+  {
+   "row": "L1",
+   "name": "images.source commit not 40 hex",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=ddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "format"
+  },
+  {
+   "row": "L1",
+   "name": "images.source set name with /",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7/13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "format"
+  },
+  {
+   "row": "L1",
+   "name": "images.tags not sorted",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "rabbitmq:4.3.6\nimresamu/postgis:18-3.6\nbatman/ots:1.7.13-arm64-s1\n"
+   },
+   "expect": "format"
+  },
+  {
+   "row": "L1",
+   "name": "images.sha256 with CRLF",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\r\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\r\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\r\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "format"
+  },
+  {
+   "row": "L1",
+   "name": "four files from two sets: source names s2, tags carry s1",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s2 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "set"
+  },
+  {
+   "row": "L1",
+   "name": "file names in images.sha256 not derived from images.tags",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbit.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "expect": "names"
+  },
+  {
+   "row": "L3",
+   "name": "no images.*, IMAGE == LEGACY_OTS_IMAGES",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c1\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE batman/ots:1.7.13-arm64\nENDCONTAINER\n"
+   },
+   "base": false,
+   "expect": "ok"
+  },
+  {
+   "row": "L3",
+   "name": "no images.*, OTS tag -s1",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n"
+   },
+   "base": false,
+   "expect": "legacy"
+  },
+  {
+   "row": "L3",
+   "name": "no images.*, a new tag without -s",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.14-arm64\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n"
+   },
+   "base": false,
+   "expect": "legacy"
+  },
+  {
+   "row": "L3",
+   "name": "no images.*, upstream rabbitmq changed",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE rabbitmq:4.4.0\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE batman/ots:1.7.13-arm64\nENDCONTAINER\n"
+   },
+   "base": false,
+   "expect": "legacy"
+  },
+  {
+   "row": "L4",
+   "name": "only three of the four files",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n",
+    "images.size": "4831838208\n",
+    "images.source": "set=ots-1.7.13-s1 run=123 attempt=1 commit=dddddddddddddddddddddddddddddddddddddddd runner=ubuntu24/20261201.1 engine=27.3.1 engine_sha256=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n",
+    "images.tags": "batman/ots:1.7.13-arm64-s1\nimresamu/postgis:18-3.6\nrabbitmq:4.3.6\n"
+   },
+   "remove": [
+    "images.tags"
+   ],
+   "expect": "partial"
+  },
+  {
+   "row": "L4",
+   "name": "only images.sha256",
+   "files": {
+    "ots.manifest": "TENANT opentakserver\n\nCONTAINER c0\nIMAGE batman/ots:1.7.13-arm64-s1\nENDCONTAINER\n\nCONTAINER c1\nIMAGE imresamu/postgis:18-3.6\nENDCONTAINER\n\nCONTAINER c2\nIMAGE rabbitmq:4.3.6\nENDCONTAINER\n",
+    "images.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  batman_ots_1.7.13-arm64-s1.tar\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  imresamu_postgis_18-3.6.tar\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  rabbitmq_4.3.6.tar\n"
+   },
+   "base": false,
+   "expect": "partial"
+  }
+ ]
+}
