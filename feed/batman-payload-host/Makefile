@@ -52,6 +52,11 @@ PKG_VERSION:=1.0.0
 PKG_RELEASE:=8
 PKG_MAINTAINER:=Batman project
 PKG_LICENSE:=MIT
+# #405 A (owner decision 4, design 405-card-ots-design-v8.md §4.4a): the package is re-prepared (and its install, with
+# the consistency check below, re-run) when deploy/ots or the check itself changes — OpenWrt otherwise looks only at
+# this package directory (include/package.mk STAMP_PREPARED / Build/Autoclean) and an incremental build would ship
+# a stale snapshot.
+PKG_FILE_DEPENDS:=$(CURDIR)/../../deploy/ots $(CURDIR)/../../scripts/ci/ots-check/ots-images-consistent.sh
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -149,6 +154,16 @@ define Package/batman-payload-host/install
 endef
 
 define Package/batman-payload-ots/install
+	# #405 A (owner decision 4): the image tags this firmware wants (ots.manifest) must be the image set it carries
+	# (deploy/ots/images.*), or the BUILD fails here — never found on a node. No images.* yet: only the legacy tags.
+	sh ../../scripts/ci/ots-check/ots-images-consistent.sh ../../deploy/ots
+	# the signed preload list (not payload-golden: nothing on the node reads it; card405.sh, R11 and record() do)
+	if [ -f ../../deploy/ots/images.sha256 ]; then \
+		$(INSTALL_DIR) $(1)/usr/share/batman/payload-images/opentakserver || exit 1; \
+		for f in sha256 size source tags; do \
+			$(INSTALL_DATA) ../../deploy/ots/images.$$$$f $(1)/usr/share/batman/payload-images/opentakserver/images.$$$$f || exit 1; \
+		done; \
+	fi
 	# payload config golden (docs/design/payload-config-golden.md): bake the OTS tenant's declarative,
 	# non-secret config as the read-only source of truth. batdata-mount refreshes p6 from this on every
 	# boot (refresh-existing-only), so an A/B reflash converges the p6 manifest to the image (unless-stopped)
