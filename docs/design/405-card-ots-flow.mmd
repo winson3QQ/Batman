@@ -1,7 +1,7 @@
-%% #405 A group (405-card-ots-design-v5.md, structure 1: the image hashes are in the signed firmware). The card tool's
-%% P6_IMAGES steps as a flowchart (steps), the node's OTA commit mechanism as a state diagram (S: what this design adds
-%% is marked NEW), and the baseline ladders it extends (405-ladders.mmd L5, L7) plus L8 (card -> node first boot) and
-%% L9 (OTA arm -> trial autocommit). New parts only.
+%% #405 A group (405-card-ots-design-v6.md, structure 1: the image hashes are in the signed firmware). The card tool's
+%% P6_IMAGES steps as a flowchart (steps), the life of one image set as a state diagram (S; v6 - the node's OTA mechanism
+%% is unchanged), and the baseline ladders it extends (405-ladders.mmd L5, L7) plus L8 (card -> node first boot).
+%% New parts only. (v4/v5 drew a node mechanism and L9; both removed in v6.)
 %% v4 changes against v3 (owner 2026-12-19 after round 3): R11-OTS is the single binding checkpoint and verifies the
 %% attestation of images.sha256 at signing; the PR check only warns; autocommit gates only tenants that were healthy when
 %% the OTA was armed (ota-armed.tenants, written by batman-slot beside ota-armed.mesh); p6 mkfs -m 0 and df measured
@@ -12,6 +12,12 @@
 %% dockerd version from tools.lock at the build commit, IMAGE set == attested tags, one set name = one set of bytes;
 %% node: every arm path clears ota-armed.tenants first; cmd_arm and sysupgrade stage 1 write it (waiting for a fresh
 %% verdict by inode+mtime change, max 35 s uptime, no wall clock); try-other only clears; revert deletes it as well.
+%% v6 changes against v5 (owner 2026-12-19 after round 5, decision 4): the node is NOT changed (ota-armed.tenants and L9
+%% removed; an OTS that cannot run still reverts every OTA, the reason is logged as today); a mismatch between the tag the
+%% firmware wants and the image set it carries fails the firmware BUILD (ots-images-consistent.sh in the Makefile); the tag
+%% changes in PR2 together with images.*; R11 step 10 runs on every release; the build job runs only floor code, reader tests
+%% run in their own job and attest downloads the build job's artifact by ID; R1 start and step 9 read the owner's log;
+%% inputs.txt removed (the floor is the input set). The state diagram S now models one image set's life (named -> signed).
 
 %% ---------------------------------------------------------------- flowchart: card405.sh with P6_IMAGES (§4.3)
 flowchart TD
@@ -39,31 +45,28 @@ flowchart TD
     %% exit through the EXIT trap (unmount, losetup -d, reader child ended); SIGKILL leaves the loop device on a deleted
     %% OUT.part (next run lists it); power cut leaves OUT.part (name shows unfinished)
 
-%% ---------------------------------------------------------------- S: node OTA commit mechanism (§10; NEW = this design)
+%% ---------------------------------------------------------------- S: life of one image set (§10; all NEW). The node's OTA mechanism is unchanged (405-slot-states.svg)
 stateDiagram-v2
-    [*] --> Booting: power on
-    Booting --> C: committed default slot boots
-    Booting --> T: tryboot armed, trial slot boots
-    C --> C_armed: [cmd_arm checks pass] / NEW clear tenants first, write ota-armed.mesh, NEW write ota-armed.tenants (boot_id, slot, tenant OK|DRIFT|NONE after a fresh verdict, max 35 s), arm tryboot
-    C --> C: [cmd_arm refused after the clear, or cmd_disarm] / NEW tenants cleared (no record)
-    C --> C_armed: [root sysupgrade, stage 1 ok] / NEW clear mesh + tenants, write both; stage 2 batman-slot apply arms tryboot
-    C --> C_armed: [try-other at boot-tidy] / NEW clear tenants only (no write: every tenant gates = today), write mesh, arm, reboot
-    C_armed --> Booting: reboot
-    C_armed --> C: tryboot not taken / file left, its boot_id never matches again; the next arm path clears it
-    T --> C_new: [OS healthy, canary, mesh, and NEW every tenant recorded OK or not recorded has drift OK; DRIFT/NONE tenants do not gate] / commit, NEW delete ota-armed.tenants
-    T --> Booting: [deadline, unhealthy] / revert, NEW delete ota-armed.tenants (beside ota-armed.mesh, :249)
-    T --> T: NEW file missing / boot_id or slot mismatch / malformed -> every tenant gates (today, fail-closed)
-    C_new --> C
-    note right of T
-        firstload latch, docker engine, canary and
-        "a crash of a healthy tenant during the trial
-        reverts it" (274 §12.13) are unchanged.
-        Cycle C -> C_armed -> T -> revert -> C needs a
-        person or the app to arm again (no automatic loop);
-        try-other once (p1 marker). A compromised tenant
-        healthy at arm can DRIFT in every trial: revert
-        each time (existing, residual; exit: operator
-        batman-slot commit during the trial).
+    [*] --> N: PR sets deploy/ots/image/set = ots-<ver>-s<k>
+    N --> A: [main dispatch; build (floor code only), reader-test, attest all pass] / artifact + 4 attestations
+    N --> N: [a job fails] / no attestation; dispatch again (attempt+1)
+    A --> P: [publish script verified + uploaded; owner commits ots/<set>/]
+    P --> P: [upload cut] / rerun deletes unfinished assets, fills missing
+    P --> B: [PR2 merged: images.* + tag -s<k>; ots-images-consistent.sh passes in PR check AND firmware build]
+    B --> S: [R11 passes; step 10 IMAGE set differs from previous -> owner gave --allow-ots-image-change] / record() + owner's log
+    B --> B: [R11 refuses] / fix and sign again
+    N --> X: [a later PR bumps set before this one is signed]
+    A --> X: [same]
+    P --> X: [same]
+    note right of B
+        Build-time gate (owner decision 4): tag in ots.manifest != images.tags,
+        or an -s<k> tag without images.*, or a partial images.* -> the firmware
+        build FAILS. Not "found on the node".
+        One name, one set of bytes: publish refuses a second set under a name;
+        R11 step 9 scans the owner's log (records can be edited by the token).
+        No automatic cycle: every dispatch and every signing needs the owner.
+        X (abandoned set): release + ots/<set>/ stay in Batman-P, unreferenced;
+        cve-collect lists them as unsigned; owner may delete.
     end note
 
 %% ---------------------------------------------------------------- L5 extension: CI -> owner -> firmware (B17, then B14's upstream part)
@@ -77,16 +80,20 @@ sequenceDiagram
     participant R as Batman-P (private): release named <set> (one set, one release); ots/<set>/ committed by the owner;<br/>releases/<v>/ written by record(), hashes in record.json
     participant S as owner at release_sign.py: R1 lists, R11-OTS (OTS_INPUTS_FLOOR in this code), S (offline key)
     participant CV as cve-collect.py (Batman-P CI, #108 5)
-    Note over B: inputs = deploy/ots/image/ (Dockerfile, locks, tools.lock, upstream.lock, set, .dockerignore),<br/>ots-images.yml, scripts/ci/ots/. set = ots-<ver>-s<k> written BEFORE dispatch; tag batman/ots:<ver>-arm64-s<k><br/>already in profile.yaml / ots.manifest at the build commit
+    Note over B: inputs = OTS_INPUTS_FLOOR only: deploy/ots/image/ (Dockerfile, locks, tools.lock, upstream.lock, set, .dockerignore),<br/>ots-images.yml, scripts/ci/ots/. set = ots-<ver>-s<k> written BEFORE dispatch. The build job runs floor code only<br/>(+ 40-hex pinned actions); docker driver = BuildKit inside the pinned 27.3.1 dockerd. Tag in ots.manifest changes in PR2.
     B->>U: [B17] fetch by pin (fetch-pinned.sh --lock tools.lock <name>: https, size cap, hash before chmod)
     alt any input differs from its pin
         B->>B: FAIL (no artifact, no attestation)
     else
-        B->>B: checks: set format, version == Dockerfile, ots.manifest IMAGE at this commit == set tag + upstream.lock refs
-        B->>B: build (context deploy/ots/image/), save, images.sha256/.size/.tags/.source (set, engine from docker version),<br/>SBOM + ots_sbom.py, reader tests on 27.3.1 (images.tags == IMAGE set of this commit)
-        B->>GH: [B17] attest tars + images.sha256 + .size + .source + .tags (main dispatch only)
+        B->>B: build job: set format, version == Dockerfile; build (context deploy/ots/image/), save via the build socket;<br/>images.sha256/.size/.tags (== set tag + upstream.lock refs)/.source (engine from the build socket); SBOM; upload -> artifact-id
+        B->>B: reader-test job (needs build, permissions {}): load on a fresh 27.3.1, inspect images.tags, firstload segment, df peak
+        alt reader-test fails
+            B->>B: no attestation
+        else
+            B->>GH: [B17] attest job downloads the build job's artifact BY ID; attest tars + the four list files (main dispatch only)
+        end
     end
-    Note over Q: upgrade-OTS variant: PR changes deploy/ots/image/ and bumps set (+ tag in profile.yaml / ots.manifest)<br/>-> WARNING only (no deadlock); merge; dispatch on main; publish; PR3 (after group B); PR2 adds images.* only.<br/>A change to ots.manifest settings / gateway / hardening is NOT an input: no rebuild, no new set.
+    Note over Q: upgrade-OTS variant: PR changes deploy/ots/image/ and bumps set -> WARNING only (no deadlock); merge;<br/>PR3 (after group B); dispatch on main; publish; PR2 adds images.* AND switches the tag in profile.yaml / ots.manifest.<br/>A change to ots.manifest settings / gateway / hardening is NOT an input: no rebuild, no new set.
     Q->>GH: [B17] PR touching images.*: gh run view (main, dispatch, headSha == commit), artifact hashes
     alt no answer / 5xx / artifact expired
         GH-->>Q: RED (fail-closed); advisory anyway
@@ -101,31 +108,33 @@ sequenceDiagram
         alt upload cut mid-way
             P->>P: release partial, maybe an asset not in state uploaded: rerun deletes only that one and fills missing;<br/>card tool refuses partial sets anyway
         end
-        P->>P: write ots/<set>/ (SBOMs, four list files) to a local folder; print images.* for PR2
+        P->>P: write ots/<set>/ (SBOMs, four list files) to a local folder; print images.* and the new tag for PR2
         P-->>S: owner commits ots/<set>/ to Batman-P with the owner's own identity (token never writes repo content)
     end
     Note over B,R: hostile B17 side (compromised upstream / CI / runner): well-formed malicious tars with matching hashes,<br/>source and attestation. Checked: pins, R11-OTS bindings, R1 human review. Not checked: what the bytes do (R-a).
-    S->>S: [B14] rootfs (S-verified payload): images.sha256/.size/.source/.tags, dockerd.control, ots.manifest
+    Note over Q,S: [B14] firmware build: ots-images-consistent.sh (Makefile) - IMAGE set of ots.manifest == images.tags, set matches;<br/>no images.* -> no -s<k> tag allowed; partial images.* -> FAIL. Mismatch stops the BUILD (owner decision 4).
+    S->>S: [B14] every release: step 10 - rootfs ots.manifest IMAGE set vs previous (releases/<prev>/ots.manifest checked against<br/>the owner's log, else c.prev feed commit; only a first release with no log skips) -> differs: REFUSE unless --allow-ots-image-change
+    S->>S: [B14] rootfs (S-verified payload) has payload-images/: images.sha256/.size/.source/.tags, dockerd.control, ots.manifest
     loop each of the four list files
         S->>GH: [B17] gh attestation verify <file> --source-digest commit --signer-workflow ots-images.yml
     end
     alt no answer / 5xx / no attestation / predicate mismatch (commit, ref main, workflow, dispatch, run/attempt, subject digest incl. CRLF)
         GH-->>S: REFUSE signing
     else all four good
-        S->>S: commit on origin/main and ancestor of pin; inputs = FLOOR + pin's inputs.txt (strict lines, 4 KiB, literal pathspecs):<br/>git diff commit..pin empty; lint workflow + scripts/ci/ots AT commit (no uses: ./, no sourcing outside);<br/>tools.lock dockerd (at commit) == engine= == dockerd.control Version
-        S->>R: read ots/<set>/images.sha256 + images.tags; releases/*/ots-images.sha256 of records with the same ots_set (each checked<br/>against its record hash); releases/<prev>/ots.manifest (checked against the owner's log c.prev)
-        S->>S: ots/<set>/ == rootfs; rootfs ots.manifest IMAGE == images.tags; same set name -> same bytes;<br/>IMAGE set == previous (or --allow-ots-image-change)
-        Note over S,R: hostile token holder edits releases/<prev>/ots.manifest or an old ots-images.sha256 -> hash mismatch -> REFUSE
-        S->>S: R1 prints input commits start..source (start = prev ots_source_commit, else prev feed pin, else full history)<br/>and source..pin (empty); prints the inputs.txt diff when it changed
+        S->>S: commit on origin/main and ancestor of pin; git --literal-pathspecs diff commit..pin -- FLOOR empty (git reads size-capped);<br/>lint workflow + Dockerfile + scripts/ci/ots AT commit; tools.lock dockerd (at commit) == engine= == dockerd.control Version
+        S->>R: read ots/<set>/images.sha256 + images.tags
+        S->>S: ots/<set>/ == rootfs; rootfs ots.manifest IMAGE == images.tags; same set name -> same bytes (scan the OWNER'S LOG, not records)
+        Note over S,R: hostile token holder edits or deletes records lines -> the owner's log still has the hashes -> REFUSE
+        S->>S: R1 prints input commits start..source (start = newest ots_source_commit in the owner's log that is an ancestor,<br/>else the full history of the floor paths) and source..pin (empty)
         S->>R: record(): releases/<v>/ ots-images.* (4), ots.manifest, 4 attestations; record.json sha256 + ots_set, ots_source_commit, allow flag
     end
     CV->>R: read sign-records.jsonl, releases/<v>/, ots/<set>/ (sparse list includes ots/)
-    alt record names a set but ots/<set>/ missing, hash mismatch, SBOM missing / check_sbom fails / set name not SET
+    alt record names a set but ots/<set>/ missing, hash mismatch (record hash first), SBOM missing / check_sbom fails / set name not SET
         CV->>CV: report RED
     else
-        CV->>CV: scan SBOMs (grype pinned, private repo only)
+        CV->>CV: scan SBOMs once per set (grype pinned, private repo only); sets in ots/ not referenced by any record: listed, not scanned
     end
-    Note over B,CV: end: owner believes "the image set, its size, tags and dockerd version in this release were written by ots-images.yml at a<br/>main commit whose inputs (at least the floor) equal the pin; this set name has only these bytes; I was shown every input commit"<br/>== true when R11-OTS passed and R1 was read. CVE report believes "every signed set is scanned (no retirement)" == true.<br/>Release and PR check are not trust roots. Not checked: what the bytes do (R-a); what was added to inputs.txt (R1, human).
+    Note over B,CV: end: owner believes "the image set, its size, tags and dockerd version were written by the build job (floor code only) at a<br/>main commit whose floor equals the pin; this set name has only these bytes; the tag the firmware wants is the set it carries;<br/>I was shown every input commit" == true when the build, R11-OTS passed and R1 was read. CVE report believes "every signed set<br/>is scanned once (no retirement)" == true. Release and PR check are not trust roots. Not checked: what the bytes do (R-a).
 
 %% ---------------------------------------------------------------- L7 extension: operator -> card tool (B9)
 sequenceDiagram
@@ -183,48 +192,6 @@ sequenceDiagram
         G-->>AC: drift OK
     else tag missing (quarantined) or RAM < 7000 MB (mem gate)
         G-->>AC: drift DRIFT (payload-guardian-run.sh:163, :195)
-        Note over AC: NEW: no longer freezes OS updates - see L9
+        Note over AC: unchanged (owner decision 4): every later OTA reverts on this node; reason in autocommit.log TRIAL-REVERTED reason=
     end
     Note over St,AC: end: owner believes "OTS is up"; true only on the first branch. Seen by the owner: halow-status payload line,<br/>guardian error, failed/ dir. Quarantine has no automatic exit: reflash the card or copy the tars back (person).
-
-%% ---------------------------------------------------------------- L9 (NEW): OTA arm -> trial autocommit (inside the node's root zone)
-sequenceDiagram
-    autonumber
-    participant G as guardian (committed slot, then trial slot)<br/>drift.json replaced (tmp + mv) every 30 s in RUNDIR (root-only), :12, :43-45
-    participant BS as arm paths (committed slot, root): batman-slot cmd_arm / cmd_disarm / try-other,<br/>platform-ab.sh stage 1 (root sysupgrade); all through lib armed-tenants.sh
-    participant ST as p6 state/ota-armed.tenants (0600 root; containers have no bind)
-    participant AC as batman-autocommit (trial slot, root)<br/>reads once at start; deadline revert unchanged
-    BS->>ST: clear (cmd_arm start / cmd_disarm / stage 1 beside the mesh rm / try-other)
-    alt clear fails
-        BS->>BS: cmd_arm dies; stage 1 REFUSING; try-other: try_no (no arm)
-    end
-    alt try-other (boot-tidy, early boot) or manual apply
-        BS->>BS: no write: the trial gates every tenant (today)
-    else cmd_arm (checks passed) or stage 1 of a live sysupgrade
-        BS->>G: note inode+mtime of each RUNDIR/batman-payload-<t>-drift.json; poll 1 s, max 35 s uptime
-        alt replaced, status OK
-            BS->>ST: <t> OK
-        else replaced, not OK
-            BS->>ST: <t> DRIFT
-        else not replaced in 35 s / missing / symlink (guardian not running)
-            BS->>ST: <t> NONE
-        end
-        Note over BS: tenant dir name outside [a-z0-9][a-z0-9_-]{0,31}: skipped (reader gates it)
-        alt p6 not mounted / write fails
-            BS->>BS: warn; arm anyway (no record: trial gates every tenant = today)
-        end
-    end
-    BS->>BS: arm tryboot (cmd_arm; stage 2 batman-slot apply; try-other); reboot
-    AC->>ST: read v1 <boot_id> <slot> + lines (4 KiB cap, regular file, name charset)
-    alt missing / boot_id != arm boot (boot-reasons second-to-last) / slot mismatch / malformed (old firmware armed, try-other, power cut before mv)
-        AC->>AC: every tenant gates (today, fail-closed); log "no usable ota-armed.tenants"
-    else usable
-        AC->>G: read this boot's drift.json for tenants recorded OK (and tenants not recorded)
-        alt all OK + OS healthy
-            AC->>ST: commit; delete ota-armed.tenants
-        else a tenant recorded OK is DRIFT (update broke it, or a compromised tenant vetoes: residual)
-            AC->>ST: no commit -> deadline revert; delete ota-armed.tenants (beside ota-armed.mesh)
-        end
-        AC->>AC: tenants recorded DRIFT/NONE: not gating; log + aclog TENANT-NOGATE (autocommit.log) + otalog AC TENANT-NOGATE<br/>(halow-status shows one line; the App shows only "update succeeded")
-    end
-    Note over BS,AC: same boot: arm (DRIFT) -> disarm or failed arm -> sysupgrade: the first record was cleared, the trial reads stage 1's.<br/>hostile writer: only root can write state/ (#280); DRIFT only stops that tenant from gating; OK only makes the commit stricter.<br/>end: arm paths believe "the trial judges tenants by their health at this arm"; autocommit believes it read this arm's record<br/>(boot_id checked, every arm path cleared first) == true; unusable file -> both back to today's behaviour; the App does not know OTS was not waited for.
