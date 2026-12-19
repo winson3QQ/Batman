@@ -145,3 +145,12 @@ Added for design v6 (owner decision 4 after round 5; round-5 finding B-MAJOR-2).
 
 - **Fail the build, not the device.** Torizon's `platform push --canonicalize` rewrites a compose file's tags to digests at publish time and fails when an image cannot be resolved ⚠️ https://developer.toradex.com/torizon/ ; Yocto/meta-virtualization container import fails the build when a referenced image is missing ⚠️. v6: the firmware build runs `ots-images-consistent.sh`; the tag set the firmware wants must equal the image set it carries, else the build stops. Comparing against what the field nodes hold needs the previous release and stays at signing (R11 step 10).
 - **Isolate the step that produces attested outputs.** SLSA Build L3 requires that the provenance-generating build be isolated from user-defined steps ⚠️ https://slsa.dev/spec/v1.0/levels ; in-toto lets each step declare only its own materials ⚠️. v6: the build job runs floor code only; reader tests run in a separate job; the attest job downloads the build job's artifact by ID. The design claims L2, not L3 (no reusable workflow).
+
+## Round-6 redo (2026-12-19, stop rule): scope by construction, not by enumeration
+
+Redone because rounds 4-6 kept finding design MAJORs in "which inputs can influence the attested images", always through a path the enumerated scope missed. ⚠️ = from known documentation, not re-read in this round. No patent documents met.
+
+- **in-toto**: a step's `materials` are what the functionary declares and records; verification compares the recorded materials with the layout's rules — the guarantee holds only if the step cannot read anything outside its materials ⚠️ https://github.com/in-toto/docs/blob/master/in-toto-spec.md .
+- **SLSA Build L3 ("isolated") and hermetic builds**: the build cannot be influenced by other builds or by user-controlled steps, and (hermetic, beyond L3) all inputs are declared up front and nothing else is reachable ⚠️ https://slsa.dev/spec/v1.0/levels .
+- **Practical form in GitHub Actions**: `actions/checkout` sparse checkout limits the working tree to listed paths (already used by Batman-P `cve-report.yml:23-30`); symlinks inside the listed paths must be refused, or they reach outside.
+- Conclusion for v7 (owner decision 5): the producing job sees only the floor (sparse checkout, no symlinks/gitlinks), and every output of that job (tars, four list files, SBOMs) is attested and recorded.

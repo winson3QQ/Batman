@@ -1,4 +1,4 @@
-%% #405 A group (405-card-ots-design-v6.md, structure 1: the image hashes are in the signed firmware). The card tool's
+%% #405 A group (405-card-ots-design-v7.md, structure 1: the image hashes are in the signed firmware). The card tool's
 %% P6_IMAGES steps as a flowchart (steps), the life of one image set as a state diagram (S; v6 - the node's OTA mechanism
 %% is unchanged), and the baseline ladders it extends (405-ladders.mmd L5, L7) plus L8 (card -> node first boot).
 %% New parts only. (v4/v5 drew a node mechanism and L9; both removed in v6.)
@@ -18,6 +18,11 @@
 %% changes in PR2 together with images.*; R11 step 10 runs on every release; the build job runs only floor code, reader tests
 %% run in their own job and attest downloads the build job's artifact by ID; R1 start and step 9 read the owner's log;
 %% inputs.txt removed (the floor is the input set). The state diagram S now models one image set's life (named -> signed).
+%% v7 (owner decision 5 after round 6): the floor holds by construction - the build job sparse-checks-out exactly the floor,
+%% no symlinks/gitlinks (asserted in CI, refused by R11); SBOMs are attested and recorded too; the build check no longer
+%% compares deploy/ots/image/set (so main keeps building while the next set is prepared) and R11 step 4 passes a set already
+%% signed in the owner's log (state S'); PKG_FILE_DEPENDS makes incremental builds rerun the check; the check is in PR1;
+%% CI helpers split: scripts/ci/ots-build/ (floor) and scripts/ci/ots-check/ (not floor).
 
 %% ---------------------------------------------------------------- flowchart: card405.sh with P6_IMAGES (§4.3)
 flowchart TD
@@ -55,6 +60,9 @@ stateDiagram-v2
     P --> B: [PR2 merged: images.* + tag -s<k>; ots-images-consistent.sh passes in PR check AND firmware build]
     B --> S: [R11 passes; step 10 IMAGE set differs from previous -> owner gave --allow-ots-image-change] / record() + owner's log
     B --> B: [R11 refuses] / fix and sign again
+    S --> S2: [PR changes deploy/ots/image/ and bumps set] / this set stays in main and keeps being signed
+    S2 --> S2: [R11] / step 4 passes (already signed in the owner's log); R1 marks floor changes as pending for the next set
+    S2 --> [*]: [next set's PR2 merged] / this set leaves main
     N --> X: [a later PR bumps set before this one is signed]
     A --> X: [same]
     P --> X: [same]
@@ -80,17 +88,17 @@ sequenceDiagram
     participant R as Batman-P (private): release named <set> (one set, one release); ots/<set>/ committed by the owner;<br/>releases/<v>/ written by record(), hashes in record.json
     participant S as owner at release_sign.py: R1 lists, R11-OTS (OTS_INPUTS_FLOOR in this code), S (offline key)
     participant CV as cve-collect.py (Batman-P CI, #108 5)
-    Note over B: inputs = OTS_INPUTS_FLOOR only: deploy/ots/image/ (Dockerfile, locks, tools.lock, upstream.lock, set, .dockerignore),<br/>ots-images.yml, scripts/ci/ots/. set = ots-<ver>-s<k> written BEFORE dispatch. The build job runs floor code only<br/>(+ 40-hex pinned actions); docker driver = BuildKit inside the pinned 27.3.1 dockerd. Tag in ots.manifest changes in PR2.
+    Note over B: inputs = OTS_INPUTS_FLOOR, by construction: the build job sparse-checks-out exactly deploy/ots/image/,<br/>scripts/ci/ots-build/ (+ the workflow file); asserts git ls-files inside the floor and no symlinks. set = ots-<ver>-s<k> written BEFORE dispatch. The build job runs floor code only<br/>(+ 40-hex pinned actions); docker driver = BuildKit inside the pinned 27.3.1 dockerd. Tag in ots.manifest changes in PR2.
     B->>U: [B17] fetch by pin (fetch-pinned.sh --lock tools.lock <name>: https, size cap, hash before chmod)
     alt any input differs from its pin
         B->>B: FAIL (no artifact, no attestation)
     else
-        B->>B: build job: set format, version == Dockerfile; build (context deploy/ots/image/), save via the build socket;<br/>images.sha256/.size/.tags (== set tag + upstream.lock refs)/.source (engine from the build socket); SBOM; upload -> artifact-id
+        B->>B: build job: set format, version == Dockerfile; build (context deploy/ots/image/), save via the build socket;<br/>images.sha256/.size/.tags (== set tag + upstream.lock refs)/.source (engine from the build socket); SBOM; upload -> two artifact-ids
         B->>B: reader-test job (needs build, permissions {}): load on a fresh 27.3.1, inspect images.tags, firstload segment, df peak
         alt reader-test fails
             B->>B: no attestation
         else
-            B->>GH: [B17] attest job downloads the build job's artifact BY ID; attest tars + the four list files (main dispatch only)
+            B->>GH: [B17] attest job downloads the build job's artifact BY ID; attest tars + the four list files + the SBOMs (main dispatch only)
         end
     end
     Note over Q: upgrade-OTS variant: PR changes deploy/ots/image/ and bumps set -> WARNING only (no deadlock); merge;<br/>PR3 (after group B); dispatch on main; publish; PR2 adds images.* AND switches the tag in profile.yaml / ots.manifest.<br/>A change to ots.manifest settings / gateway / hardening is NOT an input: no rebuild, no new set.
@@ -122,7 +130,8 @@ sequenceDiagram
         GH-->>S: REFUSE signing
     else all four good
         S->>S: commit on origin/main and ancestor of pin; git --literal-pathspecs diff commit..pin -- FLOOR empty (git reads size-capped);<br/>lint workflow + Dockerfile + scripts/ci/ots AT commit; tools.lock dockerd (at commit) == engine= == dockerd.control Version
-        S->>R: read ots/<set>/images.sha256 + images.tags
+        S->>S: step 4a: git ls-tree -r commit -- FLOOR has no 120000 / 160000; step 4 passes also when this set is already signed in the owner's log
+        S->>R: read ots/<set>/images.sha256 + images.tags + sbom-*; gh attestation verify each SBOM
         S->>S: ots/<set>/ == rootfs; rootfs ots.manifest IMAGE == images.tags; same set name -> same bytes (scan the OWNER'S LOG, not records)
         Note over S,R: hostile token holder edits or deletes records lines -> the owner's log still has the hashes -> REFUSE
         S->>S: R1 prints input commits start..source (start = newest ots_source_commit in the owner's log that is an ancestor,<br/>else the full history of the floor paths) and source..pin (empty)
