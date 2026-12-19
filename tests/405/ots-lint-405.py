@@ -30,7 +30,7 @@ OTHER = "5" * 40
 results = []
 
 
-def lint(wf_text=None, wf_path=None, dockerfile=None, scripts=None):
+def lint(wf_text=None, wf_path=None, dockerfile=None, scripts=None, builtin_actions=False):
     if not os.path.isfile(LINT):
         return 127, "lint-ots-images.py missing"
     tmp = tempfile.mkdtemp(prefix="ots-lint.")
@@ -39,7 +39,7 @@ def lint(wf_text=None, wf_path=None, dockerfile=None, scripts=None):
             wf_path = os.path.join(tmp, "ots-images.yml")
             with open(wf_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(wf_text if wf_text is not None else GOOD)
-        cmd = [sys.executable, "-I", LINT, "--actions", ACTIONS]
+        cmd = [sys.executable, "-I", LINT] + ([] if builtin_actions else ["--actions", ACTIONS])
         if dockerfile:
             cmd += ["--dockerfile", dockerfile]
         if scripts:
@@ -75,7 +75,9 @@ def sub(old, new, text=GOOD, count=1):
 expect_clean("K7 fixture ots-images.good.yml passes (steps.<id>.outputs in build outputs, needs.build.outputs, runner.temp)")
 real = os.path.join(ROOT, ".github", "workflows", "ots-images.yml")
 if os.path.isfile(real):
-    expect_clean("K7 the real .github/workflows/ots-images.yml passes", wf_path=real)
+    expect_clean("K7 the real .github/workflows/ots-images.yml passes with the built-in OTS_ACTIONS, the real Dockerfile and scripts",
+                 wf_path=real, builtin_actions=True, dockerfile=os.path.join(ROOT, "deploy", "ots", "image", "Dockerfile"),
+                 scripts=os.path.join(ROOT, "scripts", "ci", "ots-build"))
 else:
     record("K7 the real .github/workflows/ots-images.yml passes", False, "file missing")
 
@@ -166,12 +168,16 @@ for name, word, text in dcases:
 # ---- K10 scripts under scripts/ci/ots-build
 SG = os.path.join(FX, "ots-build.good")
 expect_clean("K10 ots-build.good scripts pass", scripts=SG)
+expect_clean("K10 the real scripts/ci/ots-build passes (fetch-pinned.sh may curl, floor-assert.sh may git)",
+             scripts=os.path.join(ROOT, "scripts", "ci", "ots-build"))
 scases = [
     ("K10 script sources outside ots-build", "source", "build.sh", '#!/bin/sh\n. "$(dirname "$0")/../ots-check/x.sh"\n'),
     ("K10 script calls git", "run", "build.sh", "#!/bin/sh\ngit show HEAD:feed/x\n"),
     ("K10 script calls curl", "run", "build.sh", "#!/bin/sh\ncurl -fsS https://x\n"),
     ("K10 script reads GITHUB_ACTOR", "run", "build.sh", '#!/bin/sh\necho "$GITHUB_ACTOR"\n'),
     ("K10 python imports a non-stdlib module", "import", "ots_sbom.py", "import yaml\n"),
+    ("K10 floor-assert.sh calls curl (its exception is git only)", "run", "floor-assert.sh", "#!/bin/sh\ncurl -fsS https://x\n"),
+    ("K10 fetch-pinned.sh calls git (its exception is curl only)", "run", "fetch-pinned.sh", "#!/bin/sh\ngit show HEAD:x\n"),
     ("K10 python imports from outside the directory", "import", "ots_sbom.py", "import sys\nsys.path.insert(0, '../lib')\nimport release_sign\n"),
 ]
 for name, word, fname, text in scases:

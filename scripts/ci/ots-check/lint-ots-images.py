@@ -24,9 +24,21 @@ BUILD_KEYS = {"runs-on", "permissions", "timeout-minutes", "outputs", "steps"}
 STEP_KEYS = {"name", "id", "uses", "with", "run", "timeout-minutes"}
 ATTEST_KEYS = {"needs", "if", "runs-on", "permissions", "timeout-minutes", "steps"}
 ATTEST_STEP_KEYS = {"name", "id", "uses", "with"}
-OTS_ACTIONS = []   # (owner/repo, 40 hex): filled at PR① with the pinned SHAs; --actions overrides (test seam, CI copy only)
+# (owner/repo, 40 hex), owner-held (PR③ moves this into release_sign.py; a change to it shows in R1). Resolved 2026-12-19
+# from the release tags; attest-build-provenance is composite and calls actions/attest (second level, listed too).
+# --actions overrides it (test seam, CI copy only).
+OTS_ACTIONS = [
+    ("actions/checkout", "3d3c42e5aac5ba805825da76410c181273ba90b1"),                  # v7.0.1
+    ("actions/upload-artifact", "cf430e030ddbb5b0abf93d22962f4752f3646cd9"),           # v7.0.2
+    ("actions/download-artifact", "9000827ccba6bdab643e8b6fd33ac0654aef8333"),         # v8.0.2
+    ("actions/attest-build-provenance", "4d101475d8b20a2381f78447822ac1eab6504dd8"),   # v4.2.2
+    ("actions/attest", "508db95dd578ae2727ebd6217d5ba78e4fbda05d"),       # v4.2.1, called by attest-build-provenance
+]
 BAD_CMD = re.compile(r"(?<![\w./-])(curl|wget|git|apt-get|apt|pip3?|docker\s+login)(?![\w-])")
 BAD_ENV = re.compile(r"GITHUB_EVENT_PATH|GITHUB_ACTOR|github\.event")
+# the only two exceptions, by fixed name: the one sanctioned downloader needs curl, the floor assertion needs git (it
+# runs before .git is removed). Any other script in the directory may use neither.
+ALLOW_CMD = {"fetch-pinned.sh": {"curl"}, "floor-assert.sh": {"git"}}
 CACHE = re.compile(r"cache-from|cache-to|type=gha")
 EXPR = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 
@@ -340,7 +352,8 @@ def lint_scripts(d):
                 if not re.fullmatch(r"\$\(dirname \$0\)/[\w.-]+", t) or ".." in t:
                     bad.append(("source", "%s sources %s (only files of this directory)" % (n, m.group(1))))
             code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
-            if BAD_CMD.search(code) or BAD_ENV.search(code):
+            used = {m.group(1) for m in BAD_CMD.finditer(code)} - ALLOW_CMD.get(n, set())
+            if used or BAD_ENV.search(code):
                 bad.append(("run", "%s uses a forbidden command or reads the event / actor" % n))
     return bad
 

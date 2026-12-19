@@ -12,7 +12,8 @@ Contract fixed here (the design leaves the words to the implementation):
         returns), its path is the only line on stdout, nothing else is left in <outdir>.
   rc != 0: nothing named <name> (or any temp file) is left in <outdir>; one line "fetch-pinned: <word>: <detail>" on
         stderr. words: lock (missing / malformed lock or line), name (name not in the lock), scheme (url not https),
-        hash (sha256 differs), size (more than max bytes), fetch (transport error).
+        hash (sha256 differs), size (more than max bytes), fetch (transport error, incl. a redirect to http).
+  Redirects: at most 3, https only.
 
 Written BEFORE the code (global rule): on main the script does not exist, every case FAILs (negative control).
 Zero cases run = FAIL. Needs python3, openssl, curl.
@@ -38,6 +39,9 @@ BIG = b"x" * 70000
 
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path in ("/redir", "/redir-http"):
+            loc = ("https://localhost:%d/tool.tgz" if self.path == "/redir" else "http://127.0.0.1:%d/tool.tgz") % self.server.server_address[1]
+            self.send_response(302); self.send_header("Location", loc); self.end_headers(); return
         body = {"/tool.tgz": PAYLOAD, "/big.tgz": BIG}.get(self.path)
         if body is None:
             self.send_response(404); self.end_headers(); return
@@ -53,7 +57,10 @@ def server():
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", crt, "-days", "1",
                     "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
                    check=True, capture_output=True)
-    httpd = http.server.HTTPServer(("127.0.0.1", 0), H)
+    class S(http.server.HTTPServer):
+        def handle_error(self, request, client_address):
+            pass   # the size case closes the connection early on purpose
+    httpd = S(("127.0.0.1", 0), H)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(crt, key)
     httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -107,6 +114,10 @@ try:
     refused("C2 malformed lock line (4 fields)", "lock", rc, se, out, "syft")
     rc, so, se, out = fetch("syft 1.2.3 %s/tool.tgz %s 100000\n" % (base, good[:63]), "syft")
     refused("C2 malformed sha256 in the lock", "lock", rc, se, out, "syft")
+    rc, so, se, out = fetch("syft 1.2.3 %s/redir %s 100000\n" % (base, good), "syft")
+    record("C2 https -> https redirect followed (GitHub release assets)", rc == 0 and os.path.isfile(os.path.join(out, "syft")), "rc=%s %s" % (rc, se))
+    rc, so, se, out = fetch("syft 1.2.3 %s/redir-http %s 100000\n" % (base, good), "syft")
+    refused("C2 https -> http redirect", "fetch", rc, se, out, "syft")
     rc, so, se, out = fetch("syft 1.2.3 %s/missing.tgz %s 100000\n" % (base, good), "syft")
     refused("C2 404", "fetch", rc, se, out, "syft")
     rc, so, se, out = fetch("syft 1.2.3 %s/tool.tgz %s 100000\n" % (base, good), "syft", {"CURL_CA_BUNDLE": "/nonexistent"})

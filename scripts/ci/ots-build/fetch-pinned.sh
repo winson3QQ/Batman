@@ -3,7 +3,7 @@
 # docs/design/405-card-ots-design-v8.md §4.1, §6 (trace C2). The only downloader the OTS build job may use.
 #
 # lock line: "<name> <version> <https url> <64 hex sha256> <max bytes>" (one per tool; '#' lines and blank lines skipped)
-# Downloads into a new private temp directory under <outdir>, refuses anything over <max bytes>, checks the sha256 and
+# Follows at most 3 redirects, https only (GitHub release assets redirect to their object store). Downloads into a new private temp directory under <outdir>, refuses anything over <max bytes>, checks the sha256 and
 # only then moves the file to <outdir>/<name> (mode 0644 — never executable; the caller chmods after this returns).
 # Prints that path on stdout. On any failure nothing named <name> and no temp file is left, and one line
 # "fetch-pinned: <word>: <detail>" goes to stderr: lock, name, scheme, hash, size, fetch.
@@ -30,7 +30,7 @@ printf '%s' "$url" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/%
 tmp=$(mktemp -d "$out/.fetch.XXXXXX") || die fetch "cannot make a temp dir in $out"
 trap 'rm -rf "$tmp"' EXIT INT TERM HUP
 rc=0
-curl -fsS --proto '=https' --proto-redir '=https' --tlsv1.2 --max-filesize "$max" --max-time 1800 \
+curl -fsSL --max-redirs 3 --proto '=https' --proto-redir '=https' --tlsv1.2 --max-filesize "$max" --max-time 1800 \
 	-o "$tmp/f" -- "$url" 2> "$tmp/err" || rc=$?
 case $rc in
 	0) ;;

@@ -1,0 +1,3 @@
+# #405 A: OpenTAKServer 1.7.13's runtime dependencies for python 3.13 on linux/arm64, every line with
+# --hash=sha256:... (pip hash mode). NOT GENERATED YET: the Dockerfile refuses a lock without hashes, so the build
+# fails closed until scripts/ci/ots-check/gen-ots-locks.sh fills it.

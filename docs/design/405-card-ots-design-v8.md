@@ -62,6 +62,12 @@ v7 時的背景：第六輪後依停止規則帶回擁有者，擁有者選 (a)�
 | A-m6 | T-S2 的 v8 新臂各自補負對照（`--full-history` 拿掉 → 旁支 commit 不見；第三段標記拿掉 → 印錯） | T-S2 |
 | A-m4（實作面） | 第一組時舊紀錄沒有新鍵，讀 log 一律 `.get`，缺＝`none` | T-S5、T-S2 |
 | 實作時發現（2026-12-19，T-C5 正向臂） | p6 公式原本只對 T＋I＋M 乘 1.03，沒算到 2048 MiB 保留空間本身的 ext4 開銷與 journal；實測 2050 MiB 的 p6 放好後只剩 1929 MiB 可用，正向案例被自己的 `df` 檢查擋下。改成 `P6_MIN = ceil((T+I+M+2048 MiB) × 1.03 / MiB) + 128`；放好後量 `df` 的規則不變（設計原本就寫「公式只決定預設、量到的才算數」，所以是實作細節） | `card-ots-405.sh` D3、D4 |
+| 實作時定下（2026-12-19） | OTS 的 tag 名稱是 `1.7.13`（沒有 `v`），Dockerfile 檢查 `refs/tags/1.7.13^{commit}` = `67903c26…` | Dockerfile 的 `RUN` |
+| 實作時定下（2026-12-19） | lint 的「ots-build 腳本不准 git、curl」只給兩個固定檔名各開一個例外：`fetch-pinned.sh` 可用 `curl`（唯一的下載器）、`floor-assert.sh` 可用 `git`（在刪 `.git` 前執行）；其他腳本兩者都不准 | `ots-lint-405.py` K10 三列 |
+| 實作時定下（2026-12-19） | 斷言步驟寫成下限內的 `scripts/ci/ots-build/floor-assert.sh`，workflow 那一步的全文由 lint 比對（`… && rm -rf .git`）；腳本本身在下限內，改它出現在 R1 | `ots-build-assert-405.sh`、OL |
+| 實作時定下（2026-12-19） | `fetch-pinned.sh` 跟轉址最多 3 次、只准 https（GitHub release 的檔會轉址到物件儲存） | `ots-fetch-405.py` 兩列 |
+| 實作時定下（2026-12-19） | Docker 靜態 tgz 沒有官方雜湊檔：`tools.lock` 的那一筆是下載後自己算的單一來源（內嵌版本字串 27.3.1）；buildx、syft 與官方公布的雜湊相同 | `tools.lock` 註解 |
+| 實作時定下（2026-12-19） | lint 不用第三方 YAML 套件：用嚴格的 YAML 子集解析器，子集以外（anchor、alias、merge key、tag、flow mapping、重複鍵、多文件）一律算發現 | OL K9 |
 
 ## 000. 第七輪之後的變更（第八輪只確認這一節）
 
