@@ -68,6 +68,7 @@ v7 時的背景：第六輪後依停止規則帶回擁有者，擁有者選 (a)�
 | 實作時定下（2026-12-19） | `fetch-pinned.sh` 跟轉址最多 3 次、只准 https（GitHub release 的檔會轉址到物件儲存） | `ots-fetch-405.py` 兩列 |
 | 實作時定下（2026-12-19） | Docker 靜態 tgz 沒有官方雜湊檔：`tools.lock` 的那一筆是下載後自己算的單一來源（內嵌版本字串 27.3.1）；buildx、syft 與官方公布的雜湊相同 | `tools.lock` 註解 |
 | 實作時定下（2026-12-19） | lint 不用第三方 YAML 套件：用嚴格的 YAML 子集解析器，子集以外（anchor、alias、merge key、tag、flow mapping、重複鍵、多文件）一律算發現 | OL K9 |
+| 實作時發現、擁有者 12-19 決定 | OTS 1.7.13 依賴的 `adsbxcot 6.0.4`、`aiscot 7.0.10` 已從 PyPI 與 GitHub 消失（CI：`No matching distribution found for adsbxcot==6.0.4`；221 個套件逐一查 PyPI，只少這兩個）。擁有者選**留在 1.7.13 加補丁**（不升 1.7.14：75 個 commit、資料庫 migration、gateway 要重驗）：`deploy/ots/image/ots-1.7.13-pypi-removed.patch` 照上游 1.7.14 的做法註解兩行 import、讓 ADS-B 與 AISHub 兩個定期任務記警告後 return、`pyproject.toml` 拿掉兩個依賴；Dockerfile 在核對 commit 後 `git apply`；`requirements.lock` 以 `--exclude` 排除這兩個（219 個）。補丁在核對範圍內，簽章前出現在 R1；Batman 沒有設定這兩個任務 | CI `ots-images` build、reader-test |
 
 ## 000. 第七輪之後的變更（第八輪只確認這一節）
 

@@ -1,0 +1,50 @@
+# deploy/ots/image/ots-1.7.13-pypi-removed.patch — Batman #405 A (owner 2026-12-19): OpenTAKServer 1.7.13 (67903c26)
+# depends on adsbxcot 6.0.4 and aiscot 7.0.10, which are gone from PyPI (and their GitHub repos), so the hashed lock
+# cannot install them. Same change upstream made in 1.7.14 (d1030b01): the two imports commented out, the two jobs
+# that use them (ADS-B, AISHub) log a warning and return, the two dependencies dropped. Applied by the Dockerfile
+# with `git apply` after checking out the pinned commit. Batman does not configure either job.
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -10,9 +10,9 @@
+ include = [{path = "opentakserver/translations/**/*", format = ["sdist", "wheel"]}]
+ 
+ [tool.poetry.dependencies]
+-adsbxcot = "6.0.4"
++#adsbxcot = "6.0.4"   # Batman #405 A: removed from PyPI
+ androguard = "4.1.3"
+-aiscot = "7.0.10"
++#aiscot = "7.0.10"   # Batman #405 A: removed from PyPI
+ beautifulsoup4 = "4.14.2"
+ colorlog = "6.10.1"
+ datetime = "5.5"
+--- a/opentakserver/blueprints/scheduled_jobs.py
++++ b/opentakserver/blueprints/scheduled_jobs.py
+@@ -3,8 +3,8 @@
+ import traceback
+ from xml.etree.ElementTree import tostring
+ 
+-import adsbxcot
+-import aiscot
++# import adsbxcot  # Batman #405 A: removed from PyPI; OTS 1.7.14 drops it too
++# import aiscot  # Batman #405 A: removed from PyPI; OTS 1.7.14 drops it too
+ import pika
+ import requests
+ from bs4 import BeautifulSoup
+@@ -46,6 +46,8 @@
+ 
+ 
+ def get_adsb_data():
++    logger.warning("ADS-B support is unavailable: adsbxcot was removed from PyPI (as in OTS 1.7.14)")
++    return
+     with apscheduler.app.app_context():
+         try:
+             headers = {}
+@@ -194,6 +196,8 @@
+ 
+ 
+ def get_aishub_data():
++    logger.warning("AISHub support is unavailable: aiscot was removed from PyPI (as in OTS 1.7.14)")
++    return
+     with apscheduler.app.app_context():
+ 
+         if not app.config.get("OTS_AISHUB_USERNAME"):
