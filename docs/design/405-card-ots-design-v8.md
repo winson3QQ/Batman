@@ -1,6 +1,6 @@
 # #405 A 組：新格式卡預載 OTS、OTS 映像的 CI 建置與釘選、`build-board --card-only` 走新格式 — 設計 v8
 
-狀態：**草稿 v8（2026-12-19）**。
+狀態：**凍結（2026-12-19）**。第八輪（確認審查）兩位都 APPROVE-WITH-CHANGES（`405-card-ots-reviews/review-v8-A.md`、`-v8-B.md`），沒有 design BLOCKER／MAJOR。依擁有者決定 6 凍結：設計層的小規則寫進 §0000，實作細節進 §0000 的實作清單，各附測試。之後只有實作揭露設計層問題時才重開。
 
 第七輪（確認審查）兩位都 REJECT，範圍窄：2 條 design MAJOR，都在決定 5 之內，修法是條件與規則。擁有者 12-19 決定（「決定 6」）：**照兩位的修法改完，只確認這兩處，通過就凍結**；擋不完的路（網路）照實列殘餘，不再試圖全擋。本版就是這一次修改；**第八輪只確認 §000 列的兩條 MAJOR 與相關測試**。
 
@@ -8,7 +8,7 @@ v7 時的背景：第六輪後依停止規則帶回擁有者，擁有者選 (a)�
 
 歷史
 - 設計：v1–v7，`405-card-ots-design-v1-history.md` … `-v7-history.md`。
-- 審查：`405-card-ots-reviews/review-v1-A.md` … `-v7-B.md`。
+- 審查：`405-card-ots-reviews/review-v1-A.md` … `-v8-B.md`。
 - 流程圖與階梯圖：`405-card-ots-flow.mmd`。
 - 上層：#405 清單三項；來源：#108 `108-sbom-design-v9.md` 的「選 A」。
 
@@ -35,6 +35,31 @@ v7 時的背景：第六輪後依停止規則帶回擁有者，擁有者選 (a)�
 - **節點**：一行不改。
 
 ---
+
+## 0000. 凍結時補的規則與實作清單（第八輪）
+
+**設計層的小規則**（第八輪 MINOR，凍結時直接寫進設計；兩位都說不必再審）
+
+| 出處 | 規則 | 在哪生效 | 測試 |
+|---|---|---|---|
+| B-m1 | workflow **頂層**不准 `env:`、`defaults:`（它們會套到 build job，例如 `defaults.run.shell` 讓斷言步驟沒執行）；**attest job 也是白名單**：鍵只准 `needs`、`if`、`runs-on`、`permissions`、`timeout-minutes`、`steps`，step 只准 `uses`（在 `OTS_ACTIONS`）、`with`、`name`、`id`；不准 `run:`、`container:` | `lint_ots_images` | T-O4 |
+| B-m1 | lint **用真的 YAML 解析器**讀 workflow，遇到 anchor、alias、merge key（`<<:`）或重複鍵 → 失敗（正規表示式看不到這些寫法裡的禁用鍵） | `lint_ots_images` | T-O4 |
+| B-m2 | 不經網路的另一條管道：dispatch 事件內容（`repository` 的 description 等）與 `GITHUB_ACTOR`，X22 在設定頁就能改、不留 commit。lint 禁止 build job 與 `scripts/ci/ots-build/` 讀 `GITHUB_EVENT_PATH`、`GITHUB_ACTOR`、`github.event`；照實和網路寫在同一列殘餘（§16） | `lint_ots_images`；§16 | T-O4 |
+| A-m5、B-m5 | 第 4 步的分類：和 `c.prev` **同名**但整組不同 → **直接拒簽**（不走降版旗標）；**降版**的身分＝log 裡**那一組第一次被簽**的那筆紀錄，整組（四個清單檔雜湊＋`ots_source_commit`）相同才算降版，否則拒簽 | R11 第 4 步 | T-S6 |
+| A-m4、B-m6 | 第 9 步改成比**整組**（四個清單檔雜湊＋`ots_source_commit`），而且把**這一次**也算進去：同名而整組不同 → 在出現的那一次就拒簽，所以 log 裡不會留下「同一組兩個 `ots_source_commit`」，R1 的那條拒簽規則也就不會卡住之後每一版 | R11 第 9 步 | T-S3、T-S6 |
+| A-m7 | 第 10 步：這一版回到 `LEGACY_OTS_IMAGES`（`1.7.13-arm64`）時，訊息寫「退回 WSL 建的舊映像」 | R11 第 10 步 | T-S3 |
+
+**實作清單**（implementation detail，凍結後進實作 PR，各附會抓到它的測試；**前三條照設計原文寫會讓第一次執行就卡住，實作 PR 一開始就寫正向臂**）
+
+| 出處 | 細節 | 測試（含正向臂） |
+|---|---|---|
+| A-m1＝B-I-1 | R11 第 4a 步的 `check-attr` 改成**允許清單**：允許 `text`、`eol: lf`、`diff`、`merge`、`binary`；拒絕 `eol: crlf`、`crlf`、`ident`、`filter`、`working-tree-encoding` 與任何不認得的屬性（Batman 根目錄 `.gitattributes` 的 `* text=auto eol=lf` 必須通過）。簽章電腦先查 git ≥ 2.40（`check-attr --source`）。 | T-O7：真實的 `.gitattributes` → 通過（正向）；`eol=crlf` → 拒簽 |
+| B-m4 | 簽章電腦本機的 `.git/info/attributes` 能藏住 tree 的屬性：`check-attr` 在空的 `info/attributes`、`GIT_ATTR_NOSYSTEM=1`、`core.attributesFile=/dev/null` 下跑 | T-O7：本機 `info/attributes` 寫 `* !text !eol` → 結果不變 |
+| B-I-2＝A-m3 | `${{ }}` 白名單加 build job 的 `outputs:` 裡的 `steps.<id>.outputs.<名>`（只限那裡） | T-O4：真實的 `ots-images.yml` → lint 通過（正向）；v7 的 lint 對新禁項 → 通過（負對照） |
+| B-I-3＝A-m2 | 磁碟斷言比的是**檔案**清單（`find . -path ./.git -prune -o -type f -print`、`-type l` 另查為空），祖先目錄（`.`、`./deploy`…）不算 | T-O7：乾淨的 sparse checkout → 通過（正向） |
+| B-m3 | composite action 的第二層以下**遞迴**檢查：每一層都釘 40 hex、都在 `OTS_ACTIONS` | T-O4 |
+| A-m6 | T-S2 的 v8 新臂各自補負對照（`--full-history` 拿掉 → 旁支 commit 不見；第三段標記拿掉 → 印錯） | T-S2 |
+| A-m4（實作面） | 第一組時舊紀錄沒有新鍵，讀 log 一律 `.get`，缺＝`none` | T-S5、T-S2 |
 
 ## 000. 第七輪之後的變更（第八輪只確認這一節）
 
@@ -859,7 +884,7 @@ sh ../../scripts/ci/ots-check/ots-images-consistent.sh ../../deploy/ots
 | — | **OTS 與 OS 的耦合**（出口同上一列的操作員 commit、移走 tenant）：OTS 起不來的節點（RAM 不到 8 GB、tar 被隔離），每次 OTA 都退版，收不到 OS 安全更新；原因記在 `autocommit.log` 與 ota-trace | **擁有者決定 4：本版不解，之後另出一版**；先前技術（Mender、Foundries 等只看這次更新動到的 app）與 v4／v5 的設計與審查都留在 history，供那一版參考 |
 | — | 被攻破、試用時 DRIFT 的 tenant（X20）能否決 OS 更新 | 既有；出口：試用中操作員以 root `batman-slot commit`（`batman-autocommit:699-712`，記成 COMMITTED-BY-OPERATOR）或移走 tenant；現場要有 root shell |
 | — | bench rom 的 `NO_MAINT` OTA、或試用中 verdict 掉出 `valid`（預載卡）→ `docker engine not live` → 退版 | 決定 4 的耦合；先認領；出口同上 |
-| — | **網路**：build job 內下限內的程式仍可連網讀任何東西（hermetic 之外） | 決定 6：照實列殘餘；靠 R1 的人工審查與「只透過 `fetch-pinned.sh`、雜湊釘住」的慣例（lint 禁止 `curl`、`wget`、`git`） |
+| — | **網路，以及 dispatch 事件內容與 `GITHUB_ACTOR`**（設定頁可改、不留 commit）：build job 內下限內的程式仍可讀到（hermetic 之外；後者 lint 另外禁止讀） | 決定 6：照實列殘餘；靠 R1 的人工審查與「只透過 `fetch-pinned.sh`、雜湊釘住」的慣例（lint 禁止 `curl`、`wget`、`git`） |
 | — | 兩次簽章之間，發布 token 能同時改 `ots/<set>/` 的 SBOM 與 records 的雜湊 → CVE 報告可被弄瞎 | 取決於 Batman-P 寫權（和 #108 相同）；每次簽章 R11 第 7 步重新驗證明 |
 | — | Batman-P records 與 `cve-collect.py` 本身的完整性（沒有 `ots_set` 就當 none、token 能改 `cve-collect.py`） | 和 #108 全部紀錄相同，取決於 Batman-P 寫權；R11 讀的都對擁有者的 log，所以影響的是 CVE 報告，不是簽章 |
 | — | R1 的人工審查是被呼叫腳本內容的唯一保護 | 和韌體程式碼相同（F14） |
