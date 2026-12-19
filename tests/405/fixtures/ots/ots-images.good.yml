@@ -1,0 +1,80 @@
+# fixture: an ots-images.yml that satisfies every lint_ots_images rule (design 405-card-ots-design-v8.md §4.1, §0000).
+# Action SHAs are placeholders listed in actions.good.txt (the test passes it with --actions).
+name: ots-images
+on:
+  pull_request:
+    paths:
+      - deploy/ots/image/**
+      - .github/workflows/ots-images.yml
+      - scripts/ci/ots-build/**
+  workflow_dispatch:
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    outputs:
+      images-id: ${{ steps.up-images.outputs.artifact-id }}
+      sbom-id: ${{ steps.up-sbom.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@1111111111111111111111111111111111111111
+        with:
+          sparse-checkout: |
+            deploy/ots/image
+            .github/workflows/ots-images.yml
+            scripts/ci/ots-build
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: floor assertion
+        run: sh scripts/ci/ots-build/floor-assert.sh "$GITHUB_SHA" deploy/ots/image .github/workflows/ots-images.yml scripts/ci/ots-build && rm -rf .git
+      - name: build
+        run: sh scripts/ci/ots-build/build.sh "${{ runner.temp }}"
+      - id: up-images
+        uses: actions/upload-artifact@2222222222222222222222222222222222222222
+        with:
+          name: ots-images
+          path: images/
+      - id: up-sbom
+        uses: actions/upload-artifact@2222222222222222222222222222222222222222
+        with:
+          name: ots-sbom
+          path: sbom/
+  reader-test:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@1111111111111111111111111111111111111111
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3333333333333333333333333333333333333333
+        with:
+          artifact-ids: ${{ needs.build.outputs.images-id }}
+          path: dl/images
+      - run: sh scripts/ci/ots-check/reader-test.sh dl/images
+  attest:
+    needs: [build, reader-test]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      id-token: write
+      attestations: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@3333333333333333333333333333333333333333
+        with:
+          artifact-ids: ${{ needs.build.outputs.images-id }}
+          path: dl/images
+      - uses: actions/download-artifact@3333333333333333333333333333333333333333
+        with:
+          artifact-ids: ${{ needs.build.outputs.sbom-id }}
+          path: dl/sbom
+      - uses: actions/attest-build-provenance@4444444444444444444444444444444444444444
+        with:
+          subject-path: dl/images/*
+      - uses: actions/attest-build-provenance@4444444444444444444444444444444444444444
+        with:
+          subject-path: dl/sbom/*

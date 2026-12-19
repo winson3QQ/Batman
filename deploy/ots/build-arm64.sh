@@ -11,8 +11,11 @@
 #  buildx/multi-arch image trips a "content digest not found" bug in Docker 29.)
 set -euo pipefail
 
-OTS_REF=${OTS_REF:-67903c26d95552738d85be4bc3c3ff3321378dbe}   # OTS 1.7.13
-TAG=${TAG:-batman/ots:1.7.13-arm64}
+# #405 A: the image is built from deploy/ots/image/ (its own context) and its tag comes from deploy/ots/image/set; the
+# release images are built by .github/workflows/ots-images.yml, this script is for WSL development only.
+SET=$(cat "$(cd "$(dirname "$0")" && pwd)/image/set")
+VER=${SET#ots-}; VER=${VER%-s*}; K=${SET##*-s}
+TAG=${TAG:-batman/ots:$VER-arm64-s$K}
 OUT=${OUT:-/tmp/ots-arm64.tar}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -20,12 +23,11 @@ echo "== ensure buildx arm64 builder =="
 docker buildx use batman-arm64 2>/dev/null || \
   docker buildx create --name batman-arm64 --driver docker-container --bootstrap --use
 
-echo "== build $TAG (arm64, OTS_REF=$OTS_REF) — slow under qemu (~8-10 min) =="
+echo "== build $TAG (arm64, from deploy/ots/image) — slow under qemu (~8-10 min) =="
 docker buildx build --platform linux/arm64 \
-  --build-arg OTS_REF="$OTS_REF" \
   -t "$TAG" \
   --output "type=docker,dest=${OUT}" \
-  "$HERE"
+  "$HERE/image"
 
 gzip -1f "$OUT"
 echo "== done: ${OUT}.gz =="

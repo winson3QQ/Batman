@@ -1,0 +1,4 @@
+# #405 A (design 405-card-ots-design-v8.md §4.1): the two upstream images, pinned to their linux/arm64 manifest digest.
+# <ref> <digest>; the build pulls <repo>@<digest> and tags it <ref>. Queried from Docker Hub 2026-12-19.
+imresamu/postgis:18-3.6 sha256:0dac4630728275382ddacb1a8adf31429ad9262af4735c60ef434c3c8a23cbd1
+rabbitmq:4.3.6 sha256:66d61e250ef268f4e5d286fabfd7f72dc797473bd3858c6ab0f5a2d8a66ee8d9

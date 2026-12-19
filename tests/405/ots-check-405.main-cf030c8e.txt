@@ -1,0 +1,17 @@
+# negative control: tests/405/ots-check-405.py on main cf030c8e (+ docs-only design branch), WSL Python 3.12.3, 2026-12-19T13:09Z
+FAIL Q1 no images.*, legacy tags, nothing changed -> green  — rc=127 check-ots-images.sh missing
+FAIL Q1 floor changed, set not bumped -> warnings, not red -> green set-not-bumped — rc=127 check-ots-images.sh missing
+FAIL Q1 floor changed and set bumped -> stale warning, not red -> green stale — rc=127 check-ots-images.sh missing
+FAIL Q1 PR adds images.* from a good main dispatch run -> green  — rc=127 check-ots-images.sh missing
+FAIL Q1 images.sha256 differs from the run's artifact -> red artifact — rc=127 check-ots-images.sh missing
+FAIL Q1 the run is a pull_request run -> red run — rc=127 check-ots-images.sh missing
+FAIL Q1 the run's headSha is not images.source commit -> red run — rc=127 check-ots-images.sh missing
+FAIL Q1 the run did not succeed -> red run — rc=127 check-ots-images.sh missing
+FAIL Q1 the run is another workflow -> red run — rc=127 check-ots-images.sh missing
+FAIL Q1 images.source malformed (run not a number) -> red format — rc=127 check-ots-images.sh missing
+FAIL Q1 GitHub API 5xx -> red api — rc=127 check-ots-images.sh missing
+FAIL Q1 tags in ots.manifest != images.tags (consistency) -> red consistent — rc=127 check-ots-images.sh missing
+FAIL Q1 images.sha256 without the other three -> red partial — rc=127 check-ots-images.sh missing
+FAIL Q1 a floor file literally named '*' is a floor change like any other (literal pathspec) -> green set-not-bumped — rc=127 check-ots-images.sh missing
+ots-check-405: 0 pass, 14 fail, 14 run
+exit=1

@@ -1,0 +1,5 @@
+# fixture: a Dockerfile that satisfies the lint rules (no # syntax=, digests on FROM and --mount from=, no remote ADD)
+FROM python:3.13@sha256:0000000000000000000000000000000000000000000000000000000000000000
+RUN --mount=type=bind,from=python:3.13@sha256:0000000000000000000000000000000000000000000000000000000000000000,target=/x true
+COPY requirements.lock /tmp/
+RUN pip install --require-hashes -r /tmp/requirements.lock

@@ -8,6 +8,8 @@
 *.conf  text eol=lf
 *.nft   text eol=lf
 *.md    text eol=lf
+# #405 A: the signed preload list's bytes are attested — never converted (design 405-card-ots-design-v8.md §0a)
+deploy/ots/images.* -text
 
 # Binary — never touch
 *.png binary

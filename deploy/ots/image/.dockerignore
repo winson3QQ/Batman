@@ -1,0 +1,5 @@
+*
+!Dockerfile
+!build-requirements.lock
+!requirements.lock
+!ots-1.7.13-pypi-removed.patch
