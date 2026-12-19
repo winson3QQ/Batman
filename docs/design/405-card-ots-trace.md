@@ -15,7 +15,8 @@
 - `tests/405/ots-build-assert-405.sh`：build job 的斷言步驟，跑在真的 sparse checkout 上（暫存 repo，下稱 **OA**）。
 - `tests/405/release-sign-405.sh` 擴充 R11-OTS 與 R1（假 `gh` `rs-fake-gh.py`、假 rootfs、假 records、假 log，下稱 **RS**）。
 - `tests/405/ots-publish-405.sh`：發布腳本（假 `gh`，下稱 **PB**）。
-- `tests/405/card-405.sh` 擴充 `P6_IMAGES`（下稱 **CD**）。
+- `tests/405/card-ots-405.sh`：燒卡工具的 `P6_IMAGES`（與 `card-405.sh` 同一套做法，下稱 **CD**）。
+- `tests/405/ots-check-405.py`：PR 檢查（假 `gh`，下稱 **QC**）。
 - Batman-P `cve-collect.py` 的測試（#108 ⑤ 分支，下稱 **CV**）。
 - CI 實跑：`ots-images.yml` 在 PR 與 main dispatch（下稱 **CI**）。
 - WSL 韌體建置：已建過的樹（下稱 **FW**）。
@@ -109,21 +110,21 @@
 |---|---|---|---|---|
 | P1 | 發布：驗證明（含 SBOM 與一一對應）、5xx 停、切段、release = set、同名不同位元組拒絕、只刪未完成的 asset、不寫 repo 內容 | PB（T-P1） | — | 待寫 |
 | P2 | 發布 token 的實際範圍 | 真帳號（T-K1）：dispatch、推 Batman → 403；推 Batman-P main → 照實記 | 擁有者完整權限的 `gh` → 可以 | 待寫 |
-| Q1 | PR 檢查：輸入變了 → 提醒（不是紅）；`set` 沒換 → 提醒；`images.*` 不符 → 紅；一致性不符 → 紅 | CI（T-Q1） | 今天沒有這個檢查 | 待寫 |
+| Q1 | PR 檢查：輸入變了 → 提醒（不是紅）；`set` 沒換 → 提醒；`images.*` 不符 → 紅；一致性不符 → 紅 | CI（T-Q1） | 今天沒有這個檢查 | 測試已寫，main 負對照記錄（`tests/405/ots-check-405.main-cf030c8e.txt`） |
 | B1 | `cve-collect`：`SET` 正則；以 set 去重；`ots-images.sha256` 先對紀錄；SBOM 雜湊對紀錄；一一對應；未簽的 set 不掃；`SPARSE` self-check；沒有 `ots_set` = none；WSL 組三個 `field/` 資料夾 | CV（T-B1） | 今天的 `cve-collect.py` 不讀 `ots/` | 待寫 |
 
 ## 7. 燒卡與 `--card-only`（設計 §4.3、§4.4）
 
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| D1 | 只在 S 驗過時；`REPAIR_P1`、`P6_PAYLOAD` 拒絕；清單有上限、格式 | CD（T-C1） | 今天不收 `P6_IMAGES` | 待寫 |
-| D2 | 以使用者身分讀、root 只收標準輸出；硬連結、FIFO、`SUDO_USER=root`、gzip 炸彈、怪檔名 | CD（T-C3，真的非 root 帳號） | root 直接 `cp` 的變體 → 硬連結內容進副本 | 待寫 |
-| D3 | 比對：tar 集合與雜湊、`RepoTags` = IMAGE 集合 | CD（T-C1） | — | 待寫 |
-| D4 | p6 大小規則、放入後量 `df`、28672 MiB 上限 | CD（T-C5）、WSL（T-C6）、CI（T-O6） | 只算 tar 的規則 → ENOSPC | 待寫 |
-| D5 | `$TMP` 開頭 I＋2 GiB、邊寫邊查 | CD（T-C4） | v6：要求 6×I | 待寫 |
-| D6 | 寫入 p6 的內容、模式、擁有者；`-m 0` | CD（T-C2） | 今天 p6 空 | 待寫 |
-| D7 | 中斷：TERM、INT、HUP、PIPE 收乾淨；SIGKILL 留下的 loop 照實記 | CD（T-C4） | 今天沒有 TERM trap | 待寫 |
-| D8 | bench：畸形清單、超大 `manifest.json` → 拒絕，root 沒寫出任何東西 | CD（T-C7） | — | 待寫 |
+| D1 | 只在 S 驗過時；`REPAIR_P1`、`P6_PAYLOAD` 拒絕；清單有上限、格式 | CD（T-C1） | 今天不收 `P6_IMAGES` | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
+| D2 | 以使用者身分讀、root 只收標準輸出；硬連結、FIFO、`SUDO_USER=root`、gzip 炸彈、怪檔名 | CD（T-C3，真的非 root 帳號） | root 直接 `cp` 的變體 → 硬連結內容進副本 | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
+| D3 | 比對：tar 集合與雜湊、`RepoTags` = IMAGE 集合 | CD（T-C1） | — | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
+| D4 | p6 大小規則、放入後量 `df`、28672 MiB 上限 | CD（T-C5）、WSL（T-C6）、CI（T-O6） | 只算 tar 的規則 → ENOSPC | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
+| D5 | `$TMP` 開頭 I＋2 GiB、邊寫邊查 | CD（T-C4） | v6：要求 6×I | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
+| D6 | 寫入 p6 的內容、模式、擁有者；`-m 0` | CD（T-C2） | 今天 p6 空 | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
+| D7 | 中斷：TERM、INT、HUP、PIPE 收乾淨；SIGKILL 留下的 loop 照實記 | CD（T-C4） | 今天沒有 TERM trap | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
+| D8 | bench：畸形清單、超大 `manifest.json` → 拒絕，root 沒寫出任何東西 | CD（T-C7） | — | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
 | D9 | `--card-only` Pi 4 傳新變數；缺 `EEPROM` 拒絕；`bcm2710`＋`P6_IMAGES` 拒絕；新格式不變式 | firmware（T-F1、T-F2） | 今天 Pi 4 傳 `ROOTFS` | 待寫 |
 
 ## 8. 節點（決定 4：不改）
