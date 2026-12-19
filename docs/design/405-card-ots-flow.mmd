@@ -1,4 +1,4 @@
-%% #405 A group (405-card-ots-design-v7.md, structure 1: the image hashes are in the signed firmware). The card tool's
+%% #405 A group (405-card-ots-design-v8.md, structure 1: the image hashes are in the signed firmware). The card tool's
 %% P6_IMAGES steps as a flowchart (steps), the life of one image set as a state diagram (S; v6 - the node's OTA mechanism
 %% is unchanged), and the baseline ladders it extends (405-ladders.mmd L5, L7) plus L8 (card -> node first boot).
 %% New parts only. (v4/v5 drew a node mechanism and L9; both removed in v6.)
@@ -23,6 +23,8 @@
 %% compares deploy/ots/image/set (so main keeps building while the next set is prepared) and R11 step 4 passes a set already
 %% signed in the owner's log (state S'); PKG_FILE_DEPENDS makes incremental builds rerun the check; the check is in PR1;
 %% CI helpers split: scripts/ci/ots-build/ (floor) and scripts/ci/ots-check/ (not floor).
+%% v8 (owner decision 6 after round 7): R11 step 4 passes only the previous release's set (whole-set match); older set = downgrade
+%% flag; the construction reaches .git (removed after disk/index/hash checks), job keys and actions (OTS_ACTIONS); network residual.
 
 %% ---------------------------------------------------------------- flowchart: card405.sh with P6_IMAGES (§4.3)
 flowchart TD
@@ -34,7 +36,7 @@ flowchart TD
     D -- missing / malformed / name not a-z0-9._- .tar --> R2[REFUSED: no preload list or bad list]
     D --> E{SUDO_USER set and its uid != 0?<br/>wsl -u root has none -> refused}
     E -- no --> R3[REFUSED]
-    E -- yes --> F[AS SUDO_USER: list P6_IMAGES, parts in numeric order,<br/>sh -c 'cat -- $@ / gunzip' with positional args;<br/>root only receives the byte stream into its TMP 0700 on disk;<br/>cap 2x images.size per tar; TMP free >= 6x images.size, checked while writing; timeout]
+    E -- yes --> F[AS SUDO_USER: list P6_IMAGES, parts in numeric order,<br/>sh -c 'cat -- $@ / gunzip' with positional args;<br/>root only receives the byte stream into its TMP 0700 on disk;<br/>cap 2x images.size per tar; TMP free >= images.size + 2 GiB, checked while writing; timeout]
     F -- read fails / cap / timeout / bad gzip / TMP full --> R4[REFUSED]
     F --> G{tar set == lines of images.sha256<br/>and every sha256 equal?}
     G -- no --> R5[REFUSED]
@@ -88,13 +90,13 @@ sequenceDiagram
     participant R as Batman-P (private): release named <set> (one set, one release); ots/<set>/ committed by the owner;<br/>releases/<v>/ written by record(), hashes in record.json
     participant S as owner at release_sign.py: R1 lists, R11-OTS (OTS_INPUTS_FLOOR in this code), S (offline key)
     participant CV as cve-collect.py (Batman-P CI, #108 5)
-    Note over B: inputs = OTS_INPUTS_FLOOR, by construction: the build job sparse-checks-out exactly deploy/ots/image/,<br/>scripts/ci/ots-build/ (+ the workflow file); asserts git ls-files inside the floor and no symlinks. set = ots-<ver>-s<k> written BEFORE dispatch. The build job runs floor code only<br/>(+ 40-hex pinned actions); docker driver = BuildKit inside the pinned 27.3.1 dockerd. Tag in ots.manifest changes in PR2.
+    Note over B: inputs = OTS_INPUTS_FLOOR, by construction: the build job sparse-checks-out exactly deploy/ots/image/,<br/>scripts/ci/ots-build/ (+ the workflow file), persist-credentials false; asserts disk, index H entries and hash-object --no-filters,<br/>then rm -rf .git; job/step keys whitelisted; actions only from OTS_ACTIONS. Network: residual (not by construction). set = ots-<ver>-s<k> written BEFORE dispatch. The build job runs floor code only<br/>(+ 40-hex pinned actions); docker driver = BuildKit inside the pinned 27.3.1 dockerd. Tag in ots.manifest changes in PR2.
     B->>U: [B17] fetch by pin (fetch-pinned.sh --lock tools.lock <name>: https, size cap, hash before chmod)
     alt any input differs from its pin
         B->>B: FAIL (no artifact, no attestation)
     else
         B->>B: build job: set format, version == Dockerfile; build (context deploy/ots/image/), save via the build socket;<br/>images.sha256/.size/.tags (== set tag + upstream.lock refs)/.source (engine from the build socket); SBOM; upload -> two artifact-ids
-        B->>B: reader-test job (needs build, permissions {}): load on a fresh 27.3.1, inspect images.tags, firstload segment, df peak
+        B->>B: reader-test job (needs build, contents: read): load on a fresh 27.3.1, inspect images.tags, firstload segment, df peak
         alt reader-test fails
             B->>B: no attestation
         else
@@ -120,7 +122,7 @@ sequenceDiagram
         P-->>S: owner commits ots/<set>/ to Batman-P with the owner's own identity (token never writes repo content)
     end
     Note over B,R: hostile B17 side (compromised upstream / CI / runner): well-formed malicious tars with matching hashes,<br/>source and attestation. Checked: pins, R11-OTS bindings, R1 human review. Not checked: what the bytes do (R-a).
-    Note over Q,S: [B14] firmware build: ots-images-consistent.sh (Makefile) - IMAGE set of ots.manifest == images.tags, set matches;<br/>no images.* -> no -s<k> tag allowed; partial images.* -> FAIL. Mismatch stops the BUILD (owner decision 4).
+    Note over Q,S: [B14] firmware build: ots-images-consistent.sh (Makefile) - IMAGE set of ots.manifest == images.tags; the four files name one set<br/>(deploy/ots/image/set is NOT compared); no images.* -> IMAGE set == LEGACY_OTS_IMAGES; partial images.* -> FAIL. Mismatch stops the BUILD (owner decision 4).
     S->>S: [B14] every release: step 10 - rootfs ots.manifest IMAGE set vs previous (releases/<prev>/ots.manifest checked against<br/>the owner's log, else c.prev feed commit; only a first release with no log skips) -> differs: REFUSE unless --allow-ots-image-change
     S->>S: [B14] rootfs (S-verified payload) has payload-images/: images.sha256/.size/.source/.tags, dockerd.control, ots.manifest
     loop each of the four list files
@@ -129,12 +131,12 @@ sequenceDiagram
     alt no answer / 5xx / no attestation / predicate mismatch (commit, ref main, workflow, dispatch, run/attempt, subject digest incl. CRLF)
         GH-->>S: REFUSE signing
     else all four good
-        S->>S: commit on origin/main and ancestor of pin; git --literal-pathspecs diff commit..pin -- FLOOR empty (git reads size-capped);<br/>lint workflow + Dockerfile + scripts/ci/ots AT commit; tools.lock dockerd (at commit) == engine= == dockerd.control Version
-        S->>S: step 4a: git ls-tree -r commit -- FLOOR has no 120000 / 160000; step 4 passes also when this set is already signed in the owner's log
+        S->>S: commit on origin/main and ancestor of pin; git --literal-pathspecs diff commit..pin -- FLOOR empty (git reads size-capped);<br/>lint workflow + Dockerfile + scripts/ci/ots-build AT commit (not re-run for the previous release's set); tools.lock dockerd (at commit) == engine= == dockerd.control Version
+        S->>S: step 4a: git ls-tree -r commit -- FLOOR has no 120000 / 160000; step 4a also: every floor path listed, no check-attr attributes; step 4 passes also when this set IS the previous release's set (all four list hashes + ots_source_commit equal); an older signed set = downgrade -> REFUSE unless --allow-ots-set-downgrade
         S->>R: read ots/<set>/images.sha256 + images.tags + sbom-*; gh attestation verify each SBOM
         S->>S: ots/<set>/ == rootfs; rootfs ots.manifest IMAGE == images.tags; same set name -> same bytes (scan the OWNER'S LOG, not records)
         Note over S,R: hostile token holder edits or deletes records lines -> the owner's log still has the hashes -> REFUSE
-        S->>S: R1 prints input commits start..source (start = newest ots_source_commit in the owner's log that is an ancestor,<br/>else the full history of the floor paths) and source..pin (empty)
+        S->>S: R1 prints input commits start..source (start = newest ots_source_commit in the owner's log that is an ancestor,<br/>else the full history of the floor paths) and source..pin (net diff empty; change-and-revert commits shown), both --full-history
         S->>R: record(): releases/<v>/ ots-images.* (4), ots.manifest, 4 attestations; record.json sha256 + ots_set, ots_source_commit, allow flag
     end
     CV->>R: read sign-records.jsonl, releases/<v>/, ots/<set>/ (sparse list includes ots/)
