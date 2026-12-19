@@ -131,3 +131,10 @@ Redone after round 3 left design MAJORs on the same mechanism. ✅ primary sourc
 - Uptane: offline-signed image repo vs online director ⚠️ https://uptane.org/docs/2.1.0/standard/uptane-standard
 - Ubuntu Core: validation sets (signed assertion pinning exact revisions) ⚠️ https://documentation.ubuntu.com/core/reference/assertions/validation-set/
 - "Change the workflow, build, change it back": not handled by the OTA systems' signing steps; handled by verifying SLSA provenance (builder.id, source repo, workflow path/ref/commit, unknown externalParameters fail) ✅ https://slsa.dev/spec/v1.0/verifying-artifacts
+
+## Round-4 additions (2026-12-19): target name fixed before the build; who decides the checked scope
+
+Added for design v5 (round-4 findings A-M1 / B-MAJOR-1 and B-MAJOR-3). ⚠️ = from known specifications, not re-read in this round; to be re-read with the implementation PR. No patent documents met.
+
+- **Name the target before building it.** TUF targets metadata lists target names (with hashes and lengths) that the repository commits to; a client rejects a target whose bytes differ from the listed ones, so one name maps to one set of bytes ⚠️ https://theupdateframework.github.io/specification/latest/ . Lockfiles (pip `--require-hashes`, npm `package-lock.json`) also fix the name and version first and resolve/verify afterwards ⚠️. v5: the set name `ots-<version>-s<k>` is written in the repo before dispatch; "one name, one set of bytes" is enforced at signing by scanning signed records, since the build is not reproducible.
+- **The verifier, not the verified party, decides what is checked.** in-toto layouts (signed by the project owner) state `expected_materials` / `expected_products` for each step; the functionary producing the link metadata cannot widen or narrow them ⚠️ https://github.com/in-toto/docs/blob/master/in-toto-spec.md . SLSA verification likewise takes the expected builder and source from the verifier's own policy, not from the provenance ✅ https://slsa.dev/spec/v1.0/verifying-artifacts (read in round 3). v5: a floor constant in `release_sign.py` (owner's code); the in-repo list may only add paths.
