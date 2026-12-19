@@ -1,11 +1,11 @@
 # negative control: tests/405/ots-build-assert-405.sh on main cf030c8e (+ docs-only design branch), WSL git 2.43.0, 2026-12-19T12:39Z
-FAIL K1+K2 clean sparse checkout passes — rc=127 floor-assert.sh missing (/mnt/c/src/v203/Batman/scripts/ci/ots-build/floor-assert.sh)
+FAIL K1+K2 clean sparse checkout passes — rc=127 floor-assert.sh missing (<repo>/scripts/ci/ots-build/floor-assert.sh)
 PASS V7 the literal git ls-files assertion would FAIL on a clean checkout (lists .gitattributes)
-FAIL K1 symlink in the floor refused (word link) — rc=127 floor-assert.sh missing (/mnt/c/src/v203/Batman/scripts/ci/ots-build/floor-assert.sh)
-FAIL K1 a file on disk outside the floor refused (word disk) — rc=127 floor-assert.sh missing (/mnt/c/src/v203/Batman/scripts/ci/ots-build/floor-assert.sh)
-FAIL K3 eol=crlf refused (word bytes) — rc=127 floor-assert.sh missing (/mnt/c/src/v203/Batman/scripts/ci/ots-build/floor-assert.sh)
-FAIL K5 HEAD != GITHUB_SHA refused (word head) — rc=127 floor-assert.sh missing (/mnt/c/src/v203/Batman/scripts/ci/ots-build/floor-assert.sh)
-FAIL K2 a floor path with no entry refused (word empty) — rc=127 floor-assert.sh missing (/mnt/c/src/v203/Batman/scripts/ci/ots-build/floor-assert.sh)
+FAIL K1 symlink in the floor refused (word link) — rc=127 floor-assert.sh missing (<repo>/scripts/ci/ots-build/floor-assert.sh)
+FAIL K1 a file on disk outside the floor refused (word disk) — rc=127 floor-assert.sh missing (<repo>/scripts/ci/ots-build/floor-assert.sh)
+FAIL K3 eol=crlf refused (word bytes) — rc=127 floor-assert.sh missing (<repo>/scripts/ci/ots-build/floor-assert.sh)
+FAIL K5 HEAD != GITHUB_SHA refused (word head) — rc=127 floor-assert.sh missing (<repo>/scripts/ci/ots-build/floor-assert.sh)
+FAIL K2 a floor path with no entry refused (word empty) — rc=127 floor-assert.sh missing (<repo>/scripts/ci/ots-build/floor-assert.sh)
 FAIL K4 .git removed and outside content unreadable — assertion failed or git show still works
 ots-build-assert-405: 1 pass, 7 fail, 8 run
 exit=1
