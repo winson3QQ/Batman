@@ -92,7 +92,7 @@ fi
 
 # parts: one tar split into 11 parts .part01..part11, joined in numeric order
 G2=$(imgdir parts); f=$(tn batman/ots:1.7.13-arm64-s1).gz
-( cd "$G2" && split -n 11 -d -a 2 --additional-suffix= "$f" "$f.part" && rm "$f" && for p in "$f".part*; do n=${p##*.part}; mv "$p" "$f.part$(printf %02d $((10#$n + 1)))"; done; chown nobody "$G2"/* )
+( cd "$G2" && split -n 11 -d -a 2 --additional-suffix= "$f" "$f.part" && rm "$f" && for p in $(ls -r "$f".part*); do n=${p##*.part}; mv "$p" "$f.part$(printf %02d $((10#$n + 1)))"; done; chown nobody "$G2"/* )
 build $PB EEPROM="$EE_TS $EE_CFG" P6_IMAGES="$G2"
 expect "D3 a tar in 11 parts (.part01-.part11) is joined in numeric order: built, P6 line" '[ "$RC" = 0 ] && [ -s "$T/out.img" ] && grep -q "P6: 3 images preloaded" "$T/out"'
 

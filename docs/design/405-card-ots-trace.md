@@ -36,15 +36,15 @@
 | G8 | B-x：綁了沒簽的組、`set` 又換 → 每版拒簽，印出口 | RS T-S6(e) | — | 待寫 |
 | G9 | 降版：換回 log 裡更早的組 → 第 4、10 步拒簽，除非 `--allow-ots-set-downgrade` | RS T-S6(b) | v7：放行 | 待寫 |
 | G10 | X：作廢的 set 不被引用 → `cve-collect` 不掃、列「未簽的 set」 | CV | — | 待寫 |
-| G11 | 沒有自動循環：每次 dispatch 與簽章都要擁有者 | 審查（workflow 沒有 `push`／`schedule`）：OL | 加 `push:` → lint 失敗 | 測試已寫，main 負對照記錄（`tests/405/ots-lint-405.main-cf030c8e.txt`） |
+| G11 | 沒有自動循環：每次 dispatch 與簽章都要擁有者 | 審查（workflow 沒有 `push`／`schedule`）：OL | 加 `push:` → lint 失敗 | 實作通過（OL 64/65，WSL 2026-12-19）；main 負對照 `tests/405/ots-lint-405.main-cf030c8e.txt` |
 
 ## 2. CI 建置（設計 §4.1）
 
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
 | C1 | 釘選：digest、`--require-hashes`、OTS commit = `tag^{}` | CI（T-O1）：拿掉 digest、一行沒雜湊、`--no-require-hashes`、commit ≠ `tag^{}` → 建置失敗 | 今天的 Dockerfile 建得過 | 待寫 |
-| C2 | `fetch-pinned.sh --lock`：只 https、大小上限、雜湊對了才 `chmod`、不符什麼都不留 | OF（T-O1） | 改成 `curl \| sh` 的變體 → 測試失敗 | 測試已寫，main 負對照記錄（`tests/405/ots-fetch-405.main-cf030c8e.txt`） |
-| C3 | Dockerfile 規則：無 `# syntax=`（除非 digest）、`FROM`／`--mount from=` 帶 digest、無 `ADD http`／`ADD git`、無 `BUILDKIT_SYNTAX` | OL（T-O1、T-O4） | 今天的 Dockerfile（`FROM python:3.13`）→ lint 失敗 | 測試已寫，main 負對照記錄（`tests/405/ots-lint-405.main-cf030c8e.txt`） |
+| C2 | `fetch-pinned.sh --lock`：只 https、大小上限、雜湊對了才 `chmod`、不符什麼都不留 | OF（T-O1） | 改成 `curl \| sh` 的變體 → 測試失敗 | 實作通過（OF 9/9，WSL 2026-12-19）；main 負對照 `tests/405/ots-fetch-405.main-cf030c8e.txt` |
+| C3 | Dockerfile 規則：無 `# syntax=`（除非 digest）、`FROM`／`--mount from=` 帶 digest、無 `ADD http`／`ADD git`、無 `BUILDKIT_SYNTAX` | OL（T-O1、T-O4） | 今天的 Dockerfile（`FROM python:3.13`）→ lint 失敗 | 實作通過（OL 64/65，WSL 2026-12-19）；main 負對照 `tests/405/ots-lint-405.main-cf030c8e.txt` |
 | C4 | `set` 格式、版本 = Dockerfile；`images.tags` = `set` 的 tag ＋ `upstream.lock` | CI（T-O2） | — | 待寫 |
 | C5 | `engine=` 來自建置 socket；buildx endpoint = 建置 socket；docker 驅動（內建 BuildKit） | CI（T-O2） | 用 runner 系統 dockerd → `engine=` 是別版（照實記） | 待寫 |
 | C6 | reader-test：全新 27.3.1 載入、`inspect`、OTS 版本 = `GATEWAY_OTS_VERSION`、firstload 載入段**真的跑到**、`df` 峰值 | CI（T-O2、T-O3、T-O5、T-O6） | 淺 clone → 版本檢查失敗；載入段沒跑到 → FAIL（不當成沒東西可測） | 待寫 |
@@ -55,16 +55,16 @@
 
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| K1 ★ | 磁碟斷言只比**檔案**清單（`find … -type f`），`-type l` 另查為空 | OA（T-O7）：乾淨的 sparse checkout → **通過（正向）**；下限內放連結 → FAIL | 照字面比含目錄的清單 → 乾淨 checkout 也 FAIL | 測試已寫，main 負對照記錄（`tests/405/ots-build-assert-405.main-cf030c8e.txt`） |
-| K2 | index 只比 `ls-files -t` 的 `H` 項 = `ls-tree` 的下限 | OA（T-O7）：正向通過 | v7 的 `git ls-files` 斷言 → 乾淨 checkout 也 FAIL | 測試已寫，main 負對照記錄（`tests/405/ots-build-assert-405.main-cf030c8e.txt`） |
-| K3 | `hash-object --no-filters` = blob（擋根目錄 `.gitattributes` 轉換） | OA：根目錄 `.gitattributes` 對 `Dockerfile` 設 `eol=crlf` → FAIL；真實的 `* text=auto eol=lf` → 通過 | 拿掉這一條 → CRLF 版本照樣建 | 測試已寫，main 負對照記錄（`tests/405/ots-build-assert-405.main-cf030c8e.txt`） |
-| K4 | 斷言後 `rm -rf .git`；之後 `git show HEAD:feed/…` 失敗 | OA | v7：讀得到 | 測試已寫，main 負對照記錄（`tests/405/ots-build-assert-405.main-cf030c8e.txt`） |
-| K5 | `HEAD` = `$GITHUB_SHA`；`images.source` 的 `commit=` 取自 `$GITHUB_SHA` | OA、CI | — | 測試已寫，main 負對照記錄（`tests/405/ots-build-assert-405.main-cf030c8e.txt`） |
-| K6 | build job 鍵白名單、step 鍵白名單、checkout `with:` 正好三項、頂層無 `env`／`defaults`、attest job 白名單 | OL（T-O4）：`container:`、`env:`、`shell:`、`ref:`、`fetch-depth:`、缺 `persist-credentials: false`、頂層 `defaults.run.shell`、attest 有 `run:` → 各自失敗 | v7 的 lint 對這些 → 通過 | 測試已寫，main 負對照記錄（`tests/405/ots-lint-405.main-cf030c8e.txt`） |
-| K7 ★ | `${{ }}` 只准 `needs.build.outputs.*`、attest 的 `if:`、`runner.temp`，以及 build job `outputs:` 裡的 `steps.<id>.outputs.<名>` | OL（T-O4）：**真實的 `ots-images.yml` → 通過（正向）**；`with:` 含 `${{ vars.`、`github.event` → 失敗 | 照字面三種 → 真實 workflow 也失敗 | 測試已寫，main 負對照記錄（`tests/405/ots-lint-405.main-cf030c8e.txt`） |
-| K8 | `uses:` 正好在 `OTS_ACTIONS`；composite 第二層以下遞迴檢查 | OL（T-O4） | 40 hex 但不在清單 → v7 通過 | 測試已寫，main 負對照記錄（`tests/405/ots-lint-405.main-cf030c8e.txt`） |
-| K9 | lint 用真的 YAML 解析器；anchor、alias、`<<:`、重複鍵 → 失敗 | OL | 正規表示式版 → 看不到藏在 anchor 裡的 `container:` | 測試已寫，main 負對照記錄（`tests/405/ots-lint-405.main-cf030c8e.txt`） |
-| K10 | build job 與 `ots-build` 腳本不准 `git`、`curl`、`wget`，不准讀 `GITHUB_EVENT_PATH`、`GITHUB_ACTOR`、`github.event`；`source`／`import` 只在 `ots-build/` | OL | — | 測試已寫，main 負對照記錄（`tests/405/ots-lint-405.main-cf030c8e.txt`） |
+| K1 ★ | 磁碟斷言只比**檔案**清單（`find … -type f`），`-type l` 另查為空 | OA（T-O7）：乾淨的 sparse checkout → **通過（正向）**；下限內放連結 → FAIL | 照字面比含目錄的清單 → 乾淨 checkout 也 FAIL | 實作通過（OA 8/8，WSL 2026-12-19）；main 負對照 `tests/405/ots-build-assert-405.main-cf030c8e.txt` |
+| K2 | index 只比 `ls-files -t` 的 `H` 項 = `ls-tree` 的下限 | OA（T-O7）：正向通過 | v7 的 `git ls-files` 斷言 → 乾淨 checkout 也 FAIL | 實作通過（OA 8/8，WSL 2026-12-19）；main 負對照 `tests/405/ots-build-assert-405.main-cf030c8e.txt` |
+| K3 | `hash-object --no-filters` = blob（擋根目錄 `.gitattributes` 轉換） | OA：根目錄 `.gitattributes` 對 `Dockerfile` 設 `eol=crlf` → FAIL；真實的 `* text=auto eol=lf` → 通過 | 拿掉這一條 → CRLF 版本照樣建 | 實作通過（OA 8/8，WSL 2026-12-19）；main 負對照 `tests/405/ots-build-assert-405.main-cf030c8e.txt` |
+| K4 | 斷言後 `rm -rf .git`；之後 `git show HEAD:feed/…` 失敗 | OA | v7：讀得到 | 實作通過（OA 8/8，WSL 2026-12-19）；main 負對照 `tests/405/ots-build-assert-405.main-cf030c8e.txt` |
+| K5 | `HEAD` = `$GITHUB_SHA`；`images.source` 的 `commit=` 取自 `$GITHUB_SHA` | OA、CI | — | 實作通過（OA 8/8，WSL 2026-12-19）；main 負對照 `tests/405/ots-build-assert-405.main-cf030c8e.txt` |
+| K6 | build job 鍵白名單、step 鍵白名單、checkout `with:` 正好三項、頂層無 `env`／`defaults`、attest job 白名單 | OL（T-O4）：`container:`、`env:`、`shell:`、`ref:`、`fetch-depth:`、缺 `persist-credentials: false`、頂層 `defaults.run.shell`、attest 有 `run:` → 各自失敗 | v7 的 lint 對這些 → 通過 | 實作通過（OL 64/65，WSL 2026-12-19）；main 負對照 `tests/405/ots-lint-405.main-cf030c8e.txt` |
+| K7 ★ | `${{ }}` 只准 `needs.build.outputs.*`、attest 的 `if:`、`runner.temp`，以及 build job `outputs:` 裡的 `steps.<id>.outputs.<名>` | OL（T-O4）：**真實的 `ots-images.yml` → 通過（正向）**；`with:` 含 `${{ vars.`、`github.event` → 失敗 | 照字面三種 → 真實 workflow 也失敗 | 實作通過（OL 64/65（正式 `ots-images.yml` 那一臂等 workflow），WSL 2026-12-19）；main 負對照 `tests/405/ots-lint-405.main-cf030c8e.txt` |
+| K8 | `uses:` 正好在 `OTS_ACTIONS`；composite 第二層以下遞迴檢查 | OL（T-O4） | 40 hex 但不在清單 → v7 通過 | 實作通過（OL 64/65，WSL 2026-12-19）；main 負對照 `tests/405/ots-lint-405.main-cf030c8e.txt` |
+| K9 | lint 用真的 YAML 解析器；anchor、alias、`<<:`、重複鍵 → 失敗 | OL | 正規表示式版 → 看不到藏在 anchor 裡的 `container:` | 實作通過（OL 64/65，WSL 2026-12-19）；main 負對照 `tests/405/ots-lint-405.main-cf030c8e.txt` |
+| K10 | build job 與 `ots-build` 腳本不准 `git`、`curl`、`wget`，不准讀 `GITHUB_EVENT_PATH`、`GITHUB_ACTOR`、`github.event`；`source`／`import` 只在 `ots-build/` | OL | — | 實作通過（OL 64/65，WSL 2026-12-19）；main 負對照 `tests/405/ots-lint-405.main-cf030c8e.txt` |
 | K11 | R11 第 4a 步：mode 只准 100644／100755；每個下限路徑至少一項；父目錄換成連結 → 拒簽 | RS（T-O7） | v6：完整 checkout、連結 → 繞過 | 待寫 |
 | K12 ★ | R11 第 4a 步 `check-attr` **允許清單**（`text`、`eol: lf`、`diff`、`merge`、`binary`）；拒絕 `eol: crlf`、`crlf`、`ident`、`filter`、`working-tree-encoding`、不認得的；git ≥ 2.40；在空的 `info/attributes`、`GIT_ATTR_NOSYSTEM=1`、`core.attributesFile=/dev/null` 下跑 | RS（T-O7）：**Batman 真實的 `.gitattributes` → 通過（正向）**；`eol=crlf` → 拒簽；本機 `info/attributes` 寫 `* !text !eol` → 結果不變；git 2.39 → 拒簽並說原因 | 「沒有任何屬性」的字面版 → 每次拒簽 | 待寫 |
 | K13 | 網路、dispatch 事件內容、`GITHUB_ACTOR` 不在構造內 → 殘餘 | 不在本版：決定 6 照實列殘餘（威脅模型 §10 第 25 項） | — | 不在本版 |
@@ -73,10 +73,10 @@
 
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| L1 | 四檔都在：IMAGE = `images.tags`；格式；四檔同一組（`set` 推出的 tag 在 `images.tags`；`images.sha256` 檔名集合 = 由 `images.tags` 推出） | OK（T-L2 a、b、f） | 今天：不檢查 | 測試已寫，main 負對照記錄（`tests/405/ots-consistent-405.main-cf030c8e.txt`） |
-| L2 | **不比** `deploy/ots/image/set`（換組期間照常編） | OK（T-L2）：`set` 已是下一組 → 仍 0 | v6 → 非 0 | 測試已寫，main 負對照記錄（`tests/405/ots-consistent-405.main-cf030c8e.txt`） |
-| L3 | 四檔都不在：IMAGE = `LEGACY_OTS_IMAGES` | OK：換成 `-s1`、或不帶 `-s` 的新 tag → 非 0 | v7（只擋 `-s<k>`）→ 不帶 `-s` 的新 tag 通過 | 測試已寫，main 負對照記錄（`tests/405/ots-consistent-405.main-cf030c8e.txt`） |
-| L4 | 只有一部分在 → 失敗 | OK | — | 測試已寫，main 負對照記錄（`tests/405/ots-consistent-405.main-cf030c8e.txt`） |
+| L1 | 四檔都在：IMAGE = `images.tags`；格式；四檔同一組（`set` 推出的 tag 在 `images.tags`；`images.sha256` 檔名集合 = 由 `images.tags` 推出） | OK（T-L2 a、b、f） | 今天：不檢查 | 實作通過（OK 19/19，WSL 2026-12-19）；main 負對照 `tests/405/ots-consistent-405.main-cf030c8e.txt` |
+| L2 | **不比** `deploy/ots/image/set`（換組期間照常編） | OK（T-L2）：`set` 已是下一組 → 仍 0 | v6 → 非 0 | 實作通過（OK 19/19，WSL 2026-12-19）；main 負對照 `tests/405/ots-consistent-405.main-cf030c8e.txt` |
+| L3 | 四檔都不在：IMAGE = `LEGACY_OTS_IMAGES` | OK：換成 `-s1`、或不帶 `-s` 的新 tag → 非 0 | v7（只擋 `-s<k>`）→ 不帶 `-s` 的新 tag 通過 | 實作通過（OK 19/19，WSL 2026-12-19）；main 負對照 `tests/405/ots-consistent-405.main-cf030c8e.txt` |
+| L4 | 只有一部分在 → 失敗 | OK | — | 實作通過（OK 19/19，WSL 2026-12-19）；main 負對照 `tests/405/ots-consistent-405.main-cf030c8e.txt` |
 | L5 | sh 版與 Python 版同一張向量表 | OK＋RS 共用向量檔 | 兩版分歧時測試失敗 | 待寫 |
 | L6 | `PKG_FILE_DEPENDS` 含 `deploy/ots` 與一致性腳本：增量建置會重跑 | FW（T-L2）：已建過的樹上只改 `ots.manifest` 的 tag → 編譯停在 `batman-payload-ots`；只改腳本 → 重跑 | 拿掉 `PKG_FILE_DEPENDS`（或不列腳本）→ 編得過、裝舊快照 | 待寫 |
 | L7 | 檢查從 PR① 起就在；迴圈每次 `\|\| exit 1`；`check-payload-manifest.sh` §3 不檢查 `images.*` | FW、T-L1 | v7：PR② 才加 | 待寫 |
@@ -110,21 +110,21 @@
 |---|---|---|---|---|
 | P1 | 發布：驗證明（含 SBOM 與一一對應）、5xx 停、切段、release = set、同名不同位元組拒絕、只刪未完成的 asset、不寫 repo 內容 | PB（T-P1） | — | 待寫 |
 | P2 | 發布 token 的實際範圍 | 真帳號（T-K1）：dispatch、推 Batman → 403；推 Batman-P main → 照實記 | 擁有者完整權限的 `gh` → 可以 | 待寫 |
-| Q1 | PR 檢查：輸入變了 → 提醒（不是紅）；`set` 沒換 → 提醒；`images.*` 不符 → 紅；一致性不符 → 紅 | CI（T-Q1） | 今天沒有這個檢查 | 測試已寫，main 負對照記錄（`tests/405/ots-check-405.main-cf030c8e.txt`） |
+| Q1 | PR 檢查：輸入變了 → 提醒（不是紅）；`set` 沒換 → 提醒；`images.*` 不符 → 紅；一致性不符 → 紅 | CI（T-Q1） | 今天沒有這個檢查 | 實作通過（QC 14/14，WSL 2026-12-19）；main 負對照 `tests/405/ots-check-405.main-cf030c8e.txt` |
 | B1 | `cve-collect`：`SET` 正則；以 set 去重；`ots-images.sha256` 先對紀錄；SBOM 雜湊對紀錄；一一對應；未簽的 set 不掃；`SPARSE` self-check；沒有 `ots_set` = none；WSL 組三個 `field/` 資料夾 | CV（T-B1） | 今天的 `cve-collect.py` 不讀 `ots/` | 待寫 |
 
 ## 7. 燒卡與 `--card-only`（設計 §4.3、§4.4）
 
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| D1 | 只在 S 驗過時；`REPAIR_P1`、`P6_PAYLOAD` 拒絕；清單有上限、格式 | CD（T-C1） | 今天不收 `P6_IMAGES` | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
-| D2 | 以使用者身分讀、root 只收標準輸出；硬連結、FIFO、`SUDO_USER=root`、gzip 炸彈、怪檔名 | CD（T-C3，真的非 root 帳號） | root 直接 `cp` 的變體 → 硬連結內容進副本 | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
-| D3 | 比對：tar 集合與雜湊、`RepoTags` = IMAGE 集合 | CD（T-C1） | — | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
-| D4 | p6 大小規則、放入後量 `df`、28672 MiB 上限 | CD（T-C5）、WSL（T-C6）、CI（T-O6） | 只算 tar 的規則 → ENOSPC | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
-| D5 | `$TMP` 開頭 I＋2 GiB、邊寫邊查 | CD（T-C4） | v6：要求 6×I | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
-| D6 | 寫入 p6 的內容、模式、擁有者；`-m 0` | CD（T-C2） | 今天 p6 空 | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
-| D7 | 中斷：TERM、INT、HUP、PIPE 收乾淨；SIGKILL 留下的 loop 照實記 | CD（T-C4） | 今天沒有 TERM trap | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
-| D8 | bench：畸形清單、超大 `manifest.json` → 拒絕，root 沒寫出任何東西 | CD（T-C7） | — | 測試已寫，main 負對照記錄（`tests/405/card-ots-405.main-cf030c8e.txt`） |
+| D1 | 只在 S 驗過時；`REPAIR_P1`、`P6_PAYLOAD` 拒絕；清單有上限、格式 | CD（T-C1） | 今天不收 `P6_IMAGES` | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
+| D2 | 以使用者身分讀、root 只收標準輸出；硬連結、FIFO、`SUDO_USER=root`、gzip 炸彈、怪檔名 | CD（T-C3，真的非 root 帳號） | root 直接 `cp` 的變體 → 硬連結內容進副本 | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
+| D3 | 比對：tar 集合與雜湊、`RepoTags` = IMAGE 集合 | CD（T-C1） | — | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
+| D4 | p6 大小規則、放入後量 `df`、28672 MiB 上限 | CD（T-C5）、WSL（T-C6）、CI（T-O6） | 只算 tar 的規則 → ENOSPC | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
+| D5 | `$TMP` 開頭 I＋2 GiB、邊寫邊查 | CD（T-C4） | v6：要求 6×I | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
+| D6 | 寫入 p6 的內容、模式、擁有者；`-m 0` | CD（T-C2） | 今天 p6 空 | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
+| D7 | 中斷：TERM、INT、HUP、PIPE 收乾淨；SIGKILL 留下的 loop 照實記 | CD（T-C4） | 今天沒有 TERM trap | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
+| D8 | bench：畸形清單、超大 `manifest.json` → 拒絕，root 沒寫出任何東西 | CD（T-C7） | — | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
 | D9 | `--card-only` Pi 4 傳新變數；缺 `EEPROM` 拒絕；`bcm2710`＋`P6_IMAGES` 拒絕；新格式不變式 | firmware（T-F1、T-F2） | 今天 Pi 4 傳 `ROOTFS` | 待寫 |
 
 ## 8. 節點（決定 4：不改）
