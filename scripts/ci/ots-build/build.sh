@@ -43,7 +43,8 @@ while read -r ref dig; do
 	D pull -q "${ref%%:*}@$dig" > /dev/null
 	D tag "${ref%%:*}@$dig" "$ref"
 done < "$IMG/upstream.lock"
-D buildx build --builder default --platform linux/arm64 --provenance=false --sbom=false --load -t "$OTS_TAG" "$IMG"
+# the engine runs with --bridge=none (design §4.1), so RUN steps use the host network (CI 2026-12-19: "network bridge not found")
+D buildx build --builder default --network host --platform linux/arm64 --provenance=false --sbom=false --load -t "$OTS_TAG" "$IMG"
 TAGS=$( { echo "$OTS_TAG"; grep -v '^#' "$IMG/upstream.lock" | awk 'NF {print $1}'; } | LC_ALL=C sort)
 SIZE=0
 for t in $TAGS; do
