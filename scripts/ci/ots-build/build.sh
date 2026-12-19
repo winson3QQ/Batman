@@ -27,8 +27,8 @@ tar -xzf "$W/dl/syft" -C "$W/bin" syft; chmod 0755 "$W/bin/syft"
 E=$W/bin/docker; export PATH="$E:$PATH" DOCKER_CONFIG="$W/dcfg"; mkdir -p "$DOCKER_CONFIG/cli-plugins"
 ln -sf "$W/plugins/docker-buildx" "$DOCKER_CONFIG/cli-plugins/docker-buildx"
 SOCK=$W/run/docker.sock; CSOCK=$W/run/containerd.sock; mkdir -p "$W/run" "$W/data" "$W/exec" "$W/cdata"
-sudo "$E/containerd" --address "$CSOCK" --root "$W/cdata" --state "$W/run/cstate" > "$W/containerd.log" 2>&1 &
-sudo "$E/dockerd" --containerd "$CSOCK" --data-root "$W/data" --exec-root "$W/exec" --pidfile "$W/run/dockerd.pid" \
+sudo env PATH="$E:/usr/sbin:/usr/bin:/sbin:/bin" "$E/containerd" --address "$CSOCK" --root "$W/cdata" --state "$W/run/cstate" > "$W/containerd.log" 2>&1 &
+sudo env PATH="$E:/usr/sbin:/usr/bin:/sbin:/bin" "$E/dockerd" --containerd "$CSOCK" --data-root "$W/data" --exec-root "$W/exec" --pidfile "$W/run/dockerd.pid" \
 	-H "unix://$SOCK" --storage-driver overlay2 --bridge=none --iptables=false --ip6tables=false > "$W/dockerd.log" 2>&1 &
 export DOCKER_HOST="unix://$SOCK"
 i=0; until sudo -E "$E/docker" version > /dev/null 2>&1; do i=$((i + 1)); [ "$i" -lt 60 ] || die "dockerd did not come up"; sleep 1; done

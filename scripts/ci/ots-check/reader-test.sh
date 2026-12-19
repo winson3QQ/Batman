@@ -35,8 +35,8 @@ echo "p6 data-root: $P6 MiB (P6_MIN rule; T=$T I=$I M=$M)"
 mkdir -p "$W/dl" "$W/bin" "$W/run"
 sh "$R/scripts/ci/ots-build/fetch-pinned.sh" --lock "$LOCK" dockerd "$W/dl" > /dev/null || { no "fetch dockerd"; exit 1; }
 tar -xzf "$W/dl/dockerd" -C "$W/bin"; E=$W/bin/docker
-sudo "$E/containerd" --address "$W/run/containerd.sock" --root "$W/cdata" --state "$W/run/cstate" > "$W/containerd.log" 2>&1 &
-sudo "$E/dockerd" --containerd "$W/run/containerd.sock" --data-root "$MNT/docker" --exec-root "$W/exec" \
+sudo env PATH="$E:/usr/sbin:/usr/bin:/sbin:/bin" "$E/containerd" --address "$W/run/containerd.sock" --root "$W/cdata" --state "$W/run/cstate" > "$W/containerd.log" 2>&1 &
+sudo env PATH="$E:/usr/sbin:/usr/bin:/sbin:/bin" "$E/dockerd" --containerd "$W/run/containerd.sock" --data-root "$MNT/docker" --exec-root "$W/exec" \
 	--pidfile "$W/run/dockerd.pid" -H "unix://$W/run/docker.sock" --storage-driver overlay2 --bridge=none \
 	--iptables=false --ip6tables=false > "$W/dockerd.log" 2>&1 &
 i=0; until sudo "$E/docker" -H "unix://$W/run/docker.sock" version > /dev/null 2>&1; do i=$((i + 1)); [ "$i" -lt 60 ] || break; sleep 1; done
