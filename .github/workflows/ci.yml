@@ -367,6 +367,7 @@ jobs:
         run: |
           rc=0
           sudo env "PATH=$PATH" RELVERIFY="$RUNNER_TEMP/relverify" bash tests/405/card-405.sh || rc=1
+          sudo env "PATH=$PATH" RELVERIFY="$RUNNER_TEMP/relverify" bash tests/405/card-ots-405.sh || rc=1   # #405 A trace D1-D8 (P6_IMAGES)
           sudo env "PATH=$PATH" bash tests/405/gpt-card-405.sh || rc=1
           sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/bypass-405.sh "$(command -v go)" || rc=1
           exit $rc
@@ -406,6 +407,33 @@ jobs:
           command -v xxd >/dev/null || sudo apt-get install -y -qq xxd
           FW_SRC="$PWD/fwsrc" PYTHON=python bash tests/405/release-sign-405.sh
 
+  ots-405:
+    # #405 A group (docs/design/405-card-ots-design-v8.md; trace docs/design/405-card-ots-trace.md): the OTS image CI
+    # helpers and their tests (floor assertion, fetch-pinned, lint_ots_images CI copy, the build-time consistency check)
+    # and the ADVISORY PR check (§4.2a: warnings are not red; red only for a broken images.* change or an inconsistency).
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: "#405 A helpers: floor assertion K1-K5, fetch-pinned C2, lint C3/K6-K10/G11, consistency L1-L4"
+        run: |
+          rc=0
+          sh tests/405/ots-build-assert-405.sh || rc=1
+          python3 -I tests/405/ots-fetch-405.py || rc=1
+          python3 -I tests/405/ots-lint-405.py || rc=1
+          python3 -I tests/405/ots-consistent-405.py || rc=1
+          python3 -I tests/405/ots-check-405.py || rc=1
+          exit $rc
+      - name: "#405 A the advisory PR check (deploy/ots/images.*, floor changes)"
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: sh scripts/ci/ots-check/check-ots-images.sh "$BASE"
   sbom-108:
     # #108 the image SBOM (docs/design/108-sbom-design-v9.md; trace docs/design/108-trace.md §2, §6): the generator on
     # real squashfs / FAT fixtures, rules 1-8, interruptions, the CycloneDX 1.6 schema (T-G5, schema files pinned in
