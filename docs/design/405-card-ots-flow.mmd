@@ -1,8 +1,11 @@
-%% #405 A group (405-card-ots-design-v3.md, structure 1: the image hashes are in the signed firmware). The card tool's
-%% P6_IMAGES steps as a flowchart (steps, not states: the node gets no new state, design §10), and the baseline
-%% ladders it extends (405-ladders.mmd L5, L7) plus L8 (card -> node first boot). New parts only.
-%% v3 changes against v2: hash list outside payload-golden (payload-images/), images.source, PR check, R11/R1 rows,
-%% dockerd 27.3.1 build+load in CI, SBOMs to Batman-P, p6 rule with the docker-load peak, uid != 0, gunzip as the user.
+%% #405 A group (405-card-ots-design-v4.md, structure 1: the image hashes are in the signed firmware). The card tool's
+%% P6_IMAGES steps as a flowchart (steps), the node's OTA commit mechanism as a state diagram (S: what this design adds
+%% is marked NEW), and the baseline ladders it extends (405-ladders.mmd L5, L7) plus L8 (card -> node first boot) and
+%% L9 (OTA arm -> trial autocommit). New parts only.
+%% v4 changes against v3 (owner 2026-12-19 after round 3): R11-OTS is the single binding checkpoint and verifies the
+%% attestation of images.sha256 at signing; the PR check only warns; autocommit gates only tenants that were healthy when
+%% the OTA was armed (ota-armed.tenants, written by batman-slot beside ota-armed.mesh); p6 mkfs -m 0 and df measured
+%% after placing the tars; OTS tag carries the set id; SBOM -> owner commit -> cve-collect drawn; boundary ids on arrows.
 
 %% ---------------------------------------------------------------- flowchart: card405.sh with P6_IMAGES (§4.3)
 flowchart TD
@@ -12,54 +15,97 @@ flowchart TD
     C -- no --> R1[REFUSED]
     C -- yes --> D[read from the S-verified rootfs, file by file, lstat regular, size cap:<br/>payload-images/opentakserver/images.sha256, images.size;<br/>payload-golden/opentakserver/ots.manifest]
     D -- missing / malformed / name not a-z0-9._- .tar --> R2[REFUSED: no preload list or bad list]
-    D --> E{SUDO_USER set and its uid != 0?}
+    D --> E{SUDO_USER set and its uid != 0?<br/>wsl -u root has none -> refused}
     E -- no --> R3[REFUSED]
-    E -- yes --> F[AS SUDO_USER: cat parts in order, gunzip;<br/>root only receives the byte stream into its TMP 0700 on disk;<br/>cap 2x images.size per tar; timeout]
-    F -- read fails / cap / timeout / bad gzip --> R4[REFUSED]
+    E -- yes --> F[AS SUDO_USER: list P6_IMAGES, parts in numeric order,<br/>sh -c 'cat -- $@ / gunzip' with positional args;<br/>root only receives the byte stream into its TMP 0700 on disk;<br/>cap 2x images.size per tar; TMP free >= 6x images.size, checked while writing; timeout]
+    F -- read fails / cap / timeout / bad gzip / TMP full --> R4[REFUSED]
     F --> G{tar set == lines of images.sha256<br/>and every sha256 equal?}
     G -- no --> R5[REFUSED]
-    G -- yes --> H{RepoTags union of manifest.json, size cap, parsed by python3<br/>== IMAGE set of this card's ots.manifest, each tar matches one?}
+    G -- yes --> H{RepoTags union of manifest.json, size cap, parsed by python3 -I<br/>== IMAGE set of this card's ots.manifest, each tar matches one?}
     H -- no --> R6[REFUSED]
-    H -- yes --> I[P6_MB >= ceil T+I+M over 0.95, x1.02 + 2048 MiB<br/>T tars, I images.size, M largest tar;<br/>card image 4016+P6_MB+2 <= 28672 MiB]
+    H -- yes --> I[default P6_MIN = ceil T+I+M x1.03 + 2048 MiB<br/>T tars, I images.size, M largest tar;<br/>P6_MB given and smaller -> refuse; card image 4016+P6_MB+2 <= 28672 MiB]
     I -- too small / too big --> R7[REFUSED]
-    I --> J[write OUT.part: p6 apps/opentakserver/images/ = tars + manifest.sha256 = the signed list, 0755/0644 root;<br/>apps/opentakserver/ots.manifest from golden, 0644 root]
-    J --> K[rename OUT.part to OUT; print P6: n images preloaded, verified against<br/>rel: the list signed with the image / bench: test root T, public - not an authenticity check]
-    %% interruptions (§12): before K only files under root's TMP and OUT.part exist; TERM / INT / HUP exit through the
-    %% EXIT trap, which also ends the recorded reader child; SIGKILL / power cut leaves OUT.part (name shows unfinished)
+    I --> J[loop-mount p6 of OUT.part, mkfs.ext4 -m 0;<br/>apps/opentakserver/images/ = tars + manifest.sha256 = the signed list, 0755/0644 root;<br/>apps/opentakserver/ots.manifest from golden, 0644 root]
+    J --> J2{df on p6 after placing: free >= I + M + 2048 MiB?}
+    J2 -- no --> R8[REFUSED, OUT.part removed]
+    J2 -- yes --> K[unmount, losetup -d, rename OUT.part to OUT; print P6: n images preloaded, verified against<br/>rel: the list signed with the image; OTS needs a Pi 4 with 8 GB / bench: test root T, public]
+    %% interruptions (§12): before K only files under root's TMP, OUT.part and the loop device exist; TERM / INT / HUP
+    %% exit through the EXIT trap (unmount, losetup -d, reader child ended); SIGKILL leaves the loop device on a deleted
+    %% OUT.part (next run lists it); power cut leaves OUT.part (name shows unfinished)
+
+%% ---------------------------------------------------------------- S: node OTA commit mechanism (§10; NEW = this design)
+stateDiagram-v2
+    [*] --> Booting: power on
+    Booting --> C: committed default slot boots
+    Booting --> T: tryboot armed, trial slot boots
+    C --> C_armed: [batman-slot arm or try-other] / write ota-armed.mesh, NEW write ota-armed.tenants (boot_id, slot, tenant OK|DRIFT|NONE), arm tryboot
+    C_armed --> Booting: reboot
+    C_armed --> C: tryboot not taken / file left, its boot_id never matches again
+    T --> C_new: [OS healthy, canary, mesh, and NEW every tenant recorded OK or not recorded has drift OK; DRIFT/NONE tenants do not gate] / commit, NEW delete ota-armed.tenants
+    T --> Booting: [deadline, unhealthy] / revert (file left, stale)
+    T --> T: NEW file missing / boot_id or slot mismatch / malformed -> every tenant gates (today, fail-closed)
+    C_new --> C
+    note right of T
+        firstload latch, docker engine, canary and
+        "a crash of a healthy tenant during the trial
+        reverts it" (274 §12.13) are unchanged.
+        Cycle C -> C_armed -> T -> revert -> C needs a
+        person or the app to arm again (no automatic loop).
+    end note
 
 %% ---------------------------------------------------------------- L5 extension: CI -> owner -> firmware (B17, then B14's upstream part)
 sequenceDiagram
     autonumber
     participant U as upstream (Docker Hub, Debian snapshot, PyPI, OTS repo)<br/>pinned: digest, snapshot time, hashes, commit == tag^{}
-    participant B as ots-images.yml build (dispatch on main only makes a set)<br/>ubuntu-24.04-arm; contents: read; no cache;<br/>dockerd 27.3.1 static, sha256-pinned, builds + saves + loads
+    participant B as ots-images.yml build (dispatch on main only makes a set)<br/>ubuntu-24.04-arm; contents: read; no cache;<br/>dockerd 27.3.1 + its containerd, sha256-pinned; build, save, load
+    participant GH as GitHub (Actions API, attestations / Sigstore)
+    participant Q as PR check (advisory: ci.yml:5 no required checks; runs the PR's own script)
     participant P as publish script (owner's PC; fine-grained token:<br/>Batman-P contents:write, Batman actions:read)
-    participant R as Batman-P (private): release ots-<ver>-run<id> + ots/<set>/ SBOMs
-    participant Q as PR check (actions: read, every PR)
-    participant S as owner at release_sign.py (R1, R11) -> S (offline key)
-    B->>U: fetch by pin (fetch-pinned.sh URL SHA256 only)
+    participant R as Batman-P (private): release ots-<ver>-run<id>-a<n>; ots/<set>/ committed by the owner;<br/>releases/<v>/ written by record()
+    participant S as owner at release_sign.py: R1 lists, R11-OTS, S (offline key)
+    participant CV as cve-collect.py (Batman-P CI, #108 5)
+    B->>U: [B17] fetch by pin (fetch-pinned.sh URL SHA256 only)
     alt any input differs from its pin
-        B->>B: FAIL (no artifact)
+        B->>B: FAIL (no artifact, no attestation)
     else
-        B->>B: build, save, manifest.sha256, size, source, SBOM, reader tests on 27.3.1
+        B->>B: build, save, manifest.sha256, size, source (engine from docker version), SBOM + ots_sbom.py, reader tests on 27.3.1
+        B->>GH: [B17] attest tars + manifest.sha256 (main dispatch only)
     end
-    P->>B: gh run download (artifact)
-    alt no answer / 5xx
+    Note over Q: upgrade-OTS variant: PR changes a pin -> images.source commit no longer matches -> WARNING only (no deadlock);<br/>merge; owner dispatches on main; publish; PR2 replaces images.* (+ tag -r<run>)
+    Q->>GH: [B17] PR touching images.*: gh run view (main, dispatch, headSha == commit), artifact hashes
+    alt no answer / 5xx / artifact expired
+        GH-->>Q: RED (fail-closed); advisory anyway
+    else PR edits the check itself
+        Q->>Q: passes - not a binding; the binding is R11 below
+    end
+    P->>GH: [B17] gh run view + gh run download + gh attestation verify --source-digest
+    alt no answer / 5xx / attestation or headSha mismatch
         P->>P: stop, nothing uploaded; rerun later
-    else artifact present
-        P->>P: gh attestation verify (audit record only)
-        P->>R: release exists? same files -> add missing only; different -> REFUSE (never delete)
+    else ok
+        P->>R: [B17] release exists? same tar hashes (images.sha256) -> add missing only; different -> REFUSE (never delete)
         alt upload cut mid-way
             P->>P: release partial; rerun fills missing; card tool refuses partial sets anyway
         end
-        P->>P: print images.sha256, images.size, images.source for the PR
+        P->>P: write ots/<set>/ (SBOMs, images.sha256, images.source) to a local folder; print images.* for PR2
+        P-->>S: owner commits ots/<set>/ to Batman-P with the owner's own identity (token never writes repo content)
     end
-    Note over B,R: hostile B17 side (compromised upstream / CI / runner): sends well-formed malicious tars with matching<br/>source lines. Checked: pins (build fails if inputs differ), PR check, R1 human review, R11 lint. Not checked:<br/>what the bytes do (R-a residual) - same as the firmware itself.
-    Q->>Q: every PR: pins unchanged since images.source commit? (git diff)<br/>PR touching images.*: artifact of that run (main, dispatch) hashes == images.sha256;<br/>file names <-> IMAGE set (check-payload-manifest.sh)
-    alt artifact expired (>90 days) on a PR touching images.*
-        Q->>Q: RED: rebuild and republish
+    Note over B,R: hostile B17 side (compromised upstream / CI / runner): well-formed malicious tars with matching hashes,<br/>source and attestation. Checked: pins, R11-OTS bindings, R1 human review. Not checked: what the bytes do (R-a).
+    S->>S: [B14] rootfs (S-verified payload): images.sha256/.size/.source, dockerd.control, ots.manifest
+    S->>GH: [B17] gh attestation verify images.sha256 --source-digest commit --signer-workflow ots-images.yml
+    alt no answer / 5xx / no attestation / predicate mismatch (commit, workflow, dispatch, run/attempt, digest)
+        GH-->>S: REFUSE signing
+    else attestation good
+        S->>S: commit on origin/main and ancestor of pin; git diff commit..pin -- OTS_INPUTS empty;<br/>lint ots-images.yml AT commit; dockerd.control Version == engine;<br/>Batman-P ots/<set>/images.sha256 == rootfs; IMAGE set == previous (or --allow-ots-image-change)
+        S->>S: R1 prints OTS_INPUTS commits prev_source..source (the "change, build, change back" commits appear here) and source..pin (empty)
+        S->>R: record(): releases/<v>/ ots-images.sha256, ots-images.source, ots.manifest, attestation; record.json ots_set, allow flag
     end
-    S->>S: R11: lint ots-images.yml at the R8 Batman pin; R1 lists deploy/ots/images.* changes apart;<br/>IMAGE set differs from the previous release -> refuse unless --allow-ots-image-change
-    Note over B,S: end: the only list a card accepts is inside an S-signed rootfs. The owner believes "this list is what CI built<br/>from the reviewed pins" == true when the PR check and R11 passed; the release and attestation are not trust roots.
+    CV->>R: read sign-records.jsonl, releases/<v>/, ots/<set>/ (sparse list includes ots/)
+    alt record names a set but ots/<set>/ missing, hash mismatch, SBOM missing / check_sbom fails
+        CV->>CV: report RED
+    else
+        CV->>CV: scan SBOMs (grype pinned, private repo only)
+    end
+    Note over B,CV: end: owner believes "the image set in this release was built by ots-images.yml at a main commit whose inputs<br/>equal the pin, and I was shown every commit that touched those inputs" == true when R11-OTS passed and R1 was read.<br/>CVE report believes "every signed set is scanned" == true (red otherwise). Release and PR check are not trust roots.
 
 %% ---------------------------------------------------------------- L7 extension: operator -> card tool (B9)
 sequenceDiagram
@@ -67,17 +113,19 @@ sequenceDiagram
     participant Op as operator (non-root uid, owns P6_IMAGES)
     participant C as card405.sh (root via sudo)
     participant S as the payload's root.squashfs (S-verified; bench: T, public)
-    Op->>C: P6_IMAGES=dir (downloaded from the Batman-P release)
+    Op->>C: [B9] P6_IMAGES=dir (downloaded from the Batman-P release)
     C->>S: read images.sha256, images.size, ots.manifest (file by file, untrusted input in every channel)
-    C->>Op: sudo -u SUDO_USER: cat parts | gunzip (user's own rights open the paths)
+    C->>Op: [B9] sudo -u SUDO_USER: list dir, cat parts (numeric order, positional args) | gunzip
     alt reader hangs (FIFO, slow disk)
         C->>C: timeout -> REFUSED, child ended, TMP removed
+    else TMP full
+        C->>C: REFUSED, TMP removed
     else hashes and tags match the list
-        C->>C: size rule; write p6; card done
+        C->>C: size rule; write p6 (-m 0); df check after placing; card done
     else another set / changed tag / truncated / oversized / name outside the contract
         C->>C: REFUSED, no OUT
     end
-    Note over Op,S: hostile operator side (B9): well-formed tars of another valid set -> hash not in list -> refused;<br/>hardlink to a root file -> opened as the user -> read fails. Same-uid malware owning sudo: out of scope.<br/>end: rel: "card carries exactly the images this signed firmware names" == true, or no card.<br/>bench: only "matches the list in this bench image" (T is public). B8 before first boot: S-c, §16.
+    Note over Op,S: hostile operator side (B9): well-formed tars of another valid set -> hash not in list -> refused;<br/>hardlink to a root file -> opened as the user -> read fails. Same-uid malware owning sudo: out of scope.<br/>end: rel: "card carries exactly the images this signed firmware names" == true, or no card.<br/>bench: only "matches the list in this bench image" (T is public). B8 before first boot: S-c (owner accepted).
 
 %% ---------------------------------------------------------------- L8: card -> node first boot (B8; existing #159/#216 parts drawn)
 sequenceDiagram
@@ -85,26 +133,69 @@ sequenceDiagram
     participant St as 95-batman-storage (S10)
     participant H as provhelper (claim)
     participant FL as batman-ots-firstload<br/>LOAD_TIMEOUT 600 s (:43), FAILCAP 3
-    participant D as dockerd 27.3.1 (data-root /opt/batdata/docker on p6)<br/>load: whole tar to data-root/tmp, then layers (moby load.go)
+    participant D as dockerd 27.3.1 (data-root /opt/batdata/docker on p6; no DOCKER_TMPDIR)<br/>load: whole tar to data-root/tmp, then layers (moby load.go)
     participant G as guardian -> payload-run (no pull; MEMTOTAL >= 7000 MB)
     participant AC as autocommit
-    St->>St: grow p6 (or fail-open: sgdisk :281, e2fsck/resize2fs :349-351 -> p6 stays P6_MB, permanent)
+    St->>St: grow p6 (or fail-open: sgdisk :281, e2fsck/resize2fs :349-351 -> p6 stays P6_MB until the next OTA's first boot retries)
     St->>St: mount; refresh golden files beside ots.manifest; guardian start refused (factory-pending)
+    Note over St: [B8] hostile reader of the card before first boot swaps a tar: not detected (S-c, owner accepted 12-19)
     H->>FL: claim, V0=f1: firstload boot (latch set, guardian stopped)
+    FL->>D: wait for docker API (90 x 3 s)
+    alt dockerd alive but not serving
+        D-->>FL: no answer -> up=0, latch kept, retry next boot (:108-123)
+    end
     loop each tar in images/
         FL->>D: docker load -i tar
         alt ok
             D-->>FL: loaded; tar -> loaded/
-        else ENOSPC / error / > 600 s
+        else ENOSPC / error
             D-->>FL: fail; count +1; 3 -> failed/ (quarantine)
+        else > 600 s
+            FL->>FL: kill the CLI only (:97-99); daemon may still be untarring -> next tar's temp overlaps (2 GiB reserve > postgis, rabbitmq tars)
+        else dockerd restarts mid-load
+            D-->>FL: load fails; counted; temp renamed to tmp-old and removed at dockerd start (prepareTempDir)
         else power cut mid-load
-            D-->>FL: next boot: retry (tar still in images/; leftover data-root/tmp: see design §12)
+            D-->>FL: next boot: retry (tar still in images/; leftover tmp removed at dockerd start)
         end
     end
     FL->>G: start guardian
     alt image for every IMAGE tag present and RAM >= 7000 MB
         G-->>AC: drift OK
-    else tag missing (quarantined, or OTA changed the tag)
-        G-->>AC: drift not OK -> on a trial slot: no commit -> revert
+    else tag missing (quarantined) or RAM < 7000 MB (mem gate)
+        G-->>AC: drift DRIFT (payload-guardian-run.sh:163, :195)
+        Note over AC: NEW: no longer freezes OS updates - see L9
     end
     Note over St,AC: end: owner believes "OTS is up"; true only on the first branch. Seen by the owner: halow-status payload line,<br/>guardian error, failed/ dir. Quarantine has no automatic exit: reflash the card or copy the tars back (person).
+
+%% ---------------------------------------------------------------- L9 (NEW): OTA arm -> trial autocommit (inside the node's root zone)
+sequenceDiagram
+    autonumber
+    participant G as guardian (committed slot, then trial slot)<br/>drift.json every 30 s in RUNDIR (root-only)
+    participant BS as batman-slot arm / try-other (committed slot, root)
+    participant ST as p6 state/ota-armed.tenants (0600 root; containers have no bind)
+    participant AC as batman-autocommit (trial slot, root)<br/>reads once at start; deadline revert unchanged
+    BS->>G: read RUNDIR/batman-payload-<t>-drift.json (regular file, <= 60 s old)
+    alt OK
+        BS->>ST: <t> OK
+    else DRIFT
+        BS->>ST: <t> DRIFT
+    else missing / stale / symlink (guardian not running)
+        BS->>ST: <t> NONE
+    end
+    alt p6 not mounted / write fails
+        BS->>BS: warn; arm anyway (trial will gate every tenant = today)
+    end
+    BS->>BS: arm tryboot; reboot
+    AC->>ST: read v1 <boot_id> <slot> + lines (4 KiB cap, name charset)
+    alt missing / boot_id != arm boot (boot-reasons second-to-last) / slot mismatch / malformed (old firmware armed, power cut before mv)
+        AC->>AC: every tenant gates (today, fail-closed); log "no usable ota-armed.tenants"
+    else usable
+        AC->>G: read this boot's drift.json for tenants recorded OK (and tenants not recorded)
+        alt all OK + OS healthy
+            AC->>AC: commit; delete ota-armed.tenants
+        else a tenant recorded OK is DRIFT (update broke it, e.g. tag changed)
+            AC->>AC: no commit -> deadline revert (unchanged)
+        end
+        AC->>AC: tenants recorded DRIFT/NONE: not gating; log + otalog AC TENANT-NOGATE
+    end
+    Note over BS,AC: hostile writer: only root can write state/ (#280); writing DRIFT only stops that tenant from gating, OS health / canary / mesh<br/>still gate; writing OK only makes the commit stricter. end: batman-slot believes "the trial judges tenants by their health at arm";<br/>autocommit believes it read this arm's record (boot_id checked) == true; unusable file -> both back to today's behaviour.
