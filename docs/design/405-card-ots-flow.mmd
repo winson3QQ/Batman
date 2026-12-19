@@ -1,0 +1,208 @@
+%% #405 A group (405-card-ots-design-v8.md, structure 1: the image hashes are in the signed firmware). The card tool's
+%% P6_IMAGES steps as a flowchart (steps), the life of one image set as a state diagram (S; v6 - the node's OTA mechanism
+%% is unchanged), and the baseline ladders it extends (405-ladders.mmd L5, L7) plus L8 (card -> node first boot).
+%% New parts only. (v4/v5 drew a node mechanism and L9; both removed in v6.)
+%% v4 changes against v3 (owner 2026-12-19 after round 3): R11-OTS is the single binding checkpoint and verifies the
+%% attestation of images.sha256 at signing; the PR check only warns; autocommit gates only tenants that were healthy when
+%% the OTA was armed (ota-armed.tenants, written by batman-slot beside ota-armed.mesh); p6 mkfs -m 0 and df measured
+%% after placing the tars; OTS tag carries the set id; SBOM -> owner commit -> cve-collect drawn; boundary ids on arrows.
+%% v5 changes against v4 (round 4, inside the owner's structure): the image inputs are one directory deploy/ots/image/ (its
+%% own build context, with the set name written there BEFORE the build); PR2 only adds deploy/ots/images.* (not inputs);
+%% the attestation covers images.sha256/.size/.source/.tags; R11 checks a floor of inputs fixed in release_sign.py, the
+%% dockerd version from tools.lock at the build commit, IMAGE set == attested tags, one set name = one set of bytes;
+%% node: every arm path clears ota-armed.tenants first; cmd_arm and sysupgrade stage 1 write it (waiting for a fresh
+%% verdict by inode+mtime change, max 35 s uptime, no wall clock); try-other only clears; revert deletes it as well.
+%% v6 changes against v5 (owner 2026-12-19 after round 5, decision 4): the node is NOT changed (ota-armed.tenants and L9
+%% removed; an OTS that cannot run still reverts every OTA, the reason is logged as today); a mismatch between the tag the
+%% firmware wants and the image set it carries fails the firmware BUILD (ots-images-consistent.sh in the Makefile); the tag
+%% changes in PR2 together with images.*; R11 step 10 runs on every release; the build job runs only floor code, reader tests
+%% run in their own job and attest downloads the build job's artifact by ID; R1 start and step 9 read the owner's log;
+%% inputs.txt removed (the floor is the input set). The state diagram S now models one image set's life (named -> signed).
+%% v7 (owner decision 5 after round 6): the floor holds by construction - the build job sparse-checks-out exactly the floor,
+%% no symlinks/gitlinks (asserted in CI, refused by R11); SBOMs are attested and recorded too; the build check no longer
+%% compares deploy/ots/image/set (so main keeps building while the next set is prepared) and R11 step 4 passes a set already
+%% signed in the owner's log (state S'); PKG_FILE_DEPENDS makes incremental builds rerun the check; the check is in PR1;
+%% CI helpers split: scripts/ci/ots-build/ (floor) and scripts/ci/ots-check/ (not floor).
+%% v8 (owner decision 6 after round 7): R11 step 4 passes only the previous release's set (whole-set match); older set = downgrade
+%% flag; the construction reaches .git (removed after disk/index/hash checks), job keys and actions (OTS_ACTIONS); network residual.
+
+%% ---------------------------------------------------------------- flowchart: card405.sh with P6_IMAGES (§4.3)
+flowchart TD
+    A[payload checked, S verified<br/>existing steps 1-2; EEPROM checked] --> B{P6_IMAGES given?}
+    B -- no --> Z[empty p6, as today]
+    B -- yes --> C{TRUST rel or bench?<br/>not REPAIR_P1, no P6_PAYLOAD}
+    C -- no --> R1[REFUSED]
+    C -- yes --> D[read from the S-verified rootfs, file by file, lstat regular, size cap:<br/>payload-images/opentakserver/images.sha256, images.size;<br/>payload-golden/opentakserver/ots.manifest]
+    D -- missing / malformed / name not a-z0-9._- .tar --> R2[REFUSED: no preload list or bad list]
+    D --> E{SUDO_USER set and its uid != 0?<br/>wsl -u root has none -> refused}
+    E -- no --> R3[REFUSED]
+    E -- yes --> F[AS SUDO_USER: list P6_IMAGES, parts in numeric order,<br/>sh -c 'cat -- $@ / gunzip' with positional args;<br/>root only receives the byte stream into its TMP 0700 on disk;<br/>cap 2x images.size per tar; TMP free >= images.size + 2 GiB, checked while writing; timeout]
+    F -- read fails / cap / timeout / bad gzip / TMP full --> R4[REFUSED]
+    F --> G{tar set == lines of images.sha256<br/>and every sha256 equal?}
+    G -- no --> R5[REFUSED]
+    G -- yes --> H{RepoTags union of manifest.json, size cap, parsed by python3 -I<br/>== IMAGE set of this card's ots.manifest, each tar matches one?}
+    H -- no --> R6[REFUSED]
+    H -- yes --> I[default P6_MIN = ceil T+I+M x1.03 + 2048 MiB<br/>T tars, I images.size, M largest tar;<br/>P6_MB given and smaller -> refuse; card image 4016+P6_MB+2 <= 28672 MiB]
+    I -- too small / too big --> R7[REFUSED]
+    I --> J[loop-mount p6 of OUT.part, mkfs.ext4 -m 0;<br/>apps/opentakserver/images/ = tars + manifest.sha256 = the signed list, 0755/0644 root;<br/>apps/opentakserver/ots.manifest from golden, 0644 root]
+    J --> J2{df on p6 after placing: free >= I + M + 2048 MiB?}
+    J2 -- no --> R8[REFUSED, OUT.part removed]
+    J2 -- yes --> K[unmount, losetup -d, rename OUT.part to OUT; print P6: n images preloaded, verified against<br/>rel: the list signed with the image; OTS needs a Pi 4 with 8 GB / bench: test root T, public]
+    %% interruptions (§12): before K only files under root's TMP, OUT.part and the loop device exist; TERM / INT / HUP
+    %% exit through the EXIT trap (unmount, losetup -d, reader child ended); SIGKILL leaves the loop device on a deleted
+    %% OUT.part (next run lists it); power cut leaves OUT.part (name shows unfinished)
+
+%% ---------------------------------------------------------------- S: life of one image set (§10; all NEW). The node's OTA mechanism is unchanged (405-slot-states.svg)
+stateDiagram-v2
+    [*] --> N: PR sets deploy/ots/image/set = ots-<ver>-s<k>
+    N --> A: [main dispatch; build (floor code only), reader-test, attest all pass] / artifact + 4 attestations
+    N --> N: [a job fails] / no attestation; dispatch again (attempt+1)
+    A --> P: [publish script verified + uploaded; owner commits ots/<set>/]
+    P --> P: [upload cut] / rerun deletes unfinished assets, fills missing
+    P --> B: [PR2 merged: images.* + tag -s<k>; ots-images-consistent.sh passes in PR check AND firmware build]
+    B --> S: [R11 passes; step 10 IMAGE set differs from previous -> owner gave --allow-ots-image-change] / record() + owner's log
+    B --> B: [R11 refuses] / fix and sign again
+    S --> S2: [PR changes deploy/ots/image/ and bumps set] / this set stays in main and keeps being signed
+    S2 --> S2: [R11] / step 4 passes (already signed in the owner's log); R1 marks floor changes as pending for the next set
+    S2 --> [*]: [next set's PR2 merged] / this set leaves main
+    N --> X: [a later PR bumps set before this one is signed]
+    A --> X: [same]
+    P --> X: [same]
+    note right of B
+        Build-time gate (owner decision 4): tag in ots.manifest != images.tags,
+        or an -s<k> tag without images.*, or a partial images.* -> the firmware
+        build FAILS. Not "found on the node".
+        One name, one set of bytes: publish refuses a second set under a name;
+        R11 step 9 scans the owner's log (records can be edited by the token).
+        No automatic cycle: every dispatch and every signing needs the owner.
+        X (abandoned set): release + ots/<set>/ stay in Batman-P, unreferenced;
+        cve-collect lists them as unsigned; owner may delete.
+    end note
+
+%% ---------------------------------------------------------------- L5 extension: CI -> owner -> firmware (B17, then B14's upstream part)
+sequenceDiagram
+    autonumber
+    participant U as upstream (Docker Hub, Debian snapshot, PyPI, OTS repo)<br/>pinned: digest, snapshot time, hashes, commit == tag^{}
+    participant B as ots-images.yml build (dispatch on main only makes a set)<br/>ubuntu-24.04-arm; contents: read; no cache;<br/>dockerd 27.3.1 + its containerd, sha256-pinned; build, save, load
+    participant GH as GitHub (Actions API, attestations / Sigstore)
+    participant Q as PR check (advisory: ci.yml:5 no required checks; runs the PR's own script)
+    participant P as publish script (owner's PC; fine-grained token:<br/>Batman-P contents:write, Batman actions:read)
+    participant R as Batman-P (private): release named <set> (one set, one release); ots/<set>/ committed by the owner;<br/>releases/<v>/ written by record(), hashes in record.json
+    participant S as owner at release_sign.py: R1 lists, R11-OTS (OTS_INPUTS_FLOOR in this code), S (offline key)
+    participant CV as cve-collect.py (Batman-P CI, #108 5)
+    Note over B: inputs = OTS_INPUTS_FLOOR, by construction: the build job sparse-checks-out exactly deploy/ots/image/,<br/>scripts/ci/ots-build/ (+ the workflow file), persist-credentials false; asserts disk, index H entries and hash-object --no-filters,<br/>then rm -rf .git; job/step keys whitelisted; actions only from OTS_ACTIONS. Network: residual (not by construction). set = ots-<ver>-s<k> written BEFORE dispatch. The build job runs floor code only<br/>(+ 40-hex pinned actions); docker driver = BuildKit inside the pinned 27.3.1 dockerd. Tag in ots.manifest changes in PR2.
+    B->>U: [B17] fetch by pin (fetch-pinned.sh --lock tools.lock <name>: https, size cap, hash before chmod)
+    alt any input differs from its pin
+        B->>B: FAIL (no artifact, no attestation)
+    else
+        B->>B: build job: set format, version == Dockerfile; build (context deploy/ots/image/), save via the build socket;<br/>images.sha256/.size/.tags (== set tag + upstream.lock refs)/.source (engine from the build socket); SBOM; upload -> two artifact-ids
+        B->>B: reader-test job (needs build, contents: read): load on a fresh 27.3.1, inspect images.tags, firstload segment, df peak
+        alt reader-test fails
+            B->>B: no attestation
+        else
+            B->>GH: [B17] attest job downloads the build job's artifact BY ID; attest tars + the four list files + the SBOMs (main dispatch only)
+        end
+    end
+    Note over Q: upgrade-OTS variant: PR changes deploy/ots/image/ and bumps set -> WARNING only (no deadlock); merge;<br/>PR3 (after group B); dispatch on main; publish; PR2 adds images.* AND switches the tag in profile.yaml / ots.manifest.<br/>A change to ots.manifest settings / gateway / hardening is NOT an input: no rebuild, no new set.
+    Q->>GH: [B17] PR touching images.*: gh run view (main, dispatch, headSha == commit), artifact hashes
+    alt no answer / 5xx / artifact expired
+        GH-->>Q: RED (fail-closed); advisory anyway
+    else PR edits the check itself
+        Q->>Q: passes - not a binding; the binding is R11 below
+    end
+    P->>GH: [B17] gh run view + gh run download + gh attestation verify --source-digest
+    alt no answer / 5xx / attestation or headSha mismatch
+        P->>P: stop, nothing uploaded; rerun later
+    else ok
+        P->>R: [B17] release <set> exists? same tar hashes -> add missing only; different -> REFUSE (one set, one set of bytes)
+        alt upload cut mid-way
+            P->>P: release partial, maybe an asset not in state uploaded: rerun deletes only that one and fills missing;<br/>card tool refuses partial sets anyway
+        end
+        P->>P: write ots/<set>/ (SBOMs, four list files) to a local folder; print images.* and the new tag for PR2
+        P-->>S: owner commits ots/<set>/ to Batman-P with the owner's own identity (token never writes repo content)
+    end
+    Note over B,R: hostile B17 side (compromised upstream / CI / runner): well-formed malicious tars with matching hashes,<br/>source and attestation. Checked: pins, R11-OTS bindings, R1 human review. Not checked: what the bytes do (R-a).
+    Note over Q,S: [B14] firmware build: ots-images-consistent.sh (Makefile) - IMAGE set of ots.manifest == images.tags; the four files name one set<br/>(deploy/ots/image/set is NOT compared); no images.* -> IMAGE set == LEGACY_OTS_IMAGES; partial images.* -> FAIL. Mismatch stops the BUILD (owner decision 4).
+    S->>S: [B14] every release: step 10 - rootfs ots.manifest IMAGE set vs previous (releases/<prev>/ots.manifest checked against<br/>the owner's log, else c.prev feed commit; only a first release with no log skips) -> differs: REFUSE unless --allow-ots-image-change
+    S->>S: [B14] rootfs (S-verified payload) has payload-images/: images.sha256/.size/.source/.tags, dockerd.control, ots.manifest
+    loop each of the four list files
+        S->>GH: [B17] gh attestation verify <file> --source-digest commit --signer-workflow ots-images.yml
+    end
+    alt no answer / 5xx / no attestation / predicate mismatch (commit, ref main, workflow, dispatch, run/attempt, subject digest incl. CRLF)
+        GH-->>S: REFUSE signing
+    else all four good
+        S->>S: commit on origin/main and ancestor of pin; git --literal-pathspecs diff commit..pin -- FLOOR empty (git reads size-capped);<br/>lint workflow + Dockerfile + scripts/ci/ots-build AT commit (not re-run for the previous release's set); tools.lock dockerd (at commit) == engine= == dockerd.control Version
+        S->>S: step 4a: git ls-tree -r commit -- FLOOR has no 120000 / 160000; step 4a also: every floor path listed, no check-attr attributes; step 4 passes also when this set IS the previous release's set (all four list hashes + ots_source_commit equal); an older signed set = downgrade -> REFUSE unless --allow-ots-set-downgrade
+        S->>R: read ots/<set>/images.sha256 + images.tags + sbom-*; gh attestation verify each SBOM
+        S->>S: ots/<set>/ == rootfs; rootfs ots.manifest IMAGE == images.tags; same set name -> same bytes (scan the OWNER'S LOG, not records)
+        Note over S,R: hostile token holder edits or deletes records lines -> the owner's log still has the hashes -> REFUSE
+        S->>S: R1 prints input commits start..source (start = newest ots_source_commit in the owner's log that is an ancestor,<br/>else the full history of the floor paths) and source..pin (net diff empty; change-and-revert commits shown), both --full-history
+        S->>R: record(): releases/<v>/ ots-images.* (4), ots.manifest, 4 attestations; record.json sha256 + ots_set, ots_source_commit, allow flag
+    end
+    CV->>R: read sign-records.jsonl, releases/<v>/, ots/<set>/ (sparse list includes ots/)
+    alt record names a set but ots/<set>/ missing, hash mismatch (record hash first), SBOM missing / check_sbom fails / set name not SET
+        CV->>CV: report RED
+    else
+        CV->>CV: scan SBOMs once per set (grype pinned, private repo only); sets in ots/ not referenced by any record: listed, not scanned
+    end
+    Note over B,CV: end: owner believes "the image set, its size, tags and dockerd version were written by the build job (floor code only) at a<br/>main commit whose floor equals the pin; this set name has only these bytes; the tag the firmware wants is the set it carries;<br/>I was shown every input commit" == true when the build, R11-OTS passed and R1 was read. CVE report believes "every signed set<br/>is scanned once (no retirement)" == true. Release and PR check are not trust roots. Not checked: what the bytes do (R-a).
+
+%% ---------------------------------------------------------------- L7 extension: operator -> card tool (B9)
+sequenceDiagram
+    autonumber
+    participant Op as operator (non-root uid, owns P6_IMAGES)
+    participant C as card405.sh (root via sudo)
+    participant S as the payload's root.squashfs (S-verified; bench: T, public)
+    Op->>C: [B9] P6_IMAGES=dir (downloaded from the Batman-P release)
+    C->>S: read images.sha256, images.size, ots.manifest (file by file, untrusted input in every channel)
+    C->>Op: [B9] sudo -u SUDO_USER: list dir, cat parts (numeric order, positional args) | gunzip
+    alt reader hangs (FIFO, slow disk)
+        C->>C: timeout -> REFUSED, child ended, TMP removed
+    else TMP full
+        C->>C: REFUSED, TMP removed
+    else hashes and tags match the list
+        C->>C: size rule; write p6 (-m 0); df check after placing; card done
+    else another set / changed tag / truncated / oversized / name outside the contract
+        C->>C: REFUSED, no OUT
+    end
+    Note over Op,S: hostile operator side (B9): well-formed tars of another valid set -> hash not in list -> refused;<br/>hardlink to a root file -> opened as the user -> read fails. Same-uid malware owning sudo: out of scope.<br/>end: rel: "card carries exactly the images this signed firmware names" == true, or no card.<br/>bench: only "matches the list in this bench image" (T is public). B8 before first boot: S-c (owner accepted).
+
+%% ---------------------------------------------------------------- L8: card -> node first boot (B8; existing #159/#216 parts drawn)
+sequenceDiagram
+    autonumber
+    participant St as 95-batman-storage (S10)
+    participant H as provhelper (claim)
+    participant FL as batman-ots-firstload<br/>LOAD_TIMEOUT 600 s (:43), FAILCAP 3
+    participant D as dockerd 27.3.1 (data-root /opt/batdata/docker on p6; no DOCKER_TMPDIR)<br/>load: whole tar to data-root/tmp, then layers (moby load.go)
+    participant G as guardian -> payload-run (no pull; MEMTOTAL >= 7000 MB)
+    participant AC as autocommit
+    St->>St: grow p6 (or fail-open: sgdisk :281, e2fsck/resize2fs :349-351 -> p6 stays P6_MB until the next OTA's first boot retries)
+    St->>St: mount; refresh golden files beside ots.manifest; guardian start refused (factory-pending)
+    Note over St: [B8] hostile reader of the card before first boot swaps a tar: not detected (S-c, owner accepted 12-19)
+    H->>FL: claim, V0=f1: firstload boot (latch set, guardian stopped)
+    FL->>D: wait for docker API (90 x 3 s)
+    alt dockerd alive but not serving
+        D-->>FL: no answer -> up=0, latch kept, retry next boot (:108-123)
+    end
+    loop each tar in images/
+        FL->>D: docker load -i tar
+        alt ok
+            D-->>FL: loaded; tar -> loaded/
+        else ENOSPC / error
+            D-->>FL: fail; count +1; 3 -> failed/ (quarantine)
+        else > 600 s
+            FL->>FL: kill the CLI only (:97-99); daemon may still be untarring -> next tar's temp overlaps (2 GiB reserve > postgis, rabbitmq tars)
+        else dockerd restarts mid-load
+            D-->>FL: load fails; counted; temp renamed to tmp-old and removed at dockerd start (prepareTempDir)
+        else power cut mid-load
+            D-->>FL: next boot: retry (tar still in images/; leftover tmp removed at dockerd start)
+        end
+    end
+    FL->>G: start guardian
+    alt image for every IMAGE tag present and RAM >= 7000 MB
+        G-->>AC: drift OK
+    else tag missing (quarantined) or RAM < 7000 MB (mem gate)
+        G-->>AC: drift DRIFT (payload-guardian-run.sh:163, :195)
+        Note over AC: unchanged (owner decision 4): every later OTA reverts on this node; reason in autocommit.log TRIAL-REVERTED reason=
+    end
+    Note over St,AC: end: owner believes "OTS is up"; true only on the first branch. Seen by the owner: halow-status payload line,<br/>guardian error, failed/ dir. Quarantine has no automatic exit: reflash the card or copy the tars back (person).
