@@ -71,7 +71,21 @@ def main(argv):
         sha = hashlib.sha256(f.read()).hexdigest()
     with open(os.path.join(HERE, "fixtures", "att-probe-branch-push.json"), encoding="utf-8") as f:
         base = json.load(f)[0]
-    if os.environ.get("RS_ATT_LIST"):
+    base_name = os.path.basename(path)
+    ots_file = base_name.startswith("images.") or (base_name.startswith("sbom-") and base_name.endswith(".cdx.json"))
+    if ots_file and os.environ.get("RS_ATT_OTS"):
+        # #405 A PR③: the OTS set's four list files and its SBOMs are attested by Batman's ots-images.yml
+        with open(os.environ["RS_ATT_OTS"], encoding="utf-8") as f:
+            wants = [json.load(f)]
+        if os.environ.get("RS_ATT_OTS_SUBJ"):   # {basename: sha256}: what CI attested (e.g. the LF bytes)
+            with open(os.environ["RS_ATT_OTS_SUBJ"], encoding="utf-8") as f:
+                subj = json.load(f).get(base_name)
+            if subj:
+                wants[0]["subject_sha256"] = subj
+        if os.environ.get("RS_ATT_OTS_NONE") == base_name:
+            print("Error: no attestations found", file=sys.stderr)
+            return 1
+    elif os.environ.get("RS_ATT_LIST"):
         with open(os.environ["RS_ATT_LIST"], encoding="utf-8") as f:
             wants = json.load(f)
     else:
