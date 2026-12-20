@@ -1,0 +1,26 @@
+FAIL fresh release: verify all, create, upload tars.gz + four lists, print ots/<set>/ and pr2 -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL token file 0644 -> STOP token -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL run is a push, not a dispatch -> STOP run -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL run not on main -> STOP run -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL run of another workflow -> STOP run -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL run did not succeed -> STOP run -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL images.source commit != headSha -> STOP run -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL images.source run != the run asked -> STOP run -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL images.source malformed (shell in runner) -> STOP format -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL images.sha256 malformed -> STOP format -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL a tar does not match images.sha256 -> STOP sha -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL an extra tar not in images.sha256 -> STOP sha -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL an SBOM names another hash -> STOP sbom -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL an SBOM missing -> STOP sbom -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL an SBOM with the wrong set -> STOP sbom -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL attestation of a tar fails -> STOP attest -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL attestation of images.tags fails -> STOP attest -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL attestation of an SBOM fails -> STOP attest -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL 5xx on run view -> STOP api -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL 5xx on attestation -> STOP attest -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL 5xx on release view -> STOP api, nothing created -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL a .tar.gz over the part size goes up as .partNN -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL release exists, same images.sha256, one tar.gz missing -> upload only it -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL release exists with another images.sha256 -> STOP release-differs, nothing touched -> script missing: <repo>/scripts/ots-images-publish.sh
+FAIL release exists, one asset not 'uploaded' -> delete only it and re-upload -> script missing: <repo>/scripts/ots-images-publish.sh
+ots-publish-405: 0 pass, 25 fail, 25 run
