@@ -396,14 +396,13 @@ jobs:
       - name: "#405 B group: the memory-safe reader the signing tool uses (rsread: B-I1, B-I2, B-I4)"
         if: ${{ !cancelled() }}
         run: python3 tests/405/rsread-405.py
-      # the gate commit is firmware#60 (--tree: the gate reads the files the signing tool extracted with rsread); until
-      # #60 merges this is its branch head, repinned to the merged commit afterwards
+      # the gate commit is firmware#60 merged (--tree: the gate reads the files the signing tool extracted with rsread)
       - name: "#405 the firmware gates release-sign re-runs (firmware#60, its gate commit; public repo)"
         if: ${{ !cancelled() }}
         uses: actions/checkout@v4
         with:
           repository: winson3QQ/firmware
-          ref: aa5d731b1841c17b61010bc037efbb728288d75a
+          ref: 419824b6551daae1965facadc721755432214df8
           path: fwsrc
           sparse-checkout: scripts
       - name: "#405 release-sign (RS): the 12 rows before the owner signs, each with its negative control"
