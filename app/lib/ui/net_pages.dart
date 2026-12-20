@@ -1050,4 +1050,3 @@ class _CheckNetPageState extends State<CheckNetPage> {
     );
   }
 }
-
