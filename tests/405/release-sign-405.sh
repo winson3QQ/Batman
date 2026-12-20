@@ -150,13 +150,13 @@ fx && { FIRST=0; refused "R1b no signing log and no --first-start" R1 r1_start; 
 fx && { EXTRA=(--first-start "$X_s1"); FIRST=0; refused "R1c the start is not an ancestor (history rewritten)" R1 r1_start; }
 fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; sed -i 's/"run": "4000"/"run": "4001"/' "$X_log"
 	refused "R1d the log's last entry is not the private records' last" R1 "records r1_start"; }
-fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c1:0:7}" "$X_c0" "$X_feed"; refused "R1e the previous S's fw7 is not the log's start" R1 r1_start; }
+fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c1:0:7}" "$X_c0" "$X_feed"; refused "R1e the previous S's fw7 is not the log's start" R1 "r1_start r1_prev"; }
 # #405 B F-b: the local log is a cache of the records' jsonl — a lost log is rebuilt, not a refusal (was: REFUSE R1)
 fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; rm "$X_log"; FIRST=0; go
 	[ $RC = 0 ] && grep -q "rebuilt from the records" <<< "$OUT" && [ "$(head -1 "$X_log")" = "$(head -1 "$X_records/sign-records.jsonl")" ] \
 		&& ok "R1f the log is gone while the records list signings: rebuilt from the records, signs" || no "R1f rc $RC $(tail -2 <<< "$OUT" | tr '\n' '|')"; }
 fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; sed -i "s/\"fw\": \"$X_c0\"/\"fw\": \"$X_c1\"/" "$X_log" "$X_records/sign-records.jsonl"; rpush "R1g"
-	refused "R1g the start moved forward in both log and records (prev S still says c0)" R1 r1_start; }
+	refused "R1g the start moved forward in both log and records (prev S still says c0)" R1 "r1_start r1_prev"; }
 fx && { STDIN="sign 2.0.3-rel.9"; refused "R1h the owner does not type the confirmation" R1 r1_confirm; }
 # ================= R2-R6 (fake gh: the fields, never the signatures) =================
 fx && { att sourceRepositoryDigest=$X_c1; refused "R2 the attestation is for another commit" R2 R2; }

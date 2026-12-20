@@ -44,6 +44,7 @@ Rows (each one function, run in order; any failure refuses):
   R18 (#108) the SBOM, JSON only (scripts/lib/sbom_json.py, the same reader as sbom-record): its rootfs and boot.img
       hashes are the R6-verified root.squashfs and boot.img, its version is R9's, exactly one image_sbom.py tool
       at the R8 pin; the bytes are read once (at most 16 MB) and record() keeps those bytes
+  R1  (#405 B) the previous S and every records line the log lacked verify under a root this signer signs under
   R0  (#405 B) the running release-sign.sh, release-sign.params and scripts/lib/*.py are the files at the R8 pin
   R12 (#405 B) piv signs only under a root the params list (prod, or drill with --drill while no prod root is
       listed), never T; E must endorse the listed production K (prod) and not it (drill); test signs only under T
@@ -329,6 +330,7 @@ class Ctx:
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="release-sign-", dir=str(self.store / "tmp")))
         self.out = pathlib.Path(a.out)
         self.intent_exists = False
+        self.rebuilt = []      # records lines the local log did not have (checked by r1_prev)
         for d in (self.fw, self.bm):
             if not (d / ".git").exists():
                 raise Nothing("%s is not a git clone" % d)
@@ -427,6 +429,9 @@ def records_prepare(c):
     r = c.records
     if not (r / ".git").exists():
         refuse("I4", "the records clone %s is not a git clone" % r)
+    for n in ("releases", "intents", "sign-records.jsonl"):   # the tool writes through these: never a link
+        if (r / n).is_symlink():
+            refuse("I4", "the records clone's %s is a symbolic link" % n)
     br = git_out(r, "rev-parse", "--abbrev-ref", "HEAD")
     if br != c.branch:
         refuse("I4", "the records clone is on branch %s, not %s" % (br, c.branch))
@@ -463,6 +468,8 @@ def records_prepare(c):
     lg = [l for l in (c.log.read_text().splitlines() if c.log.is_file() else []) if l.strip()]
     if lg != jl:
         if lg == jl[:len(lg)]:
+            c.rebuilt = [json.loads(l) for l in jl[len(lg):]]
+            c.rebuilt_before = json.loads(lg[-1]) if lg else None
             c.log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             write_sync(c.log, "".join(l + "\n" for l in jl).encode())
             print("release-sign: the local signing log was behind the records (%d of %d lines): rebuilt from the records"
@@ -520,6 +527,48 @@ def r1_start(c):
         refuse("R1", "the start %s is not in the firmware clone" % c.start[:12])
     if not is_ancestor(c.fw, c.start, c.C):
         refuse("R1", "the start %s is not an ancestor of %s — history was rewritten" % (c.start[:12], c.C[:12]))
+
+
+# ---- R1 (#405 B): a previous signing is one the owner's keys made ----
+
+def r1_prev(c):
+    """The previous S, and every records line the local log did not have, must verify under a root the signer may
+    sign under (piv: a params root of this class; test: T) — the records' own release-root.pub proves nothing, as
+    anyone who can write the records could write it. Versions of the added lines rise strictly."""
+    t = git(c.bm, "show", "%s:tests/keys/T.pub" % c.pin, check=False)
+    t65 = bytes.fromhex(t.stdout.decode().strip()) if t.returncode == 0 else None
+    want = "drill" if c.a.drill else "prod"
+    lines = list(c.rebuilt)
+    if c.prev is not None and c.prev not in lines:
+        lines.append(c.prev)
+    before = getattr(c, "rebuilt_before", None)
+    for e in lines:
+        v = e.get("version") if isinstance(e, dict) else None
+        m0 = REL_VER.match(v or "")
+        if not m0 or "/" in v or "\n" in v:
+            refuse("R1", "a records line names no release version: %r" % (v,))
+        rd = c.records / "releases" / v
+        if rd.is_symlink() or not (rd / "manifest.cbor").is_file():
+            refuse("R1", "the records hold no manifest for %s" % v)
+        try:
+            root = bytes.fromhex((rd / "release-root.pub").read_text().strip())
+        except (OSError, ValueError):
+            refuse("R1", "%s: no readable release-root.pub" % v)
+        ok = root == t65 if c.a.signer == "test" else c.params["root"].get(hashlib.sha256(root).hexdigest()) == want
+        if not ok:
+            refuse("R1", "the records' signing of %s is under a root this signer does not sign under (%s…): not one of "
+                   "the owner's signings" % (v, hashlib.sha256(root).hexdigest()[:16]))
+        try:
+            _e, sv = open_manifest((rd / "manifest.cbor").read_bytes(), root)
+        except Exception as x:  # noqa: BLE001
+            refuse("R1", "the records' S of %s does not verify: %s" % (v, x))
+        m = REL_VER.match(sv.get(1, ""))
+        if not m or sv[1] != v or m.group(6) != str(e.get("fw", ""))[:7] or m.group(5) != str(e.get("feed", ""))[:7]:
+            refuse("R1", "the records' S of %s does not match its line" % v)
+        if e in c.rebuilt:
+            if before is not None and not rel_tuple(v) > rel_tuple(before["version"]):
+                refuse("R1", "the records add %s after %s: versions do not rise" % (v, before["version"]))
+            before = e
 
 
 # ---- R2-R6: one attestation per file carries every field ----
@@ -1040,7 +1089,7 @@ def intent_store(c):
 
 CHECKS = {
     "records": records_prepare,
-    "r1_main": r1_main, "r1_start": r1_start, "r2_r6": r2_r6_attestations, "r7": r7_payload, "r8": r8_feed,
+    "r1_main": r1_main, "r1_start": r1_start, "r2_r6": r2_r6_attestations, "r7": r7_payload, "r8": r8_feed, "r1_prev": r1_prev,
     "r0": r0_tool, "r9": r9_stamp, "r10": r10_version, "r17": r17_boot_key, "r11_eeprom": r11_eeprom,
     "r11_workflows": r11_workflows, "r18": r18_sbom, "pre_sign": pre_sign,
     "r1_confirm": r1_confirm,
@@ -1134,6 +1183,8 @@ def complete_one(d, records, out, log, branch):
         write_sync(o / "manifest.cbor", m)
         fail_at("after-out")
     rd = records / "releases" / v
+    if (records / "releases").is_symlink() or rd.is_symlink():
+        refuse("I4", "the records' releases/%s is a symbolic link" % v)
     rd.mkdir(parents=True, exist_ok=True)
     for f in sorted((d / "records").iterdir()):
         dst = rd / f.name

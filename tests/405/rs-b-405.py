@@ -598,7 +598,72 @@ def _case27(t):
          "stores one)", r, 1, extra_ok=c.remote_intent() is None and r0[0] == 0 and c2.remote_intent() is not None)
 
 
-CASES = [_case00, _case01, _case02, _case03, _case04, _case05, _case06, _case07, _case08, _case09, _case10, _case11, _case12, _case13, _case14, _case15, _case16, _case17, _case18, _case19, _case20, _case21, _case22, _case23, _case24, _case25, _case26, _case27]
+FORGE = r"""
+import io, json, os, pathlib, subprocess, sys, tarfile
+sys.path.insert(0, sys.argv[1])
+import signrel
+rec, ver, fw, feed = pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+d = rec.parent / "forge"; d.mkdir(exist_ok=True)
+p = d / "p.tar.gz"
+with tarfile.open(p, "w:gz") as tf:
+    for n, data in [("SHA256SUMS", b"0" * 64 + b"  root.squashfs\n"), ("metadata", ("board=ekh-bcm2711\nrelease=%s\n" % ver).encode())]:
+        ti = tarfile.TarInfo(n); ti.size = len(data); tf.addfile(ti, io.BytesIO(data))
+a = signrel.parse([str(p), "--board", "ekh-bcm2711"]); a.allow_no_key = True
+_e, _s, m, _f = signrel.build(a)            # signed T -> K_test: keys anyone holds (they are public test keys)
+rd = rec / "releases" / ver; rd.mkdir(parents=True)
+(rd / "manifest.cbor").write_bytes(m)
+(rd / "eeprom-verified").write_text("1790164934 e60abc25945403e3337025582c09846647b4bbabc57d59b126dd7f389f2ff22c\n")
+(rd / "release-root.pub").write_text(signrel.pub("T").hex() + "\n")
+e = {"version": ver, "board": "ekh-bcm2711", "fw": fw, "feed": feed, "run": "4000", "attempt": "1", "sha256": {},
+     "boot_key": "dev:x", "root": "x", "time": "2026-12-01T00:00:00Z"}
+open(rec / "sign-records.jsonl", "a").write(json.dumps(e, sort_keys=True) + "\n")
+"""
+
+
+def forge(c, branch):
+    """someone who can write the records repository (not the owner's keys) pushes a 'previous signing'"""
+    other = os.path.join(c.t, "forger")
+    run("git", "clone", "-q", "-b", branch, c.x["records"] + ".git", other)
+    ver = "2.0.3-rel.1+%s.fw%s" % (c.x["feed"][:7], c.x["c0"][:7])
+    p = run(PY, "-c", FORGE, os.path.join(BM, "tests", "tools", "peer"), other, ver, c.x["c0"], c.x["feed"])
+    if p.returncode:
+        raise RuntimeError("forge: " + p.stderr[-400:])
+    git(other, "add", "-A")
+    git(other, "commit", "-q", "-m", "forged previous signing")
+    git(other, "push", "-q", "origin", "HEAD:" + branch)
+
+
+def _case28(t):
+    # B-S1 (security review 2026-12-20, F1): a records line the log lacks is a signing only if the owner's keys made
+    # it — the records' own release-root.pub proves nothing. Positive control: the same forged line under T is
+    # accepted by --signer test (T is that signer's root), so the refusal is the root class, not the setup.
+    c = Case(t, "s1", n="2", root="drill", k="K_drill", classes="drill=drill")
+    c.piv_key = "release-key-K_drill"
+    c.fake_piv()
+    git(c.x["records"], "checkout", "-q", "drill")
+    forge(c, "drill")
+    r = c.go(signer="piv", extra=["--drill"], first=False)
+    p = Case(t, "s1p", n="2")
+    forge(p, "main")
+    rp = p.go(first=False)
+    want("B-S1", "a forged earlier signing pushed to the records (under a root the YubiKey does not sign under) -> "
+         "REFUSE R1, signer 0", r, 1, "R1", extra_ok=c.piv_calls() == 0 and rp[0] == 0,
+         extra_why="piv calls %d; positive control (test signer, T) rc %d %s" % (c.piv_calls(), rp[0], rp[1][-200:]))
+
+
+def _case29(t):
+    # B-S2 the records' releases/ is a symbolic link -> refused before anything (the tool would write through it)
+    c = Case(t, "s2")
+    outside = os.path.join(c.t, "outside")
+    os.makedirs(outside)
+    os.symlink(outside, os.path.join(c.x["records"], "releases"))
+    c.push_records()
+    r = c.go()
+    want("B-S2", "records/releases is a symbolic link -> REFUSE I4, nothing written through it", r, 1, "I4",
+         extra_ok=os.listdir(outside) == [], extra_why=os.listdir(outside))
+
+
+CASES = [_case00, _case01, _case02, _case03, _case04, _case05, _case06, _case07, _case08, _case09, _case10, _case11, _case12, _case13, _case14, _case15, _case16, _case17, _case18, _case19, _case20, _case21, _case22, _case23, _case24, _case25, _case26, _case27, _case28, _case29]
 
 
 def cases(t):
