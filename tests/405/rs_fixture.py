@@ -55,11 +55,25 @@ KNOBS = {
     "wf_coe": "0", "wf_curl": "0", "wf_on": "dispatch",
     "wf_refcheck": "1", "wf_release": "1", "wf_input": "0",
     "sbom": "good",           # #108: "none" = no art/sbom.cdx.json (a build from before #108)
+    # #405 B group (tests/405/rs-b-405.py)
+    "k": "K_test",            # the K that E endorses: K_test, K_drill, K_prod
+    "records": "dir",         # "git": records = a clone of records.git (branches main and drill), as on Batman-P
+    "tool_in_pin": "0",       # 1: the pinned feed commit also carries this tree's release-sign.sh, scripts/lib/*.py
+                              # and the fixture params as scripts/release-sign.params (what R0 compares with)
+    "classes": "",            # params root classes, "drill=drill,prod=prod" (root label = class)
+    "prodk": "",              # params release-k prod <fpr of this K>
+    "art2": "0",              # 1: art2/ = the same release with another kernel8.img (same version, other content)
 }
+ROOT_LABELS = {"T": "release-root-T", "other": "release-key-other", "drill": "release-root-drill",
+               "prod": "release-root-prod"}
+K_LABELS = {"K_test": "release-key-K_test", "K_drill": "release-key-K_drill", "K_prod": "release-key-K_prod"}
+FIXED_DATE = {"GIT_AUTHOR_DATE": "2026-12-01T00:00:00+00:00", "GIT_COMMITTER_DATE": "2026-12-01T00:00:00+00:00"}
 
 
 def sh(*a, cwd=None, inp=None):
-    return subprocess.run(a, cwd=cwd, input=inp, check=True, capture_output=True).stdout
+    # fixed commit dates: two fixtures with the same knobs get the same commits, so the same version (art2, B group)
+    return subprocess.run(a, cwd=cwd, input=inp, check=True, capture_output=True,
+                          env=dict(os.environ, **FIXED_DATE)).stdout
 
 
 def git(d, *a):
@@ -156,20 +170,35 @@ def build(w, fwsrc, k):
     sh("openssl", "genrsa", "-out", str(keys / "other.pem"), "2048")
     dev_fpr = hashlib.sha256(sh("openssl", "pkey", "-pubin", "-in", str(keys / "dev.pub"), "-outform", "DER")).hexdigest()
     import netobj
-    rk = "T" if k["root"] == "T" else "other"
-    (keys / "E.cbor").write_bytes(netobj.sign1(signrel.key(rk), netobj.cb({1: signrel.pub("K_test"), 2: 1}),
+    rkey = netobj._vector_key(ROOT_LABELS[k["root"]])
+    kpub = netobj.pub65(netobj._vector_key(K_LABELS[k["k"]]))
+    (keys / "E.cbor").write_bytes(netobj.sign1(rkey, netobj.cb({1: kpub, 2: 1}),
                                                signrel.CTYPE_RELKEY, signrel.LABEL_RELKEY))
+    root_hex = netobj.pub65(rkey).hex()
+    rfpr = lambda name: hashlib.sha256(netobj.pub65(netobj._vector_key(ROOT_LABELS[name]))).hexdigest()  # noqa: E731
     t_hex = (BM_ROOT / "tests" / "keys" / "T.pub").read_text().strip()
     t_fpr = hashlib.sha256(bytes.fromhex(t_hex)).hexdigest()
     other_hex = signrel.pub("other").hex()
     fr = k["feed_root"] or k["root"]
-    pin_fpr = t_fpr if fr == "T" else hashlib.sha256(bytes.fromhex(other_hex)).hexdigest()
+    pin_fpr = rfpr(fr)
+    params = "# RS fixture params\nboot-key dev %s\ndev-allowed-root %s\n" % (dev_fpr, t_fpr if k["root"] in ("T", "other") else rfpr(k["root"]))
+    for kv in filter(None, k["classes"].split(",")):
+        name, cls = kv.split("=")
+        params += "root %s %s\n" % (rfpr(name), cls)
+    if k["prodk"]:
+        params += "release-k %s prod\n" % hashlib.sha256(netobj.pub65(netobj._vector_key(K_LABELS[k["prodk"]]))).hexdigest()
+    pinfiles = {}
+    if k["tool_in_pin"] == "1":
+        pinfiles["scripts/release-sign.sh"] = (BM_ROOT / "scripts" / "release-sign.sh").read_bytes()
+        pinfiles["scripts/release-sign.params"] = params
+        for py in sorted((BM_ROOT / "scripts" / "lib").glob("*.py")):
+            pinfiles["scripts/lib/" + py.name] = py.read_bytes()
     layout = (BM_ROOT / "feed/batman-provision/files/usr/share/batman/ab-layout").read_text()
     # ---- Batman repo
     bm = repo(w, "bm")
     m0 = commit(bm, "m0", {"README": "m0\n"})
-    feed = commit(bm, "feed", {"scripts/release-root.fpr": pin_fpr + "\n", "tests/keys/T.pub": t_hex + "\n",
-                               "feed/batman-provision/files/usr/share/batman/ab-layout": layout})
+    feed = commit(bm, "feed", dict(pinfiles, **{"scripts/release-root.fpr": pin_fpr + "\n", "tests/keys/T.pub": t_hex + "\n",
+                               "feed/batman-provision/files/usr/share/batman/ab-layout": layout}))
     git(bm, "push", "-q", "origin", "main")
     git(bm, "checkout", "-q", "-b", "side")
     x1 = commit(bm, "x1", {"side": "x\n"})
@@ -216,7 +245,7 @@ def build(w, fwsrc, k):
     if k["bench"]:
         stamp.append("BATMAN_BENCH_TRUST=" + k["bench"])
     (rt / "etc/batman-build").write_text("\n".join(stamp) + "\n")
-    (rt / "usr/share/batman/release-root.pub").write_text((t_hex if k["root"] == "T" else other_hex) + "\n")
+    (rt / "usr/share/batman/release-root.pub").write_text(root_hex + "\n")
     (rt / "usr/share/batman/release-min-serial").write_text("1\n")
     (rt / "usr/share/batman/eeprom-verified").write_text("".join(l + "\n" for l in k["eeprom"].split(";") if l))
     (rt / "usr/share/batman/ab-layout").write_text(layout)
@@ -252,8 +281,38 @@ def build(w, fwsrc, k):
               "components": [{"type": "library", "name": "dropbear", "version": "2024.86-r2", "bom-ref": "pkg:dropbear"}]}
         (art / "sbom.cdx.json").write_text(json.dumps(sb, sort_keys=True, separators=(",", ":")) + "\n")
     # ---- params, records, attestation
-    (w / "params").write_text("# RS fixture params\nboot-key dev %s\ndev-allowed-root %s\n" % (dev_fpr, t_fpr))
-    (w / "records").mkdir()
+    (w / "params").write_text(params)
+    if k["records"] == "git":
+        rec = repo(w, "records")
+        commit(rec, "records", {"README": "records\n"})
+        git(rec, "push", "-q", "origin", "main")
+        git(rec, "branch", "drill")
+        git(rec, "push", "-q", "origin", "drill")
+        git(rec, "fetch", "-q", "origin")
+    else:
+        (w / "records").mkdir()
+    if k["art2"] == "1":
+        art2 = w / "art2"
+        shutil.copytree(art, art2)
+        src2 = w / "bootsrc2"
+        shutil.copytree(src, src2)
+        (src2 / "kernel8.img").write_text("kernel8.img variant 2\n")
+        (art2 / "boot.img").unlink()
+        boot_img(src2, art2 / "boot.img", size)
+        (art2 / "boot.sig").write_bytes(boot_sig(art2 / "boot.img", keys / "dev.pem"))
+        members2 = {"boot.img": (art2 / "boot.img").read_bytes(), "boot.sig": (art2 / "boot.sig").read_bytes(),
+                    "root.squashfs": (art2 / "root.squashfs").read_bytes()}
+        sums2 = "".join("%s  %s\n" % (hashlib.sha256(v).hexdigest(), n) for n, v in sorted(members2.items())).encode()
+        with tarfile.open(art2 / "payload.tar.gz", "w:gz") as tf:
+            for name, data in [("SHA256SUMS", sums2), ("metadata", meta)] + sorted(members2.items()):
+                ti = tarfile.TarInfo(name)
+                ti.size, ti.mtime = len(data), 0
+                tf.addfile(ti, io.BytesIO(data))
+        if (art / "sbom.cdx.json").exists():
+            sb2 = json.loads((art / "sbom.cdx.json").read_text())
+            sb2["metadata"]["component"]["components"][0]["hashes"][0]["content"] = \
+                hashlib.sha256(members2["boot.img"]).hexdigest()
+            (art2 / "sbom.cdx.json").write_text(json.dumps(sb2, sort_keys=True, separators=(",", ":")) + "\n")
     att = {"sourceRepositoryDigest": c, "sourceRepositoryRef": "refs/heads/main", "buildConfigURI": WF,
            "buildSignerURI": WF, "buildTrigger": "workflow_dispatch", "runnerEnvironment": "github-hosted",
            "runInvocationURI": "https://github.com/%s/actions/runs/4242/attempts/1" % FWREPO,
@@ -262,6 +321,7 @@ def build(w, fwsrc, k):
     (w / "att.json").write_text(json.dumps(att))
     fx = {"w": str(w), "fw": str(fw), "bm": str(bm), "art": str(art), "keys": str(keys), "params": str(w / "params"),
           "records": str(w / "records"), "log": str(w / "sign.log"), "att": str(w / "att.json"),
+          "art2": str(w / "art2"), "root_fpr": rfpr(k["root"]),
           "C": c, "c0": c0, "c1": c1, "s1": s1, "feed": feed, "x1": x1, "m0": m0, "version": version,
           "dev_fpr": dev_fpr, "t_fpr": t_fpr}
     (w / "fx.json").write_text(json.dumps(fx, indent=1))
