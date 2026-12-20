@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """tests/405/rs-b-405.py (RB) — #405 B group: the signing flow of scripts/release-sign.sh (records, interruptions,
 root classes, the tool and environment checks). Trace: the B group table in the private records repository, rows
-B-C*, B-L1, B-V*, B-Y*, B-I3, B-I5, B-I6, B-O*. Written BEFORE the code (global rule); on main every case FAILs.
+B-C*, B-L*, B-V*, B-Y*, B-S*, B-G3, B-I3, B-I5, B-I6, B-O*, B-F1. Written BEFORE the code (global rule); the
+negative controls are recorded in tests/405/rs-b-405.*.txt.
 
 Each case builds a fresh fixture (tests/405/rs_fixture.py with records=git tool_in_pin=1: a bare records.git plays
 the private records repository, the pinned Batman commit carries this tree's tool) and runs a COPY of this tree's
@@ -17,7 +18,12 @@ Contract fixed here (the design gives the structure; the words are fixed by this
   intent      records clone (git, branch main; drill: branch drill): intents/<v> = "<v> <digest> <fw commit>\\n",
               committed and pushed to origin before the key is used; digest = sha256 of S's payload (fields 1-4, 8, 9)
   out         <--out>/<v>/manifest.cbor
-  modes       sign (as today, plus --drill); --complete --records <clone> [--out DIR] [--quarantine <v>]
+  modes       sign (as today, plus --drill); --complete --records <clone> [--out DIR] [--quarantine <v>];
+              fetch --run <id> --to <new dir>.noindex: `gh api repos/winson3QQ/firmware/actions/runs/<id>` must say
+              that repository, workflow_dispatch, head_branch main, path .github/workflows/release-build.yml,
+              completed / success — nothing is downloaded otherwise (rc 1); then `gh run download <id> --repo
+              winson3QQ/firmware -n release-ekh-bcm2711 -D <dir>`; the dir must then hold exactly the six files, each
+              a regular file (rc 1 otherwise). --to must not exist and must end in .noindex
   rc / words  0 signed; 1 "release-sign: REFUSE <word>: …"; 2 "release-sign: NOTHING TO CHECK: …". Words:
               I1 version prepared for other content · I2 intents/<v> changed in history (version burned) · I3 intent
               not stored remotely, not signed · I4 records clone not clean / not pushed / not on its branch · I5
@@ -27,7 +33,11 @@ Contract fixed here (the design gives the structure; the words are fixed by this
               any is set): RELEASE_SIGN_FAIL_AT=<point> ends the process with os._exit(9) at that point (after-intent,
               after-sign, after-bundle-tmp, after-done, after-out, after-releases, after-jsonl);
               RELEASE_SIGN_TRACE_READS=<file> appends one line per image read (rsread call);
-              RELEASE_SIGN_TRACE_GATES=<file> appends one line per firmware gate run
+              RELEASE_SIGN_TRACE_GATES=<file> appends one line per firmware gate run;
+              RELEASE_SIGN_NET_TIMEOUT=<s> replaces the 120 s limit on gh and git (B-L2)
+  failures    gh or git not answering in time -> NOTHING "… did not answer within <s> s"; gh / git failing for any
+              reason but "no attestations found" -> NOTHING with their message (B-L3); gh output past 4 MiB or not
+              JSON -> NOTHING (B-I5)
 Needs: FW_SRC=<firmware checkout with the two gates>, PYTHON=<python with cbor2, cryptography, ecdsa>, git,
 mksquashfs, mkfs.fat, mtools, openssl, xxd. Zero cases run = FAIL.
 """
@@ -38,6 +48,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BM = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -664,11 +675,246 @@ def _case29(t):
          extra_ok=os.listdir(outside) == [], extra_why=os.listdir(outside))
 
 
-CASES = [_case00, _case01, _case02, _case03, _case04, _case05, _case06, _case07, _case08, _case09, _case10, _case11, _case12, _case13, _case14, _case15, _case16, _case17, _case18, _case19, _case20, _case21, _case22, _case23, _case24, _case25, _case26, _case27, _case28, _case29]
+# ---- second RB batch (2026-12-20): rows the first batch left as gaps
+
+def _case30(t):
+    # B-G3 the key gate's tree holds regular files only: a symbolic link in the rootfs where the gate reads -> R11
+    c = Case(t, "g3", rootfs_link="usr/share/batman/lab-authorized-keys")
+    r = c.go()
+    want("B-G3", "lab-authorized-keys is a symbolic link in the rootfs -> REFUSE R11, nothing signed", r, 1, "R11",
+         extra_ok=c.manifest() is None)
+
+
+def _case31(t):
+    # B-I5 gh's answer: over 4 MiB, or not JSON -> NOTHING (never a refusal that names a row, never a signature)
+    for name, knob in (("over 4 MiB", "big"), ("not JSON", "garbage")):
+        c = Case(t, "i5-" + knob)
+        c.fake("gh", "rs-fake-gh.py", RS_ATT=c.x["att"], RS_GH_LOG=c.ghlog, RS_GH_OUT=knob)
+        r = c.go()
+        want("B-I5", "gh answers %s -> NOTHING TO CHECK, nothing signed" % name, r, 2, "NOTHING",
+             extra_ok=c.manifest() is None and c.remote_intent() is None)
+
+
+def _case32(t):
+    # B-L2 a dependency alive but not answering: gh, then git (records fetch) -> NOTHING after the time limit
+    # (RELEASE_SIGN_NET_TIMEOUT, a --signer test seam, shortens the 120 s)
+    c = Case(t, "l2-gh")
+    c.fake("gh", "rs-fake-gh.py", RS_ATT=c.x["att"], RS_GH_LOG=c.ghlog, RS_GH_HANG="30")
+    t0 = time.time()
+    r = c.go(env={"RELEASE_SIGN_NET_TIMEOUT": "3"})
+    dt = time.time() - t0
+    want("B-L2", "gh does not answer -> NOTHING TO CHECK within the time limit (3 s here)", r, 2, "NOTHING",
+         extra_ok=dt < 25 and "within 3 s" in r[1], extra_why="%.1f s" % dt)
+    c = Case(t, "l2-git")
+    hang = os.path.join(c.t, "hang-upload-pack")
+    open(hang, "w").write("#!/bin/sh\nsleep 30\n")
+    os.chmod(hang, 0o755)
+    git(c.x["records"], "config", "remote.origin.uploadpack", hang)
+    t0 = time.time()
+    r = c.go(env={"RELEASE_SIGN_NET_TIMEOUT": "3"})
+    dt = time.time() - t0
+    want("B-L2", "git fetch of the records does not answer -> NOTHING TO CHECK within the time limit", r, 2, "NOTHING",
+         extra_ok=dt < 25 and c.piv_calls() == 0 and c.remote_intent() is None, extra_why="%.1f s" % dt)
+
+
+def _case33(t):
+    # B-L3 a revoked token: gh (401), git (authentication failed) -> NOTHING, and the message carries the reason
+    c = Case(t, "l3-gh")
+    c.fake("gh", "rs-fake-gh.py", RS_ATT=c.x["att"], RS_GH_LOG=c.ghlog, RS_GH_AUTH="1")
+    r = c.go()
+    want("B-L3", "gh says 401 Bad credentials -> NOTHING TO CHECK naming it", r, 2, "NOTHING",
+         extra_ok="Bad credentials" in r[1])
+    c = Case(t, "l3-git")
+    deny = os.path.join(c.t, "deny-upload-pack")
+    open(deny, "w").write("#!/bin/sh\necho \"remote: Invalid username or token.\" >&2\n"
+                          "echo \"fatal: Authentication failed for 'https://github.com/x/records.git/'\" >&2\nexit 128\n")
+    os.chmod(deny, 0o755)
+    git(c.x["records"], "config", "remote.origin.uploadpack", deny)
+    r = c.go()
+    want("B-L3", "git says Authentication failed -> NOTHING TO CHECK naming it", r, 2, "NOTHING",
+         extra_ok="Authentication failed" in r[1])
+
+
+def _case34(t):
+    # B-C12 an abandoned version (intent stored, the signer refused, never signed) lives only in intents/: the
+    # readers of releases/ and the jsonl see "never signed", and the version still signs with that content
+    c = Case(t, "c12")
+    rec_ = c.x["records"]
+    r = c.go(signer="test", env={"RELEASE_SIGN_FAIL_AT": "after-intent"})
+    git(rec_, "fetch", "-q", "origin")
+    git(rec_, "merge", "-q", "--ff-only", "origin/main")
+    rel = os.path.join(rec_, "releases")
+    jl = os.path.join(rec_, "sign-records.jsonl")
+    only_intent = (c.remote_intent() is not None and not (os.path.isdir(rel) and os.listdir(rel))
+                   and not (os.path.exists(jl) and open(jl).read().strip()))
+    r2 = c.go()
+    want("B-C12", "intent stored then abandoned: no releases/<v>, no jsonl line; the same content then signs "
+         "(Batman-P cve-collect part: with #108's branch)", r2, 0, extra_ok=only_intent and r[0] == 9,
+         extra_why="first rc %d only-intent %s" % (r[0], only_intent))
+
+
+def _case35(t):
+    # B-C18 a bundle records its branch: --complete in a records clone on another branch -> refused, bundle kept
+    c = Case(t, "c18")
+    r = c.go(env={"RELEASE_SIGN_FAIL_AT": "after-done"})
+    git(c.x["records"], "checkout", "-q", "drill")
+    r2 = c.complete()
+    kept = os.path.isdir(os.path.join(c.store, "pending", c.version))
+    want("B-C18", "bundle made on main, --complete with the clone on drill -> REFUSE I4, bundle kept", r2, 1, "I4",
+         extra_ok=r[0] == 9 and kept and not os.path.exists(os.path.join(c.x["records"], "releases", c.version)),
+         extra_why="first rc %d kept %s" % (r[0], kept))
+
+
+def _bare_readonly(c, ro):
+    for root, dirs, files in os.walk(c.x["records"] + ".git"):
+        for d in dirs:
+            os.chmod(os.path.join(root, d), 0o500 if ro else 0o755)
+    os.chmod(c.x["records"] + ".git", 0o500 if ro else 0o755)
+
+
+def _case36(t):
+    # B-C19 the intent was committed but its push failed: the next run pushes only the tool's own commit and signs;
+    # any other local commit -> refused
+    c = Case(t, "c19")
+    _bare_readonly(c, True)
+    r = c.go()
+    _bare_readonly(c, False)
+    local_ahead = git(c.x["records"], "log", "-1", "--format=%s").startswith("intent ")
+    r2 = c.go()
+    want("B-C19", "push failed (I3), the next run re-pushes the tool's intent commit and signs", r2, 0,
+         extra_ok=r[0] == 1 and "REFUSE I3:" in r[1] and local_ahead and c.remote_intent() is not None,
+         extra_why="first rc %d %s, local intent commit %s" % (r[0], r[1].strip()[-120:], local_ahead))
+    c = Case(t, "c19b")
+    _bare_readonly(c, True)
+    c.go()
+    _bare_readonly(c, False)
+    open(os.path.join(c.x["records"], "note.txt"), "w").write("x\n")
+    git(c.x["records"], "add", "note.txt")
+    git(c.x["records"], "commit", "-q", "-m", "a local commit that is not an intent")
+    r = c.go()
+    want("B-C19", "the local clone is ahead by a commit that is not the tool's intent -> REFUSE I4, signer 0", r, 1,
+         "I4", extra_ok=c.manifest() is None and c.remote_intent() is None, extra_why=r[1].strip()[-220:])
+    # the same with a commit that LOOKS like the tool's (message "intent <v>") but touches a file outside intents/
+    c = Case(t, "c19c")
+    _bare_readonly(c, True)
+    c.go()
+    _bare_readonly(c, False)
+    open(os.path.join(c.x["records"], "note.txt"), "w").write("x\n")
+    git(c.x["records"], "add", "note.txt")
+    git(c.x["records"], "commit", "-q", "-m", "intent %s" % c.version)
+    r = c.go()
+    want("B-C19", "a local commit named like an intent that touches a file outside intents/ -> REFUSE I4", r, 1, "I4",
+         extra_ok=c.manifest() is None and c.remote_intent() is None, extra_why=r[1].strip()[-220:])
+    # and a hand-made commit inside intents/ that the tool did not make (not named "intent <v>")
+    c = Case(t, "c19d")
+    _bare_readonly(c, True)
+    c.go()
+    _bare_readonly(c, False)
+    os.makedirs(os.path.join(c.x["records"], "intents"), exist_ok=True)
+    open(os.path.join(c.x["records"], "intents", "9.9.9"), "w").write("hand made\n")
+    git(c.x["records"], "add", "intents/9.9.9")
+    git(c.x["records"], "commit", "-q", "-m", "hand-made")
+    r = c.go()
+    want("B-C19", "a local commit in intents/ that the tool did not make -> REFUSE I4", r, 1, "I4",
+         extra_ok=c.manifest() is None and c.remote_intent() is None, extra_why=r[1].strip()[-220:])
+
+
+def _case37(t):
+    # B-C22 the records history was rewritten on the remote (force push) after the last fetch -> REFUSE I5
+    c = Case(t, "c22")
+    r = c.go()
+    c.push_records()
+    other = os.path.join(c.t, "rewriter")
+    run("git", "clone", "-q", c.x["records"] + ".git", other)
+    git(other, "checkout", "-q", "--orphan", "new")
+    git(other, "rm", "-rq", "--cached", ".")
+    open(os.path.join(other, "README"), "w").write("rewritten\n")
+    git(other, "add", "README")
+    git(other, "commit", "-q", "-m", "rewritten history")
+    git(other, "push", "-q", "--force", "origin", "new:main")
+    r2 = c.go(first=False)
+    want("B-C22", "origin/main force-pushed to an unrelated history -> REFUSE I5", r2, 1, "I5",
+         extra_ok=r[0] == 0, extra_why="first rc %d" % r[0])
+
+
+def _run_json(c, **over):
+    d = {"id": 4242, "repository": {"full_name": "winson3QQ/firmware"}, "event": "workflow_dispatch",
+         "head_branch": "main", "path": ".github/workflows/release-build.yml", "status": "completed",
+         "conclusion": "success", "run_attempt": 1}
+    d.update(over)
+    p = os.path.join(c.t, "run.json")
+    json.dump(d, open(p, "w"))
+    return p
+
+
+def _dl_dir(c, extra=None, link=None):
+    d = os.path.join(c.t, "dl")
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    for n in ("payload.tar.gz", "boot.img", "boot.sig", "root.squashfs", "kernel.config", "sbom.cdx.json"):
+        shutil.copy2(os.path.join(c.x["art"], n), d)
+    if extra:
+        open(os.path.join(d, extra), "w").write("x\n")
+    if link:
+        os.remove(os.path.join(d, link))
+        os.symlink("/etc/passwd", os.path.join(d, link))
+    return d
+
+
+def _fetch(c, to, run_json, dl):
+    c.fake("gh", "rs-fake-gh.py", RS_ATT=c.x["att"], RS_GH_LOG=c.ghlog, RS_RUN_JSON=run_json, RS_DL_DIR=dl)
+    e = {"HOME": c.home, "PATH": os.path.join(c.store, "bin") + os.pathsep + os.environ["PATH"]}
+    p = run("sh", os.path.join(c.tool, "scripts", "release-sign.sh"), "fetch", "--run", "4242", "--to", to, env=e)
+    return p.returncode, p.stdout + p.stderr
+
+
+def _case38(t):
+    # B-F1 release-sign.sh fetch: the run's metadata first (nothing downloaded if it does not match), then exactly the
+    # six files, regular, no link
+    c = Case(t, "f1")
+    good = os.path.join(c.t, "good.noindex")
+    r = _fetch(c, good, _run_json(c), _dl_dir(c))
+    files = sorted(os.listdir(good)) if os.path.isdir(good) else []
+    want("B-F1", "a release-build run on main: the six files land in <dir>.noindex", r, 0,
+         extra_ok=files == sorted(["payload.tar.gz", "boot.img", "boot.sig", "root.squashfs", "kernel.config",
+                                   "sbom.cdx.json"]), extra_why=files)
+    for name, over in (("triggered by push", {"event": "push"}), ("from a branch", {"head_branch": "probe"}),
+                       ("another workflow", {"path": ".github/workflows/build-firmware.yml"}),
+                       ("another repository", {"repository": {"full_name": "someone/firmware"}}),
+                       ("not successful", {"conclusion": "failure"})):
+        open(c.ghlog, "w").close()
+        to = os.path.join(c.t, "m%d.noindex" % len(results))
+        r = _fetch(c, to, _run_json(c, **over), _dl_dir(c))
+        downloaded = "run download" in open(c.ghlog).read()
+        want("B-F1", "run metadata: %s -> refused before any download" % name, r, 1,
+             extra_ok=not downloaded and not os.path.exists(to), extra_why="downloaded %s" % downloaded)
+    for name, kw in (("an extra file", {"extra": "evil.sh"}), ("a symbolic link", {"link": "kernel.config"})):
+        to = os.path.join(c.t, "x%d.noindex" % len(results))
+        r = _fetch(c, to, _run_json(c), _dl_dir(c, **kw))
+        want("B-F1", "the download holds %s -> refused" % name, r, 1)
+    c.fake("gh", "rs-fake-gh.py", RS_GH_LOG=c.ghlog, RS_GH_VERSION="2.62.0", RS_RUN_JSON=_run_json(c),
+           RS_DL_DIR=_dl_dir(c))
+    open(c.ghlog, "w").close()
+    e = {"HOME": c.home, "PATH": os.path.join(c.store, "bin") + os.pathsep + os.environ["PATH"]}
+    to = os.path.join(c.t, "old.noindex")
+    p = run("sh", os.path.join(c.tool, "scripts", "release-sign.sh"), "fetch", "--run", "4242", "--to", to, env=e)
+    want("B-F1", "gh older than 2.63.1 (CVE-2024-54132) -> refused before any download", (p.returncode, p.stdout + p.stderr),
+         1, extra_ok="run download" not in open(c.ghlog).read() and not os.path.exists(to))
+    r = _fetch(c, good, _run_json(c), _dl_dir(c))
+    want("B-F1", "--to an existing directory -> refused (a new directory each time)", r, 1)
+    r = _fetch(c, os.path.join(c.t, "plain"), _run_json(c), _dl_dir(c))
+    want("B-F1", "--to without .noindex -> refused", r, 1)
+
+
+CASES = [_case00, _case01, _case02, _case03, _case04, _case05, _case06, _case07, _case08, _case09, _case10, _case11, _case12, _case13, _case14, _case15, _case16, _case17, _case18, _case19, _case20, _case21, _case22, _case23, _case24, _case25, _case26, _case27, _case28, _case29, _case30, _case31, _case32, _case33, _case34, _case35, _case36, _case37, _case38]
 
 
 def cases(t):
+    # RB_CASES=_case35,_case36: only those blocks (mutation runs); the summary line then says it was a subset
+    pick = [n for n in os.environ.get("RB_CASES", "").split(",") if n]
     for fn in CASES:
+        if pick and fn.__name__ not in pick:
+            continue
         try:
             fn(t)
         except Exception as x:  # noqa: BLE001 — a harness error in one block is a FAIL of that block
@@ -695,7 +941,9 @@ def main():
     bad = [r for r in results if not r[2]]
     for row, name, ok, why in results:
         print("%s %s %s%s" % ("PASS" if ok else "FAIL", row, name, (" -> " + why) if why else ""))
-    print("rs-b-405: %d pass, %d fail, %d run" % (len(results) - len(bad), len(bad), len(results)))
+    print("rs-b-405: %d pass, %d fail, %d run%s" % (len(results) - len(bad), len(bad), len(results),
+                                                    " (subset RB_CASES=%s)" % os.environ["RB_CASES"]
+                                                    if os.environ.get("RB_CASES") else ""))
     sys.exit(0 if results and not bad else 1)
 
 

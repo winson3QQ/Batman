@@ -63,6 +63,7 @@ KNOBS = {
     "classes": "",            # params root classes, "drill=drill,prod=prod" (root label = class)
     "prodk": "",              # params release-k prod <fpr of this K>
     "art2": "0",              # 1: art2/ = the same release with another kernel8.img (same version, other content)
+    "rootfs_link": "",        # a path in the rootfs made a symbolic link to /etc/passwd (B-G3)
 }
 ROOT_LABELS = {"T": "release-root-T", "other": "release-key-other", "drill": "release-root-drill",
                "prod": "release-root-prod"}
@@ -249,6 +250,12 @@ def build(w, fwsrc, k):
     (rt / "usr/share/batman/release-min-serial").write_text("1\n")
     (rt / "usr/share/batman/eeprom-verified").write_text("".join(l + "\n" for l in k["eeprom"].split(";") if l))
     (rt / "usr/share/batman/ab-layout").write_text(layout)
+    if k["rootfs_link"]:
+        lp = rt / k["rootfs_link"]
+        if lp.exists():
+            lp.unlink()
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink("/etc/passwd", lp)
     sh("mksquashfs", str(rt), str(art / "root.squashfs"), "-noappend", "-quiet", "-all-root", "-mkfs-time", "0",
        "-all-time", "0")
     # ---- payload

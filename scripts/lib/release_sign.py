@@ -11,6 +11,7 @@ gh, yubico-piv-tool; the image files are read by scripts/lib/rsread.py, no unsqu
                   --out DIR [--first-start <firmware 40 hex>] [--allow-eeprom-drop] [--drill]
                   [--signer piv|test [--log FILE] [--params FILE]]
   release-sign.sh --complete --records <Batman-P clone> --out DIR [--quarantine <version>] [--drill]
+  release-sign.sh fetch --run ID --to <new dir>.noindex      (the release run's six files; rc 1 refused = F1)
 
   DIR holds the release run's files, downloaded by the owner: payload.tar.gz boot.img boot.sig root.squashfs
   kernel.config sbom.cdx.json. The Batman and firmware clones are fetched by the owner; the records clone is
@@ -63,10 +64,12 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # run as `python -I`: this directory is not on the path
 import rsread  # noqa: E402  (#405 B: the memory-safe reader for the CI files)
@@ -99,7 +102,10 @@ DEFAULT_PARAMS = pathlib.Path(__file__).resolve().parents[1] / "release-sign.par
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
 BUNDLE_FORMAT = "1"
 NET_TIMEOUT = int(os.environ.get("RELEASE_SIGN_NET_TIMEOUT", "120") or "120")
-SEAMS = ("RELEASE_SIGN_FAIL_AT", "RELEASE_SIGN_TRACE_READS", "RELEASE_SIGN_TRACE_GATES")
+SEAMS = ("RELEASE_SIGN_FAIL_AT", "RELEASE_SIGN_TRACE_READS", "RELEASE_SIGN_TRACE_GATES", "RELEASE_SIGN_NET_TIMEOUT")
+GH_MAX = 4 << 20        # bytes of a gh answer the tool reads (design L2)
+GH_MIN = (2, 63, 1)     # gh run download before 2.63.1 could write outside -D (CVE-2024-54132)
+RELEASE_ARTIFACT = "release-ekh-bcm2711"   # firmware release-build.yml upload-artifact name
 GIT_ID = ("-c", "user.name=release-sign", "-c", "user.email=release-sign@invalid", "-c", "commit.gpgsign=false")
 
 
@@ -123,6 +129,33 @@ def run(*a, cwd=None, env=None, check=True, timeout=None):
     if check and p.returncode != 0:
         raise Nothing("%s failed (rc %d): %s" % (a[0], p.returncode, p.stderr.decode(errors="replace").strip()[-400:]))
     return p
+
+
+def run_capped(*a, limit=GH_MAX, timeout=None, tmpdir=None):
+    """run a network client whose answer is untrusted in size: stdout goes to a file that is watched; past `limit`
+    bytes or `timeout` seconds the process is killed and nothing is read (design L2: the bound holds while reading)"""
+    with tempfile.TemporaryFile(dir=tmpdir) as out, tempfile.TemporaryFile(dir=tmpdir) as err:
+        p = subprocess.Popen(a, stdout=out, stderr=err)
+        t0 = time.monotonic()
+        while p.poll() is None:
+            if os.fstat(out.fileno()).st_size > limit:
+                p.kill()
+                p.wait()
+                raise Nothing("%s answered more than %d bytes" % (a[0], limit))
+            if timeout is not None and time.monotonic() - t0 > timeout:
+                p.kill()
+                p.wait()
+                raise Nothing("%s did not answer within %d s" % (a[0], timeout))
+            time.sleep(0.05)
+        if os.fstat(out.fileno()).st_size > limit:
+            raise Nothing("%s answered more than %d bytes" % (a[0], limit))
+        out.seek(0)
+        err.seek(0)
+        return subprocess.CompletedProcess(a, p.returncode, out.read(), err.read(limit))
+
+
+def errtail(p):
+    return p.stderr.decode(errors="replace").strip()[-300:]
 
 
 def git(d, *a, check=True, timeout=None):
@@ -437,8 +470,9 @@ def records_prepare(c):
         refuse("I4", "the records clone is on branch %s, not %s" % (br, c.branch))
     if git_out(r, "status", "--porcelain"):
         refuse("I4", "the records clone has changes that are not committed and pushed — commit and push the records first")
-    if git(r, "fetch", "-q", "origin", check=False, timeout=NET_TIMEOUT).returncode:
-        raise Nothing("git fetch of the records clone failed")
+    f = git(r, "fetch", "-q", "origin", check=False, timeout=NET_TIMEOUT)
+    if f.returncode:
+        raise Nothing("git fetch of the records clone failed: %s" % errtail(f))
     new = git_out(r, "rev-parse", "refs/remotes/origin/" + c.branch)
     lastf = c.store / ("origin-" + c.branch)
     if lastf.is_file():
@@ -455,8 +489,9 @@ def records_prepare(c):
                 if not git_out(r, "log", "-1", "--format=%s", cm).startswith("intent ") or \
                         any(not f.startswith("intents/") for f in files):
                     refuse("I4", "the records clone has local commits that are not this tool's intents — push or reset them")
-            if git(r, "push", "-q", "origin", "HEAD:" + c.branch, check=False, timeout=NET_TIMEOUT).returncode:
-                refuse("I3", "the stored intent commit could not be pushed; not signed")
+            ps = git(r, "push", "-q", "origin", "HEAD:" + c.branch, check=False, timeout=NET_TIMEOUT)
+            if ps.returncode:
+                refuse("I3", "the stored intent commit could not be pushed; not signed: %s" % errtail(ps))
             git(r, "fetch", "-q", "origin", timeout=NET_TIMEOUT)
             new = git_out(r, "rev-parse", "refs/remotes/origin/" + c.branch)
         else:
@@ -592,17 +627,18 @@ ATT_PREDS = {
 
 def r2_r6_attestations(c):
     for f in FILES:
-        p = run("gh", "attestation", "verify", str(c.art / f), "--repo", FW_REPO, "--source-digest", c.C,
-                "--source-ref", "refs/heads/main", "--signer-workflow", "%s/%s" % (FW_REPO, RELEASE_WF),
-                "--deny-self-hosted-runners", "--format", "json", check=False, timeout=NET_TIMEOUT)
-        if len(p.stdout) > 4 << 20:
-            raise Nothing("gh answered %d bytes for %s (over 4 MiB)" % (len(p.stdout), f))
+        p = run_capped("gh", "attestation", "verify", str(c.art / f), "--repo", FW_REPO, "--source-digest", c.C,
+                       "--source-ref", "refs/heads/main", "--signer-workflow", "%s/%s" % (FW_REPO, RELEASE_WF),
+                       "--deny-self-hosted-runners", "--format", "json", timeout=NET_TIMEOUT, tmpdir=str(c.tmp))
         if p.returncode != 0:
-            refuse("R2", "gh attestation verify %s failed (rc %d): %s" % (f, p.returncode, p.stderr.decode(errors="replace").strip()[-300:]))
+            if "no attestations found" in p.stderr.decode(errors="replace").lower():
+                refuse("R2", "gh finds no attestation for %s: %s" % (f, errtail(p)))
+            # anything else (a revoked token, the service down) says nothing about the file: nothing to check
+            raise Nothing("gh attestation verify %s failed (rc %d): %s" % (f, p.returncode, errtail(p)))
         try:
             atts = json.loads(p.stdout)
         except ValueError:
-            refuse("R2", "gh returned no JSON for %s" % f)
+            raise Nothing("gh returned no JSON for %s" % f)
         if not isinstance(atts, list) or not atts:
             refuse("R2", "no attestation for %s" % f)
         good, fails = [], []
@@ -1077,8 +1113,10 @@ def intent_store(c):
     write_sync(c.records / path, ("%s %s %s\n" % (c.version, c.digest, c.C)).encode())
     git(c.records, "add", path)
     git(c.records, *GIT_ID, "commit", "-q", "-m", "intent " + c.version)
-    if git(c.records, "push", "-q", "origin", "HEAD:" + c.branch, check=False, timeout=NET_TIMEOUT).returncode:
-        refuse("I3", "the intent of %s could not be pushed to the records repository; not signed" % c.version)
+    ps = git(c.records, "push", "-q", "origin", "HEAD:" + c.branch, check=False, timeout=NET_TIMEOUT)
+    if ps.returncode:
+        refuse("I3", "the intent of %s could not be pushed to the records repository; not signed: %s"
+               % (c.version, errtail(ps)))
     git(c.records, "fetch", "-q", "origin", timeout=NET_TIMEOUT)
     local = git_out(c.records, "rev-parse", "HEAD:" + path)
     remote = git(c.records, "rev-parse", "refs/remotes/origin/%s:%s" % (c.branch, path), check=False)
@@ -1249,6 +1287,60 @@ def complete(a):
         lock.close()
 
 
+def gh_version_ok():
+    p = run_capped("gh", "--version", limit=4096, timeout=NET_TIMEOUT)
+    m = re.search(r"gh version (\d+)\.(\d+)\.(\d+)", p.stdout.decode(errors="replace"))
+    return m is not None and tuple(int(x) for x in m.groups()) >= GH_MIN, (m.group(0) if m else "unknown")
+
+
+def fetch(argv):
+    """release-sign.sh fetch --run <id> --to <new dir>.noindex — the release run's files, never through a browser
+    (design §4.6): the run's metadata first, then the download, then exactly the six regular files."""
+    ap = argparse.ArgumentParser(prog="release-sign.sh fetch")
+    ap.add_argument("--run", required=True)
+    ap.add_argument("--to", required=True)
+    a = ap.parse_args(argv)
+    if not re.fullmatch(r"[0-9]{1,15}", a.run):
+        refuse("F1", "--run is a number")
+    to = pathlib.Path(a.to)
+    if not to.name.endswith(".noindex") or os.path.lexists(to):
+        refuse("F1", "--to must be a new directory whose name ends in .noindex (Spotlight does not index it)")
+    ok, ver = gh_version_ok()
+    if not ok:
+        refuse("F1", "%s is older than %s (CVE-2024-54132 in gh run download)" % (ver, ".".join(map(str, GH_MIN))))
+    p = run_capped("gh", "api", "repos/%s/actions/runs/%s" % (FW_REPO, a.run), limit=1 << 20, timeout=NET_TIMEOUT)
+    if p.returncode:
+        raise Nothing("gh api for run %s failed (rc %d): %s" % (a.run, p.returncode, errtail(p)))
+    try:
+        r = json.loads(p.stdout)
+    except ValueError:
+        raise Nothing("gh api returned no JSON for run %s" % a.run)
+    want = {"id": int(a.run), "repository": FW_REPO, "event": "workflow_dispatch", "head_branch": "main",
+            "path": RELEASE_WF, "status": "completed", "conclusion": "success"}
+    got = dict(r, repository=(r.get("repository") or {}).get("full_name")) if isinstance(r, dict) else {}
+    bad = ["%s=%r" % (k, got.get(k)) for k, v in want.items() if got.get(k) != v]
+    if bad:
+        refuse("F1", "run %s is not a successful release-build.yml run on %s main: %s — nothing downloaded"
+               % (a.run, FW_REPO, ", ".join(bad)))
+    to.mkdir(mode=0o700)
+    try:
+        d = run("gh", "run", "download", a.run, "--repo", FW_REPO, "-n", RELEASE_ARTIFACT, "-D", str(to),
+                check=False, timeout=NET_TIMEOUT * 5)
+        if d.returncode:
+            raise Nothing("gh run download %s failed (rc %d): %s" % (a.run, d.returncode, errtail(d)))
+        names = sorted(os.listdir(to))
+        if names != sorted(FILES):
+            refuse("F1", "the download holds %s, not exactly %s" % (names, sorted(FILES)))
+        for n in names:
+            if not stat.S_ISREG(os.lstat(to / n).st_mode):
+                refuse("F1", "%s in the download is not a regular file" % n)
+    except (Refuse, Nothing):
+        shutil.rmtree(to, ignore_errors=True)   # rmtree does not follow links
+        raise
+    print("release-sign: run %s downloaded to %s: %s" % (a.run, to, " ".join(names)))
+    return 0
+
+
 def parse(argv):
     ap = argparse.ArgumentParser(prog="release-sign.sh", description="#405 §2.7 pre-signing checks and signature")
     ap.add_argument("--complete", action="store_true")
@@ -1293,6 +1385,17 @@ def main(argv):
             print("release-lint: " + b, file=sys.stderr)
         print("release-lint: %s" % ("ok" if not bad else "%d finding(s)" % len(bad)))
         return 1 if bad else 0
+    if argv[:1] == ["fetch"]:
+        try:
+            return fetch(argv[1:])
+        except SystemExit as x:
+            return 2 if x.code else 0
+        except Refuse as x:
+            print("release-sign: REFUSE %s" % x, file=sys.stderr)
+            return 1
+        except Nothing as x:
+            print("release-sign: NOTHING TO CHECK: %s" % x, file=sys.stderr)
+            return 2
     if cbor2 is None:
         print("release-sign: NOTHING TO CHECK: python lacks cbor2 / cryptography", file=sys.stderr)
         return 2

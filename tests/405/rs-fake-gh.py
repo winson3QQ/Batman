@@ -17,6 +17,8 @@ gh is a second layer, design §2.7):
 The flags it is called with are logged to $RS_GH_LOG so RS can assert release-sign passes them.
 """
 import hashlib
+import shutil
+import time
 import json
 import os
 import sys
@@ -28,6 +30,39 @@ def main(argv):
     if os.environ.get("RS_GH_LOG"):
         with open(os.environ["RS_GH_LOG"], "a", encoding="utf-8") as f:
             f.write(" ".join(argv) + "\n")
+    # #405 B (tests/405/rs-b-405.py): what a real gh does when it is slow, logged out or answers badly
+    if os.environ.get("RS_GH_HANG"):
+        time.sleep(float(os.environ["RS_GH_HANG"]))
+    if os.environ.get("RS_GH_AUTH") == "1":
+        # the real gh's answer to a revoked token (gh 2.x: "HTTP 401: Bad credentials (https://api.github.com/...)")
+        print("HTTP 401: Bad credentials (https://api.github.com/graphql)", file=sys.stderr)
+        return 1
+    if argv[:1] == ["--version"]:   # the real form: "gh version 2.108.0 (2026-11-27)\nhttps://github.com/cli/cli/..."
+        print("gh version %s (2026-11-27)\nhttps://github.com/cli/cli/releases/tag/v%s"
+              % ((os.environ.get("RS_GH_VERSION") or "2.108.0",) * 2))
+        return 0
+    if argv[:1] == ["api"] and len(argv) >= 2:
+        # release-sign.sh fetch: GET repos/<owner>/<repo>/actions/runs/<id> (the REST workflow-run object; only the
+        # fields the tool reads), the content from RS_RUN_JSON
+        if not os.environ.get("RS_RUN_JSON"):
+            print("rs-fake-gh: RS_RUN_JSON not set", file=sys.stderr)
+            return 2
+        with open(os.environ["RS_RUN_JSON"], encoding="utf-8") as f:
+            sys.stdout.write(f.read())
+        return 0
+    if argv[:2] == ["run", "download"]:
+        # gh run download <id> --repo R -n NAME -D DIR: with -n the artifact's files land directly in DIR (as the
+        # real gh does for scripts/ots-images-publish.sh, published 2026-12-20); the files come from RS_DL_DIR
+        d = argv[argv.index("-D") + 1]
+        os.makedirs(d, exist_ok=True)
+        src = os.environ["RS_DL_DIR"]
+        for n in os.listdir(src):
+            sp, dp = os.path.join(src, n), os.path.join(d, n)
+            if os.path.islink(sp):
+                os.symlink(os.readlink(sp), dp)
+            else:
+                shutil.copy2(sp, dp)
+        return 0
     if argv[:2] != ["attestation", "verify"] or len(argv) < 3:
         print("rs-fake-gh: only `attestation verify <file>` is faked", file=sys.stderr)
         return 2
@@ -55,6 +90,12 @@ def main(argv):
     if os.environ.get("RS_GH_FAIL") == os.path.basename(path):
         print("Error: no attestations found", file=sys.stderr)
         return 1
+    if os.environ.get("RS_GH_OUT") == "big":        # an answer past the tool's 4 MiB bound
+        json.dump(out + [{"pad": "x" * (5 << 20)}], sys.stdout)
+        return 0
+    if os.environ.get("RS_GH_OUT") == "garbage":    # rc 0 but no JSON
+        sys.stdout.write("<html>502 Bad Gateway</html>\n")
+        return 0
     json.dump(out, sys.stdout)
     return 0
 
