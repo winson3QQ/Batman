@@ -1,0 +1,6 @@
+# test-lint-wbox O8 cases on main 25d93625, before the change (negative control), WSL Ubuntu, 2026-12-20
+BAD  want [touches the protected usr/share/batman/ab-layout]: non-misc patch edits the protected usr/share/batman/ab-layout — rc=0 lint-wbox: ok (1 patches + test; helpers.list matches) 
+BAD  want [touches the protected usr/share/batman/eeprom-verified]: non-misc patch edits the protected usr/share/batman/eeprom-verified — rc=0 lint-wbox: ok (1 patches + test; helpers.list matches) 
+BAD  want [an added line names the protected ab-layout]: uci mutant whose added line names usr/share/batman/ab-layout — rc=0 lint-wbox: ok (1 patches + test; helpers.list matches) 
+BAD  want [an added line names the protected eeprom-verified]: uci mutant whose added line names usr/share/batman/eeprom-verified — rc=0 lint-wbox: ok (1 patches + test; helpers.list matches) 
+RESULT lint-wbox self-test: 37 ok, 4 bad

@@ -9,3 +9,5 @@ usr/lib/batman/otatrace.sh
 usr/lib/batman/rundir.sh
 usr/lib/batman/bootfacts.sh
 usr/lib/batman/meshjoin.sh
+usr/share/batman/ab-layout
+usr/share/batman/eeprom-verified

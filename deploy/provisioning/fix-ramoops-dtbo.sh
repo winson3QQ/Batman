@@ -20,11 +20,22 @@
 # backend", and a test panic (echo c > /proc/sysrq-trigger) is captured and survives the reboot.
 #
 # Idempotent. Both steps only take effect after a reboot.
+#
+# OLD-FORMAT CARDS ONLY (#405 design v3 §6, trace O4): on the signed boot.img format the slot's outer FAT holds
+# boot.img + CONFIG.TXT, only batman-slot and the flashing tool write it, and the ramoops line is final at build time
+# inside boot.img (firmware distroconfig.txt: dtoverlay=ramoops-pi4,console-size=0x8000). Such a card is refused here
+# and nothing on it is touched, even if a stray distroconfig.txt sits beside boot.img.
 set -e
-DTBO=/boot/overlays/ramoops.dtbo
-CFG=/boot/distroconfig.txt
+BOOT=${FIX_RAMOOPS_BOOT:-/boot}   # test seam only (tests/405/ramoops-405.sh); operators never set it
+DTBO=$BOOT/overlays/ramoops.dtbo
+CFG=$BOOT/distroconfig.txt
 CONSOLE_ONLY=0; [ "$1" = "--console-only" ] && CONSOLE_ONLY=1
 changed=0
+
+if [ -e "$BOOT/boot.img" ]; then
+	echo "$BOOT holds boot.img: a new-format card (#405) — ramoops is set at build time inside boot.img; nothing to fix here (refused)"
+	exit 3
+fi
 
 [ -f "$CFG" ] || { echo "$CFG not found"; exit 1; }
 [ -f "$DTBO" ] || { echo "$DTBO not found (is dtoverlay=ramoops in $CFG?)"; exit 1; }

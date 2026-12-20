@@ -76,12 +76,18 @@ miscwf(){ sed -i 's/^WBOX_STATE=release$/WBOX_STATE=release\n_wf=\/dev\/null # W
 R=$(mkrepo prot8); prot $R; mkpatch $R misc-add "x" WBOX-misc-add-3b3b3b3b miscadd $R; lst "test prov_test helper" "misc-add release same"; want "adds a wbox-gate line" "misc-* adds a WBOX_STATE override line"
 R=$(mkrepo prot9); prot $R; mkpatch $R misc-wf "x" WBOX-misc-wf-3c3c3c3c miscwf $R; lst "test prov_test helper" "misc-wf release same"; want "adds a wbox-gate line" "misc-* repoints the stamp detection (_wf)"
 # review A-m2: every member of the protected set, touched by a non-misc variant -> FAIL (one case each)
-for q in usr/sbin/batman-slot usr/bin/batman-autocommit etc/init.d/batman-autocommit usr/lib/batman/otatrace.sh usr/lib/batman/rundir.sh usr/lib/batman/bootfacts.sh usr/lib/batman/meshjoin.sh; do
+# #405 O8: the two rom files that decide the default slot (ab-layout, eeprom-verified) are members too
+for q in usr/sbin/batman-slot usr/bin/batman-autocommit etc/init.d/batman-autocommit usr/lib/batman/otatrace.sh usr/lib/batman/rundir.sh usr/lib/batman/bootfacts.sh usr/lib/batman/meshjoin.sh usr/share/batman/ab-layout usr/share/batman/eeprom-verified; do
 	n=pm$(echo "$q" | tr -dc 'a-z' | tail -c 9)
 	R=$(mkrepo "$n"); prot $R; mkdir -p "$R/feed/batman-provision/files/$(dirname $q)"; [ -f "$R/feed/batman-provision/files/$q" ] || { printf '#!/bin/sh\n: base\n' > "$R/feed/batman-provision/files/$q"; git -C $R -c user.email=t@t -c user.name=t add -A; git -C $R -c user.email=t@t -c user.name=t commit -qm "$q"; }
 	pmedit(){ printf ': WBOX-%s-4d4d4d4d\n' "$n" >> "$1/feed/batman-provision/files/$q"; }
 	mkpatch $R "$n" "x" "WBOX-$n-4d4d4d4d" pmedit $R; lst "test prov_test helper" "$n release same"; want "touches the protected $q" "non-misc patch edits the protected $q"
 done
+# #405 O8: a uci mutant whose added line names a protected rom file (it could write it in the overlay at first boot)
+ucilay(){ printf '#!/bin/sh\n# WBOX-ucil-5e5e5e5e\necho fw_a=2 > /usr/share/batman/ab-layout\n' > $1/feed/batman-provision/files/etc/uci-defaults/99zz-wbox-ucil; }
+ucievf(){ printf '#!/bin/sh\n# WBOX-ucie-5f5f5f5f\nrm -f /usr/share/batman/eeprom-verified\n' > $1/feed/batman-provision/files/etc/uci-defaults/99zz-wbox-ucie; }
+R=$(mkrepo o8l); prot $R; mkpatch $R ucil "x" WBOX-ucil-5e5e5e5e ucilay $R; lst "test prov_test helper" "ucil release same"; want "an added line names the protected ab-layout" "uci mutant whose added line names usr/share/batman/ab-layout"
+R=$(mkrepo o8e); prot $R; mkpatch $R ucie "x" WBOX-ucie-5f5f5f5f ucievf $R; lst "test prov_test helper" "ucie release same"; want "an added line names the protected eeprom-verified" "uci mutant whose added line names usr/share/batman/eeprom-verified"
 # nohold: no use at all in scripts/dv/ (its one unit went with #255); a comment naming it does not count
 R=$(mkrepo nh); prot $R; mkpatch $R misc-ok "x" WBOX-misc-ok-2b2b2b2b miscok $R; lst "test prov_test helper" "misc-ok release same"; mkdir -p $R/scripts/dv
 printf '# an OTA without the hold flag (nohold) is gone\nx() {\n\t:\n}\n' > $R/scripts/dv/prov-x-254.sh
