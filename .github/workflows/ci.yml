@@ -396,12 +396,14 @@ jobs:
       - name: "#405 B group: the memory-safe reader the signing tool uses (rsread: B-I1, B-I2, B-I4)"
         if: ${{ !cancelled() }}
         run: python3 tests/405/rsread-405.py
-      - name: "#405 the firmware gates release-sign re-runs (firmware#48, its gate commit; public repo)"
+      # the gate commit is firmware#60 (--tree: the gate reads the files the signing tool extracted with rsread); until
+      # #60 merges this is its branch head, repinned to the merged commit afterwards
+      - name: "#405 the firmware gates release-sign re-runs (firmware#60, its gate commit; public repo)"
         if: ${{ !cancelled() }}
         uses: actions/checkout@v4
         with:
           repository: winson3QQ/firmware
-          ref: d21788185deb426360ef3fb6c2aa52bed03d94bf
+          ref: aa5d731b1841c17b61010bc037efbb728288d75a
           path: fwsrc
           sparse-checkout: scripts
       - name: "#405 release-sign (RS): the 12 rows before the owner signs, each with its negative control"
@@ -409,6 +411,9 @@ jobs:
         run: |
           command -v xxd >/dev/null || sudo apt-get install -y -qq xxd
           FW_SRC="$PWD/fwsrc" PYTHON=python bash tests/405/release-sign-405.sh
+      - name: "#405 B group release-sign (RB): records, interruptions, root classes, the pinned tool"
+        if: ${{ !cancelled() }}
+        run: FW_SRC="$PWD/fwsrc" PYTHON=python python tests/405/rs-b-405.py
 
   ots-405:
     # #405 A group (docs/design/405-card-ots-design-v8.md; trace docs/design/405-card-ots-trace.md): the OTS image CI

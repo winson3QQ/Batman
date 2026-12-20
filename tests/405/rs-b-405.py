@@ -61,6 +61,14 @@ def git(d, *a):
     return p.stdout.strip()
 
 
+def pyw(store):
+    """$HOME/.batman-release/python: a launcher for the venv's interpreter (a symlink would not activate the venv
+    under `python -I`)"""
+    p = os.path.join(store, "python")
+    open(p, "w").write('#!/bin/sh\nexec %s "$@"\n' % PY)
+    os.chmod(p, 0o755)
+
+
 class Case:
     def __init__(self, t, name, **knobs):
         self.t = os.path.join(t, name)
@@ -83,7 +91,7 @@ class Case:
         self.store = os.path.join(self.home, ".batman-release")
         os.makedirs(os.path.join(self.store, "bin"), mode=0o700)
         os.chmod(self.store, 0o700)
-        os.symlink(PY, os.path.join(self.store, "python"))
+        pyw(self.store)
         self.out = os.path.join(self.t, "out")
         self.ghlog, self.pivlog = os.path.join(self.t, "gh.log"), os.path.join(self.t, "piv.log")
         self.fake("gh", "rs-fake-gh.py", RS_ATT=self.x["att"], RS_GH_LOG=self.ghlog)
@@ -220,8 +228,10 @@ def _case02(t):
         r = c.go(env={"RELEASE_SIGN_FAIL_AT": point})
         killed = r[0] == 9
         rc_c = c.complete()
-        r2 = c.go(art=c.x["art2"])          # try the other content
-        r3 = c.go()                          # and the same content
+        c.push_records()                     # the owner commits and pushes what --complete wrote
+        done = c.manifest() is not None      # a completed signing: no --first-start any more
+        r2 = c.go(art=c.x["art2"], first=not done)   # try the other content
+        r3 = c.go(first=not done)                    # and the same content
         m = c.manifest()
         ok = killed and r2[0] == 1 and ("REFUSE I1:" in r2[1] or "REFUSE R10:" in r2[1]) and m is not None
         jl = os.path.join(c.x["records"], "sign-records.jsonl")
@@ -238,6 +248,7 @@ def _case02(t):
 def _case03(t):
     # B-C4 the signer refuses -> the same content signs next time (piv path)
     c = Case(t, "c4", root="drill", k="K_drill", classes="drill=drill")
+    git(c.x["records"], "checkout", "-q", "drill")
     c.piv_key, c.piv_rc = "release-key-K_drill", "1"
     c.fake_piv()
     r = c.go(signer="piv", extra=["--drill"])
@@ -283,6 +294,7 @@ def _case06(t):
     shutil.copytree(snap + "-store", c.store, symlinks=True)
     shutil.rmtree(c.x["records"])
     shutil.copytree(snap + "-records", c.x["records"], symlinks=True)
+    shutil.rmtree(c.out, ignore_errors=True)            # the whole computer is restored, out/ included
     r2 = c.go(art=c.x["art2"])
     want("B-C7", "store and clone restored to before the signing, remote intent present -> other content REFUSE I1",
          r2, 1, "I1", extra_ok=r[0] == 9)
@@ -365,9 +377,13 @@ def _case12(t):
     r = c.go(env={"RELEASE_SIGN_FAIL_AT": "after-intent"})
     other = os.path.join(c.t, "other-clone")
     run("git", "clone", "-q", c.x["records"] + ".git", other)
+    if not os.path.exists(os.path.join(other, "intents", c.version)):
+        rec("B-C15", "setup: the intent was stored", False, "rc %d %s" % (r[0], r[1].strip().splitlines()[-2:]))
+        return
     first = open(os.path.join(other, "intents", c.version)).read()
     git(other, "rm", "-q", "intents/" + c.version)
     git(other, "commit", "-q", "-m", "oops")
+    os.makedirs(os.path.join(other, "intents"), exist_ok=True)       # git rm took the empty directory away
     open(os.path.join(other, "intents", c.version), "w").write(first)
     git(other, "add", "-A")
     git(other, "commit", "-q", "-m", "restore")
@@ -383,7 +399,7 @@ def _case13(t):
     c.push_records()
     shutil.rmtree(c.store)
     os.makedirs(os.path.join(c.store, "bin"), mode=0o700)
-    os.symlink(PY, os.path.join(c.store, "python"))
+    pyw(c.store)
     c.fake("gh", "rs-fake-gh.py", RS_ATT=c.x["att"], RS_GH_LOG=c.ghlog)
     c.fake_piv()
     r2 = c.go(first=False)
@@ -418,6 +434,7 @@ def _case15(t):
 def _case16(t):
     # B-C21 a signature that does not verify (another card) is not kept
     c = Case(t, "c21", root="drill", k="K_drill", classes="drill=drill")
+    git(c.x["records"], "checkout", "-q", "drill")
     c.piv_key = "release-key-K_test"          # the card holds another key than E endorses
     c.fake_piv()
     r = c.go(signer="piv", extra=["--drill"])
@@ -480,6 +497,8 @@ def _case20(t):
             ("drill root, E endorses the production K", dict(root="drill", k="K_prod", classes="drill=drill",
                                                             prodk="K_prod"), ["--drill"])):
         c = Case(t, "y1-" + name.split()[0] + str(len(results)), **knobs)
+        if "--drill" in extra:
+            git(c.x["records"], "checkout", "-q", "drill")
         c.piv_key = {"K_test": "release-key-K_test", "K_drill": "release-key-K_drill",
                      "K_prod": "release-key-K_prod"}[knobs["k"]]
         c.fake_piv()

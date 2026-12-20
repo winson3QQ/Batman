@@ -1,18 +1,29 @@
 #!/usr/bin/env python3
 """release_sign.py — the owner's pre-signing checks and the release signature (#405 design
-docs/design/405-signed-boot-design-v3.md §2.7; trace docs/design/405-trace.md §12 rows R1-R17). Run through
-scripts/release-sign.sh on the owner's signing computer (Linux / WSL: needs git, unsquashfs, openssl, mtools, gh).
+docs/design/405-signed-boot-design-v3.md §2.7; trace docs/design/405-trace.md §12 rows R1-R17; #405 B group: the
+records repository as the authority, interruptions, root classes, the pinned tool — design in the private repo).
+Run through scripts/release-sign.sh on the owner's signing computer, which starts it under `env -i` with
+PATH=$HOME/.batman-release/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin and `python -I` (needs git, openssl,
+gh, yubico-piv-tool; the image files are read by scripts/lib/rsread.py, no unsquashfs / mtools).
 
   release-sign.sh --run ID --attempt N --commit <firmware 40 hex> --fw <firmware clone> --batman <Batman clone>
                   --artifacts DIR --records <Batman-P clone> --endorsement E.cbor --boot-pubkey PEM [--boot-pubkey PEM]
-                  --out DIR [--log FILE] [--params FILE] [--first-start <firmware 40 hex>] [--allow-eeprom-drop]
-                  [--signer piv|test]
+                  --out DIR [--first-start <firmware 40 hex>] [--allow-eeprom-drop] [--drill]
+                  [--signer piv|test [--log FILE] [--params FILE]]
+  release-sign.sh --complete --records <Batman-P clone> --out DIR [--quarantine <version>] [--drill]
 
-  DIR holds the five files of the release run, downloaded by the owner: payload.tar.gz boot.img boot.sig
-  root.squashfs kernel.config. The clones are the owner's own, fetched by the owner (`git fetch`); nothing here
-  fetches. Before signing the owner types `sign <version>` on stdin after reading the commit lists.
-  rc 0 signed (out/manifest.cbor, the record written); rc 1 refused (the line names the row); rc 2 nothing to check
-  (an input missing or unreadable) — never a signature.
+  DIR holds the release run's files, downloaded by the owner: payload.tar.gz boot.img boot.sig root.squashfs
+  kernel.config sbom.cdx.json. The Batman and firmware clones are fetched by the owner; the records clone is
+  fetched here (forward only) and must be clean, on main (or drill with --drill). Before signing the owner types
+  `sign <version>` on stdin after reading the commit lists; the firmware gates run after that.
+  Store: $HOME/.batman-release (with --drill: $HOME/.batman-release-drill): sign.log (a cache of the records'
+  sign-records.jsonl), the lock, pending/<v>/ (a signing's complete record, written before anything leaves the
+  tool), quarantine/. The intent `intents/<v>` (version, payload digest, firmware commit) is pushed to the records
+  repository and read back before the key is used; a version is bound to its first intent for good.
+  rc 0 signed (out/<v>/manifest.cbor and records/releases/<v>/ written — commit and push the records); rc 1 refused
+  (the line names the row: R0-R18, I1-I5 intent / records, P1 an unfinished bundle); rc 2 nothing to check (an
+  input missing or unreadable, a network step failed) — never a signature. --signer test only: the seams
+  RELEASE_SIGN_FAIL_AT, RELEASE_SIGN_TRACE_READS, RELEASE_SIGN_TRACE_GATES.
 
 Rows (each one function, run in order; any failure refuses):
   R1  the commit is the clone's origin/main; the list starts at the last signing (log = private record = previous S);
@@ -33,23 +44,32 @@ Rows (each one function, run in order; any failure refuses):
   R18 (#108) the SBOM, JSON only (scripts/lib/sbom_json.py, the same reader as sbom-record): its rootfs and boot.img
       hashes are the R6-verified root.squashfs and boot.img, its version is R9's, exactly one image_sbom.py tool
       at the R8 pin; the bytes are read once (at most 16 MB) and record() keeps those bytes
-Then: S is signed (key 8 = the #405 constant, key 9 = boot.img + boot.sig), verified against E and the image root,
-written with E as out/manifest.cbor, recorded in the private records, then appended to the signing log.
+  R0  (#405 B) the running release-sign.sh, release-sign.params and scripts/lib/*.py are the files at the R8 pin
+  R12 (#405 B) piv signs only under a root the params list (prod, or drill with --drill while no prod root is
+      listed), never T; E must endorse the listed production K (prod) and not it (drill); test signs only under T
+  R16 E verifies under the image root and its serial is at least the image's release-min-serial
+Then: the intent is stored, S is signed (key 8 = the #405 constant, key 9 = boot.img + boot.sig) and verified
+against E and the image root, the bundle pending/<v>/ is written and marked DONE, then written out: out/<v>/,
+records/releases/<v>/, sign-records.jsonl, the log (what --complete repeats after an interruption).
 """
 import argparse
 import datetime
+import fcntl
 import hashlib
 import io
 import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 
-import sbom_json
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # run as `python -I`: this directory is not on the path
+import rsread  # noqa: E402  (#405 B: the memory-safe reader for the CI files)
+import sbom_json  # noqa: E402
 
 try:  # the signing path needs these; --lint-workflows (the firmware CI) does not
     import cbor2
@@ -75,6 +95,11 @@ H40 = re.compile(r"^[0-9a-f]{40}$")
 REL_VER = re.compile(r"^(\d+)\.(\d+)\.(\d+)-rel\.(\d+)\+([0-9a-f]{7})\.fw([0-9a-f]{7})$")
 LAYOUT_PATH = "feed/batman-provision/files/usr/share/batman/ab-layout"
 DEFAULT_PARAMS = pathlib.Path(__file__).resolve().parents[1] / "release-sign.params"
+SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
+BUNDLE_FORMAT = "1"
+NET_TIMEOUT = int(os.environ.get("RELEASE_SIGN_NET_TIMEOUT", "120") or "120")
+SEAMS = ("RELEASE_SIGN_FAIL_AT", "RELEASE_SIGN_TRACE_READS", "RELEASE_SIGN_TRACE_GATES")
+GIT_ID = ("-c", "user.name=release-sign", "-c", "user.email=release-sign@invalid", "-c", "commit.gpgsign=false")
 
 
 class Refuse(Exception):
@@ -89,15 +114,18 @@ def refuse(row, msg):
     raise Refuse("%s: %s" % (row, msg))
 
 
-def run(*a, cwd=None, env=None, check=True):
-    p = subprocess.run(a, cwd=cwd, env=env, capture_output=True)
+def run(*a, cwd=None, env=None, check=True, timeout=None):
+    try:
+        p = subprocess.run(a, cwd=cwd, env=env, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Nothing("%s did not answer within %d s" % (a[0], timeout))
     if check and p.returncode != 0:
         raise Nothing("%s failed (rc %d): %s" % (a[0], p.returncode, p.stderr.decode(errors="replace").strip()[-400:]))
     return p
 
 
-def git(d, *a, check=True):
-    return run("git", "-C", str(d), *a, check=check)
+def git(d, *a, check=True, timeout=None):
+    return run("git", "-C", str(d), *a, check=check, timeout=timeout)
 
 
 def git_out(d, *a):
@@ -218,6 +246,75 @@ class PivSigner:
             return raw_rs(o.read_bytes())
 
 
+# ---- the local store, the lock, the test seams (#405 B) ----
+
+def store_dir(drill):
+    return pathlib.Path(os.path.expanduser("~")) / (".batman-release-drill" if drill else ".batman-release")
+
+
+def fullsync(path):
+    """F_FULLFSYNC where the platform has it (macOS: fsync does not reach the medium), else fsync."""
+    fd = os.open(str(path), os.O_RDONLY)
+    try:
+        if hasattr(fcntl, "F_FULLFSYNC"):
+            try:
+                fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+                return
+            except OSError:
+                pass
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_sync(path, data):
+    path = pathlib.Path(path)
+    with open(path, "wb") as f:
+        f.write(data)
+    fullsync(path)
+
+
+def take_lock(store):
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    f = open(store / "lock", "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise Nothing("another signing is running (%s is locked)" % (store / "lock"))
+    return f
+
+
+def seam_check(signer):
+    if signer != "test":
+        for v in SEAMS:
+            if os.environ.get(v):
+                raise Nothing("%s is a test seam; not accepted with --signer %s" % (v, signer))
+
+
+def fail_at(point):
+    """--signer test only (seam_check refuses the variable otherwise): end here as a power cut would."""
+    if os.environ.get("RELEASE_SIGN_FAIL_AT") == point:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(9)
+
+
+def trace(var, line):
+    p = os.environ.get(var)
+    if p:
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+
+def tool_hashes():
+    """sha256 of the running tool: release-sign.sh, release-sign.params, every scripts/lib/*.py"""
+    out = {"scripts/release-sign.sh": SCRIPTS / "release-sign.sh", "scripts/release-sign.params": SCRIPTS / "release-sign.params"}
+    for py in sorted((SCRIPTS / "lib").glob("*.py")):
+        out["scripts/lib/" + py.name] = py
+    return {k: sha256f(v) if v.is_file() else None for k, v in out.items()}
+
+
 # ---- context ----
 
 class Ctx:
@@ -225,8 +322,13 @@ class Ctx:
         self.a = a
         self.fw, self.bm, self.art = pathlib.Path(a.fw), pathlib.Path(a.batman), pathlib.Path(a.artifacts)
         self.records = pathlib.Path(a.records)
-        self.log = pathlib.Path(a.log).expanduser()
-        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="release-sign-"))
+        self.store = store_dir(a.drill)
+        self.branch = "drill" if a.drill else "main"
+        self.log = pathlib.Path(a.log).expanduser() if a.log else self.store / "sign.log"
+        (self.store / "tmp").mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="release-sign-", dir=str(self.store / "tmp")))
+        self.out = pathlib.Path(a.out)
+        self.intent_exists = False
         for d in (self.fw, self.bm):
             if not (d / ".git").exists():
                 raise Nothing("%s is not a git clone" % d)
@@ -271,16 +373,19 @@ class Ctx:
         return out
 
     def rootfs_cat(self, path):
-        p = run("unsquashfs", "-cat", str(self.art / "root.squashfs"), path, check=False)
-        if p.returncode != 0:
-            return None
-        return p.stdout
+        """one regular file out of the attested root.squashfs, read in Python (#405 B, no unsquashfs); None when
+        absent. Only called after R2-R6 (the bytes are the attested ones)."""
+        trace("RELEASE_SIGN_TRACE_READS", "squash " + path)
+        try:
+            return rsread.squash_read(str(self.art / "root.squashfs"), path)
+        except rsread.Refused as x:
+            raise Nothing("root.squashfs: %s: %s" % (path, x))
 
 
 def read_params(p):
     if not p.is_file():
         raise Nothing("params file %s missing" % p)
-    out = {"boot-key": {}, "prod": set(), "dev-allowed-root": None}
+    out = {"boot-key": {}, "prod": set(), "dev-allowed-root": None, "root": {}, "release-k": None}
     for n, line in enumerate(p.read_text().splitlines(), 1):
         line = line.split("#", 1)[0].strip()
         if not line:
@@ -292,6 +397,10 @@ def read_params(p):
                 out["prod"].add(f[2])
         elif f[0] == "dev-allowed-root" and len(f) == 2 and re.fullmatch(r"[0-9a-f]{64}", f[1]):
             out["dev-allowed-root"] = f[1]
+        elif f[0] == "root" and len(f) == 3 and f[2] in ("prod", "drill") and re.fullmatch(r"[0-9a-f]{64}", f[1]):
+            out["root"][f[1]] = f[2]          # #405 B: the image roots the YubiKey may sign under, and their class
+        elif f[0] == "release-k" and len(f) == 3 and f[2] == "prod" and re.fullmatch(r"[0-9a-f]{64}", f[1]):
+            out["release-k"] = f[1]           # #405 B: the production K (sha256 of its 65 B point)
         else:
             raise Nothing("params %s line %d not understood: %s" % (p, n, line))
     return out
@@ -305,6 +414,63 @@ def read_jsonl(p):
         if line.strip():
             out.append(json.loads(line))
     return out
+
+
+# ---- the records clone (#405 B: the private records repository is the authority) ----
+
+def records_prepare(c):
+    """Before any check: no unfinished bundle; the records clone is a clean clone on its branch, equal to (or
+    fast-forwarded to) origin after a fetch that only moves forward; the local log is a cache of the records' jsonl."""
+    pend = c.store / "pending"
+    if pend.is_dir() and any(pend.iterdir()):
+        refuse("P1", "an unfinished record bundle is in %s — run release-sign.sh --complete first" % pend)
+    r = c.records
+    if not (r / ".git").exists():
+        refuse("I4", "the records clone %s is not a git clone" % r)
+    br = git_out(r, "rev-parse", "--abbrev-ref", "HEAD")
+    if br != c.branch:
+        refuse("I4", "the records clone is on branch %s, not %s" % (br, c.branch))
+    if git_out(r, "status", "--porcelain"):
+        refuse("I4", "the records clone has changes that are not committed and pushed — commit and push the records first")
+    if git(r, "fetch", "-q", "origin", check=False, timeout=NET_TIMEOUT).returncode:
+        raise Nothing("git fetch of the records clone failed")
+    new = git_out(r, "rev-parse", "refs/remotes/origin/" + c.branch)
+    lastf = c.store / ("origin-" + c.branch)
+    if lastf.is_file():
+        last = lastf.read_text().strip()
+        if git(r, "cat-file", "-e", last + "^{commit}", check=False).returncode or not is_ancestor(r, last, new):
+            refuse("I5", "origin/%s %s is not a descendant of the last fetched %s — history was rewritten" % (c.branch, new[:12], last[:12]))
+    head = git_out(r, "rev-parse", "HEAD")
+    if head != new:
+        if is_ancestor(r, head, new):
+            git(r, "merge", "-q", "--ff-only", new)
+        elif is_ancestor(r, new, head):
+            for cm in git_out(r, "rev-list", "%s..%s" % (new, head)).split():
+                files = git_out(r, "diff-tree", "--no-commit-id", "--name-only", "-r", cm).split()
+                if not git_out(r, "log", "-1", "--format=%s", cm).startswith("intent ") or \
+                        any(not f.startswith("intents/") for f in files):
+                    refuse("I4", "the records clone has local commits that are not this tool's intents — push or reset them")
+            if git(r, "push", "-q", "origin", "HEAD:" + c.branch, check=False, timeout=NET_TIMEOUT).returncode:
+                refuse("I3", "the stored intent commit could not be pushed; not signed")
+            git(r, "fetch", "-q", "origin", timeout=NET_TIMEOUT)
+            new = git_out(r, "rev-parse", "refs/remotes/origin/" + c.branch)
+        else:
+            refuse("I4", "the records clone and origin/%s have diverged" % c.branch)
+    lastf.write_text(new + "\n")
+    # the local signing log is a cache of the records' jsonl (#405 B F-b)
+    jf = r / "sign-records.jsonl"
+    jl = [l for l in (jf.read_text().splitlines() if jf.is_file() else []) if l.strip()]
+    lg = [l for l in (c.log.read_text().splitlines() if c.log.is_file() else []) if l.strip()]
+    if lg != jl:
+        if lg == jl[:len(lg)]:
+            c.log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            write_sync(c.log, "".join(l + "\n" for l in jl).encode())
+            print("release-sign: the local signing log was behind the records (%d of %d lines): rebuilt from the records"
+                  % (len(lg), len(jl)))
+        elif jl == lg[:len(jl)]:
+            refuse("I4", "the records' sign-records.jsonl is behind the local signing log — push the records")
+        else:
+            refuse("R1", "the local signing log and the records' sign-records.jsonl differ")
 
 
 # ---- R1 ----
@@ -348,6 +514,8 @@ def r1_start(c):
                    % (s.get(1), last["fw"][:7], last["feed"][:7]))
         if c.a.first_start:
             refuse("R1", "--first-start given but a signing log exists")
+    if c.a.first_start and (c.records / "releases").is_dir() and any((c.records / "releases").iterdir()):
+        refuse("R1", "--first-start given but the records already hold releases/")
     if git(c.fw, "cat-file", "-e", c.start + "^{commit}", check=False).returncode != 0:
         refuse("R1", "the start %s is not in the firmware clone" % c.start[:12])
     if not is_ancestor(c.fw, c.start, c.C):
@@ -374,11 +542,12 @@ ATT_PREDS = {
 
 
 def r2_r6_attestations(c):
-    gh = os.environ.get("RELEASE_SIGN_GH", "gh")
     for f in FILES:
-        p = run(gh, "attestation", "verify", str(c.art / f), "--repo", FW_REPO, "--source-digest", c.C,
+        p = run("gh", "attestation", "verify", str(c.art / f), "--repo", FW_REPO, "--source-digest", c.C,
                 "--source-ref", "refs/heads/main", "--signer-workflow", "%s/%s" % (FW_REPO, RELEASE_WF),
-                "--deny-self-hosted-runners", "--format", "json", check=False)
+                "--deny-self-hosted-runners", "--format", "json", check=False, timeout=NET_TIMEOUT)
+        if len(p.stdout) > 4 << 20:
+            raise Nothing("gh answered %d bytes for %s (over 4 MiB)" % (len(p.stdout), f))
         if p.returncode != 0:
             refuse("R2", "gh attestation verify %s failed (rc %d): %s" % (f, p.returncode, p.stderr.decode(errors="replace").strip()[-300:]))
         try:
@@ -461,6 +630,23 @@ def r8_feed(c):
         refuse("R8", "the pinned Batman commit %s is not on Batman origin/main" % c.pin[:12])
 
 
+# ---- R0 (#405 B): the running tool is the pinned one ----
+
+def r0_tool(c):
+    if c.a.signer != "test" and (c.a.params or c.a.log):
+        refuse("R0", "%s is not accepted with --signer %s" % ("--params" if c.a.params else "--log", c.a.signer))
+    pinned = [l for l in git_out(c.bm, "ls-tree", "--name-only", c.pin, "scripts/lib/").splitlines() if l.endswith(".py")]
+    want = sorted(pinned + ["scripts/release-sign.params", "scripts/release-sign.sh"])
+    have = tool_hashes()
+    if sorted(have) != want:
+        refuse("R0", "the running tool's files %s are not the pinned %s" % (sorted(set(have) ^ set(want)), c.pin[:12]))
+    for name, h in sorted(have.items()):
+        p = git(c.bm, "show", "%s:%s" % (c.pin, name), check=False)
+        if p.returncode or hashlib.sha256(p.stdout).hexdigest() != h:
+            refuse("R0", "the running %s is not the one in the pinned Batman %s" % (name, c.pin[:12]))
+    c.tool = have
+
+
 # ---- R9 ----
 
 def r9_stamp(c):
@@ -511,6 +697,13 @@ def r17_boot_key(c):
         refuse("R17", "the rootfs has no well-formed release-root.pub")
     c.root65 = bytes.fromhex(root.decode().strip())
     root_fpr = hashlib.sha256(c.root65).hexdigest()
+    if c.a.signer != "test":       # #405 B: the YubiKey signs only under a listed prod or drill root, never T
+        t = git(c.bm, "show", "%s:tests/keys/T.pub" % c.pin, check=False)
+        cls = c.params["root"].get(root_fpr)
+        if (t.returncode == 0 and bytes.fromhex(t.stdout.decode().strip()) == c.root65) or cls is None:
+            refuse("R12", "the image root %s… is the test root or not listed in the params: the YubiKey does not sign it" % root_fpr[:16])
+        if (cls == "drill") != bool(c.a.drill):
+            refuse("R12", "the image root is a %s root but --drill was %sgiven" % (cls, "not " if cls == "drill" else ""))
     listed = []
     for pem in c.a.boot_pubkey:
         der = run("openssl", "pkey", "-pubin", "-in", pem, "-outform", "DER").stdout
@@ -537,8 +730,22 @@ def r17_boot_key(c):
 def r11_boot_gate(c):
     gate = c.file_at(c.fw, c.C, "scripts/check-boot-img-405.sh", "gate/check-boot-img-405.sh")
     layout = c.file_at(c.bm, c.pin, LAYOUT_PATH, "gate/ab-layout")
-    p = run("sh", str(gate), "--img", str(c.art / "boot.img"), "--sig", str(c.art / "boot.sig"), "--pubkey", c.boot_pub,
-            "--layout", str(layout), "--kconfig", str(c.art / "kernel.config"), check=False)
+    tree = c.tmp / "boot-tree"          # #405 B: the gate reads these, not mtools (firmware --tree)
+    tree.mkdir()
+    img = str(c.art / "boot.img")
+    trace("RELEASE_SIGN_TRACE_READS", "fat list")
+    try:
+        (tree / "files.txt").write_text("".join(l + "\n" for l in rsread.fat_list(img)))
+        for n in ("cmdline-a.txt", "cmdline-b.txt", "config.txt"):
+            trace("RELEASE_SIGN_TRACE_READS", "fat " + n)
+            b = rsread.fat_read(img, n)
+            if b is not None:
+                (tree / n).write_bytes(b)
+    except rsread.Refused as x:
+        refuse("R11", "boot.img: %s" % x)
+    trace("RELEASE_SIGN_TRACE_GATES", "boot")
+    p = run("sh", str(gate), "--img", img, "--sig", str(c.art / "boot.sig"), "--pubkey", c.boot_pub,
+            "--layout", str(layout), "--kconfig", str(c.art / "kernel.config"), "--tree", str(tree), check=False)
     if p.returncode == 2:
         raise Nothing("the boot.img gate found nothing to check: %s" % p.stderr.decode(errors="replace").strip())
     if p.returncode != 0:
@@ -553,8 +760,19 @@ def r11_key_gate(c):
     if tp.returncode == 0:
         (feed / "tests/keys").mkdir(parents=True, exist_ok=True)
         (feed / "tests/keys/T.pub").write_bytes(tp.stdout)
-    rt = c.tmp / "kg-rootfs"
-    run("unsquashfs", "-no-progress", "-d", str(rt), str(c.art / "root.squashfs"), "etc/batman-build", "usr/share/batman")
+    rt = c.tmp / "kg-rootfs"           # #405 B: only the paths the gate reads, as regular files (no unsquashfs -d)
+    for path in ("etc/batman-build", "usr/share/batman/release-root.pub", "usr/share/batman/release-min-serial",
+                 "usr/share/batman/lab-authorized-keys"):
+        trace("RELEASE_SIGN_TRACE_READS", "squash " + path)
+        try:
+            b = rsread.squash_read(str(c.art / "root.squashfs"), path)
+        except rsread.Refused as x:
+            refuse("R11", "root.squashfs: %s: %s" % (path, x))
+        if b is not None:
+            (rt / path).parent.mkdir(parents=True, exist_ok=True)
+            (rt / path).write_bytes(b)
+    rt.mkdir(exist_ok=True)
+    trace("RELEASE_SIGN_TRACE_GATES", "key")
     p = run("bash", str(gate), str(rt), "--normal", env=dict(os.environ, BATMAN_FEED=str(feed)), check=False)
     if p.returncode != 0:
         refuse("R11", "release-key gate: %s" % (p.stdout + p.stderr).decode(errors="replace").strip()[-400:])
@@ -719,17 +937,9 @@ def r1_confirm(c):
         refuse("R1", "not confirmed")
 
 
-CHECKS = {
-    "r1_main": r1_main, "r1_start": r1_start, "r2_r6": r2_r6_attestations, "r7": r7_payload, "r8": r8_feed,
-    "r9": r9_stamp, "r10": r10_version, "r17": r17_boot_key, "r11_boot_gate": r11_boot_gate,
-    "r11_key_gate": r11_key_gate, "r11_eeprom": r11_eeprom, "r11_workflows": r11_workflows, "r18": r18_sbom,
-    "r1_confirm": r1_confirm,
-}
-
-
-# ---- signing ----
-
-def sign(c):
+def pre_sign(c):
+    """#405 B: everything that can refuse before the owner confirms and before an intent is stored: E (R16), the
+    signer and the root class (R12), the payload digest, the remote intent of this version (I1/I2), R10 again."""
     e_raw = pathlib.Path(c.a.endorsement).read_bytes()
     try:
         e = open_sign1(e_raw, CTYPE_RELKEY, LABEL_RELKEY, c.root65)
@@ -740,77 +950,282 @@ def sign(c):
         refuse("R16", "E's serial %r is below the image's release-min-serial" % e.get(2))
     t_fpr = git(c.bm, "show", "%s:tests/keys/T.pub" % c.pin, check=False)
     t65 = bytes.fromhex(t_fpr.stdout.decode().strip()) if t_fpr.returncode == 0 else None
+    root_fpr = hashlib.sha256(c.root65).hexdigest()
+    k_fpr = hashlib.sha256(e[1]).hexdigest() if isinstance(e.get(1), bytes) else None
     if c.a.signer == "test":
         if c.root65 != t65:
             refuse("R12", "--signer test signs only for an image that trusts the public test root T")
-        signer = TestSigner()
+        c.signer = TestSigner()
     else:
-        signer = PivSigner(e[1])
-    if signer.pub65() != e[1]:
+        cls = c.params["root"].get(root_fpr)
+        if c.root65 == t65 or cls is None:
+            refuse("R12", "the image root %s… is the test root or not listed in the params: the YubiKey does not sign it" % root_fpr[:16])
+        prodk = c.params["release-k"]
+        if cls == "drill":
+            if not c.a.drill:
+                refuse("R12", "the image root is a drill root: sign it with --drill")
+            if "prod" in c.params["root"].values():
+                refuse("R12", "the params list a production root: drill signing is over")
+            if prodk and k_fpr == prodk:
+                refuse("R12", "E endorses the production K under a drill root")
+        else:
+            if c.a.drill:
+                refuse("R12", "--drill given but the image root is a production root")
+            if not prodk or k_fpr != prodk:
+                refuse("R12", "E does not endorse the production K listed in the params")
+        c.signer = PivSigner(e[1])
+    if c.signer.pub65() != e[1]:
         refuse("R12", "the signer's key is not the K that E endorses")
-    fields = {1: c.version, 2: BOARD, 3: os.path.getsize(c.art / "payload.tar.gz"),
-              4: hashlib.sha256(c.sums_bytes).digest(), 8: [K8], 9: c.boot_total}
-    payload = cb(fields)
+    c.e_raw = e_raw
+    c.fields = {1: c.version, 2: BOARD, 3: os.path.getsize(c.art / "payload.tar.gz"),
+                4: hashlib.sha256(c.sums_bytes).digest(), 8: [K8], 9: c.boot_total}
+    c.payload = cb(c.fields)
+    c.digest = hashlib.sha256(c.payload).hexdigest()
+    if c.a.first_start and (c.records / "intents").is_dir() and \
+            any(p.name != c.version for p in (c.records / "intents").iterdir()):
+        refuse("R1", "--first-start given but the records hold intents of other versions")
+    if (c.store / "quarantine" / c.version).exists():
+        refuse("I1", "%s was quarantined (its bundle could not be completed): it is never signed again" % c.version)
+    if (c.records / "releases" / c.version).exists() or (c.out / c.version).exists():
+        refuse("R10", "%s already has a record or an output" % c.version)
+    c.intent_exists = intent_check(c)
+
+
+def intent_first(c, path):
+    """the blob intents/<v> had the first time it appeared on origin/<branch>, merges included (#405 B F-a)"""
+    out = git_out(c.records, "log", "--reverse", "--full-history", "-m", "--raw", "--no-abbrev", "--format=C %H",
+                  "refs/remotes/origin/" + c.branch, "--", path)
+    for line in out.splitlines():
+        if line.startswith(":"):
+            new = line.split()[3]
+            if set(new) != {"0"}:
+                return new
+    return None
+
+
+def intent_check(c):
+    path = "intents/" + c.version
+    first = intent_first(c, path)
+    if first is None:
+        return False
+    cur = git(c.records, "rev-parse", "refs/remotes/origin/%s:%s" % (c.branch, path), check=False)
+    if cur.returncode or cur.stdout.decode().strip() != first:
+        refuse("I2", "%s was changed or removed in the records' history after it was first stored: %s is burned"
+               % (path, c.version))
+    words = git_out(c.records, "cat-file", "-p", first).split()
+    if words != [c.version, c.digest, c.C]:
+        refuse("I1", "%s was prepared for other content (%s); this content is %s — build a new version"
+               % (c.version, (words[1:2] or ["?"])[0][:16], c.digest[:16]))
+    return True
+
+
+def intent_store(c):
+    """the intent goes to the records repository and is read back before the key is used (#405 B, SP 800-208 §8)"""
+    if c.intent_exists:
+        return
+    path = "intents/" + c.version
+    (c.records / "intents").mkdir(exist_ok=True)
+    write_sync(c.records / path, ("%s %s %s\n" % (c.version, c.digest, c.C)).encode())
+    git(c.records, "add", path)
+    git(c.records, *GIT_ID, "commit", "-q", "-m", "intent " + c.version)
+    if git(c.records, "push", "-q", "origin", "HEAD:" + c.branch, check=False, timeout=NET_TIMEOUT).returncode:
+        refuse("I3", "the intent of %s could not be pushed to the records repository; not signed" % c.version)
+    git(c.records, "fetch", "-q", "origin", timeout=NET_TIMEOUT)
+    local = git_out(c.records, "rev-parse", "HEAD:" + path)
+    remote = git(c.records, "rev-parse", "refs/remotes/origin/%s:%s" % (c.branch, path), check=False)
+    if remote.returncode or remote.stdout.decode().strip() != local:
+        refuse("I3", "the intent of %s is not on origin/%s after the push; not signed" % (c.version, c.branch))
+    (c.store / ("origin-" + c.branch)).write_text(git_out(c.records, "rev-parse", "refs/remotes/origin/" + c.branch) + "\n")
+
+
+CHECKS = {
+    "records": records_prepare,
+    "r1_main": r1_main, "r1_start": r1_start, "r2_r6": r2_r6_attestations, "r7": r7_payload, "r8": r8_feed,
+    "r0": r0_tool, "r9": r9_stamp, "r10": r10_version, "r17": r17_boot_key, "r11_eeprom": r11_eeprom,
+    "r11_workflows": r11_workflows, "r18": r18_sbom, "pre_sign": pre_sign,
+    "r1_confirm": r1_confirm,
+    "r11_boot_gate": r11_boot_gate, "r11_key_gate": r11_key_gate,   # after the owner confirmed (#405 B)
+}
+
+
+# ---- signing ----
+
+def sign(c):
+    sig = c.signer.sign(sig_structure(cb({1: -7, 3: CTYPE_RELEASE}), LABEL_RELEASE, c.payload))
     prot = cb({1: -7, 3: CTYPE_RELEASE})
-    sig = signer.sign(sig_structure(prot, LABEL_RELEASE, payload))
-    s_raw = cbor2.dumps(cbor2.CBORTag(18, [prot, {}, payload, sig]), canonical=True)
-    m = cb({1: fields[1], 2: fields[2], 3: fields[3], 4: fields[4], 5: cb([e_raw, s_raw])})
-    _e, s = open_manifest(m, c.root65)  # the chain a node walks: image root -> E -> S
+    s_raw = cbor2.dumps(cbor2.CBORTag(18, [prot, {}, c.payload, sig]), canonical=True)
+    m = cb({1: c.fields[1], 2: c.fields[2], 3: c.fields[3], 4: c.fields[4], 5: cb([c.e_raw, s_raw])})
+    try:
+        _e, s = open_manifest(m, c.root65)  # the chain a node walks: image root -> E -> S
+    except Exception as x:  # noqa: BLE001 — e.g. the card holds another key than E endorses: nothing is kept
+        refuse("R12", "the signature does not verify under E's K (another card?): %s" % x)
     if s.get(8) != [K8]:
         refuse("R11", "the signed S's key 8 is not the #405 constant")
     return m
 
 
-def record(c, m):
-    if c.sbom is None:  # nothing written yet: record only SBOM bytes that were read within the limit (#108)
+def bundle(c, m):
+    """the complete record of this signing, frozen in one directory before anything leaves the tool (#405 B)"""
+    if c.sbom is None:
         refuse("R18", "no SBOM bytes within %d bytes to record" % sbom_json.MAX_BYTES)
-    out = pathlib.Path(c.a.out)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "manifest.cbor").write_bytes(m)
     entry = {"version": c.version, "board": BOARD, "fw": c.C, "feed": c.pin, "run": str(c.a.run),
              "attempt": str(c.a.attempt), "sha256": c.sha, "boot_key": c.boot_key,
              "root": hashlib.sha256(c.root65).hexdigest(),
              "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     line = json.dumps(entry, sort_keys=True)
-    rd = c.records / "releases" / c.version
-    rd.mkdir(parents=True, exist_ok=False)
-    (rd / "manifest.cbor").write_bytes(m)
-    (rd / "eeprom-verified").write_text("".join(l + "\n" for l in c.eeprom))
-    (rd / "release-root.pub").write_text(c.root65.hex() + "\n")
-    (rd / "record.json").write_text(line + "\n")
-    (rd / SBOM).write_bytes(c.sbom)  # the bytes R6 and R18 checked, never the file read again (#108)
+    files = {"manifest.cbor": m, "eeprom-verified": "".join(l + "\n" for l in c.eeprom).encode(),
+             "release-root.pub": (c.root65.hex() + "\n").encode(), "record.json": (line + "\n").encode(), SBOM: c.sbom}
     for f, a in c.att.items():
-        (rd / ("attestation-%s.json" % f)).write_text(json.dumps(a))
-    with open(c.records / "sign-records.jsonl", "a", encoding="utf-8") as fo:
-        fo.write(line + "\n")
-    # the log last: a crash between the two leaves them unequal, and R1 refuses the next signing until the owner
-    # reconciles them by hand (never a silent second signing of the same version)
-    c.log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with open(c.log, "a", encoding="utf-8") as fo:
-        fo.write(line + "\n")
-    print("release-sign: signed %s -> %s (records %s)" % (c.version, out / "manifest.cbor", rd))
+        files["attestation-%s.json" % f] = json.dumps(a).encode()
+    pend = c.store / "pending"
+    pend.mkdir(mode=0o700, exist_ok=True)
+    tmp = pend / (c.version + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    (tmp / "records").mkdir(parents=True)
+    meta = {"format": BUNDLE_FORMAT, "pin": c.pin, "branch": c.branch, "root": c.root65.hex(), "digest": c.digest,
+            "version": c.version}
+    for name, data in [("bundle.json", json.dumps(meta, sort_keys=True).encode()), ("format", (BUNDLE_FORMAT + "\n").encode()),
+                       ("pin", (c.pin + "\n").encode()), ("branch", (c.branch + "\n").encode()), ("manifest.cbor", m),
+                       ("entry.json", (line + "\n").encode()),
+                       ("tool.json", json.dumps(c.tool, sort_keys=True).encode())]:
+        write_sync(tmp / name, data)
+    for name, data in files.items():
+        write_sync(tmp / "records" / name, data)
+    fullsync(tmp / "records")
+    fullsync(tmp)
+    fail_at("after-bundle-tmp")
+    final = pend / c.version
+    os.rename(tmp, final)
+    fullsync(pend)
+    write_sync(final / "DONE", b"")
+    fullsync(final)
+    fail_at("after-done")
+    return final
+
+
+def complete_one(d, records, out, log, branch):
+    """write one DONE bundle out: out/<v>/, releases/<v>/, jsonl, log — only what is missing; nothing recomputed,
+    no check re-run, the signer never called. Returns the version; raises Refuse / Nothing for this bundle only."""
+    try:
+        meta = json.loads((d / "bundle.json").read_text())
+    except (OSError, ValueError) as x:
+        raise Nothing("bundle %s is unreadable: %s" % (d.name, x))
+    fmt = (d / "format").read_text().strip() if (d / "format").is_file() else None
+    if fmt != BUNDLE_FORMAT or meta.get("format") != BUNDLE_FORMAT:
+        raise Nothing("bundle %s has format %r, this tool reads %s" % (d.name, fmt, BUNDLE_FORMAT))
+    if meta.get("branch") != branch:
+        refuse("I4", "bundle %s belongs to branch %s, the records clone is on %s" % (d.name, meta.get("branch"), branch))
+    want = json.loads((d / "tool.json").read_text())
+    if want != tool_hashes():
+        refuse("R0", "bundle %s was made by another version of the tool (pin %s): complete it with that one"
+               % (d.name, str(meta.get("pin"))[:12]))
+    m = (d / "manifest.cbor").read_bytes()
+    try:
+        _e, s = open_manifest(m, bytes.fromhex(meta["root"]))
+    except Exception as x:  # noqa: BLE001
+        raise Nothing("bundle %s: its manifest does not verify: %s" % (d.name, x))
+    v = meta["version"]
+    line = (d / "entry.json").read_text().strip()
+    if out:
+        o = pathlib.Path(out) / v
+        o.mkdir(parents=True, exist_ok=True)
+        if (o / "manifest.cbor").exists() and (o / "manifest.cbor").read_bytes() != m:
+            refuse("R10", "%s/manifest.cbor exists with other bytes" % o)
+        write_sync(o / "manifest.cbor", m)
+        fail_at("after-out")
+    rd = records / "releases" / v
+    rd.mkdir(parents=True, exist_ok=True)
+    for f in sorted((d / "records").iterdir()):
+        dst = rd / f.name
+        if dst.exists():
+            if dst.read_bytes() != f.read_bytes():
+                refuse("R10", "%s exists with other bytes" % dst)
+            continue
+        write_sync(dst, f.read_bytes())
+    fail_at("after-releases")
+    for path in (records / "sign-records.jsonl", log):
+        have = path.read_text().splitlines() if path.is_file() else []
+        if line not in have:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as fo:
+                fo.write(line + "\n")
+            fullsync(path)
+        if path == records / "sign-records.jsonl":
+            fail_at("after-jsonl")
+    shutil.rmtree(d)
+    return v
+
+
+def complete(a):
+    """release-sign.sh --complete: finish every bundle in the store (or quarantine one)."""
+    store = store_dir(a.drill)
+    lock = take_lock(store)
+    try:
+        records = pathlib.Path(a.records)
+        if not (records / ".git").exists():
+            raise Nothing("the records clone %s is not a git clone" % records)
+        branch = git_out(records, "rev-parse", "--abbrev-ref", "HEAD")
+        log = pathlib.Path(a.log).expanduser() if a.log else store / "sign.log"
+        pend = store / "pending"
+        if a.quarantine:
+            src = pend / a.quarantine
+            if not src.is_dir():
+                raise Nothing("no bundle %s to quarantine" % a.quarantine)
+            q = store / "quarantine"
+            q.mkdir(mode=0o700, exist_ok=True)
+            os.rename(src, q / a.quarantine)
+            with open(store / "quarantine.log", "a", encoding="utf-8") as fo:
+                fo.write("%s quarantined %s\n" % (datetime.datetime.now(datetime.timezone.utc).isoformat(), a.quarantine))
+            print("release-sign: bundle %s moved to %s; %s is never signed again" % (a.quarantine, q / a.quarantine, a.quarantine))
+            return 0
+        rc = 0
+        for d in sorted(pend.iterdir()) if pend.is_dir() else []:
+            if not (d / "DONE").exists():
+                shutil.rmtree(d)
+                print("release-sign: dropped the unfinished bundle %s (no DONE: its signature never left the tool)" % d.name)
+                continue
+            try:
+                v = complete_one(d, records, a.out, log, branch)
+                print("release-sign: completed %s — commit and push the records (releases/%s/, sign-records.jsonl)" % (v, v))
+            except Refuse as x:
+                print("release-sign: REFUSE %s (bundle %s kept; --complete --quarantine %s to set it aside)" % (x, d.name, d.name), file=sys.stderr)
+                rc = 1
+            except Nothing as x:
+                print("release-sign: NOTHING TO CHECK: %s (bundle %s kept)" % (x, d.name), file=sys.stderr)
+                rc = max(rc, 2) if rc != 1 else rc
+        return rc
+    finally:
+        lock.close()
 
 
 def parse(argv):
     ap = argparse.ArgumentParser(prog="release-sign.sh", description="#405 §2.7 pre-signing checks and signature")
-    ap.add_argument("--run", required=True)
-    ap.add_argument("--attempt", required=True)
-    ap.add_argument("--commit", required=True)
-    ap.add_argument("--fw", required=True)
-    ap.add_argument("--batman", required=True)
-    ap.add_argument("--artifacts", required=True)
+    ap.add_argument("--complete", action="store_true")
+    ap.add_argument("--quarantine")
+    ap.add_argument("--drill", action="store_true")
+    ap.add_argument("--run")
+    ap.add_argument("--attempt")
+    ap.add_argument("--commit")
+    ap.add_argument("--fw")
+    ap.add_argument("--batman")
+    ap.add_argument("--artifacts")
     ap.add_argument("--records", required=True)
-    ap.add_argument("--endorsement", required=True)
-    ap.add_argument("--boot-pubkey", action="append", required=True)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--log", default="~/.batman-release/sign.log")
+    ap.add_argument("--endorsement")
+    ap.add_argument("--boot-pubkey", action="append")
+    ap.add_argument("--out")
+    ap.add_argument("--log")
     ap.add_argument("--params")
     ap.add_argument("--first-start")
     ap.add_argument("--allow-eeprom-drop", action="store_true")
     ap.add_argument("--signer", choices=("piv", "test"), default="piv")
     a = ap.parse_args(argv)
-    if not re.fullmatch(r"[0-9]{1,15}", a.run) or not re.fullmatch(r"[0-9]{1,4}", a.attempt):
-        ap.error("--run / --attempt are numbers")
+    if not a.complete:
+        miss = [n for n in ("run", "attempt", "commit", "fw", "batman", "artifacts", "endorsement", "boot_pubkey", "out")
+                if not getattr(a, n)]
+        if miss:
+            ap.error("required: %s" % ", ".join("--" + n.replace("_", "-") for n in miss))
+        if not re.fullmatch(r"[0-9]{1,15}", a.run) or not re.fullmatch(r"[0-9]{1,4}", a.attempt):
+            ap.error("--run / --attempt are numbers")
     return a
 
 
@@ -828,18 +1243,39 @@ def main(argv):
         print("release-lint: %s" % ("ok" if not bad else "%d finding(s)" % len(bad)))
         return 1 if bad else 0
     if cbor2 is None:
-        print("release-sign: NOTHING TO CHECK: python lacks cbor2 / cryptography (RELEASE_SIGN_PYTHON)", file=sys.stderr)
+        print("release-sign: NOTHING TO CHECK: python lacks cbor2 / cryptography", file=sys.stderr)
         return 2
     try:
         a = parse(argv)
     except SystemExit as x:
         return 2 if x.code else 0
     try:
-        c = Ctx(a)
-        for fn in CHECKS.values():
-            fn(c)
-        record(c, sign(c))
-        return 0
+        seam_check(a.signer)
+        if a.signer != "test" and a.log:
+            refuse("R0", "--log is not accepted with --signer %s" % a.signer)
+        if a.signer != "test" and a.params:
+            refuse("R0", "--params is not accepted with --signer %s" % a.signer)
+        if a.complete:
+            return complete(a)
+        lock = take_lock(store_dir(a.drill))
+        try:
+            c = Ctx(a)
+            try:
+                for fn in CHECKS.values():
+                    fn(c)
+                intent_store(c)
+                fail_at("after-intent")
+                m = sign(c)
+                fail_at("after-sign")
+                d = bundle(c, m)
+                v = complete_one(d, c.records, str(c.out), c.log, c.branch)
+                print("release-sign: signed %s -> %s (records %s) — commit and push the records"
+                      % (v, c.out / v / "manifest.cbor", c.records / "releases" / v))
+                return 0
+            finally:
+                shutil.rmtree(c.tmp, ignore_errors=True)
+        finally:
+            lock.close()
     except Refuse as x:
         print("release-sign: REFUSE %s" % x, file=sys.stderr)
         return 1
