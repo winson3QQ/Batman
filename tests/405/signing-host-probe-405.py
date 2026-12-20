@@ -83,7 +83,8 @@ def main():
         after = snapshot(home)
         left = os.listdir(os.path.join(t, "tmp"))
         rec("P1 HOME unchanged and the temporary directory removed", before == after and left == [],
-            "home changed" if before != after else "left %s" % left)
+            "home changed: %s" % sorted({x[0] for x in set(before) ^ set(after)})[:5] if before != after
+            else "left %s" % left)
         sections = ["== system", "== account", "== python", "== tools", "== what the firmware gates",
                     "== YubiKey", "== the signing tool's own audit", "== to check by hand", "== summary:"]
         miss = [s for s in sections if s not in out]
@@ -108,6 +109,23 @@ def main():
         rc, out = probe(t, scripts, home, path_extra=old)
         rec("P4 gh 2.60.0 is a PROBLEM (older than 2.63.1)", "PROBLEM gh 2.60.0 is older than 2.63.1" in out and rc == 1,
             [l for l in out.splitlines() if "gh" in l][:3])
+        # P6 a gh that writes $HOME/.local/state/gh/device-id unless telemetry is off (gh 2.108 does: CI 2026-12-20,
+        # P1 "home changed" on the runner's /usr/bin/gh; WSL's gh was not on the probe's PATH) -> HOME still unchanged
+        tel = os.path.join(t, "tbin")
+        os.makedirs(tel)
+        open(os.path.join(tel, "gh"), "w").write(
+            "#!/bin/sh\ncase \"${GH_TELEMETRY:-}\" in 0|false) ;; *) mkdir -p \"$HOME/.local/state/gh\" && "
+            "echo id > \"$HOME/.local/state/gh/device-id\" ;; esac\n"
+            "[ \"$1\" = --version ] && echo 'gh version 2.108.0 (2026-12-16)'\nexit 0\n")
+        os.chmod(os.path.join(tel, "gh"), 0o755)
+        os.chmod(tel, 0o755)
+        before = snapshot(home)
+        rc, out = probe(t, scripts, home, path_extra=tel)
+        after = snapshot(home)
+        rec("P6 a gh that writes HOME unless GH_TELEMETRY=0 leaves HOME unchanged (the probe turns telemetry off)",
+            before == after and "2.108.0" in out,
+            "home changed: %s" % sorted({x[0] for x in set(before) ^ set(after)})[:5] if before != after
+            else [l for l in out.splitlines() if "gh" in l][:3])
         # P5 negative: a world-writable store makes the audit refuse, and the probe says so
         os.makedirs(os.path.join(home, ".batman-release", "bin"))
         os.chmod(os.path.join(home, ".batman-release"), 0o700)

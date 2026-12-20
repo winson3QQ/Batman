@@ -44,6 +44,10 @@ safe(){
 	done
 	return 0
 }
+# gh writes $HOME/.local/state/gh/device-id on every run (2.108: telemetry) and may check for updates: the probe
+# writes nothing in HOME and sends nothing extra, so both are off for every gh it runs
+GH_TELEMETRY=0 GH_NO_UPDATE_NOTIFIER=1 GH_NO_EXTENSION_UPDATE_NOTIFIER=1
+export GH_TELEMETRY GH_NO_UPDATE_NOTIFIER GH_NO_EXTENSION_UPDATE_NOTIFIER
 T=$(mktemp -d "${TMPDIR:-/tmp}/signing-host-probe.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT INT TERM HUP
 
