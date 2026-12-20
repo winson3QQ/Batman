@@ -393,6 +393,9 @@ jobs:
           sudo bash tests/343/fwcheck-343.sh . || rc=1
           sudo bash tests/343/halow-status-voice-343.sh feed/batman-provision/files/usr/bin/halow-status || rc=1
           exit $rc
+      - name: "#405 B group: the memory-safe reader the signing tool uses (rsread: B-I1, B-I2, B-I4)"
+        if: ${{ !cancelled() }}
+        run: python3 tests/405/rsread-405.py
       - name: "#405 the firmware gates release-sign re-runs (firmware#48, its gate commit; public repo)"
         if: ${{ !cancelled() }}
         uses: actions/checkout@v4
