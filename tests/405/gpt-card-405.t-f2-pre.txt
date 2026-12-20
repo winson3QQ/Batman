@@ -1,0 +1,9 @@
+# tests/405/gpt-card-405.sh with the two T-F2 cases, before card-invariants-405.sh existed (main 4a7437a4), WSL root, 2026-12-21
+ok   N7a boot.img not img_bytes: refused, card untouched
+ok   N7b #405 rootfs without boot.img: refused, card untouched
+ok   N1-N6 the new-format card holds every invariant
+BAD  T-F2 card-invariants-405.sh on the new card: rc 127 bash: tests/405/card-invariants-405.sh: No such file or directory|
+ok   NC a loose-file card fails the same assertions (16, incl. N3 cluster and N4 CONFIG.TXT)
+BAD  T-F2 card-invariants-405.sh on the loose card: rc 127 bash: tests/405/card-invariants-405.sh: No such file or directory|
+GPT-CARD-405 4 passed, 2 failed
+# after: GPT-CARD-405 6 passed, 0 failed
