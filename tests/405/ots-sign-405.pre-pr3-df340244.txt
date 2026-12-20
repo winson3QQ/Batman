@@ -74,3 +74,19 @@ release-sign: signed 2.0.3-rel.3+b6530e6.fwd44c900 -> $T/bump/out/2.0.3-rel.3+b6
 FAIL S12 tools.lock at the set's commit is past 64 KiB -> REFUSE R11 (… larger than …) -> rc 0 ['Type `sign 2.0.3-rel.3+ef08f66.fwfcf7c84` to sign, anything else to stop:', 'release-sign: signed 2.0.3-rel.3+ef08f66.fwfcf7c84 -> $T/big/out/2.0.3-rel.3+ef08f66.fwfcf7c84/manifest.cbor (records $T/big/w/records/releases/2.0.3-rel.3+ef08f66.fwfcf7c84) — commit and push the records'] 
 PASS S10 an earlier records line deleted after the log has it -> refused (any word)
 ots-sign-405: 6 pass, 43 fail, 49 run
+
+# 2026-12-20 addendum: three cases had a harness slip (prev_same_set(c, sha=…) instead of sha256=, so the earlier line was not changed). Fixed; the affected blocks re-run on df340244 with the fixed test:
+PASS S4 the floor changed after the set's commit but the last version carried this whole set -> signs
+FAIL S14 S': R1 shows the change as for the next set and marks 'set not bumped' -> rc 0 ['Type `sign 2.0.3-rel.3+3fd1dfa.fw0ea93d0` to sign, anything else to st
+FAIL S4 same set name as the last version but other list-file hashes -> REFUSE R11 (step 4 or 9) -> rc 0 ['Type `sign 2.0.3-rel.3+0c9d9f3.fwe1eb854` to sign, an
+FAIL S4 same bytes but the last version recorded another ots_source_commit -> REFUSE -> rc 0 ['Type `sign 2.0.3-rel.3+538a74f.fwac0e8da` to sign, anything else 
+PASS S6 S': the set's commit has a workflow today's lint refuses; it was signed before -> not re-linted, signs
+FAIL S10 an earlier signing (not the last) recorded this set name with other images.sha256 -> REFUSE R11 step 9 -> rc 0 ['Type `sign 2.0.3-rel.3+3656022.fw2b441
+FAIL S11 the first set after a version without OTS keys (legacy set read from its feed) -> REFUSE R11 step 10 without --allow-ots-image-change -> rc 0 ['Type `s
+FAIL S11 the same with --allow-ots-image-change -> signs; record allow_ots_image_change true -> rc 2 ['                       [--allow-eeprom-drop] [--signer {p
+PASS S13 legacy rootfs after an old line without OTS keys (same legacy set) -> signs (missing keys = none)
+FAIL S11 the log has the last version's ots.manifest hash but the file is missing -> REFUSE R11 step 10 -> rc 0 ['Type `sign 2.0.3-rel.3+135b6d0.fw6fa47d6` to s
+FAIL S11 releases/<prev>/ots.manifest does not match the log's hash -> REFUSE R11 step 10 -> rc 0 ['Type `sign 2.0.3-rel.3+af52fa6.fwda434bf` to sign, anything 
+FAIL S11 back from a set to the legacy images -> REFUSE R11 step 10 saying 'back to the old WSL-built images' -> rc 0 ['Type `sign 2.0.3-rel.3+3fa6352.fwe959532
+FAIL S16 no payload-images/ but an IMAGE set other than the last version's -> step 10 still runs -> REFUSE R11 -> rc 0 ['Type `sign 2.0.3-rel.3+a0e5b57.fw521f9d
+ots-sign-405: 3 pass, 10 fail, 13 run (subset OS_CASES=_sprime,_same_name,_step10)

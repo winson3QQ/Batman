@@ -429,6 +429,14 @@ jobs:
       - name: "#405 B group release-sign (RB): records, interruptions, root classes, the pinned tool"
         if: ${{ !cancelled() }}
         run: FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/rs-b-405.py
+      - name: "#405 A PR③: the signing tool's check of the OTS image set (OS: R11-OTS, R1 sections, record; lint and consistency through the signing tool)"
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/ots-sign-405.py || rc=1
+          OL_IMPL=sign PYTHON=/tmp/rs-venv/bin/python python3 -I tests/405/ots-lint-405.py || rc=1
+          CONS_IMPL=sign PYTHON=/tmp/rs-venv/bin/python python3 -I tests/405/ots-consistent-405.py || rc=1
+          exit $rc
       - name: "#405 B group release-sign wrapper (RW): the audit before Python, the clean environment, seams"
         if: ${{ !cancelled() }}
         run: |

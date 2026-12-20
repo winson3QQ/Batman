@@ -30,11 +30,11 @@
 | G2 | N → N：任一 job 失敗 → 沒有證明 | CI：故意讓 reader-test 失敗 → attest 沒跑 | — | 待寫 |
 | G3 | A → P：發布腳本驗過、上傳；擁有者 commit `ots/<set>/` | PB：全對 → release `<set>`、印出 `ots/<set>/` | — | 待寫 |
 | G4 | P → B：PR② 合併，一致性檢查通過 | OK、FW | 今天的 Makefile：tag 與清單不符也編得過 | 待寫 |
-| G5 | B → S：R11 全過（第 10 步給了旗標或集合沒變） | RS：全對 → 通過並寫出 `releases/<v>/` 與 log | 今天的 `release_sign.py`：沒有 R11-OTS，什麼都簽得過 | 已寫（OS `_good`：全對 → 簽、寫出 `releases/<v>/` 的 OTS 檔與新鍵；PR③ 之前缺檔與鍵 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| G6 | S → S'：改下限並換 `set`；上一版那一組照常被簽 | RS T-S6(a)：`commit..pin` 下限有變、整組＝上一版 → 通過，R1 標「待下一組」 | v6：換組期間一律拒簽 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| G7 | S-nb：改下限、沒換 `set` | RS：通過，R1 第三段 `set not bumped`；之後同名再 dispatch → PB 拒絕、R11 第 9 步拒簽 | — | 已寫（OS `_sprime`：通過並標 `set not bumped`；「之後同名再簽另一組」由 S10 那一臂；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| G8 | B-x：綁了沒簽的組、`set` 又換 → 每版拒簽，印出口 | RS T-S6(e) | — | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| G9 | 降版：換回 log 裡更早的組 → 第 4、10 步拒簽，除非 `--allow-ots-set-downgrade` | RS T-S6(b) | v7：放行 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| G5 | B → S：R11 全過（第 10 步給了旗標或集合沒變） | RS：全對 → 通過並寫出 `releases/<v>/` 與 log | 今天的 `release_sign.py`：沒有 R11-OTS，什麼都簽得過 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `_good`：全對 → 簽、寫出 `releases/<v>/` 的 OTS 檔與新鍵；PR③ 之前缺檔與鍵 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| G6 | S → S'：改下限並換 `set`；上一版那一組照常被簽 | RS T-S6(a)：`commit..pin` 下限有變、整組＝上一版 → 通過，R1 標「待下一組」 | v6：換組期間一律拒簽 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| G7 | S-nb：改下限、沒換 `set` | RS：通過，R1 第三段 `set not bumped`；之後同名再 dispatch → PB 拒絕、R11 第 9 步拒簽 | — | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `_sprime`：通過並標 `set not bumped`；「之後同名再簽另一組」由 S10 那一臂；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| G8 | B-x：綁了沒簽的組、`set` 又換 → 每版拒簽，印出口 | RS T-S6(e) | — | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| G9 | 降版：換回 log 裡更早的組 → 第 4、10 步拒簽，除非 `--allow-ots-set-downgrade` | RS T-S6(b) | v7：放行 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
 | G10 | X：作廢的 set 不被引用 → `cve-collect` 不掃、列「未簽的 set」 | CV | — | 待寫 |
 | G11 | 沒有自動循環：每次 dispatch 與簽章都要擁有者 | 審查（workflow 沒有 `push`／`schedule`）：OL | 加 `push:` → lint 失敗 | 實作通過（OL 64/65，WSL 2026-12-19）；main 負對照 `tests/405/ots-lint-405.main-cf030c8e.txt` |
 
@@ -77,7 +77,7 @@
 | L2 | **不比** `deploy/ots/image/set`（換組期間照常編） | OK（T-L2）：`set` 已是下一組 → 仍 0 | v6 → 非 0 | 實作通過（OK 19/19，WSL 2026-12-19）；main 負對照 `tests/405/ots-consistent-405.main-cf030c8e.txt` |
 | L3 | 四檔都不在：IMAGE = `LEGACY_OTS_IMAGES` | OK：換成 `-s1`、或不帶 `-s` 的新 tag → 非 0 | v7（只擋 `-s<k>`）→ 不帶 `-s` 的新 tag 通過 | 實作通過（OK 19/19，WSL 2026-12-19）；main 負對照 `tests/405/ots-consistent-405.main-cf030c8e.txt` |
 | L4 | 只有一部分在 → 失敗 | OK | — | 實作通過（OK 19/19，WSL 2026-12-19）；main 負對照 `tests/405/ots-consistent-405.main-cf030c8e.txt` |
-| L5 | sh 版與 Python 版同一張向量表 | OK＋RS 共用向量檔 | 兩版分歧時測試失敗 | 已寫（`ots-consistent-405.py` `CONS_IMPL=sign`：PR③ 之前 0/19，sh 版 19/0，`tests/405/ots-sign-impl.pre-pr3-df340244.txt`） |
+| L5 | sh 版與 Python 版同一張向量表 | OK＋RS 共用向量檔 | 兩版分歧時測試失敗 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；`ots-consistent-405.py` `CONS_IMPL=sign`：PR③ 之前 0/19，sh 版 19/0，`tests/405/ots-sign-impl.pre-pr3-df340244.txt`） |
 | L6 | `PKG_FILE_DEPENDS` 含 `deploy/ots` 與一致性腳本：增量建置會重跑 | FW（T-L2）：已建過的樹上只改 `ots.manifest` 的 tag → 編譯停在 `batman-payload-ots`；只改腳本 → 重跑 | 拿掉 `PKG_FILE_DEPENDS`（或不列腳本）→ 編得過、裝舊快照 | 實作通過（WSL 已建樹：只改 tag → 編譯 rc 2、`ots-consistent: legacy`；只改腳本 → 重跑；拿掉 `PKG_FILE_DEPENDS` → rc 0 舊快照，`tests/405/ots-l6-wsl-2026-12-19.txt`） |
 | L7 | 檢查從 PR① 起就在；迴圈每次 `\|\| exit 1`；`check-payload-manifest.sh` §3 不檢查 `images.*` | FW、T-L1 | v7：PR② 才加 | 實作（PR① 的 Makefile 已含檢查與 `\|\| exit 1`；§3 的正則對 `images.$$$$f` 行不比對）；`check-payload-manifest.sh` 在 WSL rc 0（2026-12-19） |
 | L8 | `images.*` 不進 `payload-golden/` | T-L1：refresh 白箱，p6 沒有 `images.*` | 裝進 golden 的變體 → p6 多檔 | 待寫 |
@@ -86,23 +86,23 @@
 
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| S1 | 第 1、2 步：四個清單檔各驗證明，述詞全部（含 `sourceRepositoryRef`、subject 位元組、CRLF） | RS（T-S4） | 今天：簽得過 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S2 | 第 3 步：commit 在 main、是 pin 的祖先 | RS（T-S4） | 同上 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S3 | 第 4 步：淨差為空 → 通過；PR② 只加 `images.*`、改 tag → 通過；pin 上改 hardening、gateway → 通過 | RS（T-S4） | v4：PR② 之後每次拒簽 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S4 | 第 4 步：上一版那一組（整組雜湊＋`ots_source_commit`）→ 通過；同名而整組不同 → 直接拒簽；同位元組、另一個 commit 或 run → 拒簽 | RS（T-S6 a、c） | v7：(c) 放行、R1 的 OTS 段收成一行 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S5 | 第 4 步：降版的身分 = 那一組第一次被簽的紀錄（整組）；旗標記進紀錄 | RS（T-S6 b） | v7：放行 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S6 | 第 5 步：lint 跑在 `commit` 那一版；S' 不重跑 | RS（T-S1）；S'：pin 上 lint 規則變嚴 → 仍通過 | 只 lint pin 那版 → 簽得過 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S7 | 第 6 步：`tools.lock`（commit）= `engine=` = `dockerd.control` | RS（T-S4）：`engine=` 和 rootfs 相同、`tools.lock` 別版 → 拒簽；`dockerd.control` 不存在 → 拒簽 | v4：簽得過 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S8 | 第 7 步：`ots/<set>/` 的 `images.sha256`、`images.tags` 相同；每份 SBOM 驗證明；SBOM `(name, tar-sha256)` = `images.sha256` 一一對應 | RS（T-S4） | 兩份 SBOM 同內容、少一個 tar 的 → v7 通過 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S9 | 第 8、11 步：rootfs IMAGE = `images.tags`；一致性重做 | RS | — | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S10 | 第 9 步：比**整組**、含這一次；讀擁有者的 log，不讀 records | RS（T-S3）：刪掉 records 較早的一行 → 仍拒簽 | v6：刪一行 → 簽得過 | 已寫（OS；刪一行今天已被 B 組的「log 與 records 必須一致」擋下，所以這一臂在 PR③ 之前就過，不算 PR③ 的負對照；「log 裡同名不同組」那一臂 PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S11 | 第 10 步：每版都跑（不依賴 `payload-images/`）；上一版來源（log 有雜湊而檔缺 → 拒簽）；`k` 變小 → 「降版」；回到 legacy → 「退回 WSL 建的舊映像」 | RS（T-S3、T-S5） | v5：沒有 `payload-images/` 時跳過 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S12 | `file_at` 先 `cat-file -s`；上限 | RS：`tools.lock` 100 MB → 拒簽 | 今天：整個讀進記憶體 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S13 | 舊紀錄沒有新鍵 → `.get`，缺＝`none` | RS（T-S5、T-S2） | 直接取鍵 → KeyError | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S14 | R1 兩段 `--full-history`；第一段起點 = 那一組第一次被簽的 `ots_source_commit`；找不到 → 完整歷史；同 set 兩個 `ots_source_commit` → 拒簽；第三段三種標記 | RS（T-S2）：每一臂各自的負對照（拿掉 `--full-history` → 旁支 commit 不見；拿掉標記 → 印錯） | v5：第一組時 0 行 | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S15 | `record()`：`ots.manifest` 每版；四個清單檔、SBOM（鍵 `ots/<set>/sbom-<tar>.cdx.json`）、七份證明；新欄位 | RS | — | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S16 | 合併順序：PR③ 之前的 `release_sign.py` 對帶 `payload-images/` 的 rootfs 簽得過（證明 PR② 要在 PR③ 之後） | RS（T-S5） | — | 已寫（OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
-| S17 | 述詞參數化後 R2–R6 的結果不變；`--lint-workflows` 入口輸出不變 | RS、OL（T-O4） | — | 已寫（OL `OL_IMPL=sign` 用同一張案例表跑簽章工具那份：PR③ 之前 0/68，CI 那份 68/0，`tests/405/ots-sign-impl.pre-pr3-df340244.txt`；R2–R6 不變由既有 RS 92/92 擔保） |
+| S1 | 第 1、2 步：四個清單檔各驗證明，述詞全部（含 `sourceRepositoryRef`、subject 位元組、CRLF） | RS（T-S4） | 今天：簽得過 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S2 | 第 3 步：commit 在 main、是 pin 的祖先 | RS（T-S4） | 同上 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S3 | 第 4 步：淨差為空 → 通過；PR② 只加 `images.*`、改 tag → 通過；pin 上改 hardening、gateway → 通過 | RS（T-S4） | v4：PR② 之後每次拒簽 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S4 | 第 4 步：上一版那一組（整組雜湊＋`ots_source_commit`）→ 通過；同名而整組不同 → 直接拒簽；同位元組、另一個 commit 或 run → 拒簽 | RS（T-S6 a、c） | v7：(c) 放行、R1 的 OTS 段收成一行 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S5 | 第 4 步：降版的身分 = 那一組第一次被簽的紀錄（整組）；旗標記進紀錄 | RS（T-S6 b） | v7：放行 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S6 | 第 5 步：lint 跑在 `commit` 那一版；S' 不重跑 | RS（T-S1）；S'：pin 上 lint 規則變嚴 → 仍通過 | 只 lint pin 那版 → 簽得過 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S7 | 第 6 步：`tools.lock`（commit）= `engine=` = `dockerd.control` | RS（T-S4）：`engine=` 和 rootfs 相同、`tools.lock` 別版 → 拒簽；`dockerd.control` 不存在 → 拒簽 | v4：簽得過 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S8 | 第 7 步：`ots/<set>/` 的 `images.sha256`、`images.tags` 相同；每份 SBOM 驗證明；SBOM `(name, tar-sha256)` = `images.sha256` 一一對應 | RS（T-S4） | 兩份 SBOM 同內容、少一個 tar 的 → v7 通過 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S9 | 第 8、11 步：rootfs IMAGE = `images.tags`；一致性重做 | RS | — | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S10 | 第 9 步：比**整組**、含這一次；讀擁有者的 log，不讀 records | RS（T-S3）：刪掉 records 較早的一行 → 仍拒簽 | v6：刪一行 → 簽得過 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS；刪一行今天已被 B 組的「log 與 records 必須一致」擋下，所以這一臂在 PR③ 之前就過，不算 PR③ 的負對照；「log 裡同名不同組」那一臂 PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S11 | 第 10 步：每版都跑（不依賴 `payload-images/`）；上一版來源（log 有雜湊而檔缺 → 拒簽）；`k` 變小 → 「降版」；回到 legacy → 「退回 WSL 建的舊映像」 | RS（T-S3、T-S5） | v5：沒有 `payload-images/` 時跳過 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S12 | `file_at` 先 `cat-file -s`；上限 | RS：`tools.lock` 100 MB → 拒簽 | 今天：整個讀進記憶體 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S13 | 舊紀錄沒有新鍵 → `.get`，缺＝`none` | RS（T-S5、T-S2） | 直接取鍵 → KeyError | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S14 | R1 兩段 `--full-history`；第一段起點 = 那一組第一次被簽的 `ots_source_commit`；找不到 → 完整歷史；同 set 兩個 `ots_source_commit` → 拒簽；第三段三種標記 | RS（T-S2）：每一臂各自的負對照（拿掉 `--full-history` → 旁支 commit 不見；拿掉標記 → 印錯） | v5：第一組時 0 行 | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S15 | `record()`：`ots.manifest` 每版；四個清單檔、SBOM（鍵 `ots/<set>/sbom-<tar>.cdx.json`）、七份證明；新欄位 | RS | — | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S16 | 合併順序：PR③ 之前的 `release_sign.py` 對帶 `payload-images/` 的 rootfs 簽得過（證明 PR② 要在 PR③ 之後） | RS（T-S5） | — | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
+| S17 | 述詞參數化後 R2–R6 的結果不變；`--lint-workflows` 入口輸出不變 | RS、OL（T-O4） | — | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OL `OL_IMPL=sign` 用同一張案例表跑簽章工具那份：PR③ 之前 0/68，CI 那份 68/0，`tests/405/ots-sign-impl.pre-pr3-df340244.txt`；R2–R6 不變由既有 RS 92/92 擔保） |
 
 **PR③ 的測試（2026-12-20，疊在 Batman #601 `df340244` 上寫）**：OS 固定的字（設計只給規則）：拒簽一律 `REFUSE R11: OTS step <n>: …`（4a 寫 `OTS step 4a`）；旗標 `--allow-ots-image-change`、`--allow-ots-set-downgrade`；R1 三段的標題與三種標記見 `tests/405/ots-sign-405.py` 檔頭。設計寫的 `record()`、行號是 B 組改寫前的工具；B 組之後對應 `bundle()`（寫 `pending/<v>/records/`）與 `complete_one()`，結構不變（實作細節）。設計的 T-S3「刪掉 records 較早的一行 → 仍拒簽」今天已被 B 組的「log 與 records 必須一致」擋下，所以那一臂不是 PR③ 的負對照（照實記在 S10）。
 

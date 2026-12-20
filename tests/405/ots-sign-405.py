@@ -252,7 +252,7 @@ def _sprime(t):
           signed(r) and "(for the next set, not in this version)" in out and "set not bumped" in out, r, out[-500:])
     # same name, other whole set (another run's bytes)
     c = ots_case(t, "sp-other", ots_between="lock")
-    seed(c, [prev_same_set(c, sha=dict(whole(c), **{"ots-images.sha256": "1" * 64}))])
+    seed(c, [prev_same_set(c, sha256=dict(whole(c), **{"ots-images.sha256": "1" * 64}))])
     r = c.go(first=False)
     check("S4", "same set name as the last version but other list-file hashes -> REFUSE R11 (step 4 or 9)", refused(r),
           r)
@@ -350,7 +350,7 @@ def _same_name(t):
     # S10 step 9: the log signed this set name with other bytes (not the last version) -> refused
     c = ots_case(t, "s9")
     m = manifest_of(c, c.x["ots_tag"])
-    seed(c, [prev_same_set(c, sha=dict(whole(c), **{"ots-images.sha256": "7" * 64})),
+    seed(c, [prev_same_set(c, sha256=dict(whole(c), **{"ots-images.sha256": "7" * 64})),
              {"ots_set": "none", "sha256": {"ots.manifest": h(m)}, "_files": {"ots.manifest": m}}])
     r = c.go(first=False)
     check("S10", "an earlier signing (not the last) recorded this set name with other images.sha256 -> REFUSE R11 "
@@ -381,7 +381,7 @@ def _step10(t):
     check("S11", "the log has the last version's ots.manifest hash but the file is missing -> REFUSE R11 step 10",
           refused(r, 10), r)
     c = ots_case(t, "s10-hash")
-    seed(c, [prev_same_set(c, sha=dict(whole(c), **{"ots.manifest": "8" * 64}))])
+    seed(c, [prev_same_set(c, sha256=dict(whole(c), **{"ots.manifest": "8" * 64}))])
     r = c.go(first=False)
     check("S11", "releases/<prev>/ots.manifest does not match the log's hash -> REFUSE R11 step 10", refused(r, 10), r)
     c = ots_case(t, "s10-back", ots="legacy")
