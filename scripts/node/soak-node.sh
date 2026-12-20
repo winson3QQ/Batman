@@ -14,6 +14,7 @@ H=/tmp/run/batman-dv; { [ -d "$H" ] || mkdir -m 700 "$H"; } && [ -O "$H" ] && [ 
 export H   # the generated generator scripts below run in their own shell
 case "$ROLE" in
 web-up)
+	case $IMG in *:*) ;; *) t=$(docker image ls --format "{{.Repository}}:{{.Tag}}" "$IMG" | head -n 1); [ -n "$t" ] && IMG=$t ;; esac   # bare repository: any tag the node has (#405 A)
 	docker image inspect "$IMG" >/dev/null 2>&1 || { echo "NOIMAGE $IMG"; exit 3; }
 	docker rm -f dv-web >/dev/null 2>&1
 	docker run -d --name dv-web --network host --memory 256m --entrypoint python3 "$IMG" -c \
