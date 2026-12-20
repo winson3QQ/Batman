@@ -115,7 +115,7 @@
 | P1 | 發布：驗證明（含 SBOM 與一一對應）、5xx 停、切段、release = set、同名不同位元組拒絕、只刪未完成的 asset、不寫 repo 內容 | PB（T-P1）`tests/405/ots-publish-405.py` | — | ✅ 29/29（WSL 2026-12-20，修正後）；第一次真跑停在 `gh run view` 的 `Unknown JSON field: "path"`（假 gh 沒照真 gh 拒絕未知欄位），改用 `workflowDatabaseId` 對 `gh workflow list` 取路徑，假 gh 改成依 gh 2.108.0 的欄位清單拒絕未知欄位；新測試在 main `faf8f838` 上 10/29（`ots-publish-405.main-faf8f838.txt`）；main `43adff82` 上 0/25（`ots-publish-405.main-43adff82.txt`；後加的 gh 版本、跳脫字元兩案在加固前的 `b3dd0839` 上失敗） |
 | P2 | 發布 token 的實際範圍 | 真帳號（T-K1）：dispatch、推 Batman → 403；推 Batman-P main → 照實記 | 擁有者完整權限的 `gh` → 可以 | 待寫 |
 | Q1 | PR 檢查：輸入變了 → 提醒（不是紅）；`set` 沒換 → 提醒；`images.*` 不符 → 紅；一致性不符 → 紅 | CI（T-Q1） | 今天沒有這個檢查 | 實作通過（QC 14/14，WSL 2026-12-19）；main 負對照 `tests/405/ots-check-405.main-cf030c8e.txt` |
-| B1 | `cve-collect`：`SET` 正則；以 set 去重；`ots-images.sha256` 先對紀錄；SBOM 雜湊對紀錄；一一對應；未簽的 set 不掃；`SPARSE` self-check；沒有 `ots_set` = none；WSL 組三個 `field/` 資料夾 | CV（T-B1） | 今天的 `cve-collect.py` 不讀 `ots/` | 待寫 |
+| B1 | `cve-collect`：`SET` 正則；以 set 去重；`ots-images.sha256` 先對紀錄；SBOM 雜湊對紀錄；一一對應；未簽的 set 不掃；`SPARSE` self-check；沒有 `ots_set` = none；WSL 組三個 `field/` 資料夾 | CV（T-B1） | 今天的 `cve-collect.py` 不讀 `ots/` | 已寫＋通過（Batman-P #52，分支 `test/108-cve-collect` `a81f3d9`：`tests/test-cve-collect.py` 15 例新案；讀者之前 52/38，`tests/test-cve-collect.t-b1-pre.txt`；之後 90/90，WSL 2026-12-21；Batman-P 沒有跑這支測試的 CI） |
 
 ## 7. 燒卡與 `--card-only`（設計 §4.3、§4.4）
 
