@@ -38,6 +38,8 @@ fx(){ $PY "$BM/tests/405/rs_fixture.py" "$T/w" "$FWSRC" records=git tool_in_pin=
 	cp "$BM/scripts/release-sign.sh" "$TOOLD/scripts/"; cp "$X_params" "$TOOLD/scripts/release-sign.params"
 	cp -r "$BM/scripts/lib" "$TOOLD/scripts/lib"; rm -rf "$TOOLD/scripts/lib/__pycache__"
 	printf '#!/bin/sh\nexec %s "$@"\n' "$PY" > "$STORE/python"; chmod 755 "$STORE/python"
+	ln -s "$(dirname "$(dirname "$PY")")" "$STORE/venv"   # the wrapper runs $STORE/venv/bin/python (#405 B RW)
+	chmod -R go-w "$TOOLD"   # a tree on a Windows drive shows 0777 in WSL; the wrapper's audit (B-E1) refuses that
 	COMMIT=$X_C; FIRST=1; STDIN="sign $X_version"; EXTRA=(); export RS_ATT=$X_att RS_GH_LOG=$T/gh.log; unset RS_ATT_LIST; : > "$T/gh.log"; }
 # att k=v ... — change fields of the good attestation (RS_ATT)
 att(){ $PY - "$X_att" "$@" <<'EOF'

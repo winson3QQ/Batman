@@ -73,12 +73,14 @@ def git(d, *a):
     return p.stdout.strip()
 
 
-def pyw(store):
-    """$HOME/.batman-release/python: a launcher for the venv's interpreter (a symlink would not activate the venv
-    under `python -I`)"""
+def pyw(store, venv=None):
+    """The signing account's Python: $HOME/.batman-release/venv (the venv itself, here a link to the test's venv or
+    interpreter prefix; venv/bin/python then finds its pyvenv.cfg) — what the wrapper runs since the RW batch. The
+    older $HOME/.batman-release/python launcher stays for the negative controls on older wrappers."""
     p = os.path.join(store, "python")
     open(p, "w").write('#!/bin/sh\nexec %s "$@"\n' % PY)
     os.chmod(p, 0o755)
+    os.symlink(venv or os.path.dirname(os.path.dirname(PY)), os.path.join(store, "venv"))
 
 
 class Case:
@@ -99,6 +101,12 @@ class Case:
         shutil.copytree(os.path.join(BM, "scripts", "lib"), os.path.join(self.tool, "scripts", "lib"),
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(os.path.join(self.w, "params"), os.path.join(self.tool, "scripts", "release-sign.params"))
+        # the tree may come from a Windows drive (WSL shows its files as 0777): give the copy the modes a checkout
+        # has, or the wrapper's audit (B-E1) rightly refuses it
+        for root, dirs, files in os.walk(self.tool):
+            for n in dirs + files:
+                q = os.path.join(root, n)
+                os.chmod(q, os.stat(q).st_mode & ~0o022)
         self.home = os.path.join(self.t, "home")
         self.store = os.path.join(self.home, ".batman-release")
         os.makedirs(os.path.join(self.store, "bin"), mode=0o700)

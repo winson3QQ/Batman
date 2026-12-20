@@ -2,38 +2,192 @@
 # release-sign.sh — the owner's pre-signing checks and the release signature (#405 design §2.7, trace §12; #405 B
 # group: records, interruptions, root classes, the tool and environment checks).
 # The checks and their order live in scripts/lib/release_sign.py (its docstring is the usage); --complete finishes
-# a signing that was interrupted after the signature was taken. rc 0 signed, 1 refused, 2 nothing to check.
+# a signing that was interrupted after the signature was taken; `fetch --run <id> --to <dir>.noindex` downloads a
+# release run. rc 0 signed, 1 refused, 2 nothing to check.
 #
-# The tool runs with a clean environment: `env -i`, a fixed PATH ($HOME/.batman-release/bin first, then the system
-# directories) and `python -I`, so nothing from the caller's environment (PYTHONPATH, DYLD_*, GIT_*, a gh named by a
-# variable) reaches it. Python: $HOME/.batman-release/python if present (the signing user's venv), else python3 on
-# that PATH. The test seams RELEASE_SIGN_FAIL_AT / _TRACE_READS / _TRACE_GATES / _NET_TIMEOUT pass only with
-# --signer test. `release-sign.sh fetch --run <id> --to <dir>.noindex` downloads a release run (no --signer).
-here=$(cd "$(dirname "$0")" && pwd) || exit 2
-signer=piv; drill=0; prev=
+# Before Python starts (a changed Python could make any check in Python lie; B group design §4.4):
+#  E1  a configuration audit — nothing the signing depends on may be writable by anyone but root, the user running
+#      this, or a group listed in $HOME/.batman-release/writers ("group <name> <member>,<member>…", the members must
+#      equal the system's list): this scripts/ directory, the venv and the interpreter it resolves to, the clones and
+#      artifacts named by --fw --batman --records --artifacts, $HOME/.gitconfig, the store, the PATH directories, and
+#      every ancestor of each. A root-owned sticky directory (/tmp) is allowed as an ancestor. An ACL that lets
+#      anyone write is refused (where it cannot be read, any ACL is). The real defence is the file permissions of a
+#      separate, non-admin daily account; this catches a wrong installation (e.g. a tool owned by another user).
+#  E3  $HOME/.gitconfig must not set safe.directory=*, core.sshCommand, core.hooksPath, core.fsmonitor, include /
+#      includeIf, or a credential helper other than osxkeychain.
+#  E2  Python runs under `env -i` with a fixed PATH ($HOME/.batman-release/bin first), GIT_CONFIG_NOSYSTEM=1 and
+#      `python -I`: nothing of the caller's environment (PYTHONPATH, DYLD_*, LD_*, GIT_*, OPENSSL_CONF, a gh named by
+#      a variable) reaches it. Python: $HOME/.batman-release/venv/bin/python, else python3 on that PATH.
+#  E4  the test seams RELEASE_SIGN_FAIL_AT / _TRACE_READS / _TRACE_GATES / _NET_TIMEOUT pass only with --signer test.
+here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
+signer=piv; drill=0; mode=sign; prev=; paths=
+[ "${1:-}" = fetch ] && mode=fetch
 for a in "$@"; do
-	[ "$prev" = --signer ] && signer=$a
-	[ "$a" = --drill ] && drill=1
+	case "$prev" in
+		--signer) signer=$a ;;
+		--fw|--batman|--records|--artifacts) paths="$paths
+$a" ;;
+	esac
+	case "$a" in
+		--drill) drill=1 ;;
+		--signer=*) signer=${a#--signer=} ;;
+		--fw=*|--batman=*|--records=*|--artifacts=*) paths="$paths
+${a#*=}" ;;
+	esac
 	prev=$a
 done
+[ "$mode" = fetch ] && signer=fetch
 base=$HOME/.batman-release
 PATHX="$base/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-py=$base/python
-[ -x "$py" ] || py=$(PATH=$PATHX command -v python3) || { echo "release-sign: NOTHING TO CHECK: no python3" >&2; exit 2; }
+NL='
+'
+refuse(){ echo "release-sign: REFUSE $1: $2" >&2; exit 1; }
+nothing(){ echo "release-sign: NOTHING TO CHECK: $1" >&2; exit 2; }
+
+# ---- E4: test seams
 seam_fail=; seam_reads=; seam_gates=; seam_net=
 if [ -n "${RELEASE_SIGN_FAIL_AT:-}${RELEASE_SIGN_TRACE_READS:-}${RELEASE_SIGN_TRACE_GATES:-}${RELEASE_SIGN_NET_TIMEOUT:-}" ]; then
 	if [ "$signer" != test ]; then
 		for v in RELEASE_SIGN_FAIL_AT RELEASE_SIGN_TRACE_READS RELEASE_SIGN_TRACE_GATES RELEASE_SIGN_NET_TIMEOUT; do
 			eval "val=\${$v:-}"
-			[ -n "$val" ] && { echo "release-sign: NOTHING TO CHECK: $v is a test seam; not accepted with --signer $signer" >&2; exit 2; }
+			how="--signer $signer"; [ "$signer" = fetch ] && how=fetch
+			[ -n "$val" ] && nothing "$v is a test seam; not accepted with $how"
 		done
 	fi
 	seam_fail=${RELEASE_SIGN_FAIL_AT:-}; seam_reads=${RELEASE_SIGN_TRACE_READS:-}; seam_gates=${RELEASE_SIGN_TRACE_GATES:-}
 	seam_net=${RELEASE_SIGN_NET_TIMEOUT:-}
 fi
+
 store=$base; [ "$drill" = 1 ] && store=$HOME/.batman-release-drill
 mkdir -p "$store" && chmod 700 "$store" || exit 2
-exec env -i HOME="$HOME" PATH="$PATHX" LANG=C \
+
+# ---- E1: who may write
+me=$(id -u)
+os=$(uname -s)
+gids=0
+if [ -f "$base/writers" ]; then
+	while read -r kw name want; do
+		case "$kw" in ''|'#'*) continue ;; group) ;; *) refuse E1 "$base/writers: unknown line '$kw $name'" ;; esac
+		if [ "$os" = Darwin ]; then
+			gid=$(dscl . -read "/Groups/$name" PrimaryGroupID 2>/dev/null | awk '{print $2}')
+			have=$(dscl . -read "/Groups/$name" GroupMembership 2>/dev/null | sed 's/^GroupMembership://' | tr ' ' '\n')
+		else
+			ent=$(getent group "$name") || ent=
+			gid=$(printf '%s' "$ent" | cut -d: -f3)
+			have=$(printf '%s' "$ent" | cut -d: -f4 | tr ',' '\n')
+		fi
+		[ -n "$gid" ] || refuse E1 "$base/writers names group $name, which does not exist"
+		have=$(printf '%s\n' "$have" | sed '/^$/d' | sort | tr '\n' ',')
+		want=$(printf '%s\n' "$want" | tr ',' '\n' | sed '/^$/d' | sort | tr '\n' ',')
+		[ "$have" = "$want" ] || refuse E1 "group $name has members '${have%,}', $base/writers says '${want%,}'"
+		gids="$gids $gid"
+	done < "$base/writers"
+fi
+
+# acl_bad <path> [-R]: prints a line if an ACL lets someone write (or the ACL cannot be read)
+acl_bad(){
+	if [ "$os" = Darwin ]; then
+		{ if [ -n "${2:-}" ]; then ls -leR "$1"; else ls -led "$1"; fi; } 2>/dev/null | grep -E '^ *[0-9]+: .* allow .*(write|append|add_file|add_subdirectory|delete|chown|writesecurity)' | head -1
+	elif command -v getfacl >/dev/null 2>&1; then
+		getfacl ${2:+-R} -s -p "$1" 2>/dev/null | grep -E '^(user|group):[^:]+:.w' | head -1
+	else
+		{ if [ -n "${2:-}" ]; then ls -lAR "$1"; else ls -ld "$1"; fi; } 2>/dev/null | grep -E '^[-dlcbps][rwxsStT-]{9}\+' | head -1
+	fi
+}
+
+# ent <path>: one entry (no recursion)
+ent(){
+	# mode, uid, gid as numbers (ls -n is POSIX; stat differs between GNU and BSD)
+	# shellcheck disable=SC2046,SC2012
+	set -- "$1" $(ls -ldn -- "$1" 2>/dev/null | awk '{print $1, $3, $4}')
+	[ -n "${2:-}" ] || return 0
+	case "$2" in l*) return 0 ;; esac
+	[ "$3" = 0 ] || [ "$3" = "$me" ] || refuse E1 "$1 is owned by uid $3 (allowed: root, uid $me)"
+	case "$2" in
+		????????w*)
+			case "$3:$2" in
+				0:d????????t*|0:d????????T*) ;;   # a root-owned sticky directory (/tmp): others cannot replace our entries
+				*) refuse E1 "$1 is writable by everyone ($2)" ;;
+			esac ;;
+	esac
+	case "$2" in
+		?????w*) case " $gids " in *" $4 "*) ;; *) refuse E1 "$1 is writable by group $4, not listed in $base/writers ($2)" ;; esac ;;
+	esac
+	case "$2" in ??????????+*|??????????@*)
+		bad=$(acl_bad "$1"); [ -z "$bad" ] || refuse E1 "$1 has an ACL that lets someone write: $bad" ;;
+	esac
+	return 0
+}
+
+# up <path>: every ancestor up to /
+up(){ p=$1; while [ "$p" != / ] && [ -n "$p" ]; do p=$(dirname "$p"); ent "$p"; done; }
+
+# tree <path> [maxdepth]: the path, its ancestors, and everything below it
+tree(){
+	[ -e "$1" ] || [ -L "$1" ] || return 0
+	t=$(cd -P "$1" 2>/dev/null && pwd -P) || t=$1
+	ent "$t"; up "$t"
+	d=; [ -n "${2:-}" ] && d="-maxdepth $2"
+	gnot=; for g in $gids; do gnot="$gnot ! -group $g"; done
+	# shellcheck disable=SC2086
+	x=$(find "$t" $d ! -type l ! -user 0 ! -user "$me" -print 2>/dev/null | head -1)
+	[ -z "$x" ] || refuse E1 "$x is owned by someone else (allowed: root, uid $me)"
+	# shellcheck disable=SC2086
+	x=$(find "$t" $d ! -type l -perm -0002 -print 2>/dev/null | head -1)
+	[ -z "$x" ] || refuse E1 "$x is writable by everyone"
+	# shellcheck disable=SC2086
+	x=$(find "$t" $d ! -type l -perm -0020 $gnot -print 2>/dev/null | head -1)
+	[ -z "$x" ] || refuse E1 "$x is writable by a group not listed in $base/writers"
+	if [ -z "${2:-}" ]; then bad=$(acl_bad "$t" R); [ -z "$bad" ] || refuse E1 "an ACL under $t lets someone write: $bad"; fi
+}
+
+# real <file>: follow symbolic links
+real(){
+	f=$1; n=0
+	while [ -L "$f" ] && [ $n -lt 40 ]; do
+		l=$(readlink "$f"); case "$l" in /*) f=$l ;; *) f=$(dirname "$f")/$l ;; esac; n=$((n+1))
+	done
+	echo "$(cd -P "$(dirname "$f")" && pwd -P)/$(basename "$f")"
+}
+
+py=$base/venv/bin/python
+if [ -x "$py" ]; then
+	v=$(cd -P "$base/venv" && pwd -P)
+	ent "$v"; up "$v"
+	[ -e "$v/pyvenv.cfg" ] && ent "$v/pyvenv.cfg"
+	for f in "$v"/bin/python*; do [ -e "$f" ] && ent "$f"; done
+	for l in "$v"/lib/python3*; do tree "$l"; done
+else
+	py=$(PATH=$PATHX command -v python3) || nothing "no python3 (and no $base/venv)"
+fi
+rp=$(real "$py")
+ent "$rp"; up "$rp"
+fr=$(dirname "$(dirname "$rp")")
+if [ -e "$fr/Python" ]; then tree "$fr"       # a macOS framework: Versions/3.x holds the library and the stdlib
+else for l in "$fr"/lib/python3*; do tree "$l"; done
+fi
+tree "$here"
+tree "$store"
+OLDIFS=$IFS; IFS=$NL
+for p in $paths; do IFS=$OLDIFS; tree "$p"; IFS=$NL; done
+IFS=:
+for d in $PATHX; do IFS=$OLDIFS; [ -d "$d" ] && tree "$d" 1; IFS=:; done
+IFS=$OLDIFS
+gc=$HOME/.gitconfig
+if [ -e "$gc" ] || [ -L "$gc" ]; then
+	ent "$gc"; up "$gc"
+	# ---- E3
+	cfg=$(env -i HOME="$HOME" PATH="$PATHX" GIT_CONFIG_NOSYSTEM=1 git config --global --list 2>/dev/null) \
+		|| refuse E3 "$gc cannot be read by git"
+	bad=$(printf '%s\n' "$cfg" | awk -F= '
+		$1 == "safe.directory" && $2 == "*" { print; exit }
+		$1 == "core.sshcommand" || $1 == "core.hookspath" || $1 == "core.fsmonitor" { print; exit }
+		$1 == "include.path" || ($1 ~ /^includeif\..*\.path$/) { print; exit }
+		($1 == "credential.helper" || $1 ~ /^credential\..*\.helper$/) && $2 != "osxkeychain" && $2 != "" { print; exit }')
+	[ -z "$bad" ] || refuse E3 "$gc sets '$bad' (not allowed for the signing account)"
+fi
+
+exec env -i HOME="$HOME" PATH="$PATHX" LANG=C GIT_CONFIG_NOSYSTEM=1 \
 	RELEASE_SIGN_FAIL_AT="$seam_fail" RELEASE_SIGN_TRACE_READS="$seam_reads" RELEASE_SIGN_TRACE_GATES="$seam_gates" \
 	RELEASE_SIGN_NET_TIMEOUT="$seam_net" \
 	"$py" -I -X pycache_prefix="$store/pycache" "$here/lib/release_sign.py" "$@"
