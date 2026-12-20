@@ -76,7 +76,7 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
-    - assets/brand/badge.webp # #329 §3.2: 台灣曙豐防災自訓團臂章
+    - assets/legal/LICENSE # #587 R4: copy of the repo's LICENSE, shown on the licence page
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

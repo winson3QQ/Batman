@@ -201,7 +201,7 @@ class _NetFormPageState extends State<NetFormPage> {
   final Set<String> _ticked = {};
   bool _tickedOnce = false;
   String? _maker; // make mode: the node that makes (default: the first ticked)
-  final _name = TextEditingController(text: 'Batman');
+  final _name = TextEditingController(); // #587 R5: no default name; required when making a network
   int _channel = 40;
   bool _advanced = false;
   bool _busy = false;
@@ -218,6 +218,11 @@ class _NetFormPageState extends State<NetFormPage> {
     a.nets.addListener(_changed);
     _sub = a.link.changed.listen((_) => _changed());
     _pick = widget.todo?.net.rel;
+    _name.addListener(_nameChanged); // 開始 follows what is typed
+  }
+
+  void _nameChanged() {
+    if (mounted) setState(() {});
   }
 
   void _changed() {
@@ -277,13 +282,17 @@ class _NetFormPageState extends State<NetFormPage> {
 
   /// [m] / [entry]: R16's member join on the team network's entry node (the ticks are not looked at).
   Future<void> _start(NetSnapshot s, {MnetEntry? m, String? entry}) async {
-    if (_busy || (m == null && _ticked.isEmpty)) return;
+    // #587 design §4: the mode and the name are taken now, once; nothing below reads _makes or _name after an await
+    // (cleared while the lease is being taken, NetRun would throw in initState and the lease would not be released)
+    final makes = _makes;
+    final name = makes ? _name.text.trim() : null;
+    if (_busy || (m == null && _ticked.isEmpty) || (makes && name!.isEmpty)) return;
     setState(() {
       _busy = true;
       _note = null;
     });
     try {
-      final l = await a.link.acquire(_makes ? '建立網路' : '加入網路', LeaseKind.session);
+      final l = await a.link.acquire(makes ? '建立網路' : '加入網路', LeaseKind.session);
       if (!mounted) {
         await l?.release(); // raw_use.dart:75-78
         return;
@@ -306,12 +315,12 @@ class _NetFormPageState extends State<NetFormPage> {
         return;
       }
       final order = [
-        if (_makes) _maker != null && ticked.contains(_maker) ? _maker! : ticked.first,
-        ...ticked.where((id) => !_makes || id != (_maker != null && ticked.contains(_maker) ? _maker : ticked.first)),
+        if (makes) _maker != null && ticked.contains(_maker) ? _maker! : ticked.first,
+        ...ticked.where((id) => !makes || id != (_maker != null && ticked.contains(_maker) ? _maker : ticked.first)),
       ];
       final still = m == null ? null : now.mnets.where((x) => x.id == m.id && x.opens && sameLast4(x.entryLast4, m.entryLast4)).firstOrNull;
-      final rel = m != null ? still?.rel : (_makes ? null : _picked(now)?.rel);
-      if (!_makes && rel == null) {
+      final rel = m != null ? still?.rel : (makes ? null : _picked(now)?.rel);
+      if (!makes && rel == null) {
         _pending = null;
         await l.release();
         if (mounted) setState(() => _note = '要加入的網路已經不在這支手機上，請重新選。'); // code review A m-5
@@ -324,10 +333,10 @@ class _NetFormPageState extends State<NetFormPage> {
               ui: widget.ui,
               lease: l,
               ids: order,
-              makes: _makes,
+              makes: makes,
               member: m != null,
               joinRel: rel,
-              name: _name.text,
+              name: name,
               channel: _channel,
               flow: widget.runFlow == null ? null : (g, c, r, d) => widget.runFlow!(l, g, c, r, d),
               checkFlow: widget.checkFlow)));
@@ -548,7 +557,11 @@ class _NetFormPageState extends State<NetFormPage> {
         ],
         if (_makes) ...[
           const BatLabel('網路名稱'),
-          TextField(controller: _name, maxLength: 24, decoration: const InputDecoration(border: OutlineInputBorder())),
+          TextField(
+              controller: _name,
+              enabled: !_busy, // #587 §4: not edited while 開始 runs
+              maxLength: 24,
+              decoration: const InputDecoration(border: OutlineInputBorder(), hintText: '例如：第一小隊')),
           // #255 (owner 2026-12-16, #329 A3): said once, before the only key is made — after the loss is too late
           SayLine(makeOnlyPhone, key: const Key('make-only-phone'), style: TextStyle(fontSize: Fs.meta, color: t.sub)),
         ],
@@ -594,7 +607,9 @@ class _NetFormPageState extends State<NetFormPage> {
           ? null
           : [
               BatButton(Btn.start,
-                  onPressed: _busy || _ticked.isEmpty || (!_makes && picked == null) ? null : () => _start(s)),
+                  onPressed: _busy || _ticked.isEmpty || (!_makes && picked == null) || (_makes && _name.text.trim().isEmpty)
+                      ? null
+                      : () => _start(s)),
             ],
     );
   }
@@ -611,12 +626,12 @@ class NetRunPage extends StatefulWidget {
     required this.ids,
     required this.makes,
     this.joinRel,
-    this.name = 'Batman',
+    this.name,
     this.channel = 40,
     this.member = false,
     this.flow,
     this.checkFlow,
-  });
+  }) : assert(makes ? name != null && name != '' : name == null, '#587: a name when making a network, none otherwise');
   final AppLink app;
   final UiState ui;
   final Lease lease;
@@ -626,7 +641,9 @@ class NetRunPage extends StatefulWidget {
   /// #329 PR 5 R16: a member's own node joins the team network of [joinRel] (mnet)
   final bool member;
   final String? joinRel;
-  final String name;
+
+  /// #587 R5: the trimmed network name when [makes]; null otherwise.
+  final String? name;
   final int channel;
 
   /// Tests: the flow (fake logins and console); the app builds it from the lease.
@@ -647,7 +664,8 @@ NetRun runFor(NetRunPage p, FlowDeps d, Future<bool> Function(RunRow) go) => Net
 class _NetRunPageState extends State<NetRunPage> {
   VersionRead? _ver; // R19: the member's version, from the record this join used
   AppLink get a => widget.app;
-  late final NetRun run;
+  NetRun? _run; // #587 §4: null when the run could not be made; dispose still gives the lease back
+  NetRun get run => _run!;
   Cancel? _hold;
   bool _gone = false;
   bool _borrowed = false; // a check page works on this lease
@@ -655,7 +673,14 @@ class _NetRunPageState extends State<NetRunPage> {
   @override
   void initState() {
     super.initState();
-    run = (widget.flow ?? _appFlow)(_askGoOn, _askCountry, _askRemoved, _dismiss);
+    try {
+      _run = (widget.flow ?? _appFlow)(_askGoOn, _askCountry, _askRemoved, _dismiss);
+    } catch (_) {
+      // #587 §4: a run that cannot be made (it refuses its arguments) still gives the lease back; a State whose
+      // initState threw is not disposed, so this is the only place it can happen
+      widget.lease.pageGone();
+      rethrow;
+    }
     run.addListener(_changed);
     _work(run.run);
   }
@@ -688,8 +713,8 @@ class _NetRunPageState extends State<NetRunPage> {
   @override
   void dispose() {
     _gone = true;
-    run.pageGone();
-    run.removeListener(_changed);
+    _run?.pageGone();
+    _run?.removeListener(_changed);
     widget.lease.pageGone(); // idle: released now; working: when the hold is given back
     super.dispose();
   }
@@ -1025,4 +1050,3 @@ class _CheckNetPageState extends State<CheckNetPage> {
     );
   }
 }
-

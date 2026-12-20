@@ -137,7 +137,7 @@ class World {
         switched: (id, awayS, net) => switched.add((id, awayS, net)),
       );
 
-  NetRun run(List<String> ids, {bool makes = true, String? joinRel}) => NetRun(deps, ids: ids, makes: makes, joinRel: joinRel, askGoOn: (r) async {
+  NetRun run(List<String> ids, {bool makes = true, String? joinRel}) => NetRun(deps, ids: ids, makes: makes, joinRel: joinRel, name: makes ? '測試網路' : null, askGoOn: (r) async {
         asks.add(r.id);
         return goOn;
       });
@@ -617,7 +617,7 @@ void main() {
         final w = World()
           ..script('mjoin', [const ConsoleReply(ReplyKind.answer, '[JOINED] 已套用：節點 …02 已加入網路 bm-ab', sendUpdate: true)])
           ..script('send', [const ConsoleReply(ReplyKind.answer, '[UPDATED] 節點 …02 已收下新密碼，約半分鐘後換過去')]);
-        await NetRun(w.deps, ids: const ['02'], makes: makes, member: true, joinRel: joinRel, askGoOn: (r) async => true).run();
+        await NetRun(w.deps, ids: const ['02'], makes: makes, member: true, joinRel: joinRel, name: makes ? '測試網路' : null, askGoOn: (r) async => true).run();
         expect(w.switched, [('02', -1, net)], reason: rel);
       }
       final w = World() // any other end: not told

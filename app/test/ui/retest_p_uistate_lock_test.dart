@@ -189,10 +189,12 @@ void main() {
                             makes: true,
                             compute: () async => const NetSnapshot(),
                             runFlow: (l, go, _, _, _) =>
-                                NetRun(npt.deps(w, l), ids: const [idA, idB], makes: true, askGoOn: go),
+                                NetRun(npt.deps(w, l), ids: const [idA, idB], makes: true, name: '測試網路', askGoOn: go),
                           ))),
                   child: const Text('open'))))));
       await t.tap(find.text('open'));
+      await settle(t);
+      await t.enterText(find.byType(TextField), '測試網路'); // #587 R5: the name is required
       await settle(t);
       final ticked = {
         for (final c in t.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)))

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #587: the Larchway mark, monochrome layer for themed icons.
+     Generated from lib/ui/brand.dart by test/support/launcher_vector.dart; do not edit by hand (#587). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.8"
+        android:scaleY="0.8">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M52.5,74 L55.5,74 A1,1 0 0,1 56.5,75 L56.5,87 A1,1 0 0,1 55.5,88 L52.5,88 A1,1 0 0,1 51.5,87 L51.5,75 A1,1 0 0,1 52.5,74 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,20 L42,38 L55,41 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,20 L55,41 L66,38 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M42,38 L35,56 L54,59 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M42,38 L54,59 L55,41 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M55,41 L54,59 L74,56 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M55,41 L74,56 L66,38 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M35,56 L28,74 L55,77 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M35,56 L55,77 L54,59 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,59 L55,77 L81,74 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,59 L81,74 L74,56 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M49,20 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+    </group>
+</vector>

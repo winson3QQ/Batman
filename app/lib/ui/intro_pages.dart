@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'brand.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -27,8 +28,7 @@ class _IntroPagesState extends State<IntroPages> {
         Center(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Semantics(
-                label: '台灣曙豐防災自訓團臂章', child: Image.asset('assets/brand/badge.webp', width: 140, fit: BoxFit.contain)),
+            child: const LarchMark(size: 140),
           ),
         ),
       Text(title, style: TextStyle(fontSize: Fs.hero, fontWeight: FontWeight.w700, height: 1.3, color: t.ink)),
@@ -143,7 +143,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
       ok = await const MethodChannel('dev.batman/platform').invokeMethod<bool>('appSettings') == true;
     } catch (_) {}
     if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('打不開設定頁：請自己到手機的「設定 → 應用程式 → Batman」')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('打不開設定頁：請自己到手機的「設定 → 應用程式 → 本 App」')));
     }
   }
 
@@ -162,7 +162,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
           const BatBanner(
               look: Look.warn,
               title: '藍牙權限沒有開',
-              text: '請到手機的「設定 → 應用程式 → Batman → 權限」，把「附近的裝置」設為允許，再回來按「繼續」。')
+              text: '請到手機的「設定 → 應用程式 → 本 App → 權限」，把「附近的裝置」設為允許，再回來按「繼續」。')
         else
           Text('接下來手機會跳出詢問，請選「允許」。', style: TextStyle(fontSize: Fs.note, height: 1.55, color: t.sub)),
       ],

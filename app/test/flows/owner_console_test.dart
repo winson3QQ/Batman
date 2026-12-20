@@ -297,6 +297,16 @@ void main() {
     await rig.c.close();
   });
 
+  test('#587 T3: an empty or blank name is refused before anything is sent (no default name any more)', () async {
+    for (final n in ['', '   ']) {
+      final rig = Rig(rust);
+      final r = await rig.run(() => rig.c.makeNetwork(name: n, channel: 40));
+      expect((r.kind, r.text), (ReplyKind.notSent, '[REQ_FAIL] 請先輸入網路名稱'), reason: '"$n"');
+      expect(rig.session.calls.where((c) => c.startsWith('make')), isEmpty, reason: 'nothing made');
+      await rig.c.close();
+    }
+  });
+
   test('a record write that fails: Rust\'s [REQ_FAIL] answer, no persistedRel, the session still usable', () async {
     final rig = Rig(rust)..casFail = '紀錄已被別處更新，請重新開啟再試';
     final r = await rig.run(() => rig.c.makeNetwork(name: 'n', channel: 40));

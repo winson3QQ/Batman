@@ -15,6 +15,7 @@ import 'src/rust/api/owner.dart' show listNodes, listPending;
 import 'src/rust/api/simple.dart';
 import 'src/rust/frb_generated.dart';
 import 'say.dart' show SayLine, logText, sayErr, techText;
+import 'ui/brand.dart';
 import 'ui/home_logic.dart' show last4;
 import 'ui/home_page.dart';
 import 'ui/intro_pages.dart';
@@ -42,6 +43,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]); // T13: portrait only
   await RustLib.init();
+  registerOwnLicense(); // #587 R4: the app's own MIT licence on the licence page
   runApp(BatmanApp(makeLink: (dir) => AppLink.create(platform: _platform, filesDir: dir)));
 }
 
@@ -54,7 +56,7 @@ class BatmanApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Batman',
+      title: appName,
       theme: batThemeData(Brightness.light),
       darkTheme: batThemeData(Brightness.dark),
       themeMode: ThemeMode.system,
@@ -113,7 +115,7 @@ class _StartupCheckState extends State<StartupCheck> {
       // design v8.5.1 §4.1: the Rust library and the flavor must agree, else the app is disabled
       agree = flavorDevTrust == info.devTrust;
       lines.add(agree ? '啟動檢查：正常' : '啟動檢查：App 內部版本不一致，已停用（請重新安裝 App）');
-      tech.add('核心 dev_trust=${info.devTrust}（batman_bridge ${info.crateVersion}），安裝版 DEV_TRUST=$flavorDevTrust');
+      tech.add('核心 dev_trust=${info.devTrust}（核心元件 ${info.crateVersion}），安裝版 DEV_TRUST=$flavorDevTrust');
       if (agree) {
         tech.add('自我測試：${selftest()}');
         final inst = await _install();
@@ -269,13 +271,9 @@ class _StartupCheckState extends State<StartupCheck> {
             Expanded(
               child: Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Semantics(
-                      label: '台灣曙豐防災自訓團臂章',
-                      child: Image.asset('assets/brand/badge.webp', width: 160, fit: BoxFit.contain)),
+                  const LarchMark(size: 160),
                   const SizedBox(height: 18),
-                  Text('Batman', style: TextStyle(fontSize: Fs.welcome, fontWeight: FontWeight.w700, color: t.ink)),
-                  const SizedBox(height: 6),
-                  Text('台灣曙豐防災自訓團', style: TextStyle(fontSize: Fs.note, color: t.sub)),
+                  Text(appName, style: TextStyle(fontSize: Fs.welcome, fontWeight: FontWeight.w700, color: t.ink)),
                 ]),
               ),
             ),
@@ -336,7 +334,7 @@ class _StartupCheckState extends State<StartupCheck> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Batman 節點管理')),
+      appBar: AppBar(title: const Text('$appName 節點管理')),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: _report == null
