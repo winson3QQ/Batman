@@ -109,8 +109,8 @@
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
 | P1 | 發布：驗證明（含 SBOM 與一一對應）、5xx 停、切段、release = set、同名不同位元組拒絕、只刪未完成的 asset、不寫 repo 內容 | PB（T-P1）`tests/405/ots-publish-405.py` | — | ✅ 29/29（WSL 2026-12-20，修正後）；第一次真跑停在 `gh run view` 的 `Unknown JSON field: "path"`（假 gh 沒照真 gh 拒絕未知欄位），改用 `workflowDatabaseId` 對 `gh workflow list` 取路徑，假 gh 改成依 gh 2.108.0 的欄位清單拒絕未知欄位；新測試在 main `faf8f838` 上 10/29（`ots-publish-405.main-faf8f838.txt`）；main `43adff82` 上 0/25（`ots-publish-405.main-43adff82.txt`；後加的 gh 版本、跳脫字元兩案在加固前的 `b3dd0839` 上失敗） |
-| P2 | 發布 token 的實際範圍 | 真帳號（T-K1）：dispatch、推 Batman → 403；推 Batman-P main → 照實記 | 擁有者完整權限的 `gh` → 可以 | 待寫 |
-| Q1 | PR 檢查：輸入變了 → 提醒（不是紅）；`set` 沒換 → 提醒；`images.*` 不符 → 紅；一致性不符 → 紅 | CI（T-Q1） | 今天沒有這個檢查 | 實作通過（QC 14/14，WSL 2026-12-19）；main 負對照 `tests/405/ots-check-405.main-cf030c8e.txt` |
+| P2 | 發布 token 的實際範圍 | 真帳號（T-K1）：dispatch、推 Batman → 403；推 Batman-P main → 照實記 | 擁有者完整權限的 `gh` → 可以 | ✅ 2026-12-20（#405 留言 7880484957）：token 只選 Batman-P、Contents 讀寫（fine-grained 的權限套到所有選進的 repo，設計原寫的「Batman actions:read」會連帶給 Batman 寫入，所以不選）；讀 Batman 靠公開唯讀；Batman 上 dispatch、建 ref、建 release 都 403；Batman-P 寫內容：權限上可以、未實際寫 |
+| Q1 | PR 檢查：輸入變了 → 提醒（不是紅）；`set` 沒換 → 提醒；`images.*` 不符 → 紅；一致性不符 → 紅 | CI（T-Q1） | 今天沒有這個檢查 | 實作通過（QC 14/14，WSL 2026-12-19）；main 負對照 `tests/405/ots-check-405.main-cf030c8e.txt`。**2026-12-20 修正**（#598 第一次真跑紅：`gh run view` 沒有 `path` 欄位；artifact 名稱是 `ots-images`，不是 `ots-images-<run>-a<attempt>`）：假 gh 改成依 gh 2.108.0 拒絕未知欄位、只認真名稱；QC 15/15，新測試在 main `c873662b` 上 8/15（`ots-check-405.main-c873662b.txt`） |
 | B1 | `cve-collect`：`SET` 正則；以 set 去重；`ots-images.sha256` 先對紀錄；SBOM 雜湊對紀錄；一一對應；未簽的 set 不掃；`SPARSE` self-check；沒有 `ots_set` = none；WSL 組三個 `field/` 資料夾 | CV（T-B1） | 今天的 `cve-collect.py` 不讀 `ots/` | 待寫 |
 
 ## 7. 燒卡與 `--card-only`（設計 §4.3、§4.4）

@@ -46,16 +46,20 @@ if [ -n "$(git diff --name-only "$base" HEAD -- "$D/images.sha256" "$D/images.si
 	elif [ "$srcok" != 1 ]; then
 		redl format "images.source does not match the contract"
 	else
-		run=$(sed 's/.* run=\([0-9]*\) .*/\1/' "$D/images.source"); att=$(sed 's/.* attempt=\([0-9]*\) .*/\1/' "$D/images.source")
+		run=$(sed 's/.* run=\([0-9]*\) .*/\1/' "$D/images.source")
 		sc=$(sed 's/.* commit=\([0-9a-f]*\) .*/\1/' "$D/images.source")
 		t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
-		if ! gh run view "$run" --json headSha,event,headBranch,path,conclusion > "$t/run.json" 2> "$t/err"; then
+		# gh run view has no workflow path field (gh 2.108.0 --json list); the run's workflowDatabaseId is looked up in
+		# gh workflow list (fields id name path state). Found by the first real run (#598), like the publish script (#597).
+		if ! gh run view "$run" --json headSha,event,headBranch,conclusion,workflowDatabaseId > "$t/run.json" 2> "$t/err"; then
 			redl api "gh run view $run failed: $(head -c 200 "$t/err" | tr '\n' ' ')"
+		elif ! gh workflow list --all --limit 500 --json id,path > "$t/wf.json" 2> "$t/err"; then
+			redl api "gh workflow list failed: $(head -c 200 "$t/err" | tr '\n' ' ')"
 		else
-			v=$(python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); print(" ".join(str(r.get(k,"")) for k in ("headSha","event","headBranch","path","conclusion")))' "$t/run.json" 2>/dev/null)
+			v=$(python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); p=[w.get("path","") for w in json.load(open(sys.argv[2])) if w.get("id")==r.get("workflowDatabaseId")]; r["path"]=p[0] if len(p)==1 else ""; print(" ".join(str(r.get(k,"")) for k in ("headSha","event","headBranch","path","conclusion")))' "$t/run.json" "$t/wf.json" 2>/dev/null)
 			[ "$v" = "$sc workflow_dispatch main .github/workflows/ots-images.yml success" ] \
 				|| redl run "run $run is [$v], not a successful main workflow_dispatch of ots-images.yml at $sc"
-			if gh run download "$run" -n "ots-images-$run-a$att" -D "$t/a" > /dev/null 2> "$t/err"; then
+			if gh run download "$run" -n ots-images -D "$t/a" > /dev/null 2> "$t/err"; then
 				for f in sha256 size source tags; do
 					cmp -s "$t/a/images.$f" "$D/images.$f" || redl artifact "images.$f differs from run $run's artifact"
 				done
