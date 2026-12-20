@@ -160,11 +160,30 @@ if [ -x "$py" ]; then
 else
 	py=$(PATH=$PATHX command -v python3) || nothing "no python3 (and no $base/venv)"
 fi
-rp=$(real "$py")
-ent "$rp"; up "$rp"
-fr=$(dirname "$(dirname "$rp")")
-if [ -e "$fr/Python" ]; then tree "$fr"       # a macOS framework: Versions/3.x holds the library and the stdlib
-else for l in "$fr"/lib/python3*; do tree "$l"; done
+# interp <python>: the interpreter file, its ancestors, and its standard library
+interp(){
+	rp=$(real "$1")
+	ent "$rp"; up "$rp"
+	fr=$(dirname "$(dirname "$rp")")
+	if [ -e "$fr/Python" ]; then tree "$fr"       # a macOS framework: Versions/3.x holds the library and the stdlib
+	else for l in "$fr"/lib/python3*; do tree "$l"; done
+	fi
+}
+interp "$py"
+# a venv takes its standard library from the Python that pyvenv.cfg names (`home`, `executable`): with
+# --copies that is not where bin/python resolves to
+if [ -f "${v:-}/pyvenv.cfg" ]; then
+	for key in home executable; do
+		val=$(sed -n "s/^$key *= *//p" "$v/pyvenv.cfg" | head -1)
+		[ -n "$val" ] || continue
+		if [ "$key" = home ]; then
+			[ -d "$val" ] || refuse E1 "$v/pyvenv.cfg: home $val is not a directory"
+			tree "$val" 1
+			for f in "$val"/python3*; do [ -e "$f" ] && interp "$f"; done
+		else
+			[ -e "$val" ] && interp "$val"
+		fi
+	done
 fi
 tree "$here"
 tree "$store"

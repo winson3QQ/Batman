@@ -12,7 +12,8 @@ Contract fixed here:
              is writable by someone other than root, the user running it, or a group named in
              $HOME/.batman-release/writers ("group <name> <member>,<member>…", the members must match the system's
              list exactly): the tool's scripts/ (recursive); the venv (bin/python*, pyvenv.cfg, lib/python3*/
-             recursive) and the interpreter it resolves to (its bin/python* and lib/python3*/); --fw, --batman,
+             recursive), the interpreter it resolves to and the one pyvenv.cfg's `home` names (each with its
+             bin/python* and lib/python3*/); --fw, --batman,
              --records, --artifacts (recursive); $HOME/.gitconfig; the store (recursive); each directory on the fixed
              PATH and the files directly in it; and every ancestor of each up to / (one entry each). A root-owned
              sticky directory (/tmp) is allowed as an ancestor. An ACL entry that lets anyone write → refused; where
@@ -63,6 +64,22 @@ def site_file(venv):
     raise RuntimeError("no cbor2 in the venv copy %s" % venv)
 
 
+def venv_home_writable(c):
+    """a venv copy whose pyvenv.cfg `home` (where the standard library comes from) is a world-writable directory
+    holding the interpreter: what a --copies venv over a writable Python looks like"""
+    v = venv_copy(c)
+    home = os.path.join(c.t, "base-home")
+    os.makedirs(home)
+    real = os.path.realpath(os.path.join(v, "bin", "python"))
+    for n in ("python3", os.path.basename(real)):
+        if not os.path.exists(os.path.join(home, n)):
+            os.symlink(real, os.path.join(home, n))
+    os.chmod(home, 0o777)
+    cfg = os.path.join(v, "pyvenv.cfg")
+    lines = [l for l in open(cfg).read().splitlines() if not l.startswith("home")]
+    open(cfg, "w").write("home = %s\n" % home + "\n".join(lines) + "\n")
+
+
 def _e1(t):
     # B-E1 positive control: a clean setup signs through the audit
     c = Case(t, "e1-ok")
@@ -82,6 +99,7 @@ def _e1(t):
         ("the store's bin/ world-writable", lambda c: chmod_add(os.path.join(c.store, "bin"), 0o002)),
         ("a package in the venv world-writable", lambda c: chmod_add(site_file(venv_copy(c)), 0o002)),
         ("a PATH directory in the store world-writable (a planted tool)", lambda c: chmod_add(os.path.join(c.store, "bin", "gh"), 0o002)),
+        ("the venv's base interpreter (pyvenv.cfg home) in a world-writable directory", venv_home_writable),
     ]
     for i, (name, mk) in enumerate(cases):
         c = Case(t, "e1-%d" % i)
