@@ -1223,8 +1223,12 @@ def r11_ots(c):
         sd.mkdir()
         for l in ls:
             path = l.split("\t", 1)[1]
-            if path.startswith("scripts/ci/ots-build/") and "/" not in path[len("scripts/ci/ots-build/"):]:
-                (sd / path.rsplit("/", 1)[1]).write_bytes(git_blob(c, c.bm, X, path, 256 << 10, 5))
+            if path.startswith("scripts/ci/ots-build/"):
+                rel = path[len("scripts/ci/ots-build/"):]
+                if "/" in rel:       # the lint reads one directory: a subdirectory would go unread (review 2026-12-21)
+                    bad.append("source: scripts/ci/ots-build/%s is in a subdirectory (only files of the directory)" % rel)
+                    continue
+                (sd / rel).write_bytes(git_blob(c, c.bm, X, path, 256 << 10, 5))
         bad += ["%s: %s" % b for b in ots_lint.lint_scripts(str(sd))]
         if bad:
             ots_refuse(5, "the set's build at %s breaks the lint: %s" % (X[:12], "; ".join(bad)))

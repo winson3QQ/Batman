@@ -311,6 +311,14 @@ def _lint(t):
     check("S6", "the set's commit has a top-level env: in ots-images.yml -> REFUSE R11 step 5", refused(r, 5), r)
 
 
+def _nested(t):
+    # S6 (security review 2026-12-21, finding 1): a script in a subdirectory of scripts/ci/ots-build is not skipped
+    c = ots_case(t, "nested", ots_nested="1")
+    r = c.go()
+    check("S6", "the set's commit has scripts/ci/ots-build/lib/fetch.sh (runs curl) -> REFUSE R11 step 5, not skipped",
+          refused(r, 5), r)
+
+
 def _engine(t):
     # S7 step 6
     c = ots_case(t, "eng-lock", tools_dockerd="27.4.0")
@@ -444,7 +452,7 @@ def _records_line(t):
           "first run %s" % tail(rc))
 
 
-CASES = [_good, _none, _att, _where, _inputs, _sprime, _down, _g8, _lint, _engine, _records, _tags, _same_name,
+CASES = [_good, _none, _att, _where, _inputs, _sprime, _down, _g8, _lint, _nested, _engine, _records, _tags, _same_name,
          _step10, _two_sources, _sections, _limit, _records_line]
 
 

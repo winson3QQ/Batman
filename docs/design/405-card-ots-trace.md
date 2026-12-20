@@ -104,6 +104,8 @@
 | S16 | 合併順序：PR③ 之前的 `release_sign.py` 對帶 `payload-images/` 的 rootfs 簽得過（證明 PR② 要在 PR③ 之後） | RS（T-S5） | — | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OS `tests/405/ots-sign-405.py`；PR③ 之前 FAIL，`tests/405/ots-sign-405.pre-pr3-df340244.txt`） |
 | S17 | 述詞參數化後 R2–R6 的結果不變；`--lint-workflows` 入口輸出不變 | RS、OL（T-O4） | — | 已寫＋通過（PR③ #603，WSL 2026-12-21：OS 49/49、OL sign 68/68、一致性 sign 19/19）；OL `OL_IMPL=sign` 用同一張案例表跑簽章工具那份：PR③ 之前 0/68，CI 那份 68/0，`tests/405/ots-sign-impl.pre-pr3-df340244.txt`；R2–R6 不變由既有 RS 92/92 擔保） |
 
+**PR③ 安全審查（2026-12-21）**：一項 MEDIUM——簽章時的 lint 只讀 `scripts/ci/ots-build/` 最上層，子目錄的腳本被略過（CI 那份會拒絕子目錄）。先加 OS `_nested`（實作 `1362ba06` 上簽得過 = FAIL），改成子目錄一律算發現（第 5 步拒簽）。另記一條信心 5 的設計註記（不算發現）：log 由 records 補回的行，其 `ots_*` 欄位沒有綁在 S 上；只有在本機 log 少了真的一版、又被 Batman-P 寫者改那一行時才用得上，留在 #405 清單。
+
 **PR③ 的測試（2026-12-20，疊在 Batman #601 `df340244` 上寫）**：OS 固定的字（設計只給規則）：拒簽一律 `REFUSE R11: OTS step <n>: …`（4a 寫 `OTS step 4a`）；旗標 `--allow-ots-image-change`、`--allow-ots-set-downgrade`；R1 三段的標題與三種標記見 `tests/405/ots-sign-405.py` 檔頭。設計寫的 `record()`、行號是 B 組改寫前的工具；B 組之後對應 `bundle()`（寫 `pending/<v>/records/`）與 `complete_one()`，結構不變（實作細節）。設計的 T-S3「刪掉 records 較早的一行 → 仍拒簽」今天已被 B 組的「log 與 records 必須一致」擋下，所以那一臂不是 PR③ 的負對照（照實記在 S10）。
 
 ## 6. 發布、PR 檢查、CVE 報告（設計 §4.2、§4.2a、§4.5a）

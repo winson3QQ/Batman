@@ -5,7 +5,7 @@ FAIL S14 first release: R1 prints the OTS input sections (no earlier set: the fu
     265ac22 2026-12-01 feed
     0d89b54 2026-12-01 ots set ots-1.7.13-s1
     383ab7b 2026-12-01 m0
-  boot key dev:49accbea7c9a6f395b2f04dd016e9a660ccd8135ec320d7dfc8eaf7f3aac22ae; image root 724e8967c605ff53…
+  boot key dev:<fixture key fingerprint>; image root 724e8967c605ff53…
 Type `sign 2.0.3-rel.3+265ac22.fw3ee38ee` to sign, anything else to stop:
 release-sign: signed 2.0.3-rel.3+265ac22.fw3ee38ee -> $T/good/out/2.0.3-rel.3+265ac22.fw3ee38ee/manifest.cbor (records $T/good/w/records/releases/2.0.3-rel.3+265ac22.fw3ee38ee) — commit and push the records
 
@@ -30,7 +30,7 @@ PASS S4 the floor changed after the set's commit but the last version carried th
 FAIL S14 S': R1 shows the change as for the next set and marks 'set not bumped' -> rc 0 ['Type `sign 2.0.3-rel.3+1ac2990.fw03c6d87` to sign, anything else to stop:', 'release-sign: signed 2.0.3-rel.3+1ac2990.fw03c6d87 -> $T/sp/out/2.0.3-rel.3+1ac2990.fw03c6d87/manifest.cbor (records $T/sp/w/records/releases/2.0.3-rel.3+1ac2990.fw03c6d87) — commit and push the records'] 18 2026-12-01 c1
   Batman 1ac2990c1007..1ac2990c1007: 0 commits
 
-  boot key dev:2e111551fc261453d4d1eb4b0161a0e5217a4aaea81b0203802336f45587e5e0; image root 724e8967c605ff53…
+  boot key dev:<fixture key fingerprint>; image root 724e8967c605ff53…
 Type `sign 2.0.3-rel.3+1ac2990.fw03c6d87` to sign, anything else to stop:
 release-sign: signed 2.0.3-rel.3+1ac2990.fw03c6d87 -> $T/sp/out/2.0.3-rel.3+1ac2990.fw03c6d87/manifest.cbor (records $T/sp/w/records/releases/2.0.3-rel.3+1ac2990.fw03c6d87) — commit and push the records
 
@@ -63,7 +63,7 @@ FAIL S14 a change and its revert on a merged side branch -> both commits listed 
     3d53c88 2026-12-01 c1
   Batman ca0bcd3346c4..ca0bcd3346c4: 0 commits
 
-  boot key dev:06423d0de504e694b7071c039abb42e170bd3c910d3c3d150c84663bb85f22a5; image root 724e8967c605ff53…
+  boot key dev:<fixture key fingerprint>; image root 724e8967c605ff53…
 Type `sign 2.0.3-rel.3+ca0bcd3.fw7026d71` to sign, anything else to stop:
 release-sign: signed 2.0.3-rel.3+ca0bcd3.fw7026d71 -> $T/rev/out/2.0.3-rel.3+ca0bcd3.fw7026d71/manifest.cbor (records $T/rev/w/records/releases/2.0.3-rel.3+ca0bcd3.fw7026d71) — commit and push the records
 
@@ -90,3 +90,6 @@ FAIL S11 releases/<prev>/ots.manifest does not match the log's hash -> REFUSE R1
 FAIL S11 back from a set to the legacy images -> REFUSE R11 step 10 saying 'back to the old WSL-built images' -> rc 0 ['Type `sign 2.0.3-rel.3+3fa6352.fwe959532
 FAIL S16 no payload-images/ but an IMAGE set other than the last version's -> step 10 still runs -> REFUSE R11 -> rc 0 ['Type `sign 2.0.3-rel.3+a0e5b57.fw521f9d
 ots-sign-405: 3 pass, 10 fail, 13 run (subset OS_CASES=_sprime,_same_name,_step10)
+
+# 2026-12-21 security review finding 1 (a script in a subdirectory of scripts/ci/ots-build is not linted): new case S6 _nested on the PR③ implementation before the fix (1362ba06):
+FAIL S6 the set's commit has scripts/ci/ots-build/lib/fetch.sh (runs curl) -> REFUSE R11 step 5, not skipped -> rc 0 (signed)
