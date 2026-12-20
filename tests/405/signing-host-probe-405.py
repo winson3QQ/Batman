@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""tests/405/signing-host-probe-405.py (PR) — scripts/signing-host-probe.sh, the read-only probe of the signing
+computer (#405 B group design §14, order 0; trace B-P1). Runs on Linux (WSL, CI); the macOS-only items (dscl, ACL,
+xcode-select) are exercised on the signing computer itself.
+
+Checks:
+  P1  it changes nothing: HOME is the same before and after, and its temporary directory is gone
+  P2  every section and the summary line are printed; rc agrees with the PROBLEM count
+  P3  a gh that another account could change (its directory world-writable) is reported and NEVER run
+  P4  a gh older than 2.63.1 is a PROBLEM (CVE-2024-54132)
+  P5  the signing tool's audit runs from the probe (release-sign.sh audit) and a refusal is a PROBLEM
+Zero checks run = FAIL.
+"""
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BM = os.path.abspath(os.path.join(HERE, "..", ".."))
+results = []
+
+
+def rec(name, ok, why=""):
+    results.append((name, bool(ok), why))
+
+
+def snapshot(d):
+    out = []
+    for root, dirs, files in os.walk(d):
+        for n in sorted(dirs + files):
+            p = os.path.join(root, n)
+            st = os.lstat(p)
+            out.append((p, st.st_mode, st.st_size, st.st_mtime_ns))
+    return sorted(out)
+
+
+def tool_copy(t):
+    """scripts/ copied with checkout modes (a Windows drive shows 0777 in WSL; the audit would rightly refuse it)"""
+    d = os.path.join(t, "bm", "scripts")
+    os.makedirs(os.path.join(d, "lib"))
+    for n in ("signing-host-probe.sh", "release-sign.sh", "release-sign.params"):
+        shutil.copy(os.path.join(BM, "scripts", n), d)
+    for f in glob.glob(os.path.join(BM, "scripts", "lib", "*.py")):
+        shutil.copy(f, os.path.join(d, "lib"))
+    for root, dirs, files in os.walk(os.path.join(t, "bm")):
+        for n in dirs + files:
+            q = os.path.join(root, n)
+            os.chmod(q, os.stat(q).st_mode & ~0o022)
+    os.chmod(t, 0o755)
+    return d
+
+
+def probe(t, scripts, home, path_extra=None, args=()):
+    env = {"HOME": home, "PATH": (path_extra + os.pathsep if path_extra else "") + "/usr/bin:/bin:/usr/sbin:/sbin",
+           "TMPDIR": os.path.join(t, "tmp")}
+    os.makedirs(env["TMPDIR"], exist_ok=True)
+    p = subprocess.run(["sh", os.path.join(scripts, "signing-host-probe.sh"), *args], env=env, capture_output=True,
+                       text=True, timeout=300)
+    return p.returncode, p.stdout + p.stderr
+
+
+def fake_gh(d, version, mark):
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, "gh")
+    open(p, "w").write("#!/bin/sh\necho ran >> %s\n[ \"$1\" = --version ] && echo 'gh version %s (2026-11-27)'\n"
+                       "exit 0\n" % (mark, version))
+    os.chmod(p, 0o755)
+
+
+def main():
+    t = tempfile.mkdtemp(prefix="probe-405.")
+    try:
+        scripts = tool_copy(t)
+        home = os.path.join(t, "home")
+        os.makedirs(home)
+        os.chmod(home, 0o755)
+        # P1, P2 on a plain setup
+        before = snapshot(home)
+        rc, out = probe(t, scripts, home)
+        after = snapshot(home)
+        left = os.listdir(os.path.join(t, "tmp"))
+        rec("P1 HOME unchanged and the temporary directory removed", before == after and left == [],
+            "home changed" if before != after else "left %s" % left)
+        sections = ["== system", "== account", "== python", "== tools", "== what the firmware gates",
+                    "== YubiKey", "== the signing tool's own audit", "== to check by hand", "== summary:"]
+        miss = [s for s in sections if s not in out]
+        n = out.count("\nPROBLEM ")
+        rec("P2 every section and the summary printed; rc agrees with the PROBLEM count", not miss and
+            ("== summary: %d PROBLEM" % n) in out and (rc == 0) == (n == 0), "missing %s rc %d n %d" % (miss, rc, n))
+        rec("P5 the audit ran from the probe and passed on a clean setup", "release-sign.sh audit" in out
+            and "rc 0: release-sign: audit ok" in out, [l for l in out.splitlines() if "audit" in l][:2])
+        # P3 a gh in a world-writable directory: reported, never run
+        bad = os.path.join(t, "wbin")
+        mark = os.path.join(t, "gh-ran")
+        fake_gh(bad, "2.108.0", mark)
+        os.chmod(bad, 0o777)
+        rc, out = probe(t, scripts, home, path_extra=bad)
+        rec("P3 a gh another account could change is a PROBLEM and is never run",
+            "PROBLEM gh (" in out and "writable by others" in out and not os.path.exists(mark),
+            "ran" if os.path.exists(mark) else [l for l in out.splitlines() if "gh" in l][:3])
+        # P4 an old gh in a safe directory
+        old = os.path.join(t, "obin")
+        fake_gh(old, "2.60.0", os.path.join(t, "old-ran"))
+        os.chmod(old, 0o755)
+        rc, out = probe(t, scripts, home, path_extra=old)
+        rec("P4 gh 2.60.0 is a PROBLEM (older than 2.63.1)", "PROBLEM gh 2.60.0 is older than 2.63.1" in out and rc == 1,
+            [l for l in out.splitlines() if "gh" in l][:3])
+        # P5 negative: a world-writable store makes the audit refuse, and the probe says so
+        os.makedirs(os.path.join(home, ".batman-release", "bin"))
+        os.chmod(os.path.join(home, ".batman-release"), 0o700)
+        os.chmod(os.path.join(home, ".batman-release", "bin"), 0o777)
+        rc, out = probe(t, scripts, home)
+        rec("P5 the audit's refusal is a PROBLEM", "PROBLEM the signing tool's audit refuses this setup" in out
+            and "REFUSE E1" in out and rc == 1, [l for l in out.splitlines() if "audit" in l][:2])
+    finally:
+        for root, dirs, files in os.walk(t):
+            for d in dirs:
+                try:
+                    os.chmod(os.path.join(root, d), 0o700)
+                except OSError:
+                    pass
+        shutil.rmtree(t, ignore_errors=True)
+    bad = [r for r in results if not r[1]]
+    for name, ok, why in results:
+        print("%s %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else " -> %s" % (why,)))
+    print("signing-host-probe-405: %d pass, %d fail" % (len(results) - len(bad), len(bad)))
+    sys.exit(0 if results and not bad else 1)
+
+
+if __name__ == "__main__":
+    main()

@@ -3,7 +3,8 @@
 # group: records, interruptions, root classes, the tool and environment checks).
 # The checks and their order live in scripts/lib/release_sign.py (its docstring is the usage); --complete finishes
 # a signing that was interrupted after the signature was taken; `fetch --run <id> --to <dir>.noindex` downloads a
-# release run. rc 0 signed, 1 refused, 2 nothing to check.
+# release run; `audit [--fw … --batman … --records … --artifacts …] [--drill]` runs only the checks below (E1, E3) and
+# says "audit ok". rc 0 signed (or audit ok), 1 refused, 2 nothing to check.
 #
 # Before Python starts (a changed Python could make any check in Python lie; B group design §4.4):
 #  E1  a configuration audit — nothing the signing depends on may be writable by anyone but root, the user running
@@ -24,6 +25,7 @@
 here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 signer=piv; drill=0; mode=sign; prev=; paths=
 [ "${1:-}" = fetch ] && mode=fetch
+[ "${1:-}" = audit ] && mode=audit   # E1 and E3 alone, then exit (the signing computer's probe, design §14)
 for a in "$@"; do
 	case "$prev" in
 		--signer) signer=$a ;;
@@ -39,6 +41,7 @@ ${a#*=}" ;;
 	prev=$a
 done
 [ "$mode" = fetch ] && signer=fetch
+[ "$mode" = audit ] && signer=audit
 base=$HOME/.batman-release
 # the store's bin/ (links to gh and yubico-piv-tool, made when the signing computer is set up) and the system
 # directories only (design §4.4, A-F4): /usr/local/bin is another account's Homebrew on some machines, and writable
@@ -55,7 +58,7 @@ if [ -n "${RELEASE_SIGN_FAIL_AT:-}${RELEASE_SIGN_TRACE_READS:-}${RELEASE_SIGN_TR
 	if [ "$signer" != test ]; then
 		for v in RELEASE_SIGN_FAIL_AT RELEASE_SIGN_TRACE_READS RELEASE_SIGN_TRACE_GATES RELEASE_SIGN_NET_TIMEOUT; do
 			eval "val=\${$v:-}"
-			how="--signer $signer"; [ "$signer" = fetch ] && how=fetch
+			how="--signer $signer"; case "$signer" in fetch|audit) how=$signer ;; esac
 			[ -n "$val" ] && nothing "$v is a test seam; not accepted with $how"
 		done
 	fi
@@ -64,7 +67,7 @@ if [ -n "${RELEASE_SIGN_FAIL_AT:-}${RELEASE_SIGN_TRACE_READS:-}${RELEASE_SIGN_TR
 fi
 
 store=$base; [ "$drill" = 1 ] && store=$HOME/.batman-release-drill
-mkdir -p "$store" && chmod 700 "$store" || exit 2
+[ "$mode" = audit ] || { mkdir -p "$store" && chmod 700 "$store"; } || exit 2   # audit changes nothing
 
 # ---- E1: who may write
 me=$(id -u)
@@ -213,6 +216,10 @@ if [ -e "$gc" ] || [ -L "$gc" ]; then
 	[ -z "$bad" ] || refuse E3 "$gc sets '$bad' (not allowed for the signing account)"
 fi
 
+if [ "$mode" = audit ]; then
+	echo "release-sign: audit ok — python $py ($(real "$py")); tool $here; store $store; PATH $PATHX${paths:+; clones/artifacts:$(printf '%s' "$paths" | tr '\n' ' ')}"
+	exit 0
+fi
 exec env -i HOME="$HOME" PATH="$PATHX" LANG=C GIT_CONFIG_NOSYSTEM=1 \
 	RELEASE_SIGN_FAIL_AT="$seam_fail" RELEASE_SIGN_TRACE_READS="$seam_reads" RELEASE_SIGN_TRACE_GATES="$seam_gates" \
 	RELEASE_SIGN_NET_TIMEOUT="$seam_net" \

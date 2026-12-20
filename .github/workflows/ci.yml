@@ -434,6 +434,14 @@ jobs:
         run: |
           command -v setfacl >/dev/null || sudo apt-get install -y -qq acl   # the ACL case (B-E1) needs setfacl
           FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/rs-wrapper-405.py
+      - name: "#405 B group: the signing computer's probe (read-only) and the macOS subset's runner on Linux (B-P1)"
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          python3 tests/405/signing-host-probe-405.py || rc=1
+          # the prebuilt fixture must pin this tree's tool (rebuild: tests/405/b-p1-build.sh); M3 needs setfacl (above)
+          /tmp/rs-venv/bin/python tests/405/b-p1.py --venv /tmp/rs-venv || rc=1
+          exit $rc
       - name: "#405 B group docs/signing-keys.md matches the key files (DC: B-D1)"
         if: ${{ !cancelled() }}
         run: FW_SRC="$PWD/fwsrc" python tests/405/signing-keys-doc-405.py

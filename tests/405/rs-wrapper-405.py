@@ -228,7 +228,38 @@ def _e4(t):
              "NOTHING", extra_ok=v in p.stdout + p.stderr)
 
 
-CASES = [_e1, _e2, _path_has_no_usr_local, _e3, _e4]
+def _audit(t):
+    # `release-sign.sh audit [--fw … --batman … --records … --artifacts …] [--drill]`: the E1/E3 checks alone, for
+    # the signing computer's probe (design §14, order 0) — rc 0 "audit ok", rc 1 the same refusal; Python never runs
+    def args(c):
+        return ["audit", "--fw", c.x["fw"], "--batman", c.x["bm"], "--records", c.x["records"], "--artifacts", c.x["art"]]
+
+    def plant(c):
+        v = venv_copy(c)
+        mark = os.path.join(c.t, "python-ran")
+        py = os.path.join(v, "bin", "python")
+        os.remove(py)
+        open(py, "w").write("#!/bin/sh\ntouch %s\nexec %s \"$@\"\n" % (mark, rsb.PY))
+        os.chmod(py, 0o755)
+        return mark
+    for name, mk, rc in (("a clean setup -> rc 0 'audit ok'", None, 0),
+                         ("a world-writable file in the records clone -> REFUSE E1", "rec", 1),
+                         ("$HOME/.gitconfig with core.hooksPath -> REFUSE E3", "gc", 1)):
+        c = Case(t, "audit-%s" % (mk or "ok"))
+        mark = plant(c)
+        if mk == "rec":
+            chmod_add(os.path.join(c.x["records"], "README"), 0o002)
+        if mk == "gc":
+            open(os.path.join(c.home, ".gitconfig"), "w").write("[core]\n\thooksPath = /tmp/h\n")
+        e = {"HOME": c.home, "PATH": os.path.join(c.store, "bin") + os.pathsep + os.environ["PATH"]}
+        p = run("sh", os.path.join(c.tool, "scripts", "release-sign.sh"), *args(c), env=e)
+        out = p.stdout + p.stderr
+        want("B-E1", "audit mode: " + name + "; Python never started", (p.returncode, out), rc,
+             "E1" if mk == "rec" else ("E3" if mk == "gc" else None),
+             extra_ok=not os.path.exists(mark) and (rc != 0 or "audit ok" in out), extra_why=out.strip()[-200:])
+
+
+CASES = [_e1, _e2, _path_has_no_usr_local, _e3, _e4, _audit]
 
 
 def main():
