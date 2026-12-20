@@ -3,7 +3,7 @@
 docs/design/405-signed-boot-design-v3.md §2.7; trace docs/design/405-trace.md §12 rows R1-R17; #405 B group: the
 records repository as the authority, interruptions, root classes, the pinned tool — design in the private repo).
 Run through scripts/release-sign.sh on the owner's signing computer, which starts it under `env -i` with
-PATH=$HOME/.batman-release/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin and `python -I` (needs git, openssl,
+PATH=$HOME/.batman-release/bin:/usr/bin:/bin:/usr/sbin:/sbin and `python -I` (needs git, openssl,
 gh, yubico-piv-tool; the image files are read by scripts/lib/rsread.py, no unsquashfs / mtools).
 
   release-sign.sh --run ID --attempt N --commit <firmware 40 hex> --fw <firmware clone> --batman <Batman clone>

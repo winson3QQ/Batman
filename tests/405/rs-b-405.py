@@ -12,8 +12,8 @@ Contract fixed here (the design gives the structure; the words are fixed by this
   store       $HOME/.batman-release (prod and --signer test) / $HOME/.batman-release-drill (--drill); in it:
               lock, sign.log (piv), pending/<v>/ (format, pin, branch, manifest.cbor, entry.json, records/…, DONE),
               quarantine/<v>/, tmp/
-  tools       release-sign.sh runs Python as `env -i HOME=… PATH=$HOME/.batman-release/bin:/usr/local/bin:/usr/bin:
-              /bin:/usr/sbin:/sbin LANG=C <python> -I …`; <python> = $HOME/.batman-release/python if it exists, else
+  tools       release-sign.sh runs Python as `env -i HOME=… PATH=$HOME/.batman-release/bin:/usr/bin:/bin:
+              /usr/sbin:/sbin LANG=C <python> -I …`; <python> = $HOME/.batman-release/venv/bin/python if it exists, else
               python3 on that PATH. gh and yubico-piv-tool are found on that PATH (no RELEASE_SIGN_GH).
   intent      records clone (git, branch main; drill: branch drill): intents/<v> = "<v> <digest> <fw commit>\\n",
               committed and pushed to origin before the key is used; digest = sha256 of S's payload (fields 1-4, 8, 9)

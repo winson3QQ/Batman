@@ -17,7 +17,9 @@
 #      includeIf, or a credential helper other than osxkeychain.
 #  E2  Python runs under `env -i` with a fixed PATH ($HOME/.batman-release/bin first), GIT_CONFIG_NOSYSTEM=1 and
 #      `python -I`: nothing of the caller's environment (PYTHONPATH, DYLD_*, LD_*, GIT_*, OPENSSL_CONF, a gh named by
-#      a variable) reaches it. Python: $HOME/.batman-release/venv/bin/python, else python3 on that PATH.
+#      a variable) reaches it. Python: $HOME/.batman-release/venv/bin/python, else python3 on that PATH. The tools it
+#      runs come from $HOME/.batman-release/bin (links to gh and yubico-piv-tool; their targets are audited) and the
+#      system directories.
 #  E4  the test seams RELEASE_SIGN_FAIL_AT / _TRACE_READS / _TRACE_GATES / _NET_TIMEOUT pass only with --signer test.
 here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 signer=piv; drill=0; mode=sign; prev=; paths=
@@ -38,7 +40,10 @@ ${a#*=}" ;;
 done
 [ "$mode" = fetch ] && signer=fetch
 base=$HOME/.batman-release
-PATHX="$base/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# the store's bin/ (links to gh and yubico-piv-tool, made when the signing computer is set up) and the system
+# directories only (design §4.4, A-F4): /usr/local/bin is another account's Homebrew on some machines, and writable
+# by everyone on others (GitHub's runner)
+PATHX="$base/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 NL='
 '
 refuse(){ echo "release-sign: REFUSE $1: $2" >&2; exit 1; }
@@ -187,6 +192,8 @@ if [ -f "${v:-}/pyvenv.cfg" ]; then
 fi
 tree "$here"
 tree "$store"
+# what the links in the store's bin/ point to is what runs (the tree above does not follow links)
+for f in "$base"/bin/*; do [ -L "$f" ] && { t=$(real "$f"); ent "$t"; up "$t"; }; done
 OLDIFS=$IFS; IFS=$NL
 for p in $paths; do IFS=$OLDIFS; tree "$p"; IFS=$NL; done
 IFS=:

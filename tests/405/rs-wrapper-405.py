@@ -64,6 +64,32 @@ def site_file(venv):
     raise RuntimeError("no cbor2 in the venv copy %s" % venv)
 
 
+def bin_link_writable(c):
+    """the store's bin/ holds links to the installed tools (design A-F4); a link's target is what runs"""
+    d = os.path.join(c.t, "brew-bin")
+    os.makedirs(d)
+    real = os.path.join(c.store, "bin", "gh")
+    os.rename(real, os.path.join(d, "gh"))
+    os.symlink(os.path.join(d, "gh"), real)
+    os.chmod(d, 0o777)
+
+
+def _path_has_no_usr_local(t):
+    # the fixed PATH is the store's bin/ and the system directories only (design §4.4, A-F4): /usr/local/bin is
+    # writable by others on some machines (GitHub's runner: drwxrwxrwx) and is where another account's Homebrew lives
+    c = Case(t, "e2-path")
+    dump = os.path.join(c.t, "gh-env")
+    real = os.path.join(c.store, "bin", "gh")
+    os.rename(real, real + ".fake")
+    open(real, "w").write("#!/bin/sh\nenv > %s\nexec %s \"$@\"\n" % (dump, real + ".fake"))
+    os.chmod(real, 0o755)
+    r = c.go()
+    got = dict(l.split("=", 1) for l in open(dump).read().splitlines() if "=" in l) if os.path.exists(dump) else {}
+    want("B-E2", "the tool's PATH is $HOME/.batman-release/bin and the system directories (no /usr/local/bin)", r, 0,
+         extra_ok=got.get("PATH") == os.path.join(c.store, "bin") + ":/usr/bin:/bin:/usr/sbin:/sbin",
+         extra_why="PATH %r" % got.get("PATH"))
+
+
 def venv_home_writable(c):
     """a venv copy whose pyvenv.cfg `home` (where the standard library comes from) is a world-writable directory
     holding the interpreter: what a --copies venv over a writable Python looks like"""
@@ -100,6 +126,7 @@ def _e1(t):
         ("a package in the venv world-writable", lambda c: chmod_add(site_file(venv_copy(c)), 0o002)),
         ("a PATH directory in the store world-writable (a planted tool)", lambda c: chmod_add(os.path.join(c.store, "bin", "gh"), 0o002)),
         ("the venv's base interpreter (pyvenv.cfg home) in a world-writable directory", venv_home_writable),
+        ("the store's bin/gh is a link to a tool in a world-writable directory", bin_link_writable),
     ]
     for i, (name, mk) in enumerate(cases):
         c = Case(t, "e1-%d" % i)
@@ -201,7 +228,7 @@ def _e4(t):
              "NOTHING", extra_ok=v in p.stdout + p.stderr)
 
 
-CASES = [_e1, _e2, _e3, _e4]
+CASES = [_e1, _e2, _path_has_no_usr_local, _e3, _e4]
 
 
 def main():

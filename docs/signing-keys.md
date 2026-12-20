@@ -85,4 +85,5 @@ The tool works in three steps:
 
 - No other user session is logged in on the signing computer.
 - `scripts/release-sign.sh` runs from the Batman clone at the pinned commit. It checks itself against that commit (R0).
+- The tool finds `gh` and `yubico-piv-tool` only in `$HOME/.batman-release/bin` (links made when the signing computer is set up) and the system directories; it audits where each link points.
 - Before Python starts, the wrapper checks that nothing it depends on is writable by anyone but root, the signing user, or a group listed in `$HOME/.batman-release/writers`.
