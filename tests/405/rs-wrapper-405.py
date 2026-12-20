@@ -20,7 +20,7 @@ Contract fixed here:
              the ACL cannot be read (no getfacl on Linux) a file with an ACL is refused.
   E2 env     nothing of the caller's environment reaches Python or its children (env -i, python -I): PYTHONPATH,
              LD_PRELOAD / DYLD_INSERT_LIBRARIES, RELEASE_SIGN_GH, GIT_DIR, GIT_CONFIG_GLOBAL; git runs with
-             GIT_CONFIG_NOSYSTEM=1
+             GIT_CONFIG_NOSYSTEM=1; gh runs with GH_TELEMETRY=0 and its update notifiers off
   E3 git     $HOME/.gitconfig with safe.directory=*, core.sshCommand, core.hooksPath, core.fsmonitor, include.path /
              includeIf.*.path, or a credential.helper other than osxkeychain → "REFUSE E3: …" (rc 1)
   E4 seams   RELEASE_SIGN_FAIL_AT / _TRACE_READS / _TRACE_GATES / _NET_TIMEOUT with --signer piv (or fetch) → rc 2
@@ -191,6 +191,13 @@ def _e2(t):
          "GIT_CONFIG_GLOBAL, OPENSSL_CONF set by the caller -> none reaches Python or gh; GIT_CONFIG_NOSYSTEM=1; it signs",
          r, 0, extra_ok=marks == "" and got is not None and not leaked and got.get("GIT_CONFIG_NOSYSTEM") == "1",
          extra_why="marks %r leaked %s nosystem %r" % (marks, leaked, (got or {}).get("GIT_CONFIG_NOSYSTEM")))
+    # B-E2 gh writes $HOME/.local/state/gh/device-id and sends telemetry unless GH_TELEMETRY is 0 (gh 2.108; owner
+    # 2026-12-20: off on the signing computer); the update notifiers are off too
+    tel = {k: (got or {}).get(k) for k in ("GH_TELEMETRY", "GH_NO_UPDATE_NOTIFIER", "GH_NO_EXTENSION_UPDATE_NOTIFIER")}
+    want("B-E2", "gh runs with GH_TELEMETRY=0 and the update notifiers off", r, 0,
+         extra_ok=got is not None and tel == {"GH_TELEMETRY": "0", "GH_NO_UPDATE_NOTIFIER": "1",
+                                              "GH_NO_EXTENSION_UPDATE_NOTIFIER": "1"},
+         extra_why="gh saw %s" % tel)
 
 
 def _e3(t):

@@ -20,7 +20,8 @@
 #      `python -I`: nothing of the caller's environment (PYTHONPATH, DYLD_*, LD_*, GIT_*, OPENSSL_CONF, a gh named by
 #      a variable) reaches it. Python: $HOME/.batman-release/venv/bin/python, else python3 on that PATH. The tools it
 #      runs come from $HOME/.batman-release/bin (links to gh and yubico-piv-tool; their targets are audited) and the
-#      system directories.
+#      system directories. gh runs with GH_TELEMETRY=0 (else gh 2.108 writes $HOME/.local/state/gh/device-id and
+#      sends telemetry from the signing computer) and its update notifiers off.
 #  E4  the test seams RELEASE_SIGN_FAIL_AT / _TRACE_READS / _TRACE_GATES / _NET_TIMEOUT pass only with --signer test.
 here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 signer=piv; drill=0; mode=sign; prev=; paths=
@@ -221,6 +222,7 @@ if [ "$mode" = audit ]; then
 	exit 0
 fi
 exec env -i HOME="$HOME" PATH="$PATHX" LANG=C GIT_CONFIG_NOSYSTEM=1 \
+	GH_TELEMETRY=0 GH_NO_UPDATE_NOTIFIER=1 GH_NO_EXTENSION_UPDATE_NOTIFIER=1 \
 	RELEASE_SIGN_FAIL_AT="$seam_fail" RELEASE_SIGN_TRACE_READS="$seam_reads" RELEASE_SIGN_TRACE_GATES="$seam_gates" \
 	RELEASE_SIGN_NET_TIMEOUT="$seam_net" \
 	"$py" -I -X pycache_prefix="$store/pycache" "$here/lib/release_sign.py" "$@"
