@@ -15,6 +15,7 @@
 #   cbor2, cryptography, ecdsa>  tests/405/release-sign-405.sh
 set -u
 BM=$(cd "$(dirname "$0")/../.." && pwd); PY=${PYTHON:-python3}; FWSRC=${FW_SRC:-}
+PY=$(command -v "$PY") || { echo "BAD  no $PY"; exit 1; }   # absolute: the tool runs under env -i with a fixed PATH
 TOOL=$BM/scripts/release-sign.sh; LIB=$BM/scripts/lib
 pass=0; bad=0
 fin(){ echo "RS $pass passed, $bad failed"; [ $bad = 0 ] && [ $pass -gt 0 ]; exit $?; }

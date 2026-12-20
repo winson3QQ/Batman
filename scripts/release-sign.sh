@@ -30,7 +30,7 @@ if [ -n "${RELEASE_SIGN_FAIL_AT:-}${RELEASE_SIGN_TRACE_READS:-}${RELEASE_SIGN_TR
 	seam_fail=${RELEASE_SIGN_FAIL_AT:-}; seam_reads=${RELEASE_SIGN_TRACE_READS:-}; seam_gates=${RELEASE_SIGN_TRACE_GATES:-}
 fi
 store=$base; [ "$drill" = 1 ] && store=$HOME/.batman-release-drill
-mkdir -p "$store/tmp" && chmod 700 "$store" "$store/tmp" || exit 2
+mkdir -p "$store" && chmod 700 "$store" || exit 2
 exec env -i HOME="$HOME" PATH="$PATHX" LANG=C \
 	RELEASE_SIGN_FAIL_AT="$seam_fail" RELEASE_SIGN_TRACE_READS="$seam_reads" RELEASE_SIGN_TRACE_GATES="$seam_gates" \
 	"$py" -I -X pycache_prefix="$store/pycache" "$here/lib/release_sign.py" "$@"

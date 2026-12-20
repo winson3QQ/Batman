@@ -41,7 +41,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BM = os.path.abspath(os.path.join(HERE, "..", ".."))
-PY = os.environ.get("PYTHON", sys.executable)
+# an absolute path: the tool runs under env -i with a fixed PATH, where a bare "python" is the system one
+PY = shutil.which(os.environ.get("PYTHON", sys.executable)) or os.environ.get("PYTHON", sys.executable)
 FWSRC = os.environ.get("FW_SRC", "")
 results = []
 
