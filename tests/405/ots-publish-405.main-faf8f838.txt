@@ -1,0 +1,31 @@
+# tests/405/ots-publish-405.py (with the gh --json field check) against scripts/ots-images-publish.sh of main faf8f838, WSL 2026-12-20
+FAIL fresh release: verify all, create, upload tars.gz + four lists, print ots/<set>/ and pr2 -> rc 1 want 0
+PASS token file 0644 -> STOP token
+PASS run is a push, not a dispatch -> STOP run
+PASS run not on main -> STOP run
+PASS run of another workflow -> STOP run
+PASS run's workflow id not in the workflow list -> STOP run
+PASS run did not succeed -> STOP run
+PASS images.source commit != headSha -> STOP run
+PASS images.source run != the run asked -> STOP run
+FAIL images.source malformed (shell in runner) -> STOP format -> no 'STOP format:' line
+FAIL images.sha256 malformed -> STOP format -> no 'STOP format:' line
+FAIL a tar does not match images.sha256 -> STOP sha -> no 'STOP sha:' line
+FAIL an extra tar not in images.sha256 -> STOP sha -> no 'STOP sha:' line
+FAIL an SBOM names another hash -> STOP sbom -> no 'STOP sbom:' line
+FAIL an SBOM missing -> STOP sbom -> no 'STOP sbom:' line
+FAIL an SBOM with the wrong set -> STOP sbom -> no 'STOP sbom:' line
+FAIL attestation of a tar fails -> STOP attest -> no 'STOP attest:' line
+FAIL attestation of images.tags fails -> STOP attest -> no 'STOP attest:' line
+FAIL attestation of an SBOM fails -> STOP attest -> no 'STOP attest:' line
+PASS gh 2.63.0 (before the CVE-2024-54132 fix) -> STOP gh, nothing downloaded
+FAIL gh 2.63.1 is enough -> rc 1 want 0
+FAIL an escape sequence in a file name never reaches the terminal -> no 'STOP sha:' line
+PASS 5xx on run view -> STOP api
+FAIL 5xx on attestation -> STOP attest -> no 'STOP attest:' line
+FAIL 5xx on release view -> STOP api, nothing created -> no 'STOP api:' line
+FAIL a .tar.gz over the part size goes up as .partNN -> rc 1 want 0
+FAIL release exists, same images.sha256, one tar.gz missing -> upload only it -> rc 1 want 0
+FAIL release exists with another images.sha256 -> STOP release-differs, nothing touched -> no 'STOP release-differs:' line
+FAIL release exists, one asset not 'uploaded' -> delete only it and re-upload -> rc 1 want 0
+ots-publish-405: 10 pass, 19 fail, 29 run

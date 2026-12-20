@@ -12,7 +12,7 @@ Contract fixed here (the design leaves the words to the implementation):
        files (for the owner to commit to Batman-P), <out>/pr2/ holds images.sha256/.size/.tags/.source and tag.txt
   rc 1 = stopped, one line "ots-publish: STOP <word>: <detail>" (words: token, gh, run, download, format, sha, sbom,
        attest, api, release-differs), printable characters only; gh older than 2.63.1 (CVE-2024-54132) -> STOP gh; nothing uploaded, created or deleted after a STOP before the upload step
-  gh calls: run view, run download (-n ots-images / -n ots-sbom), attestation verify, release view / download /
+  gh calls: run view, workflow list, run download (-n ots-images / -n ots-sbom), attestation verify, release view / download /
   create / upload / delete-asset. Never a call that writes repository contents (no `gh api`, no git).
   OTS_PUBLISH_PART_BYTES (test knob, default 1.9 GiB): a .tar.gz over it goes up as .tar.gz.partNN.
 Written BEFORE the code (global rule): on main the script does not exist, every case FAILs (negative control).
@@ -54,8 +54,24 @@ def opt(name):
     return a[a.index(name) + 1] if name in a else None
 if a and a[0] in st.get("fail5xx", []):
     die("HTTP 502: Bad Gateway (https://api.github.com/)")
+# the --json fields real gh accepts (gh 2.108.0 `gh run view --help` / `gh workflow list --help`, 2026-12-20);
+# any other field is refused as real gh does ('Unknown JSON field: "path"' was found on the first real run)
+RUN_FIELDS = {"attempt", "conclusion", "createdAt", "databaseId", "displayTitle", "event", "headBranch", "headSha",
+              "jobs", "name", "number", "startedAt", "status", "updatedAt", "url", "workflowDatabaseId", "workflowName"}
+WF_FIELDS = {"id", "name", "path", "state"}
+def fields(allowed):
+    want = (opt("--json") or "").split(",")
+    bad = [f for f in want if f not in allowed]
+    if bad: die('Unknown JSON field: "%s"' % bad[0])
+    return want
 if a[:2] == ["run", "view"]:
-    print(json.dumps(st["run"])); save(); sys.exit(0)
+    if opt("--repo") != "winson3QQ/Batman": die("wrong repo", 2)
+    want = fields(RUN_FIELDS)
+    print(json.dumps({k: st["run"][k] for k in want if k in st["run"]})); save(); sys.exit(0)
+if a[:2] == ["workflow", "list"]:
+    if opt("--repo") != "winson3QQ/Batman": die("wrong repo", 2)
+    want = fields(WF_FIELDS)
+    print(json.dumps([{k: w[k] for k in want if k in w} for w in st["workflows"]])); save(); sys.exit(0)
 if a[:2] == ["run", "download"]:
     if opt("--repo") != "winson3QQ/Batman": die("wrong repo", 2)
     src = st["artifacts"].get(opt("-n"))
@@ -158,8 +174,10 @@ def scenario(name, expect_rc, word=None, mutate=None, state_mut=None, env_extra=
         g = os.path.join(bindir, "gh")
         open(g, "w", newline="\n").write(FAKE_GH); os.chmod(g, 0o755)
         st = {"log": [], "verified": [], "releases": {},
-              "run": {"headSha": COMMIT, "event": "workflow_dispatch", "headBranch": "main", "path": WF,
-                      "conclusion": "success", "attempt": 1},
+              "run": {"headSha": COMMIT, "event": "workflow_dispatch", "headBranch": "main", "workflowDatabaseId": 460408715,
+                      "workflowName": "ots-images", "conclusion": "success", "attempt": 1, "status": "completed"},
+              "workflows": [{"id": 460408715, "name": "ots-images", "path": WF, "state": "active"},
+                            {"id": 1001, "name": "ci", "path": ".github/workflows/ci.yml", "state": "active"}],
               "artifacts": {"ots-images": img, "ots-sbom": sb}}
         if mutate:
             mutate(img, sb)
@@ -289,7 +307,9 @@ def main():
              state_mut=lambda st, i: st["run"].update(event="push"))
     scenario("run not on main -> STOP run", 1, "run", state_mut=lambda st, i: st["run"].update(headBranch="feature"))
     scenario("run of another workflow -> STOP run", 1, "run",
-             state_mut=lambda st, i: st["run"].update(path=".github/workflows/ci.yml"))
+             state_mut=lambda st, i: st["run"].update(workflowDatabaseId=1001))
+    scenario("run's workflow id not in the workflow list -> STOP run", 1, "run",
+             state_mut=lambda st, i: st["run"].update(workflowDatabaseId=7))
     scenario("run did not succeed -> STOP run", 1, "run", state_mut=lambda st, i: st["run"].update(conclusion="failure"))
     scenario("images.source commit != headSha -> STOP run", 1, "run",
              state_mut=lambda st, i: st["run"].update(headSha="b" * 40))
