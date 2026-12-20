@@ -2,7 +2,8 @@
 # scripts/ots-images-publish.sh <run id> <out dir> — #405 A group: publish one OTS image set (design
 # docs/design/405-card-ots-design-v8.md §4.2; test tests/405/ots-publish-405.py = T-P1). Runs on the owner's computer
 # as a normal user, never in CI.
-#   1. check the source: the run is a successful workflow_dispatch of .github/workflows/ots-images.yml on main;
+#   1. check the source: the run is a successful workflow_dispatch of .github/workflows/ots-images.yml on main
+#      (the run's workflow id looked up in gh workflow list);
 #      images.source (format first) names this run and the run's headSha; every tar matches images.sha256 exactly;
 #      the three SBOMs map one to one onto (tar name, tar sha256); `gh attestation verify` passes for every tar, the
 #      four list files and the three SBOMs (signer workflow, refs/heads/main, the commit, no self-hosted runner)
@@ -65,16 +66,23 @@ G(){
 errline(){ tr '\n' ' ' < "$W/err" | cut -c1-200; }
 
 # ---- 1. the run
-G run view "$RUN" --repo "$B" --json headSha,event,headBranch,path,conclusion,attempt || stop run "gh run view: $(errline)"
-python3 -I - "$W/out" > "$W/run" << 'EOF' || stop run "gh run view answered something unreadable"
+# gh run view has no workflow path (its --json fields, gh 2.108.0 help: attempt conclusion createdAt databaseId
+# displayTitle event headBranch headSha jobs name number startedAt status updatedAt url workflowDatabaseId
+# workflowName); the path comes from gh workflow list (fields: id name path state) by the run's workflow id
+G run view "$RUN" --repo "$B" --json headSha,event,headBranch,conclusion,attempt,workflowDatabaseId || stop run "gh run view: $(errline)"
+cp "$W/out" "$W/runjson"
+G workflow list --repo "$B" --all --limit 500 --json id,path || stop run "gh workflow list: $(errline)"
+python3 -I - "$W/runjson" "$W/out" > "$W/run" << 'EOF' || stop run "gh run view / workflow list answered something unreadable"
 import json, sys
 r = json.load(open(sys.argv[1]))
+paths = [w.get("path", "") for w in json.load(open(sys.argv[2])) if w.get("id") == r.get("workflowDatabaseId")]
+r["path"] = paths[0] if len(paths) == 1 else ""
 print(" ".join(str(r.get(k, "")) or "-" for k in ("headSha", "event", "headBranch", "path", "conclusion")))
 EOF
 read -r HEAD EV BR PATHW CONC < "$W/run"
 [ "$EV" = workflow_dispatch ] || stop run "run $RUN is a $EV, not a workflow_dispatch"
 [ "$BR" = main ] || stop run "run $RUN is on $BR, not main"
-[ "$PATHW" = "$WF" ] || stop run "run $RUN is $PATHW, not $WF"
+[ "$PATHW" = "$WF" ] || stop run "run $RUN is of workflow [$PATHW], not $WF"
 [ "$CONC" = success ] || stop run "run $RUN concluded $CONC"
 printf '%s' "$HEAD" | grep -qE '^[0-9a-f]{40}$' || stop run "headSha [$HEAD] is not a commit"
 
