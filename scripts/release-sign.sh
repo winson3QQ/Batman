@@ -12,8 +12,10 @@
 #      equal the system's list): this scripts/ directory, the venv and the interpreter it resolves to, the clones and
 #      artifacts named by --fw --batman --records --artifacts, $HOME/.gitconfig, the store, the PATH directories, and
 #      every ancestor of each. A root-owned sticky directory (/tmp) is allowed as an ancestor. An ACL that lets
-#      anyone write is refused (where it cannot be read, any ACL is). The real defence is the file permissions of a
-#      separate, non-admin daily account; this catches a wrong installation (e.g. a tool owned by another user).
+#      anyone write is refused (where it cannot be read, any ACL is). On macOS a tree on the sealed, read-only
+#      system volume is accepted whoever owns its files (/usr/bin/uux belongs to _uucp). The real defence is the
+#      file permissions of a separate, non-admin daily account; this catches a wrong installation (e.g. a tool owned
+#      by another user).
 #  E3  $HOME/.gitconfig must not set safe.directory=*, core.sshCommand, core.hooksPath, core.fsmonitor, include /
 #      includeIf, or a credential helper other than osxkeychain.
 #  E2  Python runs under `env -i` with a fixed PATH ($HOME/.batman-release/bin first), GIT_CONFIG_NOSYSTEM=1 and
@@ -131,10 +133,25 @@ ent(){
 # up <path>: every ancestor up to /
 up(){ p=$1; while [ "$p" != / ] && [ -n "$p" ]; do p=$(dirname "$p"); ent "$p"; done; }
 
+# sealed <path>: on macOS, the path is on a volume that `mount` lists as sealed and read-only (the signed system
+# volume: /usr/bin, /bin, /usr/sbin, /sbin). Nobody can change it while the system runs, whoever owns its files
+# (/usr/bin/uux belongs to _uucp). If df or mount cannot tell, it is not (the checks run).
+sealed(){
+	[ "$os" = Darwin ] || return 1
+	mp=$(df -P "$1" 2>/dev/null | awk 'NR == 2 { print $NF }') && [ -n "$mp" ] || return 1
+	mount 2>/dev/null | awk -v m="$mp" '
+		index($0, " on " m " (") { o = substr($0, index($0, " on " m " (") + length(m) + 6); sub(/\).*/, "", o)
+			n = split(o, a, /, */); s = 0; r = 0
+			for (i = 1; i <= n; i++) { if (a[i] == "sealed") s = 1; if (a[i] == "read-only") r = 1 }
+			if (s && r) f = 1 }
+		END { exit !f }'
+}
+
 # tree <path> [maxdepth]: the path, its ancestors, and everything below it
 tree(){
 	[ -e "$1" ] || [ -L "$1" ] || return 0
 	t=$(cd -P "$1" 2>/dev/null && pwd -P) || t=$1
+	sealed "$t" && return 0
 	ent "$t"; up "$t"
 	d=; [ -n "${2:-}" ] && d="-maxdepth $2"
 	gnot=; for g in $gids; do gnot="$gnot ! -group $g"; done

@@ -414,13 +414,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           /usr/bin/python3 -m venv /tmp/rs-venv || { sudo apt-get install -y -qq python3-venv && /usr/bin/python3 -m venv /tmp/rs-venv; }
-          # only what the signing tool and its tests import (the runner's python3 is newer than some other pins
-          # build for: pycddl failed on 3.14, 2026-12-20), with the same hashes
-          awk '/^[a-z0-9_-]+==/{keep=($0 ~ /^(cbor2|cryptography|cffi|pycparser|ecdsa|six)==/)} keep' \
-            tests/vectors/219-protocol/requirements.txt > /tmp/rs-req.txt
+          # the list the signing computer installs (wheels only, macOS arm64 and Linux x86_64 hashes; the versions
+          # of tests/vectors/219-protocol/requirements.txt), so CI runs the tool on the same packages
           /usr/bin/python3 --version
-          /tmp/rs-venv/bin/python -m pip install -q --require-hashes --no-deps -r /tmp/rs-req.txt
+          /tmp/rs-venv/bin/python -m pip install -q --no-deps -r scripts/release-sign-requirements.txt
           /tmp/rs-venv/bin/python -c 'import cbor2, cryptography, ecdsa; print("rs-venv ok")'
+      - name: "#405 B group: the signing tool's packages install as pinned wheels on macOS arm64 and Linux (RQ: B-P1)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/rs-req-405.py
       - name: "#405 release-sign (RS): the 12 rows before the owner signs, each with its negative control"
         if: ${{ !cancelled() }}
         run: |
