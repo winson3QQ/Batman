@@ -320,9 +320,12 @@ def cmd_probe(a):
             line = "%s #%d connect(SHARED) %s" % (now(), i, rc_name(rc))
             if rc == 0:
                 try:
-                    sw, _ = send(card, "SELECT PIV", apdu_select())
-                    sw2, d = send(card, "GET SERIAL", apdu_serial())
-                    line += "; serial %s" % (int.from_bytes(d, "big") if sw2 == "9000" else sw2)
+                    if not a.no_select:                  # an attacker would not re-select: that may clear the PIN state
+                        sw, _ = send(card, "SELECT PIV", apdu_select())
+                        sw2, d = send(card, "GET SERIAL", apdu_serial())
+                        line += "; serial %s" % (int.from_bytes(d, "big") if sw2 == "9000" else sw2)
+                    else:
+                        line += "; no SELECT"
                     if a.try_sign:
                         slot = int(a.try_sign, 16)
                         sw3, _ = send(card, "GEN AUTH %02X" % slot, apdu_sign(slot, hashlib.sha256(b"probe").digest()))
@@ -379,6 +382,8 @@ def main():
             p.add_argument("--count", type=int, default=20)
             p.add_argument("--interval", type=float, default=1.0)
             p.add_argument("--try-sign", choices=("9a", "9c"), help="also try to sign with this slot without a PIN")
+            p.add_argument("--no-select", action="store_true",
+                           help="send nothing before the sign (no SELECT, no serial): what an attacker would do")
     sub.add_parser("selftest")
     a = ap.parse_args()
     print("pivexp %s on %s, python %s" % (a.cmd, sys.platform, sys.version.split()[0]))
