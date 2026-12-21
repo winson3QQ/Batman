@@ -17,7 +17,9 @@ Contract fixed here:
              --records, --artifacts (recursive); $HOME/.gitconfig; the store (recursive); each directory on the fixed
              PATH and the files directly in it; and every ancestor of each up to / (one entry each). A root-owned
              sticky directory (/tmp) is allowed as an ancestor. An ACL entry that lets anyone write → refused; where
-             the ACL cannot be read (no getfacl on Linux) a file with an ACL is refused.
+             the ACL cannot be read (no getfacl on Linux) a file with an ACL is refused. On macOS a tree on a volume
+             that `mount` lists as "sealed" and "read-only" (the system volume: /usr/bin, /bin, /usr/sbin, /sbin) is
+             accepted whoever owns its files (/usr/bin/uux belongs to _uucp); if df or mount cannot tell, it is not.
   E2 env     nothing of the caller's environment reaches Python or its children (env -i, python -I): PYTHONPATH,
              LD_PRELOAD / DYLD_INSERT_LIBRARIES, RELEASE_SIGN_GH, GIT_DIR, GIT_CONFIG_GLOBAL; git runs with
              GIT_CONFIG_NOSYSTEM=1; gh runs with GH_TELEMETRY=0 and its update notifiers off
@@ -266,7 +268,50 @@ def _audit(t):
              extra_ok=not os.path.exists(mark) and (rc != 0 or "audit ok" in out), extra_why=out.strip()[-200:])
 
 
-CASES = [_e1, _e2, _path_has_no_usr_local, _e3, _e4, _audit]
+def _sealed(t):
+    # B-E1 on macOS: the system directories on the PATH live on the sealed, read-only system volume (SSV), where
+    # files belong to system accounts (/usr/bin/uux: _uucp, seen on the signing computer 2026-12-21) and nobody can
+    # change them while the system runs. A tree on a volume that `mount` lists as both "sealed" and "read-only" is
+    # accepted whoever owns it; anything else keeps the checks (a volume that is only read-only, only sealed, a
+    # failing df, or not macOS). White-box: uname / df / mount are faked on the caller's PATH, which the wrapper's own
+    # commands use (the caller is the signing account; E1 is a configuration audit, design §4.4).
+    def fakes(c, os_name, opts, df_ok=True):
+        fb = os.path.join(c.t, "fakebin")
+        os.makedirs(fb)
+        sealed = os.path.realpath(c.tool)
+        files = {
+            "uname": "#!/bin/sh\necho %s\n" % os_name,
+            "df": "#!/bin/sh\n%sfor p; do :; done\ncase \"$p\" in %s|%s/*) m=/fake-sealed ;; *) m=/ ;; esac\n"
+                  "echo 'Filesystem 512-blocks Used Available Capacity Mounted on'\n"
+                  "echo \"/dev/disk9 1 1 1 1%% $m\"\n" % ("" if df_ok else "exit 1\n", sealed, sealed),
+            "mount": "#!/bin/sh\necho '/dev/disk3s1 on / (apfs, local, journaled)'\n"
+                     "echo '/dev/disk9 on /fake-sealed (apfs, %s, journaled)'\n" % opts,
+        }
+        for n, body in files.items():
+            open(os.path.join(fb, n), "w").write(body)
+            os.chmod(os.path.join(fb, n), 0o755)
+        return fb
+    for name, os_name, opts, df_ok, where, rc in (
+            ("macOS, the tool's tree on a sealed read-only volume holds a world-writable file -> audit ok",
+             "Darwin", "sealed, local, read-only", True, "tool", 0),
+            ("macOS, the volume is read-only but not sealed -> REFUSE E1", "Darwin", "local, read-only", True, "tool", 1),
+            ("macOS, the volume is sealed but not read-only -> REFUSE E1", "Darwin", "sealed, local", True, "tool", 1),
+            ("not macOS (Linux), the same mount table -> REFUSE E1", "Linux", "sealed, local, read-only", True, "tool", 1),
+            ("macOS, df fails -> REFUSE E1 (fail closed)", "Darwin", "sealed, local, read-only", False, "tool", 1),
+            ("macOS, a sealed tool tree does not cover the records clone -> REFUSE E1", "Darwin",
+             "sealed, local, read-only", True, "rec", 1)):
+        c = Case(t, "sealed-%d" % len(results))
+        fb = fakes(c, os_name, opts, df_ok)
+        chmod_add(os.path.join(c.tool, "scripts", "lib", "rsread.py") if where == "tool"
+                  else os.path.join(c.x["records"], "README"), 0o002)
+        e = {"HOME": c.home, "PATH": fb + os.pathsep + os.path.join(c.store, "bin") + os.pathsep + os.environ["PATH"]}
+        p = run("sh", os.path.join(c.tool, "scripts", "release-sign.sh"), "audit", "--records", c.x["records"], env=e)
+        out = p.stdout + p.stderr
+        want("B-E1", "sealed system volume: " + name, (p.returncode, out), rc, "E1" if rc else None,
+             extra_ok=rc != 0 or "audit ok" in out, extra_why=out.strip()[-200:])
+
+
+CASES = [_e1, _e2, _path_has_no_usr_local, _e3, _e4, _audit, _sealed]
 
 
 def main():

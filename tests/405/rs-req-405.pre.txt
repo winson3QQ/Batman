@@ -1,0 +1,7 @@
+# RQ_FILE = the B-P1 runbook's step 4 list (tests/vectors/219-protocol/requirements.txt filtered with awk), WSL Ubuntu, 2026-12-21T01:09:27Z
+PASS RQ1 exactly cbor2 cffi cryptography ecdsa pycparser six
+PASS RQ2 the same versions as tests/vectors/219-protocol/requirements.txt
+FAIL RQ3 pip resolves every package to a pinned wheel for macOS arm64, CPython 3.13 (the signing computer) -> rc 1, 0 files;              Got        f850860e43d47312cb962bfdfe1cd879b180a04d0e7352f80e426b3852be8b79
+PASS RQ3 pip resolves every package to a pinned wheel for Linux x86_64, CPython 3.12 (CI)
+FAIL RQ4 every pinned hash names a wheel on PyPI (no source archive, no unknown file) -> sdists ['cbor2-6.1.5.tar.gz', 'cffi-2.1.1.tar.gz', 'cryptography-50.0.2.tar.gz', 'ecdsa-0.19.2.tar.gz', 'pycparser-3.0.tar.gz', 'six-1.17.0.tar.gz'], unknown 0
+rs-req-405: 3 pass, 2 fail (the awk-filtered closure)
