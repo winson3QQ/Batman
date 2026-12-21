@@ -9,6 +9,9 @@ Checks:
   P3  a gh that another account could change (its directory world-writable) is reported and NEVER run
   P4  a gh older than 2.63.1 is a PROBLEM (CVE-2024-54132)
   P5  the signing tool's audit runs from the probe (release-sign.sh audit) and a refusal is a PROBLEM
+  P7  a signing venv python the audit accepts (group-writable by a group the writers file lists: python.org's
+      framework is root:admin 775 on the signing computer, 2026-12-21) is run and is not a PROBLEM; the same file
+      with the group not listed is still a PROBLEM and is never run
 Zero checks run = FAIL.
 """
 import glob
@@ -126,6 +129,39 @@ def main():
             before == after and "2.108.0" in out,
             "home changed: %s" % sorted({x[0] for x in set(before) ^ set(after)})[:5] if before != after
             else [l for l in out.splitlines() if "gh" in l][:3])
+        # P7 the probe follows the audit's writers rule for the signing venv's python (not a stricter rule of its own)
+        h7 = os.path.join(t, "home7")
+        os.makedirs(h7)
+        os.chmod(h7, 0o755)
+        st = os.path.join(h7, ".batman-release")
+        venv = os.path.join(st, "venv")
+        subprocess.run([sys.executable, "-m", "venv", "--copies", "--without-pip", venv], check=True)
+        for root, dirs, files in os.walk(st):
+            for n in dirs + files:
+                q = os.path.join(root, n)
+                if not os.path.islink(q):
+                    os.chmod(q, os.stat(q).st_mode & ~0o022)
+        os.chmod(st, 0o700)
+        vpy = os.path.join(venv, "bin", "python")
+        vpy = os.path.realpath(vpy)
+        os.chmod(vpy, os.stat(vpy).st_mode | 0o020)
+        import grp
+        gname = grp.getgrgid(os.getgid()).gr_name
+        members = ",".join(sorted(grp.getgrgid(os.getgid()).gr_mem))
+        wf = os.path.join(st, "writers")
+        open(wf, "w").write("group %s %s\n" % (gname, members))
+        os.chmod(wf, 0o600)
+        rc, out = probe(t, scripts, h7)
+        vline = [l for l in out.splitlines() if l.strip().startswith(os.path.join(st, "venv", "bin", "python"))]
+        rec("P7 a group-writable venv python the audit accepts (writers lists the group) is run, not a PROBLEM",
+            "rc 0: release-sign: audit ok" in out and "PROBLEM the signing venv's python" not in out
+            and any("Python 3" in l for l in vline), vline[:2] + [l for l in out.splitlines() if "audit" in l][:2])
+        os.remove(wf)
+        rc, out = probe(t, scripts, h7)
+        vline = [l for l in out.splitlines() if l.strip().startswith(os.path.join(st, "venv", "bin", "python"))]
+        rec("P7 the same python with the group not in writers is a PROBLEM and is not run",
+            "PROBLEM the signing venv's python" in out and not any("Python 3" in l for l in vline)
+            and "REFUSE E1" in out, vline[:2])
         # P5 negative: a world-writable store makes the audit refuse, and the probe says so
         os.makedirs(os.path.join(home, ".batman-release", "bin"))
         os.chmod(os.path.join(home, ".batman-release"), 0o700)
