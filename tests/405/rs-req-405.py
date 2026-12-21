@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """tests/405/rs-req-405.py (RQ) — #405 B group: the signing tool's Python packages install from hash-pinned wheels on
-the signing computer (macOS arm64, python.org Python 3.13) and on CI (Linux x86_64, Python 3.12), and nowhere is
+the signing computer (macOS arm64, python.org Python 3.13) and on CI (Linux x86_64: Python 3.12, and the runner's
+system python3, 3.14 since 2026-12-21, plus whatever version runs this test), and nowhere is
 anything built from source. Trace row B-P1 (the macOS subset needs this venv). Written BEFORE the file; the
 negative control (the CI closure filtered with awk, which the B-P1 runbook used) is recorded in
 tests/405/rs-req-405.pre.txt.
@@ -9,7 +10,9 @@ Contract fixed here (scripts/release-sign-requirements.txt):
   RQ1  exactly the packages the tool and its tests import: cbor2, cffi, cryptography, ecdsa, pycparser, six
   RQ2  each at the version tests/vectors/219-protocol/requirements.txt pins (one closure, no drift)
   RQ3  `pip download --require-hashes --no-deps --only-binary=:all:` resolves every package to a wheel whose hash is
-       pinned, for macosx_11_0_arm64 / CPython 3.13 and for manylinux x86_64 / CPython 3.12
+       pinned, for macosx_11_0_arm64 / CPython 3.13 and for manylinux x86_64 / CPython 3.12, 3.14 and the version
+       running this test on Linux x86_64 (CI builds its venv from the runner's /usr/bin/python3: a new runner image
+       moved it from 3.12 to 3.14 and the venv step failed on cbor2's cp314 hash, 2026-12-21)
   RQ4  no source archive is pinned (a hash-pinned sdist would still build code on the signing computer)
 Needs network access to PyPI: without it RQ3 FAILs (never a silent pass). RQ_FILE=<path> tests another file.
 """
@@ -26,9 +29,13 @@ TOP = os.path.dirname(os.path.dirname(HERE))
 REQ = os.environ.get("RQ_FILE") or os.path.join(TOP, "scripts", "release-sign-requirements.txt")
 CLOSURE = os.path.join(TOP, "tests", "vectors", "219-protocol", "requirements.txt")
 WANT = {"cbor2", "cffi", "cryptography", "ecdsa", "pycparser", "six"}
-PLATFORMS = (("macOS arm64, CPython 3.13 (the signing computer)", ["macosx_11_0_arm64"], "3.13"),
-             ("Linux x86_64, CPython 3.12 (CI)", ["manylinux_2_28_x86_64", "manylinux_2_17_x86_64",
-                                                  "manylinux2014_x86_64"], "3.12"))
+LINUX = ["manylinux_2_28_x86_64", "manylinux_2_17_x86_64", "manylinux2014_x86_64"]
+PLATFORMS = [("macOS arm64, CPython 3.13 (the signing computer)", ["macosx_11_0_arm64"], "3.13"),
+             ("Linux x86_64, CPython 3.12 (CI)", LINUX, "3.12"),
+             ("Linux x86_64, CPython 3.14 (CI runner's system python3)", LINUX, "3.14")]
+_here = "%d.%d" % sys.version_info[:2]
+if sys.platform.startswith("linux") and os.uname().machine == "x86_64" and _here not in ("3.12", "3.14"):
+    PLATFORMS.append(("Linux x86_64, CPython %s (this interpreter)" % _here, LINUX, _here))
 results = []
 
 

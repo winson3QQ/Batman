@@ -1,17 +1,20 @@
 # The signing tool's Python packages (#405 B group): what scripts/release-sign.sh's Python and its tests import,
 # at the versions tests/vectors/219-protocol/requirements.txt pins, as wheels only (nothing is built on the signing
 # computer). Hashes: PyPI's sha256 of each wheel for macOS arm64 / CPython 3.13 (the signing computer, python.org)
-# and Linux x86_64 / CPython 3.12 (CI). Test: tests/405/rs-req-405.py. Install:
+# and Linux x86_64 / CPython 3.12 and 3.14 (CI; the runner's system python3 is 3.14 since 2026-12-21).
+# Test: tests/405/rs-req-405.py. Install:
 #   <python3> -m venv ~/.batman-release/venv
 #   ~/.batman-release/venv/bin/python -m pip install --no-deps -r scripts/release-sign-requirements.txt
 --require-hashes
 --only-binary :all:
 cbor2==6.1.5 \
     --hash=sha256:b70d7c47ea84d456034d2be02e89d92eef7044cfcedf6f05058e21d4452f0fef \
-    --hash=sha256:f850860e43d47312cb962bfdfe1cd879b180a04d0e7352f80e426b3852be8b79
+    --hash=sha256:f850860e43d47312cb962bfdfe1cd879b180a04d0e7352f80e426b3852be8b79 \
+    --hash=sha256:73b97d92ce64a344015909f1888de0abec76211b9c1f33b075563a05512f3a98
 cffi==2.1.1 \
     --hash=sha256:c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf \
-    --hash=sha256:19ee6127ee34de7d83ce3d371ebc5ed91addbdcc39f9ab15ce4eb35a4e534971
+    --hash=sha256:19ee6127ee34de7d83ce3d371ebc5ed91addbdcc39f9ab15ce4eb35a4e534971 \
+    --hash=sha256:b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96
 cryptography==50.0.2 \
     --hash=sha256:fa8f5efb344d6908a1ce62f4a24e2e5780f825d6f53f5f50ec5ffacac72936cb \
     --hash=sha256:630ebfea3bf689d075f82316324ff7433dc447fe6bc1bfc76524b74b4a9567d2 \
