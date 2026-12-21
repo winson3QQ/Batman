@@ -5,8 +5,9 @@ merges (#405 B group design §4.7 order 2; trace B-P1). Also runs on Linux (a dr
   <signing venv>/bin/python tests/405/b-p1.py [--venv DIR]      (DIR default: $HOME/.batman-release/venv)
 
 It uses the prebuilt fixture (tests/405/b-p1-build.sh made it on Linux: the signing computer has no mksquashfs or
-mtools), unpacked at the fixed path /tmp/bp1fx, and a throwaway HOME whose store links the signing venv. Nothing in the
-real HOME, the real store or the records repository is touched; no YubiKey is used (--signer test, the public T).
+mtools), unpacked at the fixed path /tmp/bp1fx, and a throwaway HOME whose store links the signing venv and holds a copy
+of the signing store's writers file (the store that holds the venv; read only). Nothing in the real HOME, the real
+store or the records repository is changed; no YubiKey is used (--signer test, the public T).
 
   M0  the fixture is the committed one (sha256) and not stale (its pinned tool = this checkout's tool)
   M1  rsread on this machine reads the files the oracle hashed on Linux (unsquashfs -cat / mtype / mdir), byte for byte
@@ -77,6 +78,13 @@ class Env:
         os.chmod(self.home, 0o755)
         os.chmod(self.store, 0o700)
         os.symlink(venv, os.path.join(self.store, "venv"))
+        # the signing store's writers file (read, never changed): it lists the group that may write the venv's
+        # Python (python.org's framework is root:admin 775 on the signing computer, 2026-12-21); without it the
+        # audit rightly refuses that Python and M2, M4, M5, M6 test nothing but that refusal
+        wr = os.path.join(os.path.dirname(venv), "writers")
+        if os.path.isfile(wr):
+            shutil.copyfile(wr, os.path.join(self.store, "writers"))
+            os.chmod(os.path.join(self.store, "writers"), 0o600)
         self.py = os.path.join(venv, "bin", "python")
         self.tool = os.path.join(self.t, "tool", "scripts")
         os.makedirs(os.path.join(self.tool, "lib"))
