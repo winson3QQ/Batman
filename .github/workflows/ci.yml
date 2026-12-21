@@ -439,7 +439,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           rc=0
-          python3 tests/405/signing-host-probe-405.py || rc=1
+          # P7 builds a venv over the interpreter that runs it and needs the audit to accept that base, so it runs on
+          # the root-owned system python3 like the steps above (setup-python's tree is world-writable: REFUSE E1)
+          /usr/bin/python3 tests/405/signing-host-probe-405.py || rc=1
           # the prebuilt fixture must pin this tree's tool (rebuild: tests/405/b-p1-build.sh); M3 needs setfacl (above)
           /tmp/rs-venv/bin/python tests/405/b-p1.py --venv /tmp/rs-venv || rc=1
           exit $rc
