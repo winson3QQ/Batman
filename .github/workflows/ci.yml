@@ -430,6 +430,15 @@ jobs:
       - name: "#405 B group release-sign (RB): records, interruptions, root classes, the pinned tool"
         if: ${{ !cancelled() }}
         run: FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/rs-b-405.py
+      - name: "#405 B signing host: the host check H and the bootloader-config grammar (HC, HX: needs sudo -n)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/hostcheck-405.py
+      - name: "#405 B signing host: the tool's PIV client against the simulated card (PS)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/pivcard-405.py
+      - name: "#405 B signing host: k-setup and the attestation chain with a test CA (KS)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/ksetup-405.py
       - name: "#405 B group release-sign wrapper (RW): the audit before Python, the clean environment, seams"
         if: ${{ !cancelled() }}
         run: |
