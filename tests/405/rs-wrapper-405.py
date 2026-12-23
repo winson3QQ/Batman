@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """tests/405/rs-wrapper-405.py (RW) — #405 B group: what scripts/release-sign.sh checks before it starts Python
-(design §4.4; trace rows B-E1..B-E4). Written BEFORE the code; the negative controls are recorded in
+(design §4.4; trace rows B-E1..B-E4; and of the signing-host table, design v7: H-10*, DK-1a-c, URL-1f,
+E3-L*, PV-13a, KS-6c/d, KS-10, KS-11a, KS-12, CK-1a, HR-1*, ORD-6, H-12b, H-12g — the block before CASES). Written BEFORE the code; the negative controls are recorded in
 tests/405/rs-wrapper-405.*.txt.
 
 It reuses the RB fixture and Case (tests/405/rs-b-405.py): a fresh fixture per case, a copy of this tree's tool in a
@@ -216,10 +217,15 @@ def _e3(t):
         open(os.path.join(c.home, ".gitconfig"), "w").write(body)
         r = c.go()
         want("B-E3", "$HOME/.gitconfig sets %s -> REFUSE E3" % name, r, 1, "E3", extra_ok=c.manifest() is None)
+    # the positive control by platform (signing host design v7, H-12g): macOS keeps osxkeychain; on Linux no
+    # credential helper is allowed (E3-Lb), so the positive control is the user name alone
     c = Case(t, "e3-ok")
-    open(os.path.join(c.home, ".gitconfig"), "w").write("[user]\n\tname = signer\n[credential]\n\thelper = osxkeychain\n")
+    darwin = os.uname().sysname == "Darwin"
+    open(os.path.join(c.home, ".gitconfig"), "w").write(
+        "[user]\n\tname = signer\n" + ("[credential]\n\thelper = osxkeychain\n" if darwin else ""))
     r = c.go()
-    want("B-E3", "$HOME/.gitconfig with a user name and credential.helper osxkeychain -> signs", r, 0)
+    want("B-E3", "$HOME/.gitconfig with a user name%s -> signs" % (" and credential.helper osxkeychain" if darwin else ""),
+         r, 0)
 
 
 def _e4(t):
@@ -311,7 +317,347 @@ def _sealed(t):
              extra_ok=rc != 0 or "audit ok" in out, extra_why=out.strip()[-200:])
 
 
-CASES = [_e1, _e2, _path_has_no_usr_local, _e3, _e4, _audit, _sealed]
+
+# ---- #405 B signing host (design v7): wrapper rows of the signing-host table (private records repository).
+# Written BEFORE the code; negative control on d74f3e62 in tests/405/rs-wrapper-405.pre-host-d74f3e62.txt.
+#
+# Contract fixed here (in addition to the one at the top):
+#   modes     audit (as today, then Python runs `release_sign.py --audit-host` with -I -B -X pycache_prefix=… under
+#             env -i and prints "host: clean|refuse <codes>|unknown <why>" and "bootloader: running <date>; latest
+#             in rpi-eeprom <date> (apt lists <date>)[; update available]" after "audit ok", rc unchanged);
+#             k-setup --batman <clone> --out <existing dir> [--drill]; k-setup --check --expect <64 hex> <dir>;
+#             k-setup --show <dir>; host-record --records <clone> (stdin: the EEPROM sha256, then the word record).
+#   git env   Python and its children get GIT_SSH_COMMAND = "/usr/bin/ssh -F /dev/null -o IdentitiesOnly=yes -o
+#             IdentityFile=$HOME/.ssh/batman-p -o UserKnownHostsFile=<tool>/scripts/github-known-hosts -o
+#             GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes" (built by the wrapper,
+#             the caller's value dropped) and GIT_TERMINAL_PROMPT=0.
+#   E3 Linux  no credential.helper of any kind, no url.*.insteadof / pushinsteadof in $HOME/.gitconfig, no
+#             $HOME/.config/git/config; Darwin keeps osxkeychain. E1 also audits $HOME/.ssh (0700, own) and
+#             $HOME/.config/gh.
+#   seams     RELEASE_SIGN_CARD joins E4 (only --signer test); k-setup refuses RELEASE_SIGN_CARD and any variable
+#             whose name contains _CA (rc 2).
+#   host-record facts come from release_sign.main(["host-record", …], host=…) in tests (tests/405/rs-inproc.py).
+
+def plant_py(c):
+    """the store's venv python replaced by a recorder: it writes its argv and environment, then runs the real one"""
+    v = venv_copy(c)
+    log = os.path.join(c.t, "py-env.txt")
+    py = os.path.join(v, "bin", "python")
+    os.remove(py)
+    open(py, "w").write("#!/bin/sh\n{ printf 'ARGV'; for a; do printf ' %%s' \"$a\"; done; echo; env; } >> %s\n"
+                        "exec %s \"$@\"\n" % (log, rsb.PY))
+    os.chmod(py, 0o755)
+    return log
+
+
+def py_env(log):
+    """the last Python start's argv and environment"""
+    if not os.path.exists(log):
+        return None, {}
+    argv, env = None, {}
+    for line in open(log).read().splitlines():
+        if line.startswith("ARGV"):
+            argv, env = line[5:].split(" "), {}
+        elif "=" in line:
+            k, _, v = line.partition("=")
+            env[k] = v
+    return argv, env
+
+
+def wrap(c, *a, env=None, inp=None):
+    e = {"HOME": c.home, "PATH": os.path.join(c.store, "bin") + os.pathsep + os.environ["PATH"]}
+    e.update(env or {})
+    p = run("sh", os.path.join(c.tool, "scripts", "release-sign.sh"), *a, env=e, inp=inp)
+    return p.returncode, p.stdout + p.stderr
+
+
+def expected_ssh(c):
+    return ("/usr/bin/ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityFile=%s/.ssh/batman-p -o UserKnownHostsFile=%s"
+            "/scripts/github-known-hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes"
+            % (c.home, c.tool))
+
+
+@rsb.rows("H-10a", "H-10b", "H-10c", "H-10e", "ORD-6")
+def _host_audit(t):
+    c = Case(t, "ha")
+    log = plant_py(c)
+    r = wrap(c, "audit", "--records", c.x["records"])
+    argv, env = py_env(log)
+    out = r[1]
+    lines = out.splitlines()
+    ai = next((i for i, l in enumerate(lines) if "audit ok" in l), None)
+    hi = next((i for i, l in enumerate(lines) if l.startswith("host: ")), None)
+    bi = next((i for i, l in enumerate(lines) if l.startswith("bootloader: ")), None)
+    rec("H-10b", "audit passes -> Python runs; 'host:' and 'bootloader:' lines after 'audit ok'; rc 0",
+        r[0] == 0 and argv is not None and None not in (ai, hi, bi) and ai < hi and ai < bi, out.strip()[-300:])
+    rec("H-10c", "on a machine that is not the signing host: 'host: refuse …', rc still 0",
+        r[0] == 0 and hi is not None and lines[hi].startswith("host: refuse"), out.strip()[-200:])
+    rec("H-10e", "audit's Python: -I, -B, -X pycache_prefix=…, --audit-host, under env -i (no caller variables)",
+        argv is not None and "-I" in argv and "-B" in argv and any(a.startswith("pycache_prefix=") for a in argv)
+        and "--audit-host" in argv and "RS_CALLER_MARK" not in env, "argv %s" % argv)
+    rec("ORD-6", "audit's Python ran and never asked gh for a token", argv is not None and "auth token" not in (open(c.ghlog).read() if os.path.exists(c.ghlog)
+                                                                       else ""))
+    c = Case(t, "ha2")
+    log = plant_py(c)
+    open(os.path.join(c.home, ".gitconfig"), "w").write("[core]\n\thooksPath = /tmp/h\n")
+    r = wrap(c, "audit")
+    rec("H-10a", "audit: E3 refuses -> Python never started", r[0] == 1 and "REFUSE E3" in r[1] and
+        py_env(log)[0] is None)
+
+
+@rsb.rows("H-10d")
+def _host_audit_update(t):
+    c = Case(t, "hb")
+    f = rsb.host_ok(c, eeprom_latest="2026-01-15", apt_lists_date="2026-12-20")
+    f["hostfacts"]["version"] = "2025/11/05 10:00:00\nversion abcdef0 (release)\ntimestamp 1762336800\n"
+    rc, out, info = rsb.inproc(c, kwargs=("host",), host=f, argv=["--audit-host"])
+    rec("H-10d", "a newer bootloader in rpi-eeprom -> 'bootloader: running 2025-11-05; latest in rpi-eeprom 2026-01-15 "
+        "(apt lists 2026-12-20); update available'", "update available" in out and "2026-12-20" in out
+        and "2026-01-15" in out, out.strip()[-300:])
+
+
+@rsb.rows("DK-1a", "DK-1b", "DK-1c", "URL-1f")
+def _host_git_env(t):
+    c = Case(t, "hg")
+    log = plant_py(c)
+    r = c.go(env={"GIT_SSH_COMMAND": "ssh -o ProxyCommand=evil", "GIT_TERMINAL_PROMPT": "1"})
+    argv, env = py_env(log)
+    rec("DK-1a", "Python gets the wrapper's GIT_SSH_COMMAND, exactly the design's string",
+        env.get("GIT_SSH_COMMAND") == expected_ssh(c), "got %r" % env.get("GIT_SSH_COMMAND"))
+    rec("DK-1b", "the caller's GIT_SSH_COMMAND is dropped (replaced by the wrapper's)",
+        argv is not None and env.get("GIT_SSH_COMMAND", "").startswith("/usr/bin/ssh ")
+        and "ProxyCommand=evil" not in env["GIT_SSH_COMMAND"])
+    rec("URL-1f", "GIT_TERMINAL_PROMPT=0 reaches Python (the caller's 1 dropped)", env.get("GIT_TERMINAL_PROMPT") == "0",
+        "got %r" % env.get("GIT_TERMINAL_PROMPT"))
+    mark = os.path.join(c.t, "fake-ssh-ran")
+    fake = os.path.join(c.store, "bin", "ssh")
+    open(fake, "w").write("#!/bin/sh\ntouch %s\nexit 1\n" % mark)
+    os.chmod(fake, 0o755)
+    if env.get("GIT_SSH_COMMAND"):
+        e = {"HOME": c.home, "PATH": os.path.join(c.store, "bin") + ":/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0",
+             "GIT_SSH_COMMAND": env["GIT_SSH_COMMAND"], "GIT_CONFIG_NOSYSTEM": "1"}
+        subprocess.run(["timeout", "20", "git", "ls-remote", "git@github.invalid:owner/records.git"], env=e,
+                       capture_output=True, start_new_session=True)
+    rec("DK-1c", "git with that GIT_SSH_COMMAND never runs a ssh found on PATH ($base/bin/ssh)",
+        bool(env.get("GIT_SSH_COMMAND")) and not os.path.exists(mark))
+
+
+@rsb.rows("E3-La", "E3-Lb", "E3-Lc", "E3-Ld", "E3-Le", "E3-Lf", "E3-Lg", "H-12g")
+def _host_e3(t):
+    c = Case(t, "e3l-ok")
+    open(os.path.join(c.home, ".gitconfig"), "w").write("[user]\n\tname = signer\n")
+    r = c.go()
+    want("E3-La", "Linux: $HOME/.gitconfig with only a user name -> signs", r, 0)
+    want("H-12g", "B-E3's positive control on Linux is the user name only -> signs", r, 0)
+    for row, name, body in (
+            ("E3-Lb", "credential.helper store", "[credential]\n\thelper = store\n"),
+            ("E3-Lb", "credential.helper !gh auth git-credential", "[credential]\n\thelper = !gh auth git-credential\n"),
+            ("E3-Lb", "credential.helper osxkeychain (on Linux)", "[credential]\n\thelper = osxkeychain\n"),
+            ("E3-Lb", "credential.<url>.helper", "[credential \"https://github.com\"]\n\thelper = store\n"),
+            ("E3-Lc", "url.*.insteadOf", "[url \"git@github.com:\"]\n\tinsteadOf = https://github.com/\n"),
+            ("E3-Lc", "url.*.pushInsteadOf", "[url \"/tmp/r.git\"]\n\tpushInsteadOf = git@github.com:\n"),
+            ("E3-Ld", "core.sshCommand", "[core]\n\tsshCommand = ssh -i /tmp/k\n")):
+        c = Case(t, "e3l-%d" % len(results))
+        open(os.path.join(c.home, ".gitconfig"), "w").write(body)
+        r = c.go()
+        want(row, "Linux: $HOME/.gitconfig sets %s -> REFUSE E3" % name, r, 1, "E3", extra_ok=c.manifest() is None)
+    c = Case(t, "e3l-xdg")
+    os.makedirs(os.path.join(c.home, ".config", "git"))
+    open(os.path.join(c.home, ".config", "git", "config"), "w").write("")
+    want("E3-Le", "Linux: $HOME/.config/git/config exists (even empty) -> REFUSE E3", c.go(), 1, "E3")
+    for name, path, mode in (("$HOME/.ssh 0755", ".ssh", 0o755), ("$HOME/.config/gh world-writable", ".config/gh", 0o777)):
+        c = Case(t, "e3l-e1-%d" % len(results))
+        d = os.path.join(c.home, path)
+        os.makedirs(d)
+        os.chmod(d, mode)
+        want("E3-Lf", "%s -> REFUSE E1" % name, c.go(), 1, "E1")
+    c = Case(t, "e3l-dar")
+    fb = os.path.join(c.t, "fakebin")
+    os.makedirs(fb)
+    open(os.path.join(fb, "uname"), "w").write("#!/bin/sh\necho Darwin\n")
+    os.chmod(os.path.join(fb, "uname"), 0o755)
+    open(os.path.join(c.home, ".gitconfig"), "w").write("[credential]\n\thelper = osxkeychain\n")
+    e = {"HOME": c.home, "PATH": fb + os.pathsep + os.path.join(c.store, "bin") + os.pathsep + os.environ["PATH"]}
+    p = run("sh", os.path.join(c.tool, "scripts", "release-sign.sh"), "audit", env=e)
+    rec("E3-Lg", "Darwin: credential.helper osxkeychain still passes E3 (audit ok)", p.returncode == 0 and
+        "audit ok" in p.stdout + p.stderr, (p.stdout + p.stderr).strip()[-200:])
+
+
+@rsb.rows("PV-13a", "KS-10", "H-12b")
+def _host_seams(t):
+    c = rsb.drill_case(t, "hs")
+    log = plant_py(c)
+    r = c.go(signer="piv", extra=["--drill"], env={"RELEASE_SIGN_CARD": os.path.join(c.t, "x.json")})
+    want("PV-13a", "--signer piv with RELEASE_SIGN_CARD -> NOTHING naming it, Python never started", r, 2, "NOTHING",
+         extra_ok="RELEASE_SIGN_CARD" in r[1] and py_env(log)[0] is None)
+    open(log, "w").close()
+    r = c.go(signer="piv", extra=["--drill"], env={"RELEASE_SIGN_FAIL_AT": "after-intent"})
+    want("H-12b", "B-E4 still: a seam with piv -> NOTHING before Python (so no reader can be opened)", r, 2, "NOTHING",
+         extra_ok=py_env(log)[0] is None)
+    out = os.path.join(c.t, "kout")
+    os.makedirs(out)
+    for v in ("RELEASE_SIGN_CARD", "RELEASE_SIGN_CA_BUNDLE", "MY_CA_DIR"):
+        open(log, "w").close()
+        r = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", out, env={v: "/tmp/x"})
+        want("KS-10", "k-setup with %s set -> rc 2 naming it, Python never started" % v, r, 2, "NOTHING",
+             extra_ok=v in r[1] and py_env(log)[0] is None)
+
+
+@rsb.rows("KS-6c", "KS-6d", "KS-11a", "KS-12", "CK-1a", "ORD-6")
+def _host_ksetup(t):
+    c = Case(t, "hk")
+    log = plant_py(c)
+    r = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", os.path.join(c.t, "missing"))
+    rec("KS-6c", "k-setup --out a directory that does not exist -> refused before Python", r[0] != 0 and
+        "--out" in r[1] and py_env(log)[0] is None, r[1].strip()[-160:])
+    par = os.path.join(c.t, "par")
+    os.makedirs(os.path.join(par, "out"))
+    os.chmod(par, 0o777)
+    r = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", os.path.join(par, "out"))
+    want("KS-6c", "k-setup --out whose parent is world-writable -> REFUSE E1", r, 1, "E1")
+    out = os.path.join(c.t, "out-ok")
+    os.makedirs(out)
+    drill = os.path.join(c.home, ".batman-release-drill")
+    os.makedirs(drill, exist_ok=True)
+    os.chmod(drill, 0o777)
+    r = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", out)
+    want("KS-6c", "k-setup: the other (drill) store world-writable -> REFUSE E1", r, 1, "E1")
+    os.chmod(drill, 0o700)
+    # tool pin (step 0) is checked before H, so it is visible on a machine that is not the signing host
+    open(os.path.join(c.x["bm"], "untracked-file"), "w").write("x\n")
+    r = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", out)
+    want("KS-11a", "k-setup: the --batman clone is not clean -> REFUSE R0", r, 1, "R0")
+    os.remove(os.path.join(c.x["bm"], "untracked-file"))
+    open(os.path.join(c.tool, "scripts", "lib", "release_sign.py"), "a").write("\n# local\n")
+    r = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", out)
+    want("KS-11a", "k-setup: the running tool differs from the clone's HEAD -> REFUSE R0", r, 1, "R0")
+    c = Case(t, "hk2")
+    out = os.path.join(c.t, "out")
+    os.makedirs(out)
+    r = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", out)
+    rec("KS-11a", "k-setup with a clean pinned clone passes the pin and stops at the host check (REFUSE H)",
+        r[0] == 1 and "REFUSE H:" in r[1], r[1].strip()[-160:])
+    rec("ORD-6", "k-setup (it ran up to the host check) never asks gh for a token",
+        "REFUSE H:" in r[1] and "auth token" not in (open(c.ghlog).read() if os.path.exists(c.ghlog) else ""))
+    import fcntl
+    for st in (".batman-release", ".batman-release-drill"):
+        d = os.path.join(c.home, st)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        f = open(os.path.join(d, "lock"), "a")
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            r = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", out)
+        finally:
+            f.close()
+        want("KS-12", "k-setup while %s/lock is held -> NOTHING 'another signing is running'" % st, r, 2, "NOTHING",
+             extra_ok="lock" in r[1])
+    kdir = os.path.join(c.t, "k-setup-show")
+    os.makedirs(kdir)
+    import hashlib as _h
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import serialization
+    k = ec.derive_private_key(rsb.kscalar("release-key-K_test"), ec.SECP256R1())
+    p65 = k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    open(os.path.join(kdir, "k.pub"), "w").write(p65.hex() + "\n")
+    r = wrap(c, "k-setup", "--show", kdir)
+    fpr = _h.sha256(p65).hexdigest()
+    grouped = " ".join(fpr[i:i + 4] for i in range(0, 64, 4))
+    rec("KS-6d", "k-setup --show prints the SHA-256 of k.pub's point in 16 groups of 4", grouped in r[1],
+        r[1].strip()[-200:])
+    r = wrap(c, "k-setup", "--check", kdir)
+    want("CK-1a", "k-setup --check without --expect -> rc 2 naming --expect", r, 2, extra_ok="--expect" in r[1]
+         and "the following arguments are required: --records" not in r[1])
+
+
+@rsb.rows("HR-1a", "HR-1b", "HR-1c", "HR-1d", "HR-1e", "HR-1f", "HR-1g", "HR-1h", "HR-1i", "HR-1j", "ORD-6")
+def _host_record(t):
+    eh = "e" * 64
+
+    def hr(c, f, stdin):
+        return rsb.inproc(c, kwargs=("host",), host=f, argv=["host-record", "--records", c.x["records"]], stdin=stdin)
+
+    def hj(c):
+        p = os.path.join(c.store, "host.json")
+        return json.load(open(p)) if os.path.exists(p) else None
+    c = Case(t, "hr")
+    f = rsb.host_ok(c)
+    os.remove(os.path.join(c.store, "host.json"))           # host_ok wrote one; host-record starts without
+    for n in ("vcgencmd", "sudo", "flashrom"):
+        p = os.path.join(c.store, "bin", n)
+        open(p, "w").write("#!/bin/sh\ntouch %s/%s-ran\nexit 1\n" % (c.t, n))
+        os.chmod(p, 0o755)
+    open(os.path.join(c.store, "host.json.tmp"), "w").write("{half")   # a leftover of an interrupted run
+    rc, out, info = hr(c, f, "%s\nnope\n" % eh)
+    rec("HR-1a", "an answer other than 'record' -> host.json not written", hj(c) is None, out.strip()[-160:])
+    rc, out, info = hr(c, f, "%s\nrecord\n" % eh)
+    h = hj(c)
+    rec("HR-1d", "an empty store (no host.json) -> host-record runs and writes it", rc == 0 and h is not None,
+        out.strip()[-200:])
+    rec("HR-1a", "'record' -> host.json with the recorded facts", h is not None and h.get("eeprom_sha256") == eh
+        and h.get("records_url") == rsb.URL and h.get("model") == f["model"], h)
+    rec("HR-1i", "the OTP hash comes from the boot service's file, not from the owner; no vcgencmd, sudo, flashrom",
+        h is not None and h.get("otp_sha256") == f["hostfacts"]["otp_sha256"]
+        and not any(os.path.exists(os.path.join(c.t, n + "-ran")) for n in ("vcgencmd", "sudo", "flashrom")))
+    rec("HR-1f", "a leftover temporary file is replaced; host.json is whole JSON",
+        h is not None and not os.path.exists(os.path.join(c.store, "host.json.tmp")))
+    rec("HR-1j", "it prints the model, the bootloader version, the whole config with BOOT_ORDER, the account, the URL",
+        all(s in out for s in (f["model"], "BOOT_ORDER=0xf1", "signer", rsb.URL, "2025/11/05")), out.strip()[-300:])
+    rec("ORD-6", "host-record never asks gh for a token",
+        "auth token" not in (open(c.ghlog).read() if os.path.exists(c.ghlog) else ""))
+    for bad in ("e" * 63, "E" * 64, "g" * 64, ""):
+        c = Case(t, "hr-b%d" % len(results))
+        f = rsb.host_ok(c)
+        os.remove(os.path.join(c.store, "host.json"))
+        rc, out, info = hr(c, f, "%s\nrecord\n" % bad)
+        rec("HR-1b", "EEPROM hash %r (not 64 lower-case hex) -> refused, nothing written" % bad[:8],
+            rc not in (0, None) and hj(c) is None, out.strip()[-120:])
+    for row, name, change in (
+            ("HR-1c", "records URL https://…", {"records_url": "https://github.com/owner/records.git",
+                                               "records_pushurl": "https://github.com/owner/records.git"}),
+            ("HR-1e", "KB-1 rule absent", {"kb1_rule": None}),
+            ("HR-1e", "bootloader config with a [none] tail", "tail"),
+            ("HR-1e", "bootloader config with NET_INSTALL_ENABLED=1", "netinst"),
+            ("HR-1e", "a listening socket", "listen")):
+        c = Case(t, "hr-e%d" % len(results))
+        f = rsb.host_ok(c)
+        os.remove(os.path.join(c.store, "host.json"))
+        if change == "tail":
+            f["hostfacts"]["config"] += "[none]\nBOOT_ORDER=0xf14\n"
+        elif change == "netinst":
+            f["hostfacts"]["config"] = f["hostfacts"]["config"].replace("NET_INSTALL_ENABLED=0", "NET_INSTALL_ENABLED=1")
+        elif change == "listen":
+            f["net"]["tcp"] += "  99: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000  0 0 1 1\n"
+        else:
+            f.update(change)
+        rc, out, info = hr(c, f, "%s\nrecord\n" % eh)
+        rec(row, "%s -> host-record refuses, nothing written" % name, rc not in (0, None) and hj(c) is None,
+            out.strip()[-120:])
+    c = Case(t, "hr-lock")
+    f = rsb.host_ok(c)
+    os.remove(os.path.join(c.store, "host.json"))
+    import fcntl
+    d = os.path.join(c.home, ".batman-release-drill")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    lf = open(os.path.join(d, "lock"), "a")
+    fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        rc, out, info = hr(c, f, "%s\nrecord\n" % eh)
+    finally:
+        lf.close()
+    rec("HR-1g", "the drill store's lock held -> host-record does nothing (NOTHING, lock)", rc == 2 and hj(c) is None
+        and "lock" in out, out.strip()[-160:])
+    c = Case(t, "hr-e1")
+    d = os.path.join(c.home, ".batman-release-drill")
+    os.makedirs(d, exist_ok=True)
+    os.chmod(d, 0o777)
+    r = wrap(c, "host-record", "--records", c.x["records"], inp="%s\nrecord\n" % eh)
+    want("HR-1h", "host-record with the other store world-writable -> REFUSE E1", r, 1, "E1")
+
+
+HOST_CASES = [_host_audit, _host_audit_update, _host_git_env, _host_e3, _host_seams, _host_ksetup, _host_record]
+
+
+CASES = [_e1, _e2, _path_has_no_usr_local, _e3, _e4, _audit, _sealed] + HOST_CASES
 
 
 def main():

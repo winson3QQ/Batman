@@ -41,6 +41,37 @@ def main(argv):
         print("gh version %s (2026-11-27)\nhttps://github.com/cli/cli/releases/tag/v%s"
               % ((os.environ.get("RS_GH_VERSION") or "2.108.0",) * 2))
         return 0
+    # #405 B signing host, TK (tests/405/rs-b-405.py rows TK-1*): the token check asks `gh auth token` and
+    # `gh api 'user/repos?visibility=private&per_page=1'` before gh first handles an artifact. RS_GH_TK picks a bad
+    # answer: gho (an OAuth token), nonempty (the token sees a private repository), notjson, notlist, rc1 (gh fails
+    # for another reason than the network), noauth (no gh configuration: the real "no oauth token found"), net (the
+    # real "error connecting to api.github.com"), 401 (an expired token on the API call). Default: a fine-grained
+    # token that sees no private repository.
+    tk = os.environ.get("RS_GH_TK", "")
+    if argv[:2] == ["auth", "token"]:
+        if tk == "noauth":
+            print("no oauth token found for github.com", file=sys.stderr)
+            return 1
+        if tk == "rc1":
+            print("rs-fake-gh: unexpected failure", file=sys.stderr)
+            return 1
+        print(("gho_" if tk == "gho" else "github_pat_") + "TESTTOKEN0123456789abcdef")
+        return 0
+    if argv[:1] == ["api"] and len(argv) >= 2 and argv[1].startswith("user/repos"):
+        if tk == "net":
+            print("error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com",
+                  file=sys.stderr)
+            return 1
+        if tk == "401":
+            print("HTTP 401: Bad credentials (https://api.github.com/user/repos?visibility=private&per_page=1)",
+                  file=sys.stderr)
+            return 1
+        if tk == "rc1":
+            print("HTTP 500: unexpected (https://api.github.com/user/repos)", file=sys.stderr)
+            return 1
+        sys.stdout.write({"nonempty": '[{"name":"records","private":true}]', "notjson": "<html>oops</html>",
+                          "notlist": '{"name":"records"}'}.get(tk, "[]") + "\n")
+        return 0
     if argv[:1] == ["api"] and len(argv) >= 2:
         # release-sign.sh fetch: GET repos/<owner>/<repo>/actions/runs/<id> (the REST workflow-run object; only the
         # fields the tool reads), the content from RS_RUN_JSON

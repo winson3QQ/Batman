@@ -194,6 +194,9 @@ def build(w, fwsrc, k):
         pinfiles["scripts/release-sign.params"] = params
         for py in sorted((BM_ROOT / "scripts" / "lib").glob("*.py")):
             pinfiles["scripts/lib/" + py.name] = py.read_bytes()
+        # #405 B signing host: R0 also pins the GitHub host keys the wrapper's ssh trusts (row R0-KHa)
+        if (BM_ROOT / "scripts" / "github-known-hosts").is_file():
+            pinfiles["scripts/github-known-hosts"] = (BM_ROOT / "scripts" / "github-known-hosts").read_bytes()
     layout = (BM_ROOT / "feed/batman-provision/files/usr/share/batman/ab-layout").read_text()
     # ---- Batman repo
     bm = repo(w, "bm")

@@ -32,7 +32,10 @@ WANT = {"cbor2", "cffi", "cryptography", "ecdsa", "pycparser", "six"}
 LINUX = ["manylinux_2_28_x86_64", "manylinux_2_17_x86_64", "manylinux2014_x86_64"]
 PLATFORMS = [("macOS arm64, CPython 3.13 (the signing computer)", ["macosx_11_0_arm64"], "3.13"),
              ("Linux x86_64, CPython 3.12 (CI)", LINUX, "3.12"),
-             ("Linux x86_64, CPython 3.14 (CI runner's system python3)", LINUX, "3.14")]
+             ("Linux x86_64, CPython 3.14 (CI runner's system python3)", LINUX, "3.14"),
+             # #405 B signing host (design v7, row RQ-1): Raspberry Pi OS (Debian 13) on the signing host, python3 3.13
+             ("Linux aarch64, CPython 3.13 (the signing host)",
+              ["manylinux_2_28_aarch64", "manylinux_2_17_aarch64", "manylinux2014_aarch64"], "3.13")]
 _here = "%d.%d" % sys.version_info[:2]
 if sys.platform.startswith("linux") and os.uname().machine == "x86_64" and _here not in ("3.12", "3.14"):
     PLATFORMS.append(("Linux x86_64, CPython %s (this interpreter)" % _here, LINUX, _here))
@@ -68,7 +71,7 @@ def main():
             p = subprocess.run(cmd, capture_output=True, text=True)
             files = sorted(os.listdir(d))
             ok = p.returncode == 0 and len(files) == len(WANT) and all(f.endswith(".whl") for f in files)
-            rec("RQ3", "pip resolves every package to a pinned wheel for " + label, ok,
+            rec("RQ-1" if "aarch64" in label else "RQ3", "pip resolves every package to a pinned wheel for " + label, ok,
                 "rc %d, %d files; %s" % (p.returncode, len(files), (p.stderr.strip().splitlines() or [""])[-1][:300]))
         # a pinned sdist would show as a hash pip accepts for a .tar.gz: ask PyPI which files each hash names
         named = {}

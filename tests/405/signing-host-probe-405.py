@@ -73,6 +73,40 @@ def fake_gh(d, version, mark):
     os.chmod(p, 0o755)
 
 
+def pb1(t, scripts):
+    """#405 B signing host (design v7, row PB-1 of the signing-host table, private records repository). Written
+    BEFORE the change; negative control on d74f3e62: signing-host-probe-405.pre-host-d74f3e62.txt.
+    Contract: on Linux the probe has a section "== signing host (Linux)" with the items model, uid range, polkit,
+    wireless, swap, cloud-init, bootloader; it prints the audit's "host:" line; the YubiKey section touches the key
+    (runs yubico-piv-tool or ykman) only when that line is "host: clean", else it prints
+    "YubiKey: not touched (host: …)"; macOS-only items print "n/a" on Linux."""
+    home = os.path.join(t, "home-pb1")
+    os.makedirs(home)
+    os.chmod(home, 0o755)
+    fk = os.path.join(t, "pb1-bin")
+    os.makedirs(fk)
+    mark = os.path.join(t, "pb1-key-touched")
+    for n in ("yubico-piv-tool", "ykman"):
+        p = os.path.join(fk, n)
+        open(p, "w").write("#!/bin/sh\necho %s >> %s\nexit 0\n" % (n, mark))
+        os.chmod(p, 0o755)
+    rc, out = probe(t, scripts, home, path_extra=fk)
+    sec = out.split("== signing host (Linux)", 1)[1].split("\n== ", 1)[0] if "== signing host (Linux)" in out else ""
+    items = ["model", "uid range", "polkit", "wireless", "swap", "cloud-init", "bootloader"]
+    miss = [i for i in items if ("  %s:" % i) not in sec]
+    rec("PB-1 Linux: the signing-host section with model, uid range, polkit, wireless, swap, cloud-init, bootloader",
+        sec != "" and not miss, "missing %s" % (miss if sec else "the section"))
+    hl = [l for l in out.splitlines() if "host: " in l and ("refuse" in l or "clean" in l or "unknown" in l)]
+    rec("PB-1 the audit's host: line is shown (not the signing host here: refuse)", any("host: refuse" in l for l in hl),
+        hl[:2])
+    rec("PB-1 the YubiKey is not touched while host is not clean (no yubico-piv-tool, no ykman ran)",
+        not os.path.exists(mark) and "YubiKey: not touched (host:" in out,
+        open(mark).read() if os.path.exists(mark) else [l for l in out.splitlines() if "YubiKey" in l][:2])
+    rec("PB-1 macOS-only items say n/a on Linux", "n/a" in out, "no n/a in the output")
+    rec("PB-1 P5's marker is still found next to the new lines", "rc 0: release-sign: audit ok" in out,
+        [l for l in out.splitlines() if "audit" in l][:2])
+
+
 def main():
     t = tempfile.mkdtemp(prefix="probe-405.")
     try:
@@ -169,6 +203,7 @@ def main():
         rc, out = probe(t, scripts, home)
         rec("P5 the audit's refusal is a PROBLEM", "PROBLEM the signing tool's audit refuses this setup" in out
             and "REFUSE E1" in out and rc == 1, [l for l in out.splitlines() if "audit" in l][:2])
+        pb1(t, scripts)
     finally:
         for root, dirs, files in os.walk(t):
             for d in dirs:
