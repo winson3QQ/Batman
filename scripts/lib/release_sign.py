@@ -78,6 +78,7 @@ import os
 import pathlib
 import re
 import resource
+import selectors
 import shutil
 import stat
 import subprocess
@@ -172,6 +173,45 @@ def run_capped(*a, limit=GH_MAX, timeout=None, tmpdir=None):
         out.seek(0)
         err.seek(0)
         return subprocess.CompletedProcess(a, p.returncode, out.read(), err.read(limit))
+
+
+def run_piped(*a, limit, timeout):
+    """run a client whose answer is a secret (gh auth token): stdout and stderr come through pipes into memory, never
+    a file; past `limit` bytes on either -> ValueError, past `timeout` seconds -> Nothing; the process is then killed"""
+    p = subprocess.Popen(a, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    bufs = {p.stdout.fileno(): bytearray(), p.stderr.fileno(): bytearray()}
+    sel = selectors.DefaultSelector()
+    try:
+        for f in (p.stdout, p.stderr):
+            sel.register(f, selectors.EVENT_READ)
+        t0 = time.monotonic()
+        while sel.get_map():
+            left = timeout - (time.monotonic() - t0)
+            if left <= 0:
+                raise Nothing("%s did not answer within %d s" % (a[0], timeout))
+            for key, _ev in sel.select(left):
+                chunk = os.read(key.fd, 4096)
+                if not chunk:
+                    sel.unregister(key.fileobj)
+                    continue
+                bufs[key.fd] += chunk
+                if len(bufs[key.fd]) > limit:
+                    raise ValueError("%s answered more than %d bytes" % (a[0], limit))
+        try:
+            p.wait(timeout=max(timeout - (time.monotonic() - t0), 0.1))
+        except subprocess.TimeoutExpired:
+            raise Nothing("%s did not answer within %d s" % (a[0], timeout)) from None
+        out, err = bytes(bufs[p.stdout.fileno()]), bytes(bufs[p.stderr.fileno()])
+        return subprocess.CompletedProcess(a, p.returncode, out, err)
+    finally:
+        sel.close()
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        p.stdout.close()
+        p.stderr.close()
+        for b in bufs.values():
+            b[:] = bytes(len(b))
 
 
 def errtail(p):
@@ -371,9 +411,19 @@ class Events:
         say("event: %s" % line)
 
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def printable(text):
+    """text with every C0 / DEL / C1 control character shown as \\xNN: a line read from a file must not drive the
+    terminal (escape sequences)"""
+    return _CONTROL.sub(lambda m: "\\x%02x" % ord(m.group()), text)
+
+
 def events_print(store):
     """§3.7: at the start of a piv / k-setup run, print the events.log lines past events.printed, then count them.
-    A bad line is printed as it is; a bad or too large count prints everything again."""
+    A bad line is printed as it is, its control characters shown as \\xNN (printable()); a bad or too large count
+    prints everything again."""
     ev, cnt = pathlib.Path(store) / "events.log", pathlib.Path(store) / "events.printed"
     try:
         fd = os.open(str(ev), os.O_RDONLY | os.O_NOFOLLOW)
@@ -391,7 +441,7 @@ def events_print(store):
     if not 0 <= n <= len(lines):
         n = 0
     for line in lines[n:]:
-        say("event of an earlier run: %s" % line)
+        say("event of an earlier run: %s" % printable(line))
     try:
         write_sync(cnt, b"%d\n" % len(lines))
     except OSError as x:
@@ -429,6 +479,9 @@ class PivSigner:
             else:
                 t = made = pivcard.PcscTransport()
                 clock = RealClock()
+            # hid_state=lambda: [] — this release (option C, no signing host, no udev rule) does not check the key's
+            # keyboard interface; residual until the signing host (#115): the OTP interface is turned off by the
+            # documented `ykman config usb --disable OTP` step, not checked by the tool
             return pivcard.sign(t, k_pub65=self._pub, msg=msg, ask_pin=self._ask, hid_state=lambda: [],
                                 events=self._events, clock=clock, say=say)
         except pivcard.CardRefused as x:
@@ -776,8 +829,12 @@ def tk_check(tmpdir=None):
     """Before gh first handles anything untrusted: `gh auth token` is a fine-grained token (github_pat_) and
     `gh api user/repos?visibility=private&per_page=1` answers an empty JSON list. A token that cannot be read, a
     wrong prefix, an answer that is not an empty list, or gh failing for another reason -> REFUSE TK; the network,
-    a time-out or an expired token (401) -> NOTHING. The token stays in memory: never printed or written."""
-    p = run_capped("gh", "auth", "token", limit=4096, timeout=NET_TIMEOUT, tmpdir=tmpdir)
+    a time-out or an expired token (401) -> NOTHING. The token stays in memory: never printed or written (it is read
+    from a pipe, run_piped, not through run_capped's temp file)."""
+    try:
+        p = run_piped("gh", "auth", "token", limit=4096, timeout=NET_TIMEOUT)
+    except ValueError as x:
+        refuse("TK", "gh auth token: %s" % x)
     tok = p.stdout.decode("utf-8", "replace").strip()
 
     def scrub(text):
@@ -1537,7 +1594,7 @@ def gh_version_ok():
 def fetch(argv):
     """release-sign.sh fetch --run <id> --to <new dir>.noindex — the release run's files, never through a browser
     (design §4.6): the run's metadata first, then the download, then exactly the six regular files."""
-    ap = argparse.ArgumentParser(prog="release-sign.sh fetch")
+    ap = argparse.ArgumentParser(prog="release-sign.sh fetch", allow_abbrev=False)
     ap.add_argument("--run", required=True)
     ap.add_argument("--to", required=True)
     a = ap.parse_args(argv)
@@ -1644,7 +1701,7 @@ def k_refusal(x):
 
 def k_setup(argv):
     """release-sign.sh k-setup (#405 B signing host §3.5; this release: --drill only)."""
-    ap = argparse.ArgumentParser(prog="release-sign.sh k-setup")
+    ap = argparse.ArgumentParser(prog="release-sign.sh k-setup", allow_abbrev=False)
     ap.add_argument("--batman")
     ap.add_argument("--out")
     ap.add_argument("--drill", action="store_true")
@@ -1709,6 +1766,8 @@ def k_setup(argv):
         except pivcard.CardRefused as x:
             raise Refuse("K: %s" % x) from None     # pivcard's pcsc-unavailable is ksetup's code too
         try:
+            # hid_state=lambda: [] — not checked in this release (option C, no udev rule); residual until the signing
+            # host (#115): the OTP interface is turned off by the documented `ykman config usb --disable OTP` step
             folder = ksetup.run(t, ca, RealClock(), ask_pin=tty_secret, ask_puk=tty_secret, out_dir=out,
                                 kind="drill", tool_pin=pin, events=Events(store), say=say, hid_state=lambda: [],
                                 host_check=lambda: None)
@@ -1727,7 +1786,10 @@ def k_setup(argv):
 
 
 def parse(argv):
-    ap = argparse.ArgumentParser(prog="release-sign.sh", description="#405 §2.7 pre-signing checks and signature")
+    # allow_abbrev=False (here, in fetch and k_setup): the wrapper reads options by their exact names (which store,
+    # which paths it audits), so Python must not take --dri for --drill or --bat for --batman
+    ap = argparse.ArgumentParser(prog="release-sign.sh", description="#405 §2.7 pre-signing checks and signature",
+                                 allow_abbrev=False)
     ap.add_argument("--complete", action="store_true")
     ap.add_argument("--quarantine")
     ap.add_argument("--drill", action="store_true")

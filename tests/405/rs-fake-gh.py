@@ -18,6 +18,7 @@ The flags it is called with are logged to $RS_GH_LOG so RS can assert release-si
 """
 import hashlib
 import shutil
+import stat
 import time
 import json
 import os
@@ -49,6 +50,12 @@ def main(argv):
     # token that sees no private repository.
     tk = os.environ.get("RS_GH_TK", "")
     if argv[:2] == ["auth", "token"]:
+        if os.environ.get("RS_GH_LOG"):
+            # review REV-6 (rs-b-405.py): where the token goes — a pipe read in memory, or a file (a copy on disk)
+            m = os.fstat(1).st_mode
+            kind = "pipe" if stat.S_ISFIFO(m) else "file" if stat.S_ISREG(m) else "other"
+            with open(os.environ["RS_GH_LOG"], "a", encoding="utf-8") as f:
+                f.write("token-stdout=%s\n" % kind)
         if tk == "noauth":
             print("no oauth token found for github.com", file=sys.stderr)
             return 1

@@ -745,6 +745,165 @@ def _sim1(c):
 # ---------------------------------------------------------------- runner
 
 
+# ---------------------------------------------------------------- review findings on dc5fcc7e (REV-n)
+
+
+@case("REV-2", "a TERM that lands in the cleanup's hold() before `held` is set -> exactly one RESET, Refused "
+      "interrupted, no output, never a raw exception", needs=("ksetup", "pivcard"))
+def _rev2(c):
+    import pivcard
+    import signal
+    orig = pivcard._SignalScope.hold
+    with Tmp() as d:
+        s = sim_for()
+
+        def hold(self):
+            # white-box: the handler runs at the first instruction of hold(), before `held` is set, once the card
+            # was used (the connect loop's hold() comes before any transmit)
+            if s.n_tx > 0 and not self.fired:
+                self._handler(signal.SIGTERM, None)
+            return orig(self)
+        before = signal.getsignal(signal.SIGTERM)
+        pivcard._SignalScope.hold = hold
+        try:
+            out = go(s, d)
+        finally:
+            pivcard._SignalScope.hold = orig
+        c(out["other"] is None, "a raw exception left run(): %r" % out["other"])
+        c(code(out) == "interrupted", "want interrupted, got %s" % code(out))
+        c(getattr(out["exc"], "signum", None) == signal.SIGTERM, "signum %s" % getattr(out["exc"], "signum", None))
+        c(s.log.count("RESET") == 1 and s.log.count("LEAVE") == 0, "RESET %d LEAVE %d" % (s.log.count("RESET"),
+                                                                                          s.log.count("LEAVE")))
+        no_output(c, d, "interrupted at hold()")
+        c(signal.getsignal(signal.SIGTERM) is before, "TERM handler not restored")
+
+
+def _oid_der(dotted):
+    """DER of an OBJECT IDENTIFIER (06 len body)"""
+    a = [int(x) for x in dotted.split(".")]
+    body = bytearray([40 * a[0] + a[1]])
+    for v in a[2:]:
+        enc = [v & 0x7F]
+        v >>= 7
+        while v:
+            enc.append(0x80 | (v & 0x7F))
+            v >>= 7
+        body += bytes(reversed(enc))
+    return bytes([0x06, len(body)]) + bytes(body)
+
+
+def _dup_ext(der, from_oid, to_oid):
+    """a certificate whose extension `from_oid` is renamed `to_oid` (same encoded length): two extensions with one OID,
+    which RFC 5280 §4.2 forbids; `cryptography` raises DuplicateExtension when .extensions is read"""
+    a, b = _oid_der(from_oid), _oid_der(to_oid)
+    if len(a) != len(b) or der.count(a) != 1:
+        raise RuntimeError("cannot rename %s to %s in this certificate" % (from_oid, to_oid))
+    return der.replace(a, b)
+
+
+def _f9_dup_bc():
+    """the test F9 re-made with BasicConstraints twice (self-signed with the F9 key: the extension is what is read)"""
+    import datetime
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    der, k = pivsim.f9_material("f9-good")
+    f9 = x509.load_der_x509_certificate(der)
+    key = ec.derive_private_key(k, ec.SECP256R1())
+    bc = f9.extensions.get_extension_for_class(x509.BasicConstraints)
+    b = (x509.CertificateBuilder().subject_name(f9.subject).issuer_name(f9.issuer).public_key(key.public_key())
+         .serial_number(f9.serial_number)
+         .not_valid_before(datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc))
+         .not_valid_after(datetime.datetime(2050, 1, 1, tzinfo=datetime.timezone.utc))
+         .add_extension(bc.value, critical=bc.critical)
+         .add_extension(x509.UnrecognizedExtension(x509.ObjectIdentifier("2.5.29.99"), bytes.fromhex("30030101ff")),
+                        critical=False))
+    out = b.sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+    return _dup_ext(out, "2.5.29.99", "2.5.29.19")
+
+
+@case("REV-4", "the attestation with a duplicated extension (.3.7 renamed .3.3) -> attestation, RESET once, no "
+      "output, never another exception")
+def _rev4a(c):
+    with Tmp() as d:
+        s = sim_for()
+
+        def attest(slot):
+            got = {}
+            s._answer = lambda data, sw="9000": got.setdefault("d", data)
+            try:
+                pivsim.PivSim._attest(s, slot)
+            finally:
+                del s._answer
+            return s._answer(_dup_ext(got["d"], "1.3.6.1.4.1.41482.3.7", "1.3.6.1.4.1.41482.3.3"))
+        s._attest = attest
+        out = go(s, d)
+        c(out["other"] is None, "attestation dup: a raw exception left run(): %r" % out["other"])
+        c(code(out) == "attestation", "attestation dup: want attestation, got %s" % code(out))
+        c(s.log.count("RESET") == 1, "attestation dup: RESET %d" % s.log.count("RESET"))
+        no_output(c, d, "attestation dup")
+
+
+@case("REV-4", "F9 with BasicConstraints twice (read inside the card scope) -> a Refused before any write, RESET once, "
+      "never another exception")
+def _rev4b(c):
+    with Tmp() as d:
+        st = factory()
+        st["f9"]["cert"] = _f9_dup_bc().hex()
+        s = sim_for(st)
+        out = go(s, d)
+        c(out["other"] is None, "F9 dup: a raw exception left run(): %r" % out["other"])
+        c(out["exc"] is not None and out["exc"].code in CODES, "F9 dup: got %s" % code(out))
+        c(not s.writes and s.log.count("RESET") == 1, "F9 dup: writes %s RESET %d" % (s.writes, s.log.count("RESET")))
+        no_output(c, d, "F9 dup")
+
+
+@case("REV-4", "--out not writable -> a Refused with a frozen code, nothing left, never another exception")
+def _rev4c(c):
+    with Tmp() as d:
+        os.chmod(d, 0o555)
+        try:
+            out = go(sim_for(), d)
+        finally:
+            os.chmod(d, 0o755)
+        c(os.getuid() != 0, "the case runs as root: a read-only folder is not enforced")
+        c(out["other"] is None, "read-only --out: a raw exception left run(): %r" % out["other"])
+        c(out["exc"] is not None and out["exc"].code in CODES, "read-only --out: got %s" % code(out))
+        c(os.listdir(d) == [], "read-only --out: left %s" % os.listdir(d))
+
+
+@case("REV-4", "the second file's write fails (disk full) -> a Refused, the temp folder removed, never another "
+      "exception")
+def _rev4d(c):
+    with Tmp() as d:
+        real = ksetup._write_file
+        n = {"k": 0}
+
+        def wf(path, data):
+            n["k"] += 1
+            if n["k"] == 2:
+                raise OSError(28, "No space left on device")
+            return real(path, data)
+        ksetup._write_file = wf
+        try:
+            out = go(sim_for(), d)
+        finally:
+            ksetup._write_file = real
+        c(out["other"] is None, "write failure: a raw exception left run(): %r" % out["other"])
+        c(out["exc"] is not None and out["exc"].code in CODES, "write failure: got %s" % code(out))
+        c(os.listdir(d) == [], "write failure: left %s" % os.listdir(d))
+
+
+@case("REV-4", "a FIFO where the temp folder goes (not a leftover k-setup removes) -> exists, never another exception")
+def _rev4e(c):
+    with Tmp() as d:
+        fifo = os.path.join(d, ".k-setup-%s.tmp" % FP[:16])
+        os.mkfifo(fifo)
+        out = go(sim_for(), d)
+        c(out["other"] is None, "FIFO tmp: a raw exception left run(): %r" % out["other"])
+        c(code(out) == "exists", "FIFO tmp: want exists, got %s" % code(out))
+        no_output(c, d, "FIFO tmp")
+
+
 def _have(mod):
     try:
         __import__(mod)

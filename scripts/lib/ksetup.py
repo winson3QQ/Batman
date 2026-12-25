@@ -17,7 +17,9 @@ Contract (tests/405/ksetup-405.py fixes it; the simulated card is tests/405/pivs
   fingerprint(pub65) -> sha256 of the 65-byte point, hex; fingerprint_groups(pub65) -> 16 groups of 4.
   ca_bundle   {"roots", "attestation_intermediates", "piv_intermediates", "legacy_roots", "other"} -> list of DER
               (yubico_ca.load() in production). "other" is never used to build a chain.
-  Refused     .code in CODES; any refusal leaves no output folder.
+  Refused     .code in CODES; any refusal leaves no output folder. run() raises nothing else: card data that breaks
+              a parser inside the card scope -> bad-response, in the verification -> attestation; the output folder
+              taken -> exists, not writable -> host (its temp folder removed).
   secrets     the new PIN, the PUK and the management key appear in no say() line, refusal, event, output or file.
 """
 import datetime
@@ -111,7 +113,7 @@ def fingerprint_groups(pub65):
 def _is_ca(cert):
     try:
         return bool(cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
-    except x509.ExtensionNotFound:
+    except Exception:  # noqa: BLE001 — none, or extensions that do not parse (e.g. one twice): not a CA (fail closed)
         return False
 
 
@@ -169,6 +171,8 @@ def _ext(cert, oid):
         v = cert.extensions.get_extension_for_oid(oid).value
     except x509.ExtensionNotFound:
         return None
+    except Exception as x:  # noqa: BLE001 — extensions that do not parse (e.g. one twice, RFC 5280 §4.2)
+        raise Refused("attestation", "the certificate's extensions do not parse (%s)" % type(x).__name__) from None
     return getattr(v, "value", None)
 
 
@@ -202,7 +206,10 @@ def _attested(att, f9, ca):
         serial = _der_uint(_ext(att, OID_SERIAL))
     except ValueError as x:
         raise Refused("attestation", "the attestation: %s" % x) from None
-    pub = att.public_key()
+    try:
+        pub = att.public_key()
+    except Exception as x:  # noqa: BLE001 — e.g. UnsupportedAlgorithm: not a key we accept
+        raise Refused("attestation", "the attested key cannot be read (%s)" % type(x).__name__) from None
     if not isinstance(pub, ec.EllipticCurvePublicKey) or not isinstance(pub.curve, ec.SECP256R1):
         raise Refused("attestation", "the attested key is not P-256")
     point = pub.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
@@ -557,23 +564,46 @@ def _remove_leftover(path):
 
 
 def _write_output(out_dir, fp, point, att, f9, record):
-    """Step 11: <out_dir>/k-setup-<fp16>/ written whole (temp folder, fsync, rename)."""
+    """Step 11: <out_dir>/k-setup-<fp16>/ written whole (temp folder, fsync, rename). A failure is a Refused (exists
+    when the name is taken, host when the folder cannot be written) and removes the temp folder this run made; only
+    a failed fsync of out_dir after the rename leaves the (complete) folder in place, and says so."""
     final = os.path.join(out_dir, "k-setup-" + fp[:16])
     tmp = os.path.join(out_dir, ".k-setup-%s.tmp" % fp[:16])
+    lost = "this card's K is not recorded, reset the PIV application before another k-setup"
     if os.path.lexists(final):
-        raise Refused("exists", "%s already exists: it is left as it is; this card's K is not recorded, reset the "
-                      "PIV application before another k-setup" % os.path.basename(final))
-    _remove_leftover(tmp)
-    os.mkdir(tmp, 0o755)
-    _write_file(os.path.join(tmp, "k.pub"), (point.hex() + "\n").encode("ascii"))
-    _write_file(os.path.join(tmp, "attestation.pem"), att.public_bytes(serialization.Encoding.PEM)
-                + f9.public_bytes(serialization.Encoding.PEM))
-    _write_file(os.path.join(tmp, "record.json"), (json.dumps(record, sort_keys=True, indent=1) + "\n").encode())
-    _fsync_dir(tmp)
-    if os.path.lexists(final):
-        raise Refused("exists", "%s appeared during k-setup: it is left as it is" % os.path.basename(final))
-    os.rename(tmp, final)
-    _fsync_dir(out_dir)
+        raise Refused("exists", "%s already exists: it is left as it is; %s" % (os.path.basename(final), lost))
+    made = False
+    try:
+        _remove_leftover(tmp)
+        os.mkdir(tmp, 0o755)
+        made = True
+        _write_file(os.path.join(tmp, "k.pub"), (point.hex() + "\n").encode("ascii"))
+        _write_file(os.path.join(tmp, "attestation.pem"), att.public_bytes(serialization.Encoding.PEM)
+                    + f9.public_bytes(serialization.Encoding.PEM))
+        _write_file(os.path.join(tmp, "record.json"), (json.dumps(record, sort_keys=True, indent=1) + "\n").encode())
+        _fsync_dir(tmp)
+        if os.path.lexists(final):
+            raise Refused("exists", "%s appeared during k-setup: it is left as it is; %s" % (os.path.basename(final),
+                                                                                           lost))
+        os.rename(tmp, final)
+        made = False
+    except BaseException as x:
+        if made:
+            try:
+                _remove_leftover(tmp)
+            except OSError:
+                pass                          # the next run removes it first
+        if isinstance(x, Refused) or not isinstance(x, Exception):
+            raise
+        if isinstance(x, FileExistsError):
+            raise Refused("exists", "%s is in the way (%s): it is left as it is; %s" % (
+                os.path.basename(tmp), type(x).__name__, lost)) from None
+        raise Refused("host", "the output folder %s cannot be written (%s): %s" % (out_dir, x, lost)) from None
+    try:
+        _fsync_dir(out_dir)
+    except OSError as x:
+        raise Refused("host", "%s is in place but %s could not be synced (%s): run k-setup --check on it before it is "
+                      "used" % (os.path.basename(final), out_dir, x)) from None
     return pathlib.Path(final)
 
 
@@ -609,10 +639,10 @@ def run(transport, ca_bundle, clock, *, ask_pin, ask_puk, out_dir, kind, tool_pi
 
     # steps 3-9: one exclusive connection, RESET exactly once
     scope = pivcard._SignalScope()
-    scope.enter()
     box = {"connected": False, "ca": ca}
     got = refusal = None
     try:
+        scope.enter()
         try:
             got = _card_steps(transport, box, clock, say, hid_state, rng, pin, puk, insert_timeout, busy_timeout,
                               scope)
@@ -622,9 +652,16 @@ def run(transport, ca_bundle, clock, *, ask_pin, ask_puk, out_dir, kind, tool_pi
             refusal = _from_card(x)
         except Refused as x:
             refusal = x
+        except Exception as x:  # noqa: BLE001 — card data that broke a parser (e.g. a certificate's extensions)
+            refusal = Refused("bad-response", "the card's answer cannot be read (%s)" % type(x).__name__)
         finally:
+            # From here signals are only recorded; a handler that runs before `held` is set raises here once, the
+            # second hold() sets it (pivcard.sign has the same lines; the try must be here, not in a helper).
+            try:
+                scope.hold()
+            except pivcard._Interrupt:
+                scope.hold()
             pin = puk = None
-            scope.hold()                      # from here signals are only recorded
             if box["connected"]:
                 box["connected"] = False
                 try:
@@ -634,6 +671,11 @@ def run(transport, ca_bundle, clock, *, ask_pin, ask_puk, out_dir, kind, tool_pi
                 if ok is not True:
                     say("the card reset failed: unplug the YubiKey now and do not touch it")
                     events("reset-failed", {})
+    except pivcard._Interrupt as x:
+        # a signal before the inner try (in enter()) or in an except clause before the hold() above: the inner
+        # finally has already RESET the card if it was connected; the outcome is a refusal, never _Interrupt
+        if refusal is None:
+            refusal = Refused("interrupted", "stopped by signal %d" % x.signum, signum=x.signum)
     finally:
         scope.exit()
     if refusal is not None:
@@ -641,9 +683,14 @@ def run(transport, ca_bundle, clock, *, ask_pin, ask_puk, out_dir, kind, tool_pi
     if scope.signum is not None:
         raise Refused("interrupted", "stopped by signal %d" % scope.signum, signum=scope.signum)
 
-    # step 10: verify (no output unless everything passes)
-    fw, point = _verify_run(got, ca)
-    fp = fingerprint(point)
+    # step 10: verify (no output unless everything passes); any failure of the checks is an attestation refusal
+    try:
+        fw, point = _verify_run(got, ca)
+        fp = fingerprint(point)
+    except Refused:
+        raise
+    except Exception as x:  # noqa: BLE001 — card data that broke a parser: not verified
+        raise Refused("attestation", "the attestation cannot be checked (%s)" % type(x).__name__) from None
     record = {"kind": kind, "firmware": "%d.%d.%d" % fw, "tool_pin": tool_pin,
               "time": datetime.datetime.fromtimestamp(clock.time(), tz=datetime.timezone.utc).replace(
                   microsecond=0).isoformat()}

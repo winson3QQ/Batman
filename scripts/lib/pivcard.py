@@ -10,8 +10,11 @@ Contract (tests/405/pivcard-405.py fixes it; the simulated card is tests/405/piv
       Any other outcome raises CardRefused(code) with code in CODES; nothing is ever signed on a refusal.
   transport   readers() -> [str]; connect(reader, exclusive); transmit(apdu) -> data+SW; disconnect(reset) -> bool.
               Errors carry .rc. PcscTransport is the real one (libpcsclite.so.1 through ctypes).
-  hid_state   () -> list of HID interfaces of the inserted key still authorized (empty = none). Production:
-              settled_hid_state(), i.e. hid_authorized() after `udevadm settle` (at most 5 s).
+  hid_state   () -> list of HID interfaces of the inserted key still authorized (empty = none). On the signing
+              host: settled_hid_state(), i.e. hid_authorized() after `udevadm settle` (at most 5 s). This release
+              (option C: no signing host, no udev rule) passes hid_state=lambda: [] from release_sign (PivSigner.sign
+              and k_setup): the check is not made. Residual until the signing host (#115): the key's OTP keyboard
+              interface is turned off by the documented `ykman config usb --disable OTP` step, not checked by the tool.
   events      events(kind, detail): pin-tries-low {"left": n}, pin-already-verified {}, reset-failed {}.
   clock       monotonic(), time(), sleep(s): every wait goes through it (never time.sleep).
   secrets     the PIN appears in no say() line, refusal text, event, exception or output.
@@ -40,6 +43,7 @@ CODES = ("pcsc-unavailable", "card-present", "insert-timeout", "two-keys", "hid-
 
 P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 MAX_RESPONSE = 4096           # design §3.4: total response data per command, chaining included
+MAX_GET_RESPONSE = 64         # GET RESPONSE rounds per command (a real card sends up to 255 bytes a round)
 POLL_INTERVAL = 1.0           # design §3.3 step 4: the reader list is looked at every second
 CONNECT_RETRY = 0.25          # design §3.3 step 5
 SCOPE_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT)
@@ -359,9 +363,11 @@ class _Session:
         self.t = transport
 
     def send(self, apdu):
-        """-> (data, sw int). 61xx is fetched with GET RESPONSE; at most MAX_RESPONSE bytes of data in total."""
+        """-> (data, sw int). 61xx is fetched with GET RESPONSE; at most MAX_RESPONSE bytes of data in total, at most
+        MAX_GET_RESPONSE rounds, and a GET RESPONSE answer that says 61xx must carry data (no progress -> refused)."""
         data = bytearray()
         resp = self._tx(apdu)
+        rounds = 0
         while True:
             if len(resp) < 2 or len(resp) > MAX_RESPONSE + 2:
                 raise CardRefused("bad-response", "an answer of %d bytes" % len(resp))
@@ -371,6 +377,11 @@ class _Session:
             sw1, sw2 = resp[-2], resp[-1]
             if sw1 != 0x61:
                 return bytes(data), (sw1 << 8) | sw2
+            if rounds and len(resp) == 2:
+                raise CardRefused("bad-response", "GET RESPONSE answered 61%02X with no data" % sw2)
+            if rounds >= MAX_GET_RESPONSE:
+                raise CardRefused("bad-response", "more than %d GET RESPONSE rounds" % MAX_GET_RESPONSE)
+            rounds += 1
             resp = self._tx(bytes([0x00, 0xC0, 0x00, 0x00, sw2]))
 
     def _tx(self, apdu):
@@ -570,10 +581,10 @@ def sign(transport, *, k_pub65, msg, ask_pin, hid_state, events, clock, say, ins
     digest = hashlib.sha256(bytes(msg)).digest()
     _harden()
     scope = _SignalScope()
-    scope.enter()
     connected = reset_done = False
     result = refusal = None
     try:
+        scope.enter()
         try:
             reader = _wait_for_key(transport, clock, say, insert_timeout)
             try:
@@ -612,7 +623,13 @@ def sign(transport, *, k_pub65, msg, ask_pin, hid_state, events, clock, say, ins
         except CardRefused as x:
             refusal = x
         finally:
-            scope.hold()                      # from here signals are only recorded
+            # From here signals are only recorded. A handler that runs before `held` is set (at the call into hold())
+            # raises _Interrupt here; it raises only once (.fired), so the second hold() sets `held`. The try is
+            # written here, not in a helper: a helper's own try would not cover the check at its entry.
+            try:
+                scope.hold()
+            except _Interrupt:
+                scope.hold()
             if connected and not reset_done:
                 reset_done = True
                 try:
@@ -622,6 +639,11 @@ def sign(transport, *, k_pub65, msg, ask_pin, hid_state, events, clock, say, ins
                 if ok is not True:
                     say("the card reset failed: unplug the YubiKey now and do not touch it")
                     events("reset-failed", {})
+    except _Interrupt as x:
+        # a signal before the inner try (in enter()) or in an except clause before the hold() above: the inner
+        # finally has already RESET the card if it was connected; the outcome is a refusal, never _Interrupt
+        if refusal is None:
+            refusal = CardRefused("interrupted", "stopped by signal %d" % x.signum, signum=x.signum)
     finally:
         scope.exit()
     if refusal is not None:

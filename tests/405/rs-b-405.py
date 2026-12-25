@@ -1476,8 +1476,38 @@ def _deferred_host16(t):
         want("R0-LIB", "one line added to scripts/lib/hostcheck.py -> REFUSE R0", c.go(), 1, "R0")
 
 
+@rows("REV-6")
+def _rev6(t):
+    """review finding 6 on dc5fcc7e: `gh auth token`'s answer is read from a pipe, never through a file"""
+    c = drill_case(t, "rev6")
+    r = c.go(signer="piv", extra=["--drill"])
+    g = gh_lines(c)
+    kinds = [l.split("=", 1)[1] for l in g if l.startswith("token-stdout=")]
+    rec("REV-6", "TK reads gh auth token's stdout from a pipe (no file ever holds the token); TK still passes",
+        kinds and all(k == "pipe" for k in kinds) and first_idx(g, "attestation verify") is not None
+        and not refused(r[1], "TK") and "TESTTOKEN0123456789" not in r[1], "stdout kinds %s rc %d %s" % (
+            kinds, r[0], r[1].strip()[-160:]))
+
+
+@rows("REV-9")
+def _rev9(t):
+    """review finding 9 on dc5fcc7e: an events.log line carrying terminal escapes is printed with them neutralised"""
+    c = drill_case(t, "rev9")
+    store = os.path.join(c.home, ".batman-release-drill")
+    os.makedirs(store, mode=0o700, exist_ok=True)
+    ev = os.path.join(store, "events.log")
+    with open(ev, "w", encoding="utf-8") as f:
+        f.write("planted-head\x1b[2J\x1b]0;title\x07\u009b31m\x7fplanted-tail\n")
+    os.chmod(ev, 0o600)
+    rc, out, info = inproc(c, ["--drill"], ("card", "pin"), card=card_desc(c, "release-key-K_drill"))
+    bad = sorted({"%02x" % ord(ch) for ch in out if ch in "\x1b\x07\x7f\x9b"})
+    rec("REV-9", "a planted events.log line with ESC [2J, an OSC title, C1 CSI and DEL: no control byte reaches the "
+        "output, the rest of the line is still shown", not bad and "planted-head" in out and "planted-tail" in out
+        and "Traceback" not in out, "control bytes %s; %s" % (bad, [l for l in out.splitlines() if "planted" in l]))
+
+
 HOST_CASES = [_host01, _host02, _host03, _host04, _host06, _host07, _host08, _host09, _host10, _host11,
-              _host12, _host13, _host14, _host15, _host16, _host17]
+              _host12, _host13, _host14, _host15, _host16, _host17, _rev6, _rev9]
 
 # Row C-3: the rows this file covers, and those deferred in this release (option C, owner 2026-12-26) with the
 # case that keeps their test. A deferred row is printed as DEFERRED, never counted as a pass.
@@ -1492,7 +1522,7 @@ DEFERRED_CASES = [_deferred_host04, _deferred_host05, _deferred_host15, _deferre
 DECLARED = {"ORD-1", "ORD-3", "ORD-4", "ORD-5", "TK-1a", "TK-1b", "TK-1c", "TK-1d", "TK-1e", "TK-1f", "TK-1g",
             "TK-1h", "H-12a", "H-12c", "H-12d", "H-12i", "H-12k", "PV-13b", "PV-13c", "PV-15a", "PV-15b", "PV-15c",
             "HP-1a", "HP-1b", "HP-1c", "HP-1d", "HP-1e", "EV-1a", "EV-1b", "EV-1c", "EV-1d", "SEAM-1", "SEAM-2",
-            "R0-LIB", "C-1", "C-2"} | set(DEFERRED)
+            "R0-LIB", "C-1", "C-2", "REV-6", "REV-9"} | set(DEFERRED)
 
 
 def deferral_check():

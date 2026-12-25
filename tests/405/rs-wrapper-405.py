@@ -685,7 +685,30 @@ def _deferred_host_record(t):
     want("HR-1h", "host-record with the other store world-writable -> REFUSE E1", r, 1, "E1")
 
 
-HOST_CASES = [_host_audit, _host_git_prompt, _host_e3, _host_seams, _host_ksetup]
+@rsb.rows("REV-5")
+def _rev5(t):
+    """review finding 5 on dc5fcc7e: Python takes no abbreviated option, so what the wrapper reads (exact names) is
+    what Python reads: --dri is not --drill (the other store), --bat is not --batman, --ru is not --run"""
+    c = rsb.drill_case(t, "rev5")
+    drill = os.path.join(c.home, ".batman-release-drill")
+    shutil.rmtree(drill, ignore_errors=True)
+    r = c.go(signer="piv", extra=["--dri"])
+    rec("REV-5", "release-sign.sh --signer piv --dri -> rc 2 'unrecognized arguments'; the drill store is never made",
+        r[0] == 2 and "unrecognized arguments: --dri" in r[1] and not os.path.exists(drill),
+        "rc %d drill store %s %s" % (r[0], os.path.exists(drill), r[1].strip()[-200:]))
+    c = Case(t, "rev5b")
+    out = os.path.join(c.t, "kout")
+    os.makedirs(out)
+    r = wrap(c, "k-setup", "--bat", c.x["bm"], "--out", out, "--drill")
+    rec("REV-5", "k-setup --bat <clone> -> rc 2 'unrecognized arguments'", r[0] == 2 and
+        "unrecognized arguments: --bat" in r[1], "rc %d %s" % (r[0], r[1].strip()[-200:]))
+    r = wrap(c, "fetch", "--ru", "4242", "--to", os.path.join(c.t, "dl.noindex"))
+    rec("REV-5", "fetch --ru <id> -> rc 2 (--run is required; --ru is not it)", r[0] == 2 and
+        "--run" in r[1] and "auth token" not in (open(c.ghlog).read() if os.path.exists(c.ghlog) else ""),
+        "rc %d %s" % (r[0], r[1].strip()[-200:]))
+
+
+HOST_CASES = [_host_audit, _host_git_prompt, _host_e3, _host_seams, _host_ksetup, _rev5]
 
 # Row C-3 (option C, owner 2026-12-26): deferred rows keep their cases but are not run; DEFERRED is printed, never
 # counted as a pass. A deferred row with a result, or a declared row with neither, FAILs.
@@ -695,7 +718,7 @@ DEFERRED = {r: "deferred to the signing host (#115): %s" % fn for fn, rs in (
     ("_deferred_host_record", ("HR-1a", "HR-1b", "HR-1c", "HR-1d", "HR-1e", "HR-1f", "HR-1g", "HR-1h", "HR-1i",
                                "HR-1j"))) for r in rs}
 DECLARED = {"H-10a", "URL-1f", "E3-La", "E3-Lb", "E3-Lc", "E3-Ld", "E3-Le", "E3-Lf", "E3-Lg", "H-12g", "PV-13a",
-            "KS-10", "H-12b", "KS-6c", "KS-6d", "KS-11a", "KS-12", "CK-1a", "ORD-6", "C-1", "C-2"} | set(DEFERRED)
+            "KS-10", "H-12b", "KS-6c", "KS-6d", "KS-11a", "KS-12", "CK-1a", "ORD-6", "C-1", "C-2", "REV-5"} | set(DEFERRED)
 
 
 def deferral_check(subset):

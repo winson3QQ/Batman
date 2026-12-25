@@ -69,7 +69,9 @@ K is made by the signing tool itself, on a YubiKey whose PIV application is in i
    attestation of K against the pinned Yubico certificates. Only then it writes `k-setup-<fingerprint>/` (`k.pub`,
    `attestation.pem`, `record.json`) and prints the fingerprint as 16 groups of 4 hex digits.
 3. Write the 16 groups on paper. `k-setup --show <folder>` prints them again; `k-setup --check --expect <64 hex>
-   <folder>` repeats the attestation check without the card.
+   <folder>` repeats the attestation check without the card. Both run without the tool check (R0) and on the same
+   computer and files as k-setup itself: they are a convenience, not an independent check. The independent check
+   is the one on the root's computer (#514), which is not in this release.
 4. Take the key and the paper to the root's computer. The root (R, or the drill root for the drill) endorses K only
    when the attestation it reads from the key gives the fingerprint on the paper; that gives E.
 

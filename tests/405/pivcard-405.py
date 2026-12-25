@@ -897,6 +897,63 @@ def _simself(c):
 # ---------------------------------------------------------------- runner
 
 
+@case("REV-2", "a TERM that lands in the cleanup's hold() before `held` is set -> exactly one RESET, a CardRefused "
+      "(interrupted after a signature, the earlier refusal kept after a refusal), never a raw exception")
+def _rev2(c):
+    orig = pivcard._SignalScope.hold
+    for name, k_pub, want in (("after the signature", PUB1, "interrupted"), ("after a refusal", PUB2, "9c-not-k")):
+        s = sim_for()
+
+        def hold(self, _s=s):
+            # white-box: the handler runs at the first instruction of hold(), i.e. before `held` is set; only once
+            # the card was used (the connect loop's hold() comes before any transmit)
+            if _s.n_tx > 0 and not self.fired:
+                self._handler(signal.SIGTERM, None)
+            return orig(self)
+        before = signal.getsignal(signal.SIGTERM)
+        pivcard._SignalScope.hold = hold
+        try:
+            out = go(s, k_pub=k_pub)
+        finally:
+            pivcard._SignalScope.hold = orig
+        c(out["other"] is None, "%s: a raw exception left sign(): %r" % (name, out["other"]))
+        c(code(out) == want, "%s: want %s, got %s" % (name, want, code(out)))
+        c(out["exc"] is None or out["exc"].code in CODES, "%s: code not in the frozen list" % name)
+        if want == "interrupted":
+            c(getattr(out["exc"], "signum", None) == signal.SIGTERM, "%s: signum %s" % (
+                name, getattr(out["exc"], "signum", None)))
+        c(out["sig"] is None, "%s: a signature was returned" % name)
+        c(resets(s) == 1 and leaves(s) == 0 and not s.st["V"], "%s: RESET %d LEAVE %d V %s" % (
+            name, resets(s), leaves(s), s.st["V"]))
+        c(signal.getsignal(signal.SIGTERM) is before, "%s: TERM handler not restored" % name)
+
+
+class _Runaway(BaseException):
+    """the test's own stop for a reader without a bound (not an Exception: pivcard's transport guard must not eat it)"""
+
+
+@case("REV-3", "61xx chaining without progress (61 00 with no data forever; 1 byte and 61 01 forever) -> "
+      "bad-response within 64 GET RESPONSE rounds, RESET once, no PIN")
+def _rev3(c):
+    for name, ans in (("61 00 with no data", b"\x61\x00"), ("1 byte and 61 01", b"\x41\x61\x01")):
+        s = sim_for(sw_override={"00f7009c00": "6100"})      # the first metadata answer: 61 00, no data
+        orig = s.transmit
+        n = {"gr": 0}
+
+        def tx(apdu, _o=orig, _n=n, _a=ans):
+            if bytes(apdu)[:2] == b"\x00\xc0":
+                _n["gr"] += 1
+                if _n["gr"] > 5000:
+                    raise _Runaway("more than 5000 GET RESPONSE rounds")
+                return _a
+            return _o(apdu)
+        s.transmit = tx
+        out = go(s)
+        c(code(out) == "bad-response", "%s: want bad-response, got %s" % (name, code(out)))
+        c(n["gr"] <= 64, "%s: %d GET RESPONSE rounds" % (name, n["gr"]))
+        c(resets(s) == 1 and out["asked"] == 0, "%s: RESET %d asked %d" % (name, resets(s), out["asked"]))
+
+
 def main():
     real_sleep = time.sleep
 
