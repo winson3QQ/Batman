@@ -133,8 +133,11 @@ class Case:
         os.chmod(p, 0o755)
 
     def fake_piv(self):
-        self.fake("yubico-piv-tool", "rs-fake-piv.py", RS_PIV_KEY=self.piv_key, RS_PIV_RC=self.piv_rc,
-                  RS_PIV_LOG=self.pivlog)
+        """a yubico-piv-tool on PATH that records each call and fails: the piv path talks to the card over PC/SC and
+        must never run it (piv_calls() stays 0); the old fake signer is gone (row H-12k)"""
+        p = os.path.join(self.store, "bin", "yubico-piv-tool")
+        open(p, "w").write("#!/bin/sh\necho \"$*\" >> %s\nexit 1\n" % self.pivlog)
+        os.chmod(p, 0o755)
 
     def go(self, signer="test", art=None, extra=(), env=None, stdin=None, first=None):
         a = ["--run", "4242", "--attempt", "1", "--commit", self.x["C"], "--fw", self.x["fw"], "--batman", self.x["bm"],
@@ -270,6 +273,8 @@ def _case02(t):
 
 
 def _case03(t):
+    """B-C4 through the wrapper and the old fake signer: replaced by PV-15b in-process (row H-12e), not run"""
+    return
     # B-C4 the signer refuses -> the same content signs next time (piv path)
     c = Case(t, "c4", root="drill", k="K_drill", classes="drill=drill")
     git(c.x["records"], "checkout", "-q", "drill")
@@ -532,6 +537,8 @@ def _case20(t):
 
 
 def _case21(t):
+    """B-Y2 through the wrapper and the old fake signer: replaced by PV-15a in-process (row H-12e), not run"""
+    return
     # B-Y2 drill writes the drill store and branch only
     c = Case(t, "y2", root="drill", k="K_drill", classes="drill=drill")
     c.piv_key = "release-key-K_drill"
@@ -988,6 +995,16 @@ def card_desc(c, label, name="card", **knobs):
             "save": os.path.join(c.t, name + ".json")}
 
 
+def unplug(desc):
+    """the owner pulls the key between two runs: the saved card is no longer present, its PIN state cleared"""
+    p = desc["save"]
+    if os.path.exists(p):
+        d = json.load(open(p))
+        st = d.get("state", d)
+        st["present"], st["V"] = False, False
+        json.dump(d, open(p, "w"))
+
+
 def card_log(path):
     return [str(x) for x in sim().PivSim.load(path).log] if os.path.exists(path) else []
 
@@ -1080,7 +1097,8 @@ def tty_run(cmd, env, stdin_text, pin_line, cwd):
             if "PIN" in seen:
                 os.write(m, (pin_line + "\n").encode())
                 break
-    out = p.communicate(timeout=120)[0]
+    out = p.stdout.read()
+    p.wait(timeout=120)
     os.close(m)
     return seen + out
 
@@ -1298,10 +1316,11 @@ def _host11(t):
 
 @rows("H-12k")
 def _host12(t):
+    name = "rs-fake-" + "piv.py"          # spelled in two parts so this check does not find itself
     users = [i for i, l in enumerate(open(os.path.join(HERE, "rs-b-405.py")).read().splitlines(), 1)
-             if "rs-fake-piv.py" in l and not l.lstrip().startswith("#")]
-    rec("H-12k", "tests/405/rs-fake-piv.py is gone and no RB case still uses it",
-        not os.path.exists(os.path.join(HERE, "rs-fake-piv.py")) and not users, "users at lines %s" % users)
+             if name in l and not l.lstrip().startswith("#")]
+    rec("H-12k", "tests/405/%s is gone and no RB case still uses it" % name,
+        not os.path.exists(os.path.join(HERE, name)) and not users, "users at lines %s" % users)
 
 
 @rows("HP-1a", "HP-1b", "HP-1c")
@@ -1331,6 +1350,7 @@ def _host14(t):
     store = os.path.join(c.home, ".batman-release-drill")
     cd = card_desc(c, "release-key-K_drill")
     r1 = inproc(c, ["--drill"], ("card", "pin"), card=cd, pin="000000")   # wrong: 63C2
+    unplug(cd)
     r2 = inproc(c, ["--drill"], ("card", "pin"), card=cd)                 # 2 left: event
     ev = os.path.join(store, "events.log")
     lines = open(ev).read().splitlines() if os.path.exists(ev) else []
@@ -1345,12 +1365,15 @@ def _host14(t):
     rec("EV-1a", "a low PIN count is an event in events.log (0600), not a line of sign.log",
         r1[0] == 1 and r2[0] == 0 and "pin-tries-low" in kinds and oct(os.stat(ev).st_mode & 0o777) == "0o600"
         and "pin-tries-low" not in sl, "rc %r %r kinds %s" % (r1[0], r2[0], kinds))
+    unplug(cd)
     r3 = inproc(c, ["--drill"], ("card", "pin"), card=cd)    # already signed: R10
+    unplug(cd)
     r4 = inproc(c, ["--drill"], ("card", "pin"), card=cd)
     rec("EV-1b", "the next run prints the event of the run that signed, the run after it does not",
         "pin-tries-low" in r3[1] and "pin-tries-low" not in r4[1], "r3 %s" % r3[1].strip()[-200:])
     open(ev, "a").write("not json at all\n")
     open(os.path.join(store, "events.printed"), "w").write("999\n")
+    unplug(cd)
     r5 = inproc(c, ["--drill"], ("card", "pin"), card=cd)
     rec("EV-1c", "a bad line and a bad count: everything is printed again, the bad line as it is, no traceback",
         "not json at all" in r5[1] and "pin-tries-low" in r5[1] and "Traceback" not in r5[1] and r5[0] == 1)
@@ -1374,6 +1397,7 @@ def _host15(t):
     c = Case(t, "h15")
     os.makedirs(os.path.join(c.x["bm"], "tests", "405"), exist_ok=True)
     shutil.copy2(PIVSIM, os.path.join(c.x["bm"], "tests", "405", "pivsim.py"))
+    os.chmod(os.path.join(c.x["bm"], "tests", "405", "pivsim.py"), 0o644)
     p, d = seam_desc(c)
     r = c.go(env={"RELEASE_SIGN_CARD": p})
     log = card_log(d["card"]["save"])
@@ -1392,6 +1416,7 @@ def _deferred_host15(t):
     c = Case(t, "h15b")
     os.makedirs(os.path.join(c.x["bm"], "tests", "405"), exist_ok=True)
     shutil.copy2(PIVSIM, os.path.join(c.x["bm"], "tests", "405", "pivsim.py"))
+    os.chmod(os.path.join(c.x["bm"], "tests", "405", "pivsim.py"), 0o644)
     gates = os.path.join(c.t, "gates")
     p, d = desc(c, host_ok(c, model="Raspberry Pi 4 Model B Rev 1.5"))
     r = c.go(env={"RELEASE_SIGN_CARD": p, "RELEASE_SIGN_TRACE_GATES": gates})
