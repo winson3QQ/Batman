@@ -167,11 +167,14 @@ def known_hosts_fprs(text):
 
 
 def host_rows(text, results):
+    # DK-1d is deferred in this release (option C, owner 2026-12-26: the pinned GitHub host key comes with the
+    # signing host's deploy key; #115): kept below, not run, printed as DEFERRED (not a pass)
+    print("DEFERRED DK-1d scripts/github-known-hosts holds GitHub's published keys (#115)")
     kh = os.path.join(BM, "scripts", "github-known-hosts")
-    if not os.path.isfile(kh):
+    if False and not os.path.isfile(kh):
         results.append(("DK-1d scripts/github-known-hosts holds GitHub's published keys, github.com only", False,
                         ["the file does not exist"]))
-    else:
+    elif False:
         got = known_hosts_fprs(open(kh).read())
         results.append(("DK-1d scripts/github-known-hosts holds GitHub's published keys, github.com only",
                         got == GITHUB_FPRS, ["got %s" % got]))

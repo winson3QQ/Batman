@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """tests/405/rs-wrapper-405.py (RW) — #405 B group: what scripts/release-sign.sh checks before it starts Python
-(design §4.4; trace rows B-E1..B-E4; and of the signing-host table, design v7: H-10*, DK-1a-c, URL-1f,
-E3-L*, PV-13a, KS-6c/d, KS-10, KS-11a, KS-12, CK-1a, HR-1*, ORD-6, H-12b, H-12g — the block before CASES). Written BEFORE the code; the negative controls are recorded in
+(design §4.4; trace rows B-E1..B-E4; and of the signing-host table, design v7: H-10a, URL-1f,
+E3-L*, PV-13a, KS-6c/d, KS-10, KS-11a, KS-12, CK-1a, ORD-6, H-12b, H-12g, C-1..C-3; H-10b-e, DK-1a-c,
+HR-1* deferred in this release (option C) — the block before CASES). Written BEFORE the code; the negative controls are recorded in
 tests/405/rs-wrapper-405.*.txt.
 
 It reuses the RB fixture and Case (tests/405/rs-b-405.py): a fresh fixture per case, a copy of this tree's tool in a
@@ -337,6 +338,11 @@ def _sealed(t):
 #   seams     RELEASE_SIGN_CARD joins E4 (only --signer test); k-setup refuses RELEASE_SIGN_CARD and any variable
 #             whose name contains _CA (rc 2).
 #   host-record facts come from release_sign.main(["host-record", …], host=…) in tests (tests/405/rs-inproc.py).
+#
+# Scope of this release (option C, owner 2026-12-26): no signing host. audit runs no host check (no host:,
+# bootloader: lines), the wrapper builds no deploy-key GIT_SSH_COMMAND, there is no host-record. k-setup without
+# --drill stops where the host check would be: "REFUSE R12: … (#115)"; with --drill it goes on to the card, whose
+# refusals read "REFUSE K: <ksetup code> …". Deferred rows: DEFERRED before main().
 
 def plant_py(c):
     """the store's venv python replaced by a recorder: it writes its argv and environment, then runs the real one"""
@@ -377,8 +383,18 @@ def expected_ssh(c):
             % (c.home, c.tool))
 
 
-@rsb.rows("H-10a", "H-10b", "H-10c", "H-10e", "ORD-6")
+@rsb.rows("H-10a")
 def _host_audit(t):
+    c = Case(t, "ha2")
+    log = plant_py(c)
+    open(os.path.join(c.home, ".gitconfig"), "w").write("[core]\n\thooksPath = /tmp/h\n")
+    r = wrap(c, "audit")
+    rec("H-10a", "audit: E3 refuses -> Python never started", r[0] == 1 and "REFUSE E3" in r[1] and
+        py_env(log)[0] is None)
+
+
+def _deferred_host_audit(t):
+    """H-10b, H-10c, H-10e and the audit part of ORD-6 (the host lines of audit; deferred to #115)"""
     c = Case(t, "ha")
     log = plant_py(c)
     r = wrap(c, "audit", "--records", c.x["records"])
@@ -405,8 +421,8 @@ def _host_audit(t):
         py_env(log)[0] is None)
 
 
-@rsb.rows("H-10d")
-def _host_audit_update(t):
+def _deferred_host_audit_update(t):
+    """H-10d (deferred to #115)"""
     c = Case(t, "hb")
     f = rsb.host_ok(c, eeprom_latest="2026-01-15", apt_lists_date="2026-12-20")
     f["hostfacts"]["version"] = "2025/11/05 10:00:00\nversion abcdef0 (release)\ntimestamp 1762336800\n"
@@ -416,8 +432,18 @@ def _host_audit_update(t):
         and "2026-01-15" in out, out.strip()[-300:])
 
 
-@rsb.rows("DK-1a", "DK-1b", "DK-1c", "URL-1f")
-def _host_git_env(t):
+@rsb.rows("URL-1f")
+def _host_git_prompt(t):
+    c = Case(t, "hg")
+    log = plant_py(c)
+    c.go(env={"GIT_TERMINAL_PROMPT": "1"})
+    argv, env = py_env(log)
+    rec("URL-1f", "GIT_TERMINAL_PROMPT=0 reaches Python (the caller's 1 dropped)", env.get("GIT_TERMINAL_PROMPT") == "0",
+        "got %r" % env.get("GIT_TERMINAL_PROMPT"))
+
+
+def _deferred_host_git_env(t):
+    """DK-1a, DK-1b, DK-1c (the pinned deploy key; deferred to #115)"""
     c = Case(t, "hg")
     log = plant_py(c)
     r = c.go(env={"GIT_SSH_COMMAND": "ssh -o ProxyCommand=evil", "GIT_TERMINAL_PROMPT": "1"})
@@ -503,7 +529,7 @@ def _host_seams(t):
              extra_ok=v in r[1] and py_env(log)[0] is None)
 
 
-@rsb.rows("KS-6c", "KS-6d", "KS-11a", "KS-12", "CK-1a", "ORD-6")
+@rsb.rows("KS-6c", "KS-6d", "KS-11a", "KS-12", "CK-1a", "ORD-6", "C-1", "C-2")
 def _host_ksetup(t):
     c = Case(t, "hk")
     log = plant_py(c)
@@ -535,10 +561,15 @@ def _host_ksetup(t):
     out = os.path.join(c.t, "out")
     os.makedirs(out)
     r = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", out)
-    rec("KS-11a", "k-setup with a clean pinned clone passes the pin and stops at the host check (REFUSE H)",
-        r[0] == 1 and "REFUSE H:" in r[1], r[1].strip()[-160:])
-    rec("ORD-6", "k-setup (it ran up to the host check) never asks gh for a token",
-        "REFUSE H:" in r[1] and "auth token" not in (open(c.ghlog).read() if os.path.exists(c.ghlog) else ""))
+    rec("KS-11a", "k-setup with a clean pinned clone passes the pin; without --drill it then stops (REFUSE R12, #115)",
+        r[0] == 1 and "REFUSE R12:" in r[1] and "#115" in r[1] and "REFUSE H:" not in r[1], r[1].strip()[-160:])
+    rec("C-1", "k-setup without --drill -> REFUSE R12 naming the signing host (#115); no PIN asked, no reader listed",
+        r[0] == 1 and "REFUSE R12:" in r[1] and "PIN" not in r[1] and "pcsc" not in r[1].lower(), r[1].strip()[-160:])
+    rd = wrap(c, "k-setup", "--batman", c.x["bm"], "--out", out, "--drill")
+    rec("C-2", "k-setup --drill runs no host check: it reaches the card step (REFUSE K: pcsc-unavailable here)",
+        rd[0] == 1 and "REFUSE H:" not in rd[1] and "REFUSE K: pcsc-unavailable" in rd[1], rd[1].strip()[-160:])
+    rec("ORD-6", "k-setup never asks gh for a token",
+        "auth token" not in (open(c.ghlog).read() if os.path.exists(c.ghlog) else ""))
     import fcntl
     for st in (".batman-release", ".batman-release-drill"):
         d = os.path.join(c.home, st)
@@ -569,8 +600,8 @@ def _host_ksetup(t):
          and "the following arguments are required: --records" not in r[1])
 
 
-@rsb.rows("HR-1a", "HR-1b", "HR-1c", "HR-1d", "HR-1e", "HR-1f", "HR-1g", "HR-1h", "HR-1i", "HR-1j", "ORD-6")
-def _host_record(t):
+def _deferred_host_record(t):
+    """HR-1a..HR-1j and the host-record part of ORD-6 (deferred to #115)"""
     eh = "e" * 64
 
     def hr(c, f, stdin):
@@ -654,7 +685,25 @@ def _host_record(t):
     want("HR-1h", "host-record with the other store world-writable -> REFUSE E1", r, 1, "E1")
 
 
-HOST_CASES = [_host_audit, _host_audit_update, _host_git_env, _host_e3, _host_seams, _host_ksetup, _host_record]
+HOST_CASES = [_host_audit, _host_git_prompt, _host_e3, _host_seams, _host_ksetup]
+
+# Row C-3 (option C, owner 2026-12-26): deferred rows keep their cases but are not run; DEFERRED is printed, never
+# counted as a pass. A deferred row with a result, or a declared row with neither, FAILs.
+DEFERRED = {r: "deferred to the signing host (#115): %s" % fn for fn, rs in (
+    ("_deferred_host_audit", ("H-10b", "H-10c", "H-10e")), ("_deferred_host_audit_update", ("H-10d",)),
+    ("_deferred_host_git_env", ("DK-1a", "DK-1b", "DK-1c")),
+    ("_deferred_host_record", ("HR-1a", "HR-1b", "HR-1c", "HR-1d", "HR-1e", "HR-1f", "HR-1g", "HR-1h", "HR-1i",
+                               "HR-1j"))) for r in rs}
+DECLARED = {"H-10a", "URL-1f", "E3-La", "E3-Lb", "E3-Lc", "E3-Ld", "E3-Le", "E3-Lf", "E3-Lg", "H-12g", "PV-13a",
+            "KS-10", "H-12b", "KS-6c", "KS-6d", "KS-11a", "KS-12", "CK-1a", "ORD-6", "C-1", "C-2"} | set(DEFERRED)
+
+
+def deferral_check(subset):
+    got = {r[0] for r in results}
+    stale = sorted(set(DEFERRED) & got)
+    silent = sorted(r for r in DECLARED - set(DEFERRED) if r not in got)
+    rec("C-3", "no deferred row produced a result (a stale deferral)", not stale, "rows %s" % stale)
+    rec("C-3", "every declared row produced a result or is deferred", not silent or subset, "rows %s" % silent)
 
 
 CASES = [_e1, _e2, _path_has_no_usr_local, _e3, _e4, _audit, _sealed] + HOST_CASES
@@ -682,10 +731,14 @@ def main():
                 except OSError:
                     pass
         shutil.rmtree(t, ignore_errors=True)
+    deferral_check(bool(pick))
     bad = [r for r in results if not r[2]]
     for row, name, ok, why in results:
         print("%s %s %s%s" % ("PASS" if ok else "FAIL", row, name, (" -> " + why) if why else ""))
-    print("rs-wrapper-405: %d pass, %d fail, %d run%s" % (len(results) - len(bad), len(bad), len(results),
+    for row, why in sorted(DEFERRED.items()):
+        print("DEFERRED %s %s" % (row, why))
+    print("rs-wrapper-405: %d pass, %d fail, %d run, %d deferred%s" % (len(results) - len(bad), len(bad), len(results),
+                                                                     len(DEFERRED),
                                                          " (subset RW_CASES=%s)" % os.environ["RW_CASES"]
                                                          if os.environ.get("RW_CASES") else ""))
     sys.exit(0 if results and not bad else 1)

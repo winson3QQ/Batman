@@ -203,7 +203,8 @@ def main():
         rc, out = probe(t, scripts, home)
         rec("P5 the audit's refusal is a PROBLEM", "PROBLEM the signing tool's audit refuses this setup" in out
             and "REFUSE E1" in out and rc == 1, [l for l in out.splitlines() if "audit" in l][:2])
-        pb1(t, scripts)
+        # PB-1 is deferred in this release (option C, owner 2026-12-26: no signing host; #115): pb1() is kept,
+        # not run, and printed as DEFERRED (not a pass)
     finally:
         for root, dirs, files in os.walk(t):
             for d in dirs:
@@ -215,7 +216,8 @@ def main():
     bad = [r for r in results if not r[1]]
     for name, ok, why in results:
         print("%s %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else " -> %s" % (why,)))
-    print("signing-host-probe-405: %d pass, %d fail" % (len(results) - len(bad), len(bad)))
+    print("DEFERRED PB-1 the probe's signing-host section (no signing host in this release; #115): pb1()")
+    print("signing-host-probe-405: %d pass, %d fail, 1 deferred" % (len(results) - len(bad), len(bad)))
     sys.exit(0 if results and not bad else 1)
 
 

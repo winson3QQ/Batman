@@ -431,9 +431,8 @@ jobs:
       - name: "#405 B group release-sign (RB): records, interruptions, root classes, the pinned tool"
         if: ${{ !cancelled() }}
         run: FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/rs-b-405.py
-      - name: "#405 B signing host: the host check H and the bootloader-config grammar (HC, HX: needs sudo -n)"
-        if: ${{ !cancelled() }}
-        run: /tmp/rs-venv/bin/python tests/405/hostcheck-405.py
+      # HC, HX (tests/405/hostcheck-405.py, the host check H) are not run: no signing host in this release
+      # (option C, owner 2026-12-26; #115). The test stays in the tree for when the host is built.
       - name: "#405 B signing host: the tool's PIV client against the simulated card (PS)"
         if: ${{ !cancelled() }}
         run: /tmp/rs-venv/bin/python tests/405/pivcard-405.py

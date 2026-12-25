@@ -1,0 +1,43 @@
+FAIL KS-6c k-setup --out a directory that does not exist -> refused before Python -> st-start FIRST_START]
+                       [--allow-eeprom-drop] [--signer {piv,test}]
+release-sign.sh: error: the following arguments are required: --records
+FAIL KS-6c k-setup --out whose parent is world-writable -> REFUSE E1 -> rc 2 (want 1 E1)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-6c k-setup: the other (drill) store world-writable -> REFUSE E1 -> rc 2 (want 1 E1)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-11a k-setup: the --batman clone is not clean -> REFUSE R0 -> rc 2 (want 1 R0)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-11a k-setup: the running tool differs from the clone's HEAD -> REFUSE R0 -> rc 2 (want 1 R0)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-11a k-setup with a clean pinned clone passes the pin; without --drill it then stops (REFUSE R12, #115) -> st-start FIRST_START]
+                       [--allow-eeprom-drop] [--signer {piv,test}]
+release-sign.sh: error: the following arguments are required: --records
+FAIL C-1 k-setup without --drill -> REFUSE R12 naming the signing host (#115); no PIN asked, no reader listed -> st-start FIRST_START]
+                       [--allow-eeprom-drop] [--signer {piv,test}]
+release-sign.sh: error: the following arguments are required: --records
+FAIL C-2 k-setup --drill runs no host check: it reaches the card step (REFUSE K: pcsc-unavailable here) -> st-start FIRST_START]
+                       [--allow-eeprom-drop] [--signer {piv,test}]
+release-sign.sh: error: the following arguments are required: --records
+PASS ORD-6 k-setup never asks gh for a token
+FAIL KS-12 k-setup while .batman-release/lock is held -> NOTHING 'another signing is running' -> rc 2 (want 2 NOTHING)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-12 k-setup while .batman-release-drill/lock is held -> NOTHING 'another signing is running' -> rc 2 (want 2 NOTHING)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-6d k-setup --show prints the SHA-256 of k.pub's point in 16 groups of 4 ->                 [--params PARAMS] [--first-start FIRST_START]
+                       [--allow-eeprom-drop] [--signer {piv,test}]
+release-sign.sh: error: the following arguments are required: --records
+FAIL CK-1a k-setup --check without --expect -> rc 2 naming --expect -> rc 2 (want 2)  ['release-sign.sh: error: the following arguments are required: --records']
+PASS C-3 no deferred row produced a result (a stale deferral) -> rows []
+PASS C-3 every declared row produced a result or is deferred -> rows ['E3-La', 'E3-Lb', 'E3-Lc', 'E3-Ld', 'E3-Le', 'E3-Lf', 'E3-Lg', 'H-10a', 'H-12b', 'H-12g', 'KS-10', 'PV-13a', 'URL-1f']
+DEFERRED DK-1a deferred to the signing host (#115): _deferred_host_git_env
+DEFERRED DK-1b deferred to the signing host (#115): _deferred_host_git_env
+DEFERRED DK-1c deferred to the signing host (#115): _deferred_host_git_env
+DEFERRED H-10b deferred to the signing host (#115): _deferred_host_audit
+DEFERRED H-10c deferred to the signing host (#115): _deferred_host_audit
+DEFERRED H-10d deferred to the signing host (#115): _deferred_host_audit_update
+DEFERRED H-10e deferred to the signing host (#115): _deferred_host_audit
+DEFERRED HR-1a deferred to the signing host (#115): _deferred_host_record
+DEFERRED HR-1b deferred to the signing host (#115): _deferred_host_record
+DEFERRED HR-1c deferred to the signing host (#115): _deferred_host_record
+DEFERRED HR-1d deferred to the signing host (#115): _deferred_host_record
+DEFERRED HR-1e deferred to the signing host (#115): _deferred_host_record
+DEFERRED HR-1f deferred to the signing host (#115): _deferred_host_record
+DEFERRED HR-1g deferred to the signing host (#115): _deferred_host_record
+DEFERRED HR-1h deferred to the signing host (#115): _deferred_host_record
+DEFERRED HR-1i deferred to the signing host (#115): _deferred_host_record
+DEFERRED HR-1j deferred to the signing host (#115): _deferred_host_record
+rs-wrapper-405: 3 pass, 12 fail, 15 run, 17 deferred (subset RW_CASES=_host_ksetup)

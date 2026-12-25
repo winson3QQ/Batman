@@ -2,7 +2,8 @@
 """tests/405/rs-b-405.py (RB) — #405 B group: the signing flow of scripts/release-sign.sh (records, interruptions,
 root classes, the tool and environment checks). Trace: the B group table in the private records repository, rows
 B-C*, B-L*, B-V*, B-Y*, B-S*, B-G3, B-I3, B-I5, B-I6, B-O*, B-F1; and of the signing-host table (design v7): ORD-*, TK-1*,
-H-1d, H-11, H-12*, H-15, H-16, PV-13b/c, PV-15*, SEAM-*, HP-1*, EV-1*, R0-KHa, R0-LIB (see the block before CASES). Written BEFORE the code (global rule); the
+H-12*, PV-13b/c, PV-15*, SEAM-*, HP-1*, EV-1*, R0-LIB, C-1..C-3; H-1d, H-11, H-15, H-16, R0-KHa are deferred in this
+release (option C; see the block before CASES). Written BEFORE the code (global rule); the
 negative controls are recorded in tests/405/rs-b-405.*.txt.
 
 Each case builds a fresh fixture (tests/405/rs_fixture.py with records=git tool_in_pin=1: a bare records.git plays
@@ -935,6 +936,12 @@ def _case38(t):
 #             "insert the YubiKey" -> card. fetch: gh version -> TK -> run metadata -> download.
 #   events    <store>/events.log (0600, JSON lines with "kind"), <store>/events.printed (a line count); printed at the
 #             start of the next --signer piv / k-setup run.
+#
+# Scope of this release (owner 2026-12-26, option C): no signing host yet. --signer piv accepts only --drill
+# (without it: "REFUSE R12" before TK and before PC/SC, row C-1); the host check H does not exist (row C-2), so
+# main() takes card= and pin= only, and the seam descriptor has no "host". The cases of the deferred rows stay
+# below (_deferred_*) but are not run: each prints "DEFERRED <row>", which is not a pass (row C-3). A row listed in
+# DEFERRED that still gets a PASS/FAIL, or a row in DECLARED with neither a result nor a deferral, FAILs.
 
 import importlib.util  # noqa: E402
 
@@ -1112,7 +1119,7 @@ def _host01(t):
     before = os.path.exists(real) and os.stat(real).st_mtime
     c = drill_case(t, "h01")
     cd = card_desc(c, "release-key-K_drill")
-    rc, out, info = inproc(c, ["--drill"], ("card", "host", "pin"), card=cd, host=host_ok(c))
+    rc, out, info = inproc(c, ["--drill"], ("card", "pin"), card=cd)
     g = gh_lines(c)
     a, u, v = first_idx(g, "auth token"), first_idx(g, "user/repos"), first_idx(g, "attestation verify")
     rec("ORD-1", "piv (drill) signs; gh.log: auth token, then api user/repos, then the first attestation verify",
@@ -1132,11 +1139,9 @@ def _host01(t):
 @rows("PV-15b")
 def _host02(t):
     c = drill_case(t, "h02")
-    r1 = inproc(c, ["--drill"], ("card", "host", "pin"), card=card_desc(c, "release-key-K_drill", "c1", touch=False),
-                host=host_ok(c))
+    r1 = inproc(c, ["--drill"], ("card", "pin"), card=card_desc(c, "release-key-K_drill", "c1", touch=False))
     i1 = c.remote_intent("drill")
-    r2 = inproc(c, ["--drill"], ("card", "host", "pin"), card=card_desc(c, "release-key-K_drill", "c2"),
-                host=host_ok(c))
+    r2 = inproc(c, ["--drill"], ("card", "pin"), card=card_desc(c, "release-key-K_drill", "c2"))
     rec("PV-15b", "B-C4: the card refuses (no touch) -> rc 1 REFUSE P; the same content then signs, same intent",
         r1[0] == 1 and refused(r1[1], "P") and r2[0] == 0 and i1 is not None and c.remote_intent("drill") == i1,
         "first %r second %r %s" % (r1[0], r2[0], r2[1].strip()[-200:]))
@@ -1146,7 +1151,7 @@ def _host02(t):
 def _host03(t):
     c = drill_case(t, "h03")
     cd = card_desc(c, "release-key-K_test")         # E endorses K_drill; the card holds K_test
-    rc, out, info = inproc(c, ["--drill"], ("card", "host", "pin"), card=cd, host=host_ok(c))
+    rc, out, info = inproc(c, ["--drill"], ("card", "pin"), card=cd)
     log = card_log(cd["save"])
     rec("PV-15c", "B-C21: the card's 9C is not E's K -> REFUSE P naming 9C, no VERIFY with a PIN, no bundle",
         rc == 1 and refused(out, "P") and "9C" in out and not has_apdu(log, "0020008008")
@@ -1154,8 +1159,20 @@ def _host03(t):
         "rc %r %s" % (rc, out.strip()[-200:]))
 
 
-@rows("H-1d", "PV-13c", "H-16")
+@rows("C-2", "PV-13c")
 def _host04(t):
+    c = drill_case(t, "h04")
+    rc, out, info = inproc(c, ["--drill"], ())       # no card given: the real PC/SC of this machine
+    rec("C-2", "piv --drill runs no host check: no REFUSE H, the intent is stored, then the card step refuses (P)",
+        rc == 1 and refused(out, "P") and "REFUSE H:" not in out and c.remote_intent("drill") is not None,
+        "rc %r %s" % (rc, out.strip()[-200:]))
+    rec("C-2", "scripts/lib has no hostcheck.py in this release",
+        not os.path.exists(os.path.join(BM, "scripts", "lib", "hostcheck.py")))
+    rec("PV-13c", "the piv process never imported pivsim", info.get("pivsim") is False, info)
+
+
+def _deferred_host04(t):
+    """H-1d, H-16 (deferred to the signing host, #115): kept as written before the code"""
     c = drill_case(t, "h04")
     rc, out, info = inproc(c, ["--drill"], ())       # the real machine's facts: not the signing host
     rec("H-1d", "H refuses on a machine that is not the signing host -> REFUSE H; libpcsclite never loaded",
@@ -1164,20 +1181,20 @@ def _host04(t):
     rec("PV-13c", "the piv process never imported pivsim", info.get("pivsim") is False, info)
     rec("H-16", "H-1 refuses -> no intent on the remote", rc == 1 and c.remote_intent("drill") is None)
     c2 = drill_case(t, "h04b")
-    rc, out, info = inproc(c2, ["--drill"], ("card", "host", "pin"), card=card_desc(c2, "release-key-K_drill"),
+    rc, out, info = inproc(c2, ["--drill"], ("card", "pin"), card=card_desc(c2, "release-key-K_drill"),
                            host=host_ok(c2, model="Raspberry Pi 5 Model B Rev 1.0"))
     rec("H-16", "with a card given, H refuses (model) -> REFUSE H naming H-model, no intent, the card untouched",
         rc == 1 and refused(out, "H") and "H-model" in out and c2.remote_intent("drill") is None
         and card_log(os.path.join(c2.t, "card.json")) == [], "rc %r %s" % (rc, out.strip()[-200:]))
 
 
-@rows("H-15")
-def _host05(t):
+def _deferred_host05(t):
+    """H-15 (deferred to the signing host, #115)"""
     c = drill_case(t, "h05")
     ok = host_ok(c)
     second = dict(ok, kb1_rule=None)
     cd = card_desc(c, "release-key-K_drill")
-    rc, out, info = inproc(c, ["--drill"], ("card", "host", "pin"), card=cd, host=[ok, second])
+    rc, out, info = inproc(c, ["--drill"], ("card", "pin"), card=cd, host=[ok, second])
     rec("H-15", "facts change between H-1 and H-1b -> REFUSE H (H-kb1) before 'insert the YubiKey', card untouched",
         rc == 1 and refused(out, "H") and "H-kb1" in out and "insert the YubiKey" not in out
         and card_log(cd["save"]) == [], "rc %r %s" % (rc, out.strip()[-200:]))
@@ -1187,24 +1204,22 @@ def _host05(t):
 def _host06(t):
     c = drill_case(t, "h06")
     cd = card_desc(c, "release-key-K_drill", present_at_start=True)
-    rc, out, info = inproc(c, ["--drill"], ("card", "host", "pin"), card=cd, host=host_ok(c))
+    rc, out, info = inproc(c, ["--drill"], ("card", "pin"), card=cd)
     rec("ORD-3", "a card already inserted is seen only after the intent is stored (REFUSE P, intent on the remote)",
         rc == 1 and refused(out, "P") and c.remote_intent("drill") is not None, "rc %r %s" % (rc, out.strip()[-200:]))
 
 
-@rows("ORD-4", "H-11")
+@rows("ORD-4")
 def _host07(t):
     c = Case(t, "h07")
     r = c.go()
     rec("ORD-4", "--signer test (no seam) signs without asking gh for a token", r[0] == 0 and
         first_idx(gh_lines(c), "auth token") is None, "rc %d" % r[0])
-    rec("H-11", "--signer test (no seam) signs on a machine that is not the signing host (H not run)", r[0] == 0)
     c = Case(t, "h07b")
     r = c.go(env={"RELEASE_SIGN_FAIL_AT": "after-done"})
     open(c.ghlog, "w").close()
     r2 = c.complete()
-    rec("ORD-4", "--complete runs no TK and no H", r[0] == 9 and r2[0] == 0 and gh_lines(c) == [], "rc %d %d" % (r[0], r2[0]))
-    rec("H-11", "--complete finishes on a machine that is not the signing host", r2[0] == 0)
+    rec("ORD-4", "--complete runs no TK", r[0] == 9 and r2[0] == 0 and gh_lines(c) == [], "rc %d %d" % (r[0], r2[0]))
 
 
 @rows("ORD-5", "H-12i")
@@ -1262,7 +1277,6 @@ def _host10(t):
         rc == 1 and refused(out, "R0") and info.get("pcsc") is False and info.get("pivsim") is False, info)
     for name, knobs, extra in (
             ("B-Y1 drill root, E endorses the production K", dict(k="K_prod", prodk="K_prod"), ["--drill"]),
-            ("B-Y3 a drill root without --drill", {}, []),
             ("B-Y4 the params list a production root", dict(classes="drill=drill,prod=prod", prodk="K_prod"),
              ["--drill"])):
         c = drill_case(t, "h10-%d" % len(results), **knobs)
@@ -1293,21 +1307,20 @@ def _host12(t):
 @rows("HP-1a", "HP-1b", "HP-1c")
 def _host13(t):
     c = drill_case(t, "h13")
-    for kw, val in (("host", {"model": "Raspberry Pi 500"}), ("pin", PIN)):
-        rc, out, info = inproc(c, ["--drill"], (kw,), host=val if kw == "host" else None, pin=val if kw == "pin" else None)
-        rec("HP-1a", "main(..., %s=...) without card -> raises (never reaches a reader); not just an unknown keyword" % kw,
-            info.get("raised") is not None and "unexpected keyword" not in info["raised"] and info.get("pcsc") is False,
-            info)
+    rc, out, info = inproc(c, ["--drill"], ("pin",), pin=PIN)
+    rec("HP-1a", "main(..., pin=...) without card -> raises (never reaches a reader); not just an unknown keyword",
+        info.get("raised") is not None and "unexpected keyword" not in info["raised"] and info.get("pcsc") is False,
+        info)
     c = drill_case(t, "h13b")
     cd = card_desc(c, "release-key-K_drill")
-    rc, out, info = inproc(c, ["--drill"], ("card", "host"), card=cd, host=host_ok(c), tty="654321")
+    rc, out, info = inproc(c, ["--drill"], ("card",), card=cd, tty="654321")
     log = card_log(cd["save"])
     pin_hex = ("654321".encode().hex() + "ff" * 2).upper()
     rec("HP-1b", "stdin a pipe (the confirmation), the PIN from /dev/tty: VERIFY carries the terminal's PIN",
         any(x.replace(" ", "").upper() == "0020008008" + pin_hex for x in log), "rc %r log %s" % (rc, log[:6]))
     c = drill_case(t, "h13c")
     cd = card_desc(c, "release-key-K_drill")
-    rc, out, info = inproc(c, ["--drill"], ("card", "host"), card=cd, host=host_ok(c))   # no controlling terminal
+    rc, out, info = inproc(c, ["--drill"], ("card",), card=cd)   # no controlling terminal
     rec("HP-1c", "no /dev/tty -> refused at the PIN step, no VERIFY with data reached the card",
         rc == 1 and not has_apdu(card_log(cd["save"]), "0020008008"), "rc %r %s" % (rc, out.strip()[-160:]))
 
@@ -1317,8 +1330,8 @@ def _host14(t):
     c = drill_case(t, "h14")
     store = os.path.join(c.home, ".batman-release-drill")
     cd = card_desc(c, "release-key-K_drill")
-    r1 = inproc(c, ["--drill"], ("card", "host", "pin"), card=cd, host=host_ok(c), pin="000000")   # wrong: 63C2
-    r2 = inproc(c, ["--drill"], ("card", "host", "pin"), card=cd, host=host_ok(c))                 # 2 left: event
+    r1 = inproc(c, ["--drill"], ("card", "pin"), card=cd, pin="000000")   # wrong: 63C2
+    r2 = inproc(c, ["--drill"], ("card", "pin"), card=cd)                 # 2 left: event
     ev = os.path.join(store, "events.log")
     lines = open(ev).read().splitlines() if os.path.exists(ev) else []
     kinds = []
@@ -1332,13 +1345,13 @@ def _host14(t):
     rec("EV-1a", "a low PIN count is an event in events.log (0600), not a line of sign.log",
         r1[0] == 1 and r2[0] == 0 and "pin-tries-low" in kinds and oct(os.stat(ev).st_mode & 0o777) == "0o600"
         and "pin-tries-low" not in sl, "rc %r %r kinds %s" % (r1[0], r2[0], kinds))
-    r3 = inproc(c, ["--drill"], ("card", "host", "pin"), card=cd, host=host_ok(c))    # already signed: R10
-    r4 = inproc(c, ["--drill"], ("card", "host", "pin"), card=cd, host=host_ok(c))
+    r3 = inproc(c, ["--drill"], ("card", "pin"), card=cd)    # already signed: R10
+    r4 = inproc(c, ["--drill"], ("card", "pin"), card=cd)
     rec("EV-1b", "the next run prints the event of the run that signed, the run after it does not",
         "pin-tries-low" in r3[1] and "pin-tries-low" not in r4[1], "r3 %s" % r3[1].strip()[-200:])
     open(ev, "a").write("not json at all\n")
     open(os.path.join(store, "events.printed"), "w").write("999\n")
-    r5 = inproc(c, ["--drill"], ("card", "host", "pin"), card=cd, host=host_ok(c))
+    r5 = inproc(c, ["--drill"], ("card", "pin"), card=cd)
     rec("EV-1c", "a bad line and a bad count: everything is printed again, the bad line as it is, no traceback",
         "not json at all" in r5[1] and "pin-tries-low" in r5[1] and "Traceback" not in r5[1] and r5[0] == 1)
     before = open(ev).read()
@@ -1347,21 +1360,35 @@ def _host14(t):
     rec("EV-1d", "--complete neither reads nor writes events.*", open(ev).read() == before and os.stat(ev).st_mtime_ns == m)
 
 
-@rows("SEAM-1", "SEAM-2", "H-16")
+def seam_desc(c, host=None):
+    d = {"card": card_desc(c, "release-key-K_test"), "pin": PIN}
+    if host is not None:
+        d["host"] = host
+    p = os.path.join(c.t, "card-seam.json")
+    json.dump(d, open(p, "w"))
+    return p, d
+
+
+@rows("SEAM-1", "SEAM-2")
 def _host15(t):
-    def desc(c, host):
-        d = {"card": card_desc(c, "release-key-K_test"), "host": host, "pin": PIN}
-        p = os.path.join(c.t, "card-seam.json")
-        json.dump(d, open(p, "w"))
-        return p, d
     c = Case(t, "h15")
     os.makedirs(os.path.join(c.x["bm"], "tests", "405"), exist_ok=True)
     shutil.copy2(PIVSIM, os.path.join(c.x["bm"], "tests", "405", "pivsim.py"))
-    p, d = desc(c, host_ok(c))
+    p, d = seam_desc(c)
     r = c.go(env={"RELEASE_SIGN_CARD": p})
     log = card_log(d["card"]["save"])
     rec("SEAM-1", "--signer test with RELEASE_SIGN_CARD signs through PivSigner over pivsim (GEN AUTH on the card)",
         r[0] == 0 and c.manifest() is not None and has_apdu(log, "0087119C"), "rc %d %s" % (r[0], r[1].strip()[-200:]))
+    c = Case(t, "h15c")       # the --batman clone has no tests/405/pivsim.py
+    p, d = seam_desc(c)
+    r = c.go(env={"RELEASE_SIGN_CARD": p})
+    rec("SEAM-2", "pivsim is loaded only from the --batman clone: absent there -> not signed, the message names it",
+        r[0] != 0 and c.manifest() is None and "pivsim" in r[1], "rc %d %s" % (r[0], r[1].strip()[-160:]))
+
+
+def _deferred_host15(t):
+    """H-16 on the seam path (deferred to the signing host, #115)"""
+    desc = seam_desc
     c = Case(t, "h15b")
     os.makedirs(os.path.join(c.x["bm"], "tests", "405"), exist_ok=True)
     shutil.copy2(PIVSIM, os.path.join(c.x["bm"], "tests", "405", "pivsim.py"))
@@ -1370,15 +1397,40 @@ def _host15(t):
     r = c.go(env={"RELEASE_SIGN_CARD": p, "RELEASE_SIGN_TRACE_GATES": gates})
     rec("H-16", "seam path: H refuses -> REFUSE H, no gate ran, no intent", r[0] == 1 and refused(r[1], "H")
         and not os.path.exists(gates) and c.remote_intent() is None, "rc %d %s" % (r[0], r[1].strip()[-160:]))
-    c = Case(t, "h15c")       # the --batman clone has no tests/405/pivsim.py
-    p, d = desc(c, host_ok(c))
-    r = c.go(env={"RELEASE_SIGN_CARD": p})
-    rec("SEAM-2", "pivsim is loaded only from the --batman clone: absent there -> not signed, the message names it",
-        r[0] != 0 and c.manifest() is None and "pivsim" in r[1], "rc %d %s" % (r[0], r[1].strip()[-160:]))
 
 
-@rows("R0-KHa", "R0-LIB")
+@rows("R0-LIB")
 def _host16(t):
+    for name in ("pivcard.py", "ksetup.py", "yubico_ca.py"):
+        if not os.path.isfile(os.path.join(BM, "scripts", "lib", name)):
+            rec("R0-LIB", "scripts/lib/%s is pinned by R0" % name, False, "not in the tree")
+            continue
+        c = Case(t, "h16-%s" % name.split(".")[0])
+        open(os.path.join(c.tool, "scripts", "lib", name), "a").write("\n# a local change\n")
+        want("R0-LIB", "one line added to scripts/lib/%s -> REFUSE R0" % name, c.go(), 1, "R0")
+
+
+@rows("C-1")
+def _host17(t):
+    c = drill_case(t, "h17")
+    r = c.go(signer="piv")
+    out = r[1]
+    rec("C-1", "piv without --drill -> REFUSE R12 naming the signing host (#115), before TK: gh asked for no token",
+        r[0] == 1 and refused(out, "R12") and "#115" in out and first_idx(gh_lines(c), "auth token") is None
+        and c.remote_intent("drill") is None and c.remote_intent("main") is None, "rc %d %s" % (r[0], out.strip()[-200:]))
+    c = drill_case(t, "h17b")
+    cd = card_desc(c, "release-key-K_drill")
+    rc, out, info = inproc(c, [], ("card", "pin"), card=cd)
+    rec("C-1", "in-process with a card: piv without --drill -> REFUSE R12, the card untouched, libpcsclite not loaded",
+        rc == 1 and refused(out, "R12") and "#115" in out and card_log(cd["save"]) == [] and info.get("pcsc") is False,
+        "rc %r %s" % (rc, out.strip()[-200:]))
+    c = Case(t, "h17c")
+    r = c.go()
+    rec("C-1", "--signer test (no --drill) is not affected: signs", r[0] == 0, "rc %d %s" % (r[0], r[1].strip()[-160:]))
+
+
+def _deferred_host16(t):
+    """R0-KHa (deferred to the signing host, #115)"""
     kh = os.path.join(BM, "scripts", "github-known-hosts")
     if not os.path.isfile(kh):
         rec("R0-KHa", "scripts/github-known-hosts exists and is pinned by R0", False, "not in the tree")
@@ -1399,8 +1451,33 @@ def _host16(t):
         want("R0-LIB", "one line added to scripts/lib/hostcheck.py -> REFUSE R0", c.go(), 1, "R0")
 
 
-HOST_CASES = [_host01, _host02, _host03, _host04, _host05, _host06, _host07, _host08, _host09, _host10, _host11,
-              _host12, _host13, _host14, _host15, _host16]
+HOST_CASES = [_host01, _host02, _host03, _host04, _host06, _host07, _host08, _host09, _host10, _host11,
+              _host12, _host13, _host14, _host15, _host16, _host17]
+
+# Row C-3: the rows this file covers, and those deferred in this release (option C, owner 2026-12-26) with the
+# case that keeps their test. A deferred row is printed as DEFERRED, never counted as a pass.
+DEFERRED = {
+    "H-1d": "_deferred_host04 (no host check in this release; #115)",
+    "H-16": "_deferred_host04, _deferred_host15 (no host check in this release; #115)",
+    "H-15": "_deferred_host05 (no host check in this release; #115)",
+    "H-11": "no host check in this release, so nothing to skip (#115)",
+    "R0-KHa": "_deferred_host16 (the pinned GitHub host key comes with the deploy key; #115)",
+}
+DEFERRED_CASES = [_deferred_host04, _deferred_host05, _deferred_host15, _deferred_host16]
+DECLARED = {"ORD-1", "ORD-3", "ORD-4", "ORD-5", "TK-1a", "TK-1b", "TK-1c", "TK-1d", "TK-1e", "TK-1f", "TK-1g",
+            "TK-1h", "H-12a", "H-12c", "H-12d", "H-12i", "H-12k", "PV-13b", "PV-13c", "PV-15a", "PV-15b", "PV-15c",
+            "HP-1a", "HP-1b", "HP-1c", "HP-1d", "HP-1e", "EV-1a", "EV-1b", "EV-1c", "EV-1d", "SEAM-1", "SEAM-2",
+            "R0-LIB", "C-1", "C-2"} | set(DEFERRED)
+
+
+def deferral_check():
+    """C-3: every declared row has a result or a deferral; no deferred row has a result"""
+    got = {r[0] for r in results}
+    stale = sorted(set(DEFERRED) & got)
+    silent = sorted(r for r in DECLARED - set(DEFERRED) if r not in got)
+    rec("C-3", "no deferred row produced a result (a stale deferral)", not stale, "rows %s" % stale)
+    rec("C-3", "every declared row produced a result or is deferred", not silent or bool(os.environ.get("RB_CASES")),
+        "rows %s" % silent)
 
 
 CASES = [_case00, _case01, _case02, _case03, _case04, _case05, _case06, _case07, _case08, _case09, _case10, _case11, _case12, _case13, _case14, _case15, _case16, _case17, _case18, _case19, _case20, _case21, _case22, _case23, _case24, _case25, _case26, _case27, _case28, _case29, _case30, _case31, _case32, _case33, _case34, _case35, _case36, _case37, _case38] + HOST_CASES
@@ -1435,12 +1512,15 @@ def main():
                 except OSError:
                     pass
         shutil.rmtree(t, ignore_errors=True)
+    deferral_check()
     bad = [r for r in results if not r[2]]
     for row, name, ok, why in results:
         print("%s %s %s%s" % ("PASS" if ok else "FAIL", row, name, (" -> " + why) if why else ""))
-    print("rs-b-405: %d pass, %d fail, %d run%s" % (len(results) - len(bad), len(bad), len(results),
-                                                    " (subset RB_CASES=%s)" % os.environ["RB_CASES"]
-                                                    if os.environ.get("RB_CASES") else ""))
+    for row, why in sorted(DEFERRED.items()):
+        print("DEFERRED %s %s" % (row, why))
+    print("rs-b-405: %d pass, %d fail, %d run, %d deferred%s" % (
+        len(results) - len(bad), len(bad), len(results), len(DEFERRED),
+        " (subset RB_CASES=%s)" % os.environ["RB_CASES"] if os.environ.get("RB_CASES") else ""))
     sys.exit(0 if results and not bad else 1)
 
 
