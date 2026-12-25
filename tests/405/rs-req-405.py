@@ -62,6 +62,10 @@ def main():
         drift = {n: (v, ref.get(n)) for n, v in got.items() if ref.get(n) != v}
         rec("RQ2", "the same versions as tests/vectors/219-protocol/requirements.txt", not drift and got, "%s" % drift)
         for label, plats, pyv in PLATFORMS:
+            if "aarch64" in label:
+                # RQ-1 is deferred in this release (option C, owner 2026-12-26: no signing host; #115): kept, not
+                # run, printed as DEFERRED (not a pass)
+                continue
             d = tempfile.mkdtemp(prefix="rs-req-405.")
             cmd = [sys.executable, "-m", "pip", "download", "-q", "--disable-pip-version-check", "--no-deps",
                    "--require-hashes", "--only-binary=:all:", "--implementation", "cp", "--python-version", pyv,
@@ -89,7 +93,8 @@ def main():
     bad = [r for r in results if not r[2]]
     for row, name, ok, why in results:
         print("%s %s %s%s" % ("PASS" if ok else "FAIL", row, name, (" -> " + why) if why and not ok else ""))
-    print("rs-req-405: %d pass, %d fail (%s)" % (len(results) - len(bad), len(bad), os.path.relpath(REQ, TOP)))
+    print("DEFERRED RQ-1 pinned wheels for Linux aarch64, CPython 3.13 (the signing host; #115)")
+    print("rs-req-405: %d pass, %d fail, 1 deferred (%s)" % (len(results) - len(bad), len(bad), os.path.relpath(REQ, TOP)))
     sys.exit(0 if results and not bad else 1)
 
 
