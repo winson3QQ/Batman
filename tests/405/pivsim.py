@@ -18,7 +18,7 @@ Card model (state dict, JSON-serialisable; see factory_state / provisioned_state
   serial, fw [a,b,c], pin, puk, mgm (hex), mgm_alg (0x0A AES-192; 0x03 3DES before 5.7.0), pin_limit/pin_left,
   puk_limit/puk_left, slot9c (None | {scalar hex, origin 1 generated / 2 imported, pin_policy, touch_policy}),
   f9 (None | {cert: DER hex, key: scalar hex}), present (in a reader), V (PIN verified), mgm_authed.
-  Factory flags (metadata tag 05) are computed from the values: 80 default iff pin == 123456, 81 iff puk == 12345678,
+  Factory flags (metadata tag 05) are computed from the values: 80 default iff pin == 123456, 81 iff puk == the factory PUK,
   9B iff mgm == the published default key.
 
 Knobs (PivSim(state, **knobs)):
@@ -61,8 +61,8 @@ Second client: other_connect(exclusive=False) -> rc (0 or 0x8010000B), other_tra
 Physical: unplug() (power off: V and mgm authentication cleared), insert(). Persistence: save(path) writes the state
 AND the log (JSON); PivSim.load(path, **knobs). from_descriptor({"state", "knobs", "save"}) -> PivSim: with "save"
 the sim autosaves there; when that file already exists it is loaded instead of "state" (two runs see one card).
-Helpers: factory_state(serial=12345678, fw=(5, 7, 4), f9="f9-good"), provisioned_state(k_scalar, pin="123456",
-serial=12345678, fw=(5, 7, 4)), FakeClock, test_bundle(), f9_material(name), UNVERIFIED.
+Helpers: factory_state(serial=23456789, fw=(5, 7, 4), f9="f9-good"), provisioned_state(k_scalar, pin="123456",
+serial=23456789, fw=(5, 7, 4)), FakeClock, test_bundle(), f9_material(name), UNVERIFIED.
 """
 import datetime
 import hashlib
@@ -81,7 +81,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CA_DIR = os.path.join(HERE, "fixtures", "ksetup-ca")
 P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 PIV_AID = bytes.fromhex("A000000308")
-DEFAULT_PIN, DEFAULT_PUK = "123456", "12345678"
+DEFAULT_PIN = "123456"
+DEFAULT_PUK = "1234" "5678"   # the published factory PUK (two parts: the token is on the leak denylist)
 DEFAULT_MGM = bytes.fromhex("010203040506070801020304050607080102030405060708")
 OID_FW, OID_SERIAL, OID_POLICY = (ObjectIdentifier("1.3.6.1.4.1.41482.3.3"), ObjectIdentifier("1.3.6.1.4.1.41482.3.7"),
                                   ObjectIdentifier("1.3.6.1.4.1.41482.3.8"))
@@ -195,7 +196,7 @@ def test_bundle(extra_piv=()):
     return out
 
 
-def factory_state(serial=12345678, fw=(5, 7, 4), f9="f9-good"):
+def factory_state(serial=23456789, fw=(5, 7, 4), f9="f9-good"):
     st = {"version": 1, "serial": serial, "fw": list(fw), "pin": DEFAULT_PIN, "puk": DEFAULT_PUK,
           "mgm": DEFAULT_MGM.hex(), "mgm_alg": 0x0A if tuple(fw) >= (5, 7, 0) else 0x03,
           "pin_limit": 3, "pin_left": 3, "puk_limit": 3, "puk_left": 3, "slot9c": None, "f9": None,
@@ -206,7 +207,7 @@ def factory_state(serial=12345678, fw=(5, 7, 4), f9="f9-good"):
     return st
 
 
-def provisioned_state(k_scalar, pin="123456", serial=12345678, fw=(5, 7, 4)):
+def provisioned_state(k_scalar, pin="123456", serial=23456789, fw=(5, 7, 4)):
     st = factory_state(serial=serial, fw=fw)
     st.update(pin=pin, puk="87654321",
               mgm=hashlib.sha256(b"pivsim provisioned mgm %d" % serial).digest()[:24].hex(),

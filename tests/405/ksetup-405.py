@@ -18,7 +18,7 @@ Contract fixed here (design §3.5 gives the steps; names and codes are fixed by 
                 hid_state, host_check, rng=None, insert_timeout=120.0, busy_timeout=10.0) -> pathlib.Path of the
                 folder it made. Order: host_check() (None = clean, a string = the reason -> host; nothing else runs);
                 readers() (fails -> pcsc-unavailable; a YubiKey listed -> card-present); ask_pin(prompt) twice and
-                ask_puk(prompt) twice: equal, 6-8 printable ASCII, PIN != 123456, PUK != 12345678, PIN != PUK
+                ask_puk(prompt) twice: equal, 6-8 printable ASCII, PIN != 123456, PUK != the factory PUK, PIN != PUK
                 (-> bad-new-pin, no card command); insert wait as pivcard; hid_state() after insertion, before connect;
                 ONE connect(exclusive=True) for everything up to the RESET; SELECT; before any write: GET SERIAL,
                 metadata 80 and 81 factory with limit and remaining 3, 9B factory with algorithm 0A (3DES ->
@@ -264,7 +264,7 @@ def _ks1(c):
         groups = " ".join(FP[i:i + 4] for i in range(0, 64, 4))
         t = out["text"].lower()
         c(groups in t, "fingerprint groups not printed")
-        c("678" in t and "paper" in t and "unplug" in t and "root" in t, "say(): %r" % out["says"])
+        c("789" in t and "paper" in t and "unplug" in t and "root" in t, "say(): %r" % out["says"])
         c(check_result(p, FP) == ("ok", FP), "check() round trip: %s" % (check_result(p, FP),))
 
 
@@ -341,7 +341,7 @@ def _ks13(c):
         ("PIN not printable", ["24681\x07", "24681\x07"], None),
         ("PIN not ASCII", ["24681\u00e9", "24681\u00e9"], None),
         ("PIN factory", ["123456", "123456"], None),
-        ("PUK factory", None, ["12345678", "12345678"]),
+        ("PUK factory", None, [pivsim.DEFAULT_PUK, pivsim.DEFAULT_PUK]),
         ("PUK twice differs", None, ["97531864", "97531865"]),
         ("PUK 5 long", None, ["97531", "97531"]),
         ("PIN equals PUK", ["97531864", "97531864"], None),

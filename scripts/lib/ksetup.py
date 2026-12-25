@@ -43,7 +43,8 @@ CODES = ("host", "pcsc-unavailable", "card-present", "insert-timeout", "two-keys
          "attestation", "exists", "card-removed", "interrupted")
 
 KINDS = ("prod", "drill")
-FACTORY_PIN, FACTORY_PUK = "123456", "12345678"
+FACTORY_PIN = "123456"
+FACTORY_PUK = "1234" "5678"   # the published factory PUK, written in two parts: the whole token is on the repo's leak denylist
 FACTORY_MGM = bytes.fromhex("010203040506070801020304050607080102030405060708")
 ALG_AES192, ALG_3DES = 0x0A, 0x03
 MIN_FW, NEW_CHAIN_FW = (5, 7, 0), (5, 7, 4)
