@@ -16,7 +16,8 @@ check fails until this page is updated.
   - → endorsement **E** (the root's signature over a signing key)
   - → release object **S**, signed by that key (**K**; the **drill K** in the drill; **K_test** with T).
 - **Fingerprint formats.**
-  - Release roots and signing keys: the sha256 of the 65-byte P-256 point.
+  - Release roots and signing keys: the sha256 of the 65-byte P-256 point. `release-sign.sh k-setup` shows a K's
+    fingerprint as 16 groups of 4 hex digits (all 64 digits), the form written on paper and compared at the root.
   - Boot keys: the sha256 of the DER SubjectPublicKeyInfo.
 
 ## Keys
@@ -44,18 +45,44 @@ All of these change by a PR to Batman main, and this table changes in the same P
 
 ## How K is made
 
-On the owner's signing computer, with the YubiKey inserted:
+K is made by the signing tool itself, on a YubiKey whose PIV application is in its factory state:
 
-```sh
-yubico-piv-tool -a generate -s 9c -A ECCP256 --pin-policy=always --touch-policy=always -o k.pub
-```
+1. Turn the key's OTP interface off and lock its configuration first (any computer with `ykman`):
 
-Every signature needs the PIN and a touch. The root (R, or the drill root for the drill) then endorses the public
-part, which gives E. K is never exported; a lost or replaced YubiKey means a new K and a new E.
+   ```sh
+   ykman config usb --disable OTP
+   ykman config set-lock-code
+   ```
 
-**The drill.** The drill root is made offline. The drill K is made in slot 9c in the same way, and the drill root
+   Keep the lock code with the owner's private records. The OTP interface types into whatever has the focus; with
+   it off and locked, the key cannot act as a keyboard.
+2. Run k-setup with the key not yet inserted; it asks for it:
+
+   ```sh
+   scripts/release-sign.sh k-setup --batman <Batman clone> --out <existing directory> --drill
+   ```
+
+   It checks that the running tool is the clone's checked-out commit (clean, on `origin/main`), then, over one
+   exclusive connection to the card: the key is in its factory state and its attestation certificate (F9) chains
+   to Yubico; it replaces the management key, the PIN and the PUK (typed on the terminal, never shown or stored),
+   generates K in slot 9c (P-256, PIN and touch required for every signature, never exportable), and verifies the
+   attestation of K against the pinned Yubico certificates. Only then it writes `k-setup-<fingerprint>/` (`k.pub`,
+   `attestation.pem`, `record.json`) and prints the fingerprint as 16 groups of 4 hex digits.
+3. Write the 16 groups on paper. `k-setup --show <folder>` prints them again; `k-setup --check --expect <64 hex>
+   <folder>` repeats the attestation check without the card.
+4. Take the key and the paper to the root's computer. The root (R, or the drill root for the drill) endorses K only
+   when the attestation it reads from the key gives the fingerprint on the paper; that gives E.
+
+Every signature needs the PIN and a touch. K is never exported; a lost or replaced YubiKey means a new K and a new E.
+The tool signs through its own PC/SC client (`scripts/lib/pivcard.py`): it checks that slot 9c holds the K that E
+endorses before it asks for the PIN.
+
+**This release.** Only `k-setup --drill` and `--signer piv --drill` are accepted. The production K, and signing with
+it, come with the dedicated signing host (#115); until then both refuse without `--drill`.
+
+**The drill.** The drill root is made offline. The drill K is made by `k-setup --drill` as above, and the drill root
 endorses it. Drill `rel` images trust the drill root and are built by the real `release-build.yml`. Drill signing
-uses `release-sign.sh --drill`, with the records on the `drill` branch.
+uses `release-sign.sh --signer piv --drill`, with the records on the `drill` branch.
 
 When the real R exists:
 - K is generated anew in slot 9c and R endorses it;
@@ -85,5 +112,6 @@ The tool works in three steps:
 
 - No other user session is logged in on the signing computer.
 - `scripts/release-sign.sh` runs from the Batman clone at the pinned commit. It checks itself against that commit (R0).
-- The tool finds `gh` and `yubico-piv-tool` only in `$HOME/.batman-release/bin` (links made when the signing computer is set up) and the system directories; it audits where each link points.
+- The tool finds `gh` only in `$HOME/.batman-release/bin` (a link made when the signing computer is set up) and the system directories; it audits where the link points. It reaches the YubiKey over PC/SC itself; it never runs `yubico-piv-tool`.
 - Before Python starts, the wrapper checks that nothing it depends on is writable by anyone but root, the signing user, or a group listed in `$HOME/.batman-release/writers`.
+- gh's token is a fine-grained token limited to public repositories: before gh handles anything, the tool checks that it is one (`github_pat_…`) and that it sees no private repository; otherwise it refuses.

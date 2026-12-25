@@ -3,8 +3,9 @@
 docs/design/405-signed-boot-design-v3.md §2.7; trace docs/design/405-trace.md §12 rows R1-R17; #405 B group: the
 records repository as the authority, interruptions, root classes, the pinned tool — design in the private repo).
 Run through scripts/release-sign.sh on the owner's signing computer, which starts it under `env -i` with
-PATH=$HOME/.batman-release/bin:/usr/bin:/bin:/usr/sbin:/sbin and `python -I` (needs git, openssl,
-gh, yubico-piv-tool; the image files are read by scripts/lib/rsread.py, no unsquashfs / mtools).
+PATH=$HOME/.batman-release/bin:/usr/bin:/bin:/usr/sbin:/sbin and `python -I` (needs git, openssl, gh; the YubiKey is
+reached over PC/SC by scripts/lib/pivcard.py, never by yubico-piv-tool; the image files are read by
+scripts/lib/rsread.py, no unsquashfs / mtools).
 
   release-sign.sh --run ID --attempt N --commit <firmware 40 hex> --fw <firmware clone> --batman <Batman clone>
                   --artifacts DIR --records <Batman-P clone> --endorsement E.cbor --boot-pubkey PEM [--boot-pubkey PEM]
@@ -12,6 +13,11 @@ gh, yubico-piv-tool; the image files are read by scripts/lib/rsread.py, no unsqu
                   [--signer piv|test [--log FILE] [--params FILE]]
   release-sign.sh --complete --records <Batman-P clone> --out DIR [--quarantine <version>] [--drill]
   release-sign.sh fetch --run ID --to <new dir>.noindex      (the release run's six files; rc 1 refused = F1)
+  release-sign.sh k-setup --batman <Batman clone> --out <existing dir> [--drill]   (makes K on a factory YubiKey)
+  release-sign.sh k-setup --check --expect <64 hex> <k-setup folder> | k-setup --show <k-setup folder>
+
+  This release (#405 B, option C): there is no signing host yet (#115). `--signer piv` and `k-setup` are accepted
+  only with --drill; without it they refuse (R12) before gh, PC/SC or the card are touched. No host check runs.
 
   DIR holds the release run's files, downloaded by the owner: payload.tar.gz boot.img boot.sig root.squashfs
   kernel.config sbom.cdx.json. The Batman and firmware clones are fetched by the owner; the records clone is
@@ -22,9 +28,15 @@ gh, yubico-piv-tool; the image files are read by scripts/lib/rsread.py, no unsqu
   tool), quarantine/. The intent `intents/<v>` (version, payload digest, firmware commit) is pushed to the records
   repository and read back before the key is used; a version is bound to its first intent for good.
   rc 0 signed (out/<v>/manifest.cbor and records/releases/<v>/ written — commit and push the records); rc 1 refused
-  (the line names the row: R0-R18, I1-I5 intent / records, P1 an unfinished bundle); rc 2 nothing to check (an
-  input missing or unreadable, a network step failed) — never a signature. --signer test only: the seams
-  RELEASE_SIGN_FAIL_AT, RELEASE_SIGN_TRACE_READS, RELEASE_SIGN_TRACE_GATES.
+  (the line names the row: R0-R18, I1-I5 intent / records, P1 an unfinished bundle, TK the gh token, P the card
+  (a pivcard code), K k-setup (a ksetup code)); rc 2 nothing to check (an input missing or unreadable, a network
+  step failed) — never a signature. --signer test only: the seams RELEASE_SIGN_FAIL_AT, RELEASE_SIGN_TRACE_READS,
+  RELEASE_SIGN_TRACE_GATES, RELEASE_SIGN_NET_TIMEOUT, RELEASE_SIGN_CARD (a simulated card: PivSigner over
+  tests/405/pivsim.py, loaded by file path from the --batman clone).
+  piv: the process is made not dumpable (no core file) first; TK (gh's token is a fine-grained token that sees no
+  private repository) runs after r1_start, before gh first handles an artifact; PC/SC is opened only after the
+  intent is stored; the PIN is read from /dev/tty only. Events (a low PIN count, a failed card reset) go to
+  <store>/events.log and are printed at the start of the next piv / k-setup run (events.printed counts them).
 
 Rows (each one function, run in order; any failure refuses):
   R1  the commit is the clone's origin/main; the list starts at the last signing (log = private record = previous S);
@@ -55,14 +67,17 @@ against E and the image root, the bundle pending/<v>/ is written and marked DONE
 records/releases/<v>/, sign-records.jsonl, the log (what --complete repeats after an interruption).
 """
 import argparse
+import ctypes
 import datetime
 import fcntl
 import hashlib
+import importlib.util
 import io
 import json
 import os
 import pathlib
 import re
+import resource
 import shutil
 import stat
 import subprocess
@@ -102,7 +117,12 @@ DEFAULT_PARAMS = pathlib.Path(__file__).resolve().parents[1] / "release-sign.par
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
 BUNDLE_FORMAT = "1"
 NET_TIMEOUT = int(os.environ.get("RELEASE_SIGN_NET_TIMEOUT", "120") or "120")
-SEAMS = ("RELEASE_SIGN_FAIL_AT", "RELEASE_SIGN_TRACE_READS", "RELEASE_SIGN_TRACE_GATES", "RELEASE_SIGN_NET_TIMEOUT")
+SEAMS = ("RELEASE_SIGN_FAIL_AT", "RELEASE_SIGN_TRACE_READS", "RELEASE_SIGN_TRACE_GATES", "RELEASE_SIGN_NET_TIMEOUT",
+         "RELEASE_SIGN_CARD")
+# #405 B signing host §3.9: gh answers that say nothing about the token (the network, or an expired token) -> NOTHING
+NET_ERRORS = ("error connecting", "could not resolve", "connection refused", "connection reset", "timed out",
+              "i/o timeout", "no such host", "network is unreachable", "tls handshake", "http 401", "bad credentials")
+PIVSIM_IN_CLONE = "tests/405/pivsim.py"     # RELEASE_SIGN_CARD (--signer test only): the simulated card
 GH_MAX = 4 << 20        # bytes of a gh answer the tool reads (design L2)
 GH_MIN = (2, 63, 1)     # gh run download before 2.63.1 could write outside -D (CVE-2024-54132)
 RELEASE_ARTIFACT = "release-ekh-bcm2711"   # firmware release-build.yml upload-artifact name
@@ -258,26 +278,167 @@ class TestSigner:
         return raw_rs(self.k.sign(msg, ec.ECDSA(hashes.SHA256())))
 
 
+class RealClock:
+    """the clock pivcard / ksetup wait with (a simulated card brings its own)"""
+
+    @staticmethod
+    def monotonic():
+        return time.monotonic()
+
+    @staticmethod
+    def time():
+        return time.time()
+
+    @staticmethod
+    def sleep(s):
+        time.sleep(s)
+
+
+def say(line):
+    print("release-sign: %s" % line, flush=True)
+
+
+def harden():
+    """#405 B signing host §3.3 step 1: no core file and not dumpable, from the start of a piv / k-setup run (this
+    reduces accidents; it is not a boundary against programs of the same user). pivcard repeats it."""
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        pass
+    try:
+        ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)       # PR_SET_DUMPABLE = 4
+    except (OSError, AttributeError):
+        pass                                          # not Linux
+
+
+def tty_secret(prompt):
+    """A secret (PIN, PUK) typed on the controlling terminal, echo off. Never read from stdin (that carries the
+    owner's confirmation): no /dev/tty -> OSError, which pivcard / ksetup turn into their `no-tty` refusal."""
+    import termios
+    fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+    buf = bytearray()
+    try:
+        try:
+            old = termios.tcgetattr(fd)
+        except termios.error as x:
+            raise OSError("/dev/tty is not a terminal (%s)" % x) from None
+        new = list(old)
+        new[3] &= ~termios.ECHO
+        termios.tcsetattr(fd, termios.TCSAFLUSH, new)
+        end = False
+        try:
+            os.write(fd, prompt.encode())
+            while True:
+                b = os.read(fd, 1)
+                if b in (b"", b"\n", b"\r"):
+                    end = b != b""
+                    break
+                if len(buf) < 256:   # a longer line is refused by the caller's format check
+                    buf += b
+        finally:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, old)
+            os.write(fd, b"\n")
+        if not end:
+            raise OSError("no line was typed on /dev/tty")
+        return buf.decode("utf-8", "replace")
+    finally:
+        for i in range(len(buf)):
+            buf[i] = 0
+        os.close(fd)
+
+
+class Events:
+    """#405 B signing host §3.7: <store>/events.log (0600, append only, one JSON line each: time, version, kind,
+    detail; never a PIN). Not sign.log, not sign-records.jsonl (their readers take every line as a signing)."""
+
+    def __init__(self, store, version=lambda: None):
+        self.path = pathlib.Path(store) / "events.log"
+        self.version = version
+
+    def __call__(self, kind, detail):
+        line = json.dumps({"time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                           "version": self.version(), "kind": kind, "detail": detail}, sort_keys=True)
+        try:
+            fd = os.open(str(self.path), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                os.fchmod(fd, 0o600)
+                os.write(fd, (line + "\n").encode())
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError as x:          # the event is also on the screen; a store problem must not hide it
+            say("WARNING the event %s could not be written to %s (%s)" % (kind, self.path, x))
+        say("event: %s" % line)
+
+
+def events_print(store):
+    """§3.7: at the start of a piv / k-setup run, print the events.log lines past events.printed, then count them.
+    A bad line is printed as it is; a bad or too large count prints everything again."""
+    ev, cnt = pathlib.Path(store) / "events.log", pathlib.Path(store) / "events.printed"
+    try:
+        fd = os.open(str(ev), os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return
+    except OSError as x:
+        say("WARNING %s cannot be read (%s)" % (ev, x))
+        return
+    with os.fdopen(fd, "rb") as f:
+        lines = f.read().decode("utf-8", "replace").splitlines()
+    try:
+        n = int(cnt.read_text().strip())
+    except (OSError, ValueError):
+        n = 0
+    if not 0 <= n <= len(lines):
+        n = 0
+    for line in lines[n:]:
+        say("event of an earlier run: %s" % line)
+    try:
+        write_sync(cnt, b"%d\n" % len(lines))
+    except OSError as x:
+        say("WARNING %s cannot be written (%s)" % (cnt, x))
+
+
 class PivSigner:
-    """K in the YubiKey's PIV slot 9c (254-p3-impl.md §9). yubico-piv-tool asks for the PIN and the touch itself.
-    ⚠️ not run on a real YubiKey yet (trace R12 / A13): the first owner run is its test."""
+    """K in the YubiKey's PIV slot 9C, signed through scripts/lib/pivcard.py over PC/SC (#405 B signing host §3.3
+    steps 4-10). `card` is a transport given by a test (in-process: main(card=…); the RELEASE_SIGN_CARD seam): then
+    the simulated card's clock is used and `pin` may stand in for /dev/tty. Without it the real PC/SC transport is
+    opened here, i.e. only after the intent is stored (ORD-3). pub65() never touches the card.
+    ⚠️ not run on a real YubiKey yet: the drill on the owner's machine is its first real test."""
     name = "piv"
 
-    def __init__(self, pub65):
+    def __init__(self, pub65, *, card=None, pin=None, events=None):
         self._pub = pub65
+        self._card = card
+        self._pin = pin
+        self._events = events or (lambda kind, detail: None)
 
     def pub65(self):
         return self._pub
 
+    def _ask(self, prompt):
+        if self._pin is not None:
+            return self._pin
+        return tty_secret(prompt)
+
     def sign(self, msg):
-        with tempfile.TemporaryDirectory() as d:
-            i, o = pathlib.Path(d) / "in", pathlib.Path(d) / "out"
-            i.write_bytes(msg)
-            p = subprocess.run(["yubico-piv-tool", "-a", "verify-pin", "-a", "sign", "-s", "9c", "-A", "ECCP256",
-                                "-H", "SHA256", "-i", str(i), "-o", str(o)], stdin=sys.stdin)
-            if p.returncode != 0:
-                raise Refuse("R12: the YubiKey did not sign (rc %d)" % p.returncode)
-            return raw_rs(o.read_bytes())
+        import pivcard   # here, not at the top: --lint-workflows (the firmware CI) has no cryptography
+        made = None
+        try:
+            if self._card is not None:
+                t, clock = self._card, getattr(self._card, "clock", None) or RealClock()
+            else:
+                t = made = pivcard.PcscTransport()
+                clock = RealClock()
+            return pivcard.sign(t, k_pub65=self._pub, msg=msg, ask_pin=self._ask, hid_state=lambda: [],
+                                events=self._events, clock=clock, say=say)
+        except pivcard.CardRefused as x:
+            raise Refuse("P: %s" % x) from None
+        finally:
+            if made is not None:
+                try:
+                    made.close()
+                except Exception:  # noqa: BLE001 — releasing the PC/SC context; the card was already RESET
+                    pass
 
 
 # ---- the local store, the lock, the test seams (#405 B) ----
@@ -363,6 +524,9 @@ class Ctx:
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="release-sign-", dir=str(self.store / "tmp")))
         self.out = pathlib.Path(a.out)
         self.intent_exists = False
+        self.card = None       # a simulated card given by an in-process test (main(card=…)); None: real PC/SC
+        self.pin_given = None  # the PIN given with it (main(pin=…)); None: /dev/tty
+        self.events = Events(self.store, lambda: self.version)
         self.rebuilt = []      # records lines the local log did not have (checked by r1_prev)
         for d in (self.fw, self.bm):
             if not (d / ".git").exists():
@@ -606,6 +770,51 @@ def r1_prev(c):
             before = e
 
 
+# ---- TK (#405 B signing host §3.9): gh's token sees no private repository ----
+
+def tk_check(tmpdir=None):
+    """Before gh first handles anything untrusted: `gh auth token` is a fine-grained token (github_pat_) and
+    `gh api user/repos?visibility=private&per_page=1` answers an empty JSON list. A token that cannot be read, a
+    wrong prefix, an answer that is not an empty list, or gh failing for another reason -> REFUSE TK; the network,
+    a time-out or an expired token (401) -> NOTHING. The token stays in memory: never printed or written."""
+    p = run_capped("gh", "auth", "token", limit=4096, timeout=NET_TIMEOUT, tmpdir=tmpdir)
+    tok = p.stdout.decode("utf-8", "replace").strip()
+
+    def scrub(text):
+        return text.replace(tok, "<token>") if tok else text
+    try:
+        if p.returncode != 0:
+            refuse("TK", "gh gives no token (gh auth token rc %d: %s): log gh in with a fine-grained token limited to "
+                         "public repositories" % (p.returncode, scrub(errtail(p))))
+        if not tok.startswith("github_pat_") or any(ch.isspace() for ch in tok):
+            refuse("TK", "gh's token is not a fine-grained personal access token (github_pat_…): use one limited to "
+                         "public repositories")
+        q = run_capped("gh", "api", "user/repos?visibility=private&per_page=1", limit=1 << 20, timeout=NET_TIMEOUT,
+                       tmpdir=tmpdir)
+        if q.returncode != 0:
+            err = scrub(errtail(q))
+            if any(w in err.lower() for w in NET_ERRORS):
+                raise Nothing("TK: gh could not ask GitHub what the token sees (rc %d): %s" % (q.returncode, err))
+            refuse("TK", "gh api user/repos failed (rc %d): %s" % (q.returncode, err))
+        try:
+            got = json.loads(q.stdout)
+        except ValueError:
+            refuse("TK", "gh api user/repos did not answer JSON")
+        if not isinstance(got, list):
+            refuse("TK", "gh api user/repos did not answer a JSON list")
+        if got:
+            refuse("TK", "gh's token sees a private repository: give gh a fine-grained token limited to public "
+                         "repositories (Account permissions: none)")
+    finally:
+        tok = None
+
+
+def tk(c):
+    if c.a.signer == "test":     # --signer test never runs TK (§3.3a)
+        return
+    tk_check(str(c.tmp))
+
+
 # ---- R2-R6: one attestation per file carries every field ----
 
 def _cert(a):
@@ -717,19 +926,25 @@ def r8_feed(c):
 
 # ---- R0 (#405 B): the running tool is the pinned one ----
 
-def r0_tool(c):
-    if c.a.signer != "test" and (c.a.params or c.a.log):
-        refuse("R0", "%s is not accepted with --signer %s" % ("--params" if c.a.params else "--log", c.a.signer))
-    pinned = [l for l in git_out(c.bm, "ls-tree", "--name-only", c.pin, "scripts/lib/").splitlines() if l.endswith(".py")]
+def tool_pin_check(bm, pin):
+    """R0's comparison: release-sign.sh, release-sign.params and every scripts/lib/*.py (by glob, both sides) of the
+    running tool equal the files of the Batman commit `pin`. -> the hashes."""
+    pinned = [l for l in git_out(bm, "ls-tree", "--name-only", pin, "scripts/lib/").splitlines() if l.endswith(".py")]
     want = sorted(pinned + ["scripts/release-sign.params", "scripts/release-sign.sh"])
     have = tool_hashes()
     if sorted(have) != want:
-        refuse("R0", "the running tool's files %s are not the pinned %s" % (sorted(set(have) ^ set(want)), c.pin[:12]))
+        refuse("R0", "the running tool's files %s are not the pinned %s" % (sorted(set(have) ^ set(want)), pin[:12]))
     for name, h in sorted(have.items()):
-        p = git(c.bm, "show", "%s:%s" % (c.pin, name), check=False)
+        p = git(bm, "show", "%s:%s" % (pin, name), check=False)
         if p.returncode or hashlib.sha256(p.stdout).hexdigest() != h:
-            refuse("R0", "the running %s is not the one in the pinned Batman %s" % (name, c.pin[:12]))
-    c.tool = have
+            refuse("R0", "the running %s is not the one in the pinned Batman %s" % (name, pin[:12]))
+    return have
+
+
+def r0_tool(c):
+    if c.a.signer != "test" and (c.a.params or c.a.log):
+        refuse("R0", "%s is not accepted with --signer %s" % ("--params" if c.a.params else "--log", c.a.signer))
+    c.tool = tool_pin_check(c.bm, c.pin)
 
 
 # ---- R9 ----
@@ -1040,7 +1255,8 @@ def pre_sign(c):
     if c.a.signer == "test":
         if c.root65 != t65:
             refuse("R12", "--signer test signs only for an image that trusts the public test root T")
-        c.signer = TestSigner()
+        seam = seam_card(c)
+        c.signer = TestSigner() if seam is None else PivSigner(e[1], card=seam[0], pin=seam[1], events=c.events)
     else:
         cls = c.params["root"].get(root_fpr)
         if c.root65 == t65 or cls is None:
@@ -1058,7 +1274,7 @@ def pre_sign(c):
                 refuse("R12", "--drill given but the image root is a production root")
             if not prodk or k_fpr != prodk:
                 refuse("R12", "E does not endorse the production K listed in the params")
-        c.signer = PivSigner(e[1])
+        c.signer = PivSigner(e[1], card=c.card, pin=c.pin_given, events=c.events)
     if c.signer.pub65() != e[1]:
         refuse("R12", "the signer's key is not the K that E endorses")
     c.e_raw = e_raw
@@ -1074,6 +1290,31 @@ def pre_sign(c):
     if (c.records / "releases" / c.version).exists() or (c.out / c.version).exists():
         refuse("R10", "%s already has a record or an output" % c.version)
     c.intent_exists = intent_check(c)
+
+
+def seam_card(c):
+    """RELEASE_SIGN_CARD=<descriptor.json> (--signer test only; seam_check and the wrapper refuse it otherwise):
+    {"card": {state, knobs, save}, "pin": "…"} -> (a simulated card, the PIN), or None without the seam. The
+    simulated card is tests/405/pivsim.py of the --batman clone, loaded by file path (never from sys.path, never
+    under the name pivsim); nothing of it is in the tool R0 pins."""
+    p = os.environ.get("RELEASE_SIGN_CARD")
+    if not p:
+        return None
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError) as x:
+        raise Nothing("RELEASE_SIGN_CARD %s cannot be read: %s" % (p, x))
+    if not isinstance(d, dict) or not isinstance(d.get("card"), dict) or set(d) - {"card", "pin"}:
+        raise Nothing("RELEASE_SIGN_CARD %s: want {\"card\": {…}, \"pin\": …} (this release has no host part)" % p)
+    sim = c.bm / PIVSIM_IN_CLONE
+    if not sim.is_file():
+        raise Nothing("RELEASE_SIGN_CARD: the --batman clone %s has no %s (the simulated card pivsim is loaded only "
+                      "from there)" % (c.bm, PIVSIM_IN_CLONE))
+    spec = importlib.util.spec_from_file_location("release_sign_seam_card", str(sim))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.from_descriptor(d["card"]), d.get("pin")
 
 
 def intent_first(c, path):
@@ -1127,7 +1368,7 @@ def intent_store(c):
 
 CHECKS = {
     "records": records_prepare,
-    "r1_main": r1_main, "r1_start": r1_start, "r2_r6": r2_r6_attestations, "r7": r7_payload, "r8": r8_feed, "r1_prev": r1_prev,
+    "r1_main": r1_main, "r1_start": r1_start, "tk": tk, "r2_r6": r2_r6_attestations, "r7": r7_payload, "r8": r8_feed, "r1_prev": r1_prev,
     "r0": r0_tool, "r9": r9_stamp, "r10": r10_version, "r17": r17_boot_key, "r11_eeprom": r11_eeprom,
     "r11_workflows": r11_workflows, "r18": r18_sbom, "pre_sign": pre_sign,
     "r1_confirm": r1_confirm,
@@ -1308,6 +1549,7 @@ def fetch(argv):
     ok, ver = gh_version_ok()
     if not ok:
         refuse("F1", "%s is older than %s (CVE-2024-54132 in gh run download)" % (ver, ".".join(map(str, GH_MIN))))
+    tk_check()          # #405 B signing host §3.9: before the first API call
     p = run_capped("gh", "api", "repos/%s/actions/runs/%s" % (FW_REPO, a.run), limit=1 << 20, timeout=NET_TIMEOUT)
     if p.returncode:
         raise Nothing("gh api for run %s failed (rc %d): %s" % (a.run, p.returncode, errtail(p)))
@@ -1341,6 +1583,149 @@ def fetch(argv):
     return 0
 
 
+def fingerprint_groups(pub65):
+    """docs/signing-keys.md "Fingerprint formats": sha256 of the 65-byte point, 16 groups of 4 hex digits"""
+    h = hashlib.sha256(pub65).hexdigest()
+    return " ".join(h[i:i + 4] for i in range(0, 64, 4))
+
+
+ATT_SERIAL_OID = "1.3.6.1.4.1.41482.3.7"    # Yubico PIV attestation: the key's serial number
+
+
+def ks_show(folder):
+    """k-setup --show <folder>: the fingerprint of its k.pub again (and the serial's last 3 digits when the folder's
+    attestation names it). Touches no card; checks nothing but the point's form (--check verifies)."""
+    if not folder:
+        raise Nothing("k-setup --show needs the k-setup folder")
+    d = pathlib.Path(folder)
+    try:
+        pub = bytes.fromhex((d / "k.pub").read_text().strip())
+    except (OSError, ValueError) as x:
+        raise Nothing("%s/k.pub cannot be read as hex: %s" % (d, x))
+    try:
+        if len(pub) != 65 or pub[0] != 4:
+            raise ValueError("not 65 bytes starting 04")
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), pub)
+    except ValueError as x:
+        refuse("K", "attestation: %s/k.pub is not a P-256 point (%s)" % (d, x))
+    serial = "unknown (no readable attestation.pem)"
+    try:
+        from cryptography import x509
+        cert = x509.load_pem_x509_certificate((d / "attestation.pem").read_bytes())
+        raw = cert.extensions.get_extension_for_oid(x509.ObjectIdentifier(ATT_SERIAL_OID)).value.value
+        if len(raw) >= 3 and raw[0] == 0x02 and raw[1] == len(raw) - 2:
+            serial = "…%03d" % (int.from_bytes(raw[2:], "big") % 1000)
+    except Exception:  # noqa: BLE001 — --show only prints; --check is the verification
+        pass
+    print("release-sign: k-setup %s: K fingerprint (sha256 of the 65-byte point)\n  %s\n  serial %s"
+          % (d, fingerprint_groups(pub), serial))
+    return 0
+
+
+def ks_tool_pin(bm):
+    """k-setup step 0: the --batman clone is clean and its HEAD is on its origin/main; the running tool equals the
+    files at HEAD (R0's comparison). -> HEAD"""
+    if not (bm / ".git").exists():
+        raise Nothing("the --batman clone %s is not a git clone" % bm)
+    if git_out(bm, "status", "--porcelain"):
+        refuse("R0", "the Batman clone %s is not clean (changes or files git does not track)" % bm)
+    head = git_out(bm, "rev-parse", "HEAD")
+    if not is_ancestor(bm, head, "refs/remotes/origin/main"):
+        refuse("R0", "the Batman clone's HEAD %s is not on its origin/main" % head[:12])
+    tool_pin_check(bm, head)
+    return head
+
+
+def k_refusal(x):
+    """'K: <ksetup code>: …' (ksetup.Refused) — the word the wrapper's caller reads"""
+    text, code = str(x), getattr(x, "code", "bad-status")
+    return "K: " + (text if text.startswith(code) else "%s: %s" % (code, text))
+
+
+def k_setup(argv):
+    """release-sign.sh k-setup (#405 B signing host §3.5; this release: --drill only)."""
+    ap = argparse.ArgumentParser(prog="release-sign.sh k-setup")
+    ap.add_argument("--batman")
+    ap.add_argument("--out")
+    ap.add_argument("--drill", action="store_true")
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--show", action="store_true")
+    ap.add_argument("--expect")
+    ap.add_argument("folder", nargs="?")
+    a = ap.parse_args(argv)
+    if a.show:
+        return ks_show(a.folder)
+    if a.check:
+        if not a.expect:
+            raise Nothing("k-setup --check needs --expect <the 64 hex digits of the fingerprint written on paper>")
+        exp = a.expect.replace(" ", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", exp):
+            raise Nothing("k-setup --check: --expect is 64 lower-case hex digits")
+        if not a.folder:
+            raise Nothing("k-setup --check needs the k-setup folder")
+        try:
+            import ksetup
+            import yubico_ca
+        except ImportError as x:
+            raise Nothing("k-setup: %s" % x)
+        try:
+            fp = ksetup.check(pathlib.Path(a.folder), expect=exp, ca_bundle=yubico_ca.load(), clock=RealClock())
+        except ksetup.Refused as x:
+            raise Refuse(k_refusal(x)) from None
+        except ValueError as x:          # yubico_ca.load(): a pinned certificate changed
+            refuse("K", "attestation: the pinned Yubico certificates do not load: %s" % x)
+        print("release-sign: k-setup --check ok: %s" % " ".join(fp[i:i + 4] for i in range(0, 64, 4)))
+        return 0
+    if a.folder or a.expect:
+        raise Nothing("k-setup: a folder and --expect go with --check / --show only")
+    if not a.batman or not a.out:
+        raise Nothing("k-setup needs --batman <Batman clone> --out <existing directory>")
+    out = pathlib.Path(a.out)
+    if not out.is_dir() or out.is_symlink():
+        raise Nothing("k-setup --out %s is not an existing directory" % out)
+    harden()
+    pin = ks_tool_pin(pathlib.Path(a.batman))
+    locks = []
+    try:
+        for drill in (False, True):           # §3.5 step 0: both stores (no signing may run meanwhile)
+            locks.append(take_lock(store_dir(drill)))
+        store = store_dir(a.drill)
+        events_print(store)
+        if not a.drill:
+            refuse("R12", "k-setup makes the production K only on the signing host, which this release does not have "
+                          "(#115); --drill makes the drill K")
+        try:
+            import ksetup
+            import yubico_ca
+        except ImportError as x:
+            raise Nothing("k-setup: %s" % x)
+        try:
+            ca = yubico_ca.load()
+        except ValueError as x:
+            refuse("K", "attestation: the pinned Yubico certificates do not load: %s" % x)
+        import pivcard
+        try:
+            t = pivcard.PcscTransport()
+        except pivcard.CardRefused as x:
+            raise Refuse("K: %s" % x) from None     # pivcard's pcsc-unavailable is ksetup's code too
+        try:
+            folder = ksetup.run(t, ca, RealClock(), ask_pin=tty_secret, ask_puk=tty_secret, out_dir=out,
+                                kind="drill", tool_pin=pin, events=Events(store), say=say, hid_state=lambda: [],
+                                host_check=lambda: None)
+        except ksetup.Refused as x:
+            raise Refuse(k_refusal(x)) from None
+        finally:
+            try:
+                t.close()
+            except Exception:  # noqa: BLE001 — releasing the PC/SC context
+                pass
+        say("k-setup wrote %s" % folder)
+        return 0
+    finally:
+        for f in locks:
+            f.close()
+
+
 def parse(argv):
     ap = argparse.ArgumentParser(prog="release-sign.sh", description="#405 §2.7 pre-signing checks and signature")
     ap.add_argument("--complete", action="store_true")
@@ -1372,7 +1757,14 @@ def parse(argv):
     return a
 
 
-def main(argv):
+def main(argv, *, card=None, pin=None):
+    """card= (a PC/SC transport, e.g. tests/405/pivsim.py) and pin= are keyword arguments only an in-process test can
+    pass (no command line or environment reaches them). pin= without card= raises: a real reader's PIN comes from
+    /dev/tty only."""
+    if pin is not None and card is None:
+        raise ValueError("main(pin=…) needs card=: the PIN of a real card is read from /dev/tty only")
+    if card is not None and argv[:1] in (["--lint-workflows"], ["fetch"], ["k-setup"]):
+        raise ValueError("main(card=…) is for a signing run only")
     if argv[:1] == ["--lint-workflows"]:
         # the firmware CI's run of the same row-11 lint, on a checked-out tree: release-lint <firmware tree>
         root = pathlib.Path(argv[1] if len(argv) > 1 else ".")
@@ -1399,10 +1791,23 @@ def main(argv):
     if cbor2 is None:
         print("release-sign: NOTHING TO CHECK: python lacks cbor2 / cryptography", file=sys.stderr)
         return 2
+    if argv[:1] == ["k-setup"]:
+        try:
+            return k_setup(argv[1:])
+        except SystemExit as x:
+            return 2 if x.code else 0
+        except Refuse as x:
+            print("release-sign: REFUSE %s" % x, file=sys.stderr)
+            return 1
+        except Nothing as x:
+            print("release-sign: NOTHING TO CHECK: %s" % x, file=sys.stderr)
+            return 2
     try:
         a = parse(argv)
     except SystemExit as x:
         return 2 if x.code else 0
+    if card is not None and (a.complete or a.signer != "piv"):
+        raise ValueError("main(card=…) is for --signer piv (the seam RELEASE_SIGN_CARD is the --signer test one)")
     try:
         seam_check(a.signer)
         if a.signer != "test" and a.log:
@@ -1411,9 +1816,18 @@ def main(argv):
             refuse("R0", "--params is not accepted with --signer %s" % a.signer)
         if a.complete:
             return complete(a)
+        if a.signer == "piv":
+            # this release (option C, #115): no signing host, so the YubiKey signs only drill releases
+            if not a.drill:
+                refuse("R12", "--signer piv signs only with --drill in this release: production signing needs the "
+                              "signing host, which does not exist yet (#115)")
+            harden()
         lock = take_lock(store_dir(a.drill))
         try:
+            if a.signer == "piv":
+                events_print(store_dir(a.drill))
             c = Ctx(a)
+            c.card, c.pin_given = card, pin
             try:
                 for fn in CHECKS.values():
                     fn(c)
