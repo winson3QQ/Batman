@@ -1,0 +1,11 @@
+# ramoops-405 (O4) on main 25d93625, before the change (negative control), WSL Ubuntu, 2026-12-20
+BAD  R1 feed/batman-provision/files/etc/uci-defaults/92-batman-ramoops-fix still exists
+BAD  R1 feed/ still names it: feed/batman-provision/files/etc/uci-defaults/92-batman-ramoops-fix:2:# 92-batman-ramoops-fix (#173) — the A/B sysupgrade payload carries the slot's boot files feed/batman-provision/Makefile:66:	$(INSTALL_BIN) ./files/etc/uci-defaults/92-batman-ramoops-fix        $(1)/etc/uci-defaults/92-batman-ramoops-fix 
+BAD  R2 new format: want a 'new-format' refusal, got rc=1: /boot/distroconfig.txt not found 
+ok   R2 new format: nothing changed or created
+BAD  R2 stray distroconfig: want a 'new-format' refusal, got rc=1: /boot/distroconfig.txt not found 
+ok   R2 stray distroconfig: not edited
+BAD  R3 old format: rc=1, distroconfig: [all] dtoverlay=ramoops ; /boot/distroconfig.txt not found 
+BAD  R3 second run not idempotent (rc=1)
+RESULT ramoops-405 (O4): 2 ok, 6 bad
+rc=1

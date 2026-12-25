@@ -1,0 +1,7 @@
+# ramoops-405 (O4) mutant: fix-ramoops-dtbo.sh with the FIX_RAMOOPS_BOOT seam but WITHOUT the boot.img refusal, WSL Ubuntu, 2026-12-20
+0
+BAD  R2 new format: want a 'new-format' refusal, got rc=1: $T/n1/distroconfig.txt not found 
+ok   R2 new format: nothing changed or created
+BAD  R2 stray distroconfig: want a 'new-format' refusal, got rc=0: step 1: enabled ramoops console capture -> dtoverlay=ramoops,console-size=0x8000 REBOOT to apply, then confirm: dmesg | grep 'Registered ramoops'; cat /sys/modu
+BAD  R2 stray distroconfig: the outer FAT changed (edited beside boot.img)
+RESULT ramoops-405 (O4): 5 ok, 3 bad

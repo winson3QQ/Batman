@@ -129,11 +129,11 @@
 | O1 | 槽外層的映像檔、`BOOT.SIG`、`BOOTNEW.SIG`、`BATMAN-BAD`、`BATMAN-VERIFIED` 只有 `batman-slot`（持槽鎖）寫 | lint：repo 裡除 `batman-slot` 與燒卡工具外沒有程式寫這些名字（`grep` 斷言，含 `scripts/`、`tests/` 以外的產品路徑） | 待寫 |
 | O2 | 外層 `CONFIG.TXT` 只有燒卡工具寫 | 同上 lint；CD | 待寫 |
 | O3 | `boot.img` 的唯一產生者是 `make-boot-img.sh`；其他五處只複製它的產物 | GT：五處的腳本不含組開機內容的指令（lint）；同一個 commit 跑兩次雜湊相同（可重現） | 待寫 |
-| O4 | `92-batman-ramoops-fix` 從映像拿掉；`fix-ramoops-dtbo.sh` 只對舊格式的卡有效 | SW：新格式的卡 → 它拒絕 | 待寫 |
+| O4 | `92-batman-ramoops-fix` 從映像拿掉；`fix-ramoops-dtbo.sh` 只對舊格式的卡有效 | `tests/405/ramoops-405.sh`（不歸 SW：腳本不碰槽鎖）：R1 feed 裡沒有這個檔、沒有東西提到它；R2 外層有 `boot.img` → rc 3 拒絕、什麼都沒改（旁邊多一個 `distroconfig.txt` 也一樣）；R3 舊格式照修、可重跑 | 已寫（main 上 2/6：`ramoops-405.main-25d93625.txt`；拿掉拒絕那段的變異 5/3：`ramoops-405.mutant-no-guard.txt`） |
 | O5 | `ab-selftest --destructive` 與 DV 改經 `test-invalidate`（bench rom 才有；拒絕執行中的槽、已提交的預設槽、第二階段 ramfs；遵守 EEPROM 規則） | SW 四例 | 待寫 |
 | O6 | `/boot/BATMAN-BYPASS`：產品裡沒有寫入者 | BY 的 L：helper 讀它，產品程式沒有建立、搬、刪它的行 | 已寫（§19e） |
 | O7 | 簽章日誌只有 `release-sign.sh` 寫、只附加 | RS | 待寫 |
-| O8 | `ab-layout`、`eeprom-verified` 進 `scripts/lib/protected-set.txt`（決定預設槽的 rom 檔；-wbox 變體不得碰）——§17 #14 查出 | `scripts/lint-wbox.sh` 的既有測試加這兩行的案例 | 待寫 |
+| O8 | `ab-layout`、`eeprom-verified` 進 `scripts/lib/protected-set.txt`（決定預設槽的 rom 檔；-wbox 變體不得碰）——§17 #14 查出 | `tests/wbox/test-lint-wbox.sh`：兩個檔各一例「變體改它」、各一例「uci 變體新增的行提到它」 | 已寫（main 上 37/4：`tests/wbox/test-lint-wbox.o8-main-25d93625.txt`） |
 
 ## 7. 生命週期（§4）
 
@@ -312,7 +312,7 @@
 | `scripts/test-dv-preflight.sh` | 不讀 | 不用 |
 | `tests/prov-p1/tryboot-ack.sh` | 不讀 | 不用 |
 | `tests/prov-p1/lib-host.sh` | 只看 `autoboot.txt`（`:64`） | 不用 |
-| `scripts/lib/protected-set.txt` | 不是讀者；它列「決定預設槽的程式」 | **要加** `usr/share/batman/ab-layout`、`usr/share/batman/eeprom-verified`（O8） |
+| `scripts/lib/protected-set.txt` | 不是讀者；它列「決定預設槽的程式」 | 已加 `usr/share/batman/ab-layout`、`usr/share/batman/eeprom-verified`（O8） |
 
 §8「受影響的產生者、工具、測試」其餘的檔，各在實作 PR 的檢查清單裡逐一列出改了什麼，並對到本表的列。
 
