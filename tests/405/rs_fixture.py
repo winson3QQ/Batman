@@ -63,6 +63,10 @@ KNOBS = {
                               # and the fixture params as scripts/release-sign.params (what R0 compares with)
     "classes": "",            # params root classes, "drill=drill,prod=prod" (root label = class)
     "prodk": "",              # params release-k prod <fpr of this K>
+    # #405 B drill root (tests/405/drill-root-405.py, design I-8): a root and its E made outside the harness
+    "root_pub": "",           # 130 hex: the image root (and the root whose fingerprint `root` names: feed pin, classes,
+                              # dev-allowed-root) is this point instead of the vector key of `root`
+    "e_cbor": "",             # a path: keys/E.cbor is this file's bytes instead of the vector root endorsing `k`
     "art2": "0",              # 1: art2/ = the same release with another kernel8.img (same version, other content)
     "rootfs_link": "",        # a path in the rootfs made a symbolic link to /etc/passwd (B-G3)
     # #405 A group PR③ (tests/405/ots-sign-405.py, design 405-card-ots-design-v8.md §4.5): the OTS image set
@@ -279,10 +283,15 @@ def build(w, fwsrc, k):
     import netobj
     rkey = netobj._vector_key(ROOT_LABELS[k["root"]])
     kpub = netobj.pub65(netobj._vector_key(K_LABELS[k["k"]]))
-    (keys / "E.cbor").write_bytes(netobj.sign1(rkey, netobj.cb({1: kpub, 2: 1}),
-                                               signrel.CTYPE_RELKEY, signrel.LABEL_RELKEY))
-    root_hex = netobj.pub65(rkey).hex()
-    rfpr = lambda name: hashlib.sha256(netobj.pub65(netobj._vector_key(ROOT_LABELS[name]))).hexdigest()  # noqa: E731
+    if k["e_cbor"]:
+        (keys / "E.cbor").write_bytes(pathlib.Path(k["e_cbor"]).read_bytes())
+    else:
+        (keys / "E.cbor").write_bytes(netobj.sign1(rkey, netobj.cb({1: kpub, 2: 1}),
+                                                   signrel.CTYPE_RELKEY, signrel.LABEL_RELKEY))
+    root_hex = k["root_pub"] or netobj.pub65(rkey).hex()
+    rfpr = lambda name: (hashlib.sha256(bytes.fromhex(k["root_pub"])).hexdigest()  # noqa: E731
+                         if k["root_pub"] and name == k["root"] else
+                         hashlib.sha256(netobj.pub65(netobj._vector_key(ROOT_LABELS[name]))).hexdigest())
     t_hex = (BM_ROOT / "tests" / "keys" / "T.pub").read_text().strip()
     t_fpr = hashlib.sha256(bytes.fromhex(t_hex)).hexdigest()
     other_hex = signrel.pub("other").hex()
