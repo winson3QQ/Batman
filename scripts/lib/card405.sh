@@ -73,6 +73,8 @@ s=$(stat -c %s "$TMP/p/boot.sig"); [ "$s" -ge 1 ] && [ "$s" -le 4096 ] || die "b
 [ "$(head -c 4 "$TMP/p/root.squashfs")" = hsqs ] || die "root.squashfs is not a squashfs"
 # shellcheck source=wbox-stamp.sh
 . "$HERE/wbox-stamp.sh"
+# shellcheck source=loop-parts.sh
+. "$HERE/loop-parts.sh"
 card_wbox_check "$TMP/p/root.squashfs" strict || die "a -wbox test image never goes on a card"
 
 # ---- 2. the image's stamp, its root, and S ------------------------------------------------------
@@ -243,8 +245,8 @@ sgdisk -a 2048 \
 	-n 5:3504M:+512M   -t 5:8300 -c 5:config -u "5:${G}5" \
 	-n "6:4016M:+${P6_MB}M" -t 6:8300 -c 6:data -u "6:${G}6" "$OUTP" >/dev/null
 sgdisk -v "$OUTP" | grep -q "No problems found" || die "sgdisk -v reports GPT problems"
-LO=$(losetup --show -fP "$OUTP")
-for i in 1 2 3 4 5 6; do k=0; while [ ! -b "${LO}p$i" ] && [ $k -lt 20 ]; do sleep 0.5; k=$((k + 1)); done; [ -b "${LO}p$i" ] || die "${LO}p$i missing"; done
+# attach and wait for p1..p6 after udev settled: udev re-reads the table once losetup closes the device (loop-parts.sh)
+LO=$(loop_parts_attach "$OUTP" 6) || die "$OUTP: the loop device or one of p1..p6 is missing"
 outer "${LO}p1" BOOTA 0xBA710001 A BOOT.IMG; autoboot "$FA" "$FB"; outer_close
 outer "${LO}p3" BOOTB 0xBA710003 B BOOT.IMG; outer_close
 SQ=$(stat -c %s "$TMP/p/root.squashfs"); ZMB=$(( (SQ + MIB - 1) / MIB + 64 ))

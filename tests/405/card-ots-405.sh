@@ -71,7 +71,8 @@ RV=${RELVERIFY:-}
 build(){ rm -f "$T/out.img"; env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin OUT="$T/out.img" RELVERIFY="$RV" SUDO_USER=nobody "$@" bash "$TOOL" > "$T/out" 2>&1; RC=$?; }
 noimg='[ "$GOOD" = 1 ] && [ "$RC" != 0 ] && [ ! -s "$T/out.img" ] && grep -q "card405: REFUSED" "$T/out"'
 PB="PAYLOAD=$T/pg.tar.gz MANIFEST=$T/spg/manifest.cbor"
-p6mnt(){ local L; L=$(losetup -Pf --show "$T/out.img") || return 1; LOOPS="$LOOPS $L"; mkdir -p "$T/m6"; mount -o ro "${L}p6" "$T/m6" && echo "$L"; }
+. "$REPO/scripts/lib/loop-parts.sh"
+p6mnt(){ local L; L=$(loop_parts_attach "$T/out.img" 6) || return 1; LOOPS="$LOOPS $L"; mkdir -p "$T/m6"; mount -o ro "${L}p6" "$T/m6" && echo "$L"; }
 
 # ================= D3 / D6 / T-C1 / T-C2: the valid case =================
 G1=$(imgdir good)

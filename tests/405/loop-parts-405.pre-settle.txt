@@ -1,0 +1,4 @@
+ok   LP3 prints one /dev/loopN, p1..p6 are block devices
+FAIL LP1 of 150 cycles: udev busy at return 12, mkfs.fat failed 0 (first: udev still busy when the attach returned)
+ok   LP2 two partitions, six asked: rc 1, nothing left attached
+LOOP-PARTS-405 2 passed, 1 failed
