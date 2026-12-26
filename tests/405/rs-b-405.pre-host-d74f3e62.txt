@@ -1,0 +1,76 @@
+FAIL ORD-1 _host01 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL PV-15a _host01 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL PV-13b _host01 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HP-1d _host01 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HP-1e _host01 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL PV-15b _host02 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL PV-15c _host03 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL H-1d H refuses on a machine that is not the signing host -> REFUSE H; libpcsclite never loaded -> rc 1 pcsc False .3-rel.1+d27cb0d.fw9a2c9b4` to sign, anything else to stop:
+RS-INPROC {"rc": 1, "raised": null, "pcsc": false, "pivsim": false, "dumpable": 1}
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+PASS PV-13c the piv process never imported pivsim -> {'rc': 1, 'raised': None, 'pcsc': False, 'pivsim': False, 'dumpable': 1}
+FAIL H-16 H-1 refuses -> no intent on the remote
+FAIL H-1d _host04 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL PV-13c _host04 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL H-16 _host04 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL H-15 _host05 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL ORD-3 _host06 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+PASS ORD-4 --signer test (no seam) signs without asking gh for a token -> rc 0
+PASS H-11 --signer test (no seam) signs on a machine that is not the signing host (H not run)
+PASS ORD-4 --complete runs no TK and no H -> rc 9 0
+PASS H-11 --complete finishes on a machine that is not the signing host
+FAIL ORD-5 fetch: gh --version, auth token, api user/repos, the run's metadata, then the download -> rc 0 order [0, None, None, 1, 2]
+PASS H-12i B-F1's good fetch still downloads the six files after TK
+FAIL ORD-5 fetch with a token that sees a private repository -> REFUSE TK before the metadata and the download -> rc 0
+FAIL TK-1a a fine-grained token that sees no private repository passes TK (gh then verifies attestations; the run stops later, not at TK) -> 5fc40c481eb62b78ebd5b446ac5b41d411b1c1; image root 88aa1a7e434540ad…
+Type `sign 2.0.3-rel.1+82ae173.fw8d83dc6` to sign, anything else to stop:
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+FAIL TK-1b TK with gh answering 'gho' -> TK, gh handled no artifact -> rc 1 f8c78b1e0648e70cb1068be178dd89d68a6c9f; image root 88aa1a7e434540ad…
+Type `sign 2.0.3-rel.1+628c6bc.fwf653bd6` to sign, anything else to stop:
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+FAIL TK-1c TK with gh answering 'nonempty' -> TK, gh handled no artifact -> rc 1 08e90e3b5237ddf61500bf37c91d238d113f7e; image root 88aa1a7e434540ad…
+Type `sign 2.0.3-rel.1+d7964ae.fw08a432e` to sign, anything else to stop:
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+FAIL TK-1d TK with gh answering 'notjson' -> TK, gh handled no artifact -> rc 1 054410dba5ad49fcdbbf3fc8fa72176e48b694; image root 88aa1a7e434540ad…
+Type `sign 2.0.3-rel.1+5a51658.fwdab10e6` to sign, anything else to stop:
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+FAIL TK-1d TK with gh answering 'notlist' -> TK, gh handled no artifact -> rc 1 5b9532e3f5bc1293b9a2ac64f843523a015091; image root 88aa1a7e434540ad…
+Type `sign 2.0.3-rel.1+ba4d40b.fw4b85e24` to sign, anything else to stop:
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+FAIL TK-1e TK with gh answering 'rc1' -> TK, gh handled no artifact -> rc 1 e6450de6da254822e76eace20b73c6f6ace933; image root 88aa1a7e434540ad…
+Type `sign 2.0.3-rel.1+aa5c6f9.fw209f0e0` to sign, anything else to stop:
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+FAIL TK-1f TK with gh answering 'noauth' -> TK, gh handled no artifact -> rc 1 416e62733b25bc0748102d82426ea7d656c6ae; image root 88aa1a7e434540ad…
+Type `sign 2.0.3-rel.1+b8619e4.fwba43522` to sign, anything else to stop:
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+FAIL TK-1g TK with gh answering 'net' -> NOTHING, gh handled no artifact -> rc 1 9e2cdc2faaea7e31b1f2946cada6e92cfc263d; image root 88aa1a7e434540ad…
+Type `sign 2.0.3-rel.1+0975359.fw8669445` to sign, anything else to stop:
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+FAIL TK-1g TK with gh answering '401' -> NOTHING, gh handled no artifact -> rc 1 45724dfccd3d38a5bfa3326ca8d60636dc4773; image root 88aa1a7e434540ad…
+Type `sign 2.0.3-rel.1+0e5cc5e.fw4c085cb` to sign, anything else to stop:
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+FAIL TK-1h TK read the token (gh auth token asked) and the token never appears in the tool's output -> token asked in 0 runs
+PASS H-12a B-V2 in-process: piv with --params -> REFUSE R0; libpcsclite not loaded, pivsim not imported -> {'rc': 1, 'raised': None, 'pcsc': False, 'pivsim': False, 'dumpable': 1}
+FAIL H-12c B-Y1 drill root, E endorses the production K -> still REFUSE R12 after TK ran; libpcsclite not loaded -> rc 1 RS-INPROC {"rc": 1, "raised": null, "pcsc": false, "pivsim": false, "dumpable": 1}
+release-sign: REFUSE R12: E endorses the production K under a drill root
+FAIL H-12c B-Y3 a drill root without --drill -> still REFUSE R12 after TK ran; libpcsclite not loaded -> rc 1 RS-INPROC {"rc": 1, "raised": null, "pcsc": false, "pivsim": false, "dumpable": 1}
+release-sign: REFUSE I4: the records clone is on branch drill, not main
+FAIL H-12c B-Y4 the params list a production root -> still REFUSE R12 after TK ran; libpcsclite not loaded -> rc 1 PROC {"rc": 1, "raised": null, "pcsc": false, "pivsim": false, "dumpable": 1}
+release-sign: REFUSE R12: the params list a production root: drill signing is over
+PASS H-12d B-S1 in-process: a forged earlier signing -> REFUSE R1; libpcsclite not loaded, signer not run -> rc 1 E R1: the records' signing of 2.0.3-rel.1+2d856fa.fwfc24c0a is under a root this signer does not sign under (724e8967c605ff53…): not one of the owner's signings
+FAIL H-12k tests/405/rs-fake-piv.py is gone and no RB case still uses it -> users at lines [135, 1288, 1289, 1290]
+FAIL HP-1a main(..., host=...) without card -> raises (never reaches a reader); not just an unknown keyword -> {'rc': None, 'raised': 'TypeError("main() got an unexpected keyword argument \'host\'")', 'pcsc': False, 'pivsim': False, 'dumpable': 1}
+FAIL HP-1a main(..., pin=...) without card -> raises (never reaches a reader); not just an unknown keyword -> {'rc': None, 'raised': 'TypeError("main() got an unexpected keyword argument \'pin\'")', 'pcsc': False, 'pivsim': False, 'dumpable': 1}
+FAIL HP-1a _host13 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HP-1b _host13 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HP-1c _host13 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL EV-1a _host14 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL EV-1b _host14 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL EV-1c _host14 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL EV-1d _host14 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL SEAM-1 _host15 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL SEAM-2 _host15 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL H-16 _host15 could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL R0-KHa scripts/github-known-hosts exists and is pinned by R0 -> not in the tree
+FAIL R0-LIB scripts/lib/hostcheck.py is pinned by R0 -> not in the tree
+rs-b-405: 8 pass, 44 fail, 52 run (subset RB_CASES=_host01,_host02,_host03,_host04,_host05,_host06,_host07,_host08,_host09,_host10,_host11,_host12,_host13,_host14,_host15,_host16)

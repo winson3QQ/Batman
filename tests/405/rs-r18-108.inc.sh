@@ -24,7 +24,7 @@ if fx; then go
 	else no "RS-REC1/2 the good release did not sign: rc $RC $(tail -1 <<< "$OUT")"; fi
 fi
 # RS-R18-missing: a build from before #108 has five files
-fx sbom=none && { go; [ $RC = 2 ] && ! [ -e "$T/w/out/manifest.cbor" ] && grep -q "sbom.cdx.json" <<< "$OUT" \
+fx sbom=none && { go; [ $RC = 2 ] && ! [ -e "$T/w/out/$X_version/manifest.cbor" ] && grep -q "sbom.cdx.json" <<< "$OUT" \
 	&& ok "RS-R18-missing no sbom.cdx.json: rc 2, the file named, nothing signed" || no "RS-R18-missing rc $RC $(tail -1 <<< "$OUT")"; }
 # RS-R18-rootfs / -boot / -ver / -tool
 fx && { sbomx 'd["metadata"]["component"]["hashes"][0]["content"] = "0" * 64; b = dump(d)'; refused "RS-R18-rootfs the SBOM names another rootfs" R18 r18; }
@@ -46,7 +46,7 @@ fx && { sbomx 'b = b[:-2] + b",\"deep\":" + b"[" * 65 + b"]" * 65 + b"}\n"'; ref
 # no record (the second guard); the main baseline, which signed it, is this case's negative control
 fx && { sbomx 'b = b[:-2] + b",\"pad\":\"" + b"x" * (16 << 20) + b"\"}\n"'; refused "RS-R18-json larger than 16 MB" R18 -
 	rm -rf "$T/w/out"; go r18
-	[ $RC = 1 ] && grep -q "REFUSE R18:" <<< "$OUT" && ! [ -e "$T/w/out/manifest.cbor" ] && ! [ -e "$X_records/releases/$X_version" ] \
+	[ $RC = 1 ] && grep -q "REFUSE R18:" <<< "$OUT" && ! [ -e "$T/w/out/$X_version/manifest.cbor" ] && ! [ -e "$X_records/releases/$X_version" ] \
 		&& ok "RS-R18-json over 16 MB without r18: record() refuses before writing anything" || no "RS-R18-json over 16 MB without r18: rc $RC $(tail -1 <<< "$OUT")"; }
 fx && { sbomx 'b = b[:-2] + b",\"n\":" + b"9" * 5000 + b"}\n"'; refused "RS-R18-json a 5000-digit number" R18 r18; }
 fx && { sbomx 'd["specVersion"] = "1.5"; b = dump(d)'; refused "RS-R18-json specVersion is not 1.6" R18 r18; }
@@ -59,14 +59,14 @@ fx && { orig=$(sha256sum < "$X_art/sbom.cdx.json" | cut -c1-64)
 	args=(--run 4242 --attempt 1 --commit "$COMMIT" --fw "$X_fw" --batman "$X_bm" --artifacts "$X_art" --records "$X_records"
 		--log "$X_log" --params "$X_params" --endorsement "$X_keys/E.cbor" --boot-pubkey "$X_keys/dev.pub" --signer test
 		--out "$T/w/out" --first-start "$X_c0")
-	OUT=$(printf '%s\n' "$STDIN" | RELEASE_SIGN_GH=$T/bin/gh $PY -c '
+	mkgh; OUT=$(printf '%s\n' "$STDIN" | HOME=$T/home PATH="$STORE/bin:$PATH" $PY -c '
 import sys; sys.path.insert(0, sys.argv[1]); import release_sign as r
 orig = r.CHECKS["r1_confirm"]
 def swap(c, orig=orig):
     orig(c)
     open(sys.argv[2], "wb").write(b"{\"swapped\": true}\n")
 r.CHECKS["r1_confirm"] = swap
-sys.exit(r.main(sys.argv[3:]))' "$LIB" "$X_art/sbom.cdx.json" "${args[@]}" 2>&1); RC=$?
+sys.exit(r.main(sys.argv[3:]))' "$TOOLD/scripts/lib" "$X_art/sbom.cdx.json" "${args[@]}" 2>&1); RC=$?
 	got=$(sha256sum < "$X_records/releases/$X_version/sbom.cdx.json" 2>/dev/null | cut -c1-64)
 	[ $RC = 0 ] && [ "$got" = "$orig" ] && ok "RS-R18-bytes the SBOM swapped after the checks: the record holds the checked bytes" \
 		|| no "RS-R18-bytes rc $RC, recorded ${got:-nothing}, want $orig"; }
@@ -74,7 +74,8 @@ sys.exit(r.main(sys.argv[3:]))' "$LIB" "$X_art/sbom.cdx.json" "${args[@]}" 2>&1)
 # SEC1: the signing computer gains only a bounded JSON read — R18 runs no image tool and no tool ever gets the SBOM.
 # unsquashfs and the mtools are wrapped by a logger in front of PATH; a good signing with R18 is compared with the
 # same signing with R18 replaced by nothing (the #405 calls stay: R9 / R11 / R16 read the rootfs, the format gate
-# reads boot.img). Negative control: an R18 that also lists the SBOM with unsquashfs and boot.img with mdir.
+# reads boot.img; since #405 B they read through scripts/lib/rsread.py, so the count is 0 in both). Negative
+# control: an R18 that also lists the SBOM with unsquashfs and boot.img with mdir.
 mkdir -p "$T/spy"
 for t in unsquashfs mdir mcopy mtype minfo mattrib; do r=$(command -v $t) || continue
 	printf '#!/bin/sh\nprintf "%%s\\n" "%s $*" >> "$RS_SPY_LOG"\nexec %s "$@"\n' "$t" "$r" > "$T/spy/$t"; chmod +x "$T/spy/$t"; done
@@ -83,7 +84,7 @@ spyrun(){ : > "$2"; rm -rf "$T/w/out"
 	local args=(--run 4242 --attempt 1 --commit "$COMMIT" --fw "$X_fw" --batman "$X_bm" --artifacts "$X_art" --records "$X_records"
 		--log "$X_log" --params "$X_params" --endorsement "$X_keys/E.cbor" --boot-pubkey "$X_keys/dev.pub" --signer test
 		--out "$T/w/out" --first-start "$X_c0")
-	OUT=$(printf '%s\n' "$STDIN" | PATH="$T/spy:$PATH" RS_SPY_LOG="$2" RELEASE_SIGN_GH=$T/bin/gh $PY -c '
+	mkgh; OUT=$(printf '%s\n' "$STDIN" | HOME=$T/home PATH="$STORE/bin:$T/spy:$PATH" RS_SPY_LOG="$2" $PY -c '
 import sys; sys.path.insert(0, sys.argv[1]); import release_sign as r
 mode = sys.argv[2]
 if mode == "nor18":
@@ -95,11 +96,11 @@ elif mode == "mutant":
         r.run("mdir", "-i", str(c.art / "boot.img"), "::", check=False)
         orig(c)
     r.CHECKS["r18"] = r18
-sys.exit(r.main(sys.argv[3:]))' "$LIB" "$1" "${args[@]}" 2>&1); RC=$?
+sys.exit(r.main(sys.argv[3:]))' "$TOOLD/scripts/lib" "$1" "${args[@]}" 2>&1); RC=$?
 	sed -i -E 's#/tmp/release-sign-[^/ ]*#TMP#g; s#/tmp/tmp\.[A-Za-z0-9]+#T#g' "$2"; }
 # each mode signs its own fresh fixture (a version signs once); the logs hold paths only, the same in every fixture
 for m in real nor18 mutant; do fx && spyrun $m "$T/spy.$m" && eval "rc_$m=\$RC"; done
-if [ "${rc_real:-x}" = 0 ] && [ "${rc_nor18:-x}" = 0 ] && [ -s "$T/spy.real" ]; then
+if [ "${rc_real:-x}" = 0 ] && [ "${rc_nor18:-x}" = 0 ] && [ -e "$T/spy.real" ]; then
 	if grep -q "sbom" "$T/spy.real"; then no "SEC1 a tool was given the SBOM: $(grep sbom "$T/spy.real" | head -1)"
 	elif ! cmp -s "$T/spy.real" "$T/spy.nor18"; then no "SEC1 R18 adds image-tool calls: $(diff "$T/spy.nor18" "$T/spy.real" | head -3 | tr '\n' '|')"
 	else ok "SEC1 R18 runs no unsquashfs / mtools and no tool gets the SBOM ($(wc -l < "$T/spy.real") #405 calls, the same without R18)"; fi

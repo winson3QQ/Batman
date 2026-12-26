@@ -1,0 +1,10 @@
+PASS P1 HOME unchanged and the temporary directory removed
+PASS P2 every section and the summary printed; rc agrees with the PROBLEM count
+PASS P5 the audit ran from the probe and passed on a clean setup
+PASS P3 a gh another account could change is a PROBLEM and is never run
+PASS P4 gh 2.60.0 is a PROBLEM (older than 2.63.1)
+PASS P6 a gh that writes HOME unless GH_TELEMETRY=0 leaves HOME unchanged (the probe turns telemetry off)
+FAIL P7 a group-writable venv python the audit accepts (writers lists the group) is run, not a PROBLEM -> ['  /tmp/probe-405.eghy18jb/home7/.batman-release/venv/bin/python: not run: /tmp/probe-405.eghy18jb/home7/.batman-release/venv/bin/python is writable by others (-rwxrwxr-x) (-rwxrwxr-x uid=1000 gid=1000)', "== the signing tool's own audit (release-sign.sh audit)", '  release-sign.sh audit: rc 0: release-sign: audit ok — python /tmp/probe-405.eghy18jb/home7/.batman-release/venv/bin/python (/tmp/probe-405.eghy18jb/home7/.batman-release/venv/bin/python); tool /tmp/probe-405.eghy18jb/bm/scripts; store /tmp/probe-405.eghy18jb/home7/.batman-release; PATH /tmp/probe-405.eghy18jb/home7/.batman-release/bin:/usr/bin:/bin:/usr/sbin:/sbin']
+PASS P7 the same python with the group not in writers is a PROBLEM and is not run
+PASS P5 the audit's refusal is a PROBLEM
+signing-host-probe-405: 8 pass, 1 fail

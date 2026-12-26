@@ -1,0 +1,26 @@
+# RB mutations of the tool (one check removed at a time; only the cases that guard it run), WSL 2026-12-20
+## C18
+FAIL B-C18 bundle made on main, --complete with the clone on drill -> REFUSE I4, bundle kept -> rc 0 (want 1 I4) first rc 9 kept False ['release-sign: completed 2.0.3-rel.1+79297e0.fw8cfab91 — commit and push the records (releases/2.0.3-rel.1+79297e0.fw8cfab91/, sign-records.jsonl)']
+rs-b-405: 0 pass, 1 fail, 1 run (subset RB_CASES=_case35)
+## C19a
+FAIL B-C19 push failed (I3), the next run re-pushes the tool's intent commit and signs -> rc 1 (want 0) first rc 1 te rejected] HEAD -> main (unpacker error)
+error: failed to push some refs to '<tmp>/c19/w/records.git', local intent commit True ["release-sign: REFUSE I4: the records clone has local commits that are not this tool's intents — push or reset them"]
+PASS B-C19 the local clone is ahead by a commit that is not the tool's intent -> REFUSE I4, signer 0
+rs-b-405: 1 pass, 1 fail, 2 run (subset RB_CASES=_case36)
+## G3
+FAIL B-G3 lab-authorized-keys is a symbolic link in the rootfs -> REFUSE R11, nothing signed -> rc 0 (want 1 R11)  ['release-sign: signed 2.0.3-rel.1+fd9ad6c.fwc0cd023 -> <tmp>/g3/out/2.0.3-rel.1+fd9ad6c.fwc0cd023/manifest.cbor (records <tmp>/g3/w/records/releases/2.0.3-rel.1+fd9ad6c.fwc0cd023) — commit and push the records']
+rs-b-405: 0 pass, 1 fail, 1 run (subset RB_CASES=_case30)
+## I5
+FAIL B-I5 gh answers over 4 MiB -> NOTHING TO CHECK, nothing signed -> rc 1 (want 2 NOTHING)  ["KeyError: 'verificationResult'"]
+PASS B-I5 gh answers not JSON -> NOTHING TO CHECK, nothing signed
+rs-b-405: 1 pass, 1 fail, 2 run (subset RB_CASES=_case31)
+## C22
+FAIL B-C22 origin/main force-pushed to an unrelated history -> REFUSE I5 -> rc 1 (want 1 I5) first rc 0 ['release-sign: REFUSE I4: the records clone and origin/main have diverged']
+rs-b-405: 0 pass, 1 fail, 1 run (subset RB_CASES=_case37)
+## C19: both conditions (files only in intents/; message 'intent <v>'), with the two lookalike cases added
+current: PASS B-C19 push failed (I3), the next run re-pushes the tool's intent commit and signs
+current: PASS B-C19 the local clone is ahead by a commit that is not the tool's intent -> REFUSE I4, signer 0
+current: PASS B-C19 a local commit named like an intent that touches a file outside intents/ -> REFUSE I4
+current: PASS B-C19 a local commit in intents/ that the tool did not make -> REFUSE I4
+current: rs-b-405: 4 pass, 0 fail, 4 run (subset RB_CASES=_case36)
+(the run removing the files condition: 3 pass 1 fail — 'named like an intent, touches note.txt' signs; the run removing the message condition: 3 pass 1 fail — 'hand-made commit in intents/' reaches R1 instead of I4)

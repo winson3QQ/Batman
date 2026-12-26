@@ -1,0 +1,73 @@
+# tests/405/rs-b-405.py (second batch) on the tool before that batch (5d25365c), WSL 2026-12-20
+PASS B-C1 a good release signs: out/<v>/manifest.cbor, remote intents/<v>
+PASS B-C1 intents/<v> = '<v> <digest of S payload> <fw commit>' -> got '2.0.3-rel.1+071c1b2.fw8946b9b 8f98456f5775f28908a4e74da67764dce7c66ae38eb59c64af9438770f518905 8946b9b2f3edf0fdb37701a8745212292f49857d\n'
+PASS B-C1 releases/<v>/manifest.cbor = out/<v>/manifest.cbor
+PASS B-C1 jsonl and log got the same line
+PASS B-C1 no bundle left in pending/
+PASS B-C2 same version, other content after a signing -> refused (R10 or I1)
+PASS B-C2 intent stored, then the other content for the same version -> REFUSE I1
+PASS B-C3 killed after-intent: other content refused, the same content ends signed, one manifest of the intent's content, jsonl = log -> killed True complete rc 0 other 1 same 0 manifest True jl=log True digest True
+PASS B-C3 killed after-sign: other content refused, the same content ends signed, one manifest of the intent's content, jsonl = log -> killed True complete rc 0 other 1 same 0 manifest True jl=log True digest True
+PASS B-C3 killed after-bundle-tmp: other content refused, the same content ends signed, one manifest of the intent's content, jsonl = log -> killed True complete rc 0 other 1 same 0 manifest True jl=log True digest True
+PASS B-C3 killed after-done: other content refused, the same content ends signed, one manifest of the intent's content, jsonl = log -> killed True complete rc 0 other 1 same 1 manifest True jl=log True digest True
+PASS B-C3 killed after-out: other content refused, the same content ends signed, one manifest of the intent's content, jsonl = log -> killed True complete rc 0 other 1 same 1 manifest True jl=log True digest True
+PASS B-C3 killed after-releases: other content refused, the same content ends signed, one manifest of the intent's content, jsonl = log -> killed True complete rc 0 other 1 same 1 manifest True jl=log True digest True
+PASS B-C3 killed after-jsonl: other content refused, the same content ends signed, one manifest of the intent's content, jsonl = log -> killed True complete rc 0 other 1 same 1 manifest True jl=log True digest True
+PASS B-C4 signer refused (rc 1), then the same content signs (drill)
+PASS B-C5 --complete after DONE writes the records and out/<v>/ (signer not run again)
+PASS B-C6 a bundle of an unknown format is not written out (rc 2 / refused, records untouched) -> rc 2 ["release-sign: NOTHING TO CHECK: bundle 2.0.3-rel.1+c79fea0.fwd0ba78b has format '99', this tool reads 1 (bundle 2.0.3-rel.1+c79fea0.fwd0ba78b kept)"]
+PASS B-C7 store and clone restored to before the signing, remote intent present -> other content REFUSE I1
+PASS B-C9 --first-start with an intent already in the records -> refused
+PASS B-C10 records clone with an uncommitted file -> REFUSE I4, signer 0
+PASS B-C11 intents/<v> edited by a later commit -> REFUSE I2 (v burned)
+PASS B-C11 the intent cannot be pushed -> REFUSE I3, no manifest
+PASS B-C14 intents/<v> dropped inside a merge commit -> REFUSE I2 (not re-written for other content)
+PASS B-C15 intents/<v> deleted then restored to its first content -> the same content signs
+PASS B-C16 store deleted after a signing; the same version again -> REFUSE R10 (log rebuilt, not 'records without a log')
+PASS B-C13 an unfinished bundle -> a normal signing is REFUSE P1
+PASS B-C17 after --quarantine <v> the bundle is in quarantine/ and v is never signed again
+PASS B-C20 a bundle without DONE: --complete drops it, the same content then signs
+PASS B-C21 card key is not E's K -> refused, no bundle, no signature left in tmp
+PASS B-L1 a second signing while the lock is held -> NOTHING TO CHECK, signer 0
+PASS B-V1 the running release_sign.py differs from the pin -> REFUSE R0
+PASS B-V1 an extra scripts/lib/*.py not in the pin -> REFUSE R0
+PASS B-V2 piv with --params -> refused before the signer, naming it -> rc 1 piv 0 ['release-sign: REFUSE R0: --params is not accepted with --signer piv']
+PASS B-V2 piv with --log -> refused before the signer, naming it -> rc 1 piv 0 ['release-sign: REFUSE R0: --log is not accepted with --signer piv']
+PASS B-V2 piv with RELEASE_SIGN_FAIL_AT -> refused before the signer, naming it -> rc 2 piv 0 ['release-sign: NOTHING TO CHECK: RELEASE_SIGN_FAIL_AT is a test seam; not accepted with --signer piv']
+PASS B-Y1 T root under piv -> REFUSE R12, signer 0
+PASS B-Y1 unlisted root under piv -> REFUSE R12, signer 0
+PASS B-Y1 prod root, E endorses a non-production K -> REFUSE R12, signer 0
+PASS B-Y1 drill root, E endorses the production K -> REFUSE R12, signer 0
+PASS B-Y2 drill signs into .batman-release-drill and the drill branch; main untouched
+PASS B-Y3 a drill root without --drill -> REFUSE R12
+PASS B-Y4 params list a prod root -> drill refused (REFUSE R12)
+PASS B-I3 a whole signing with marking unsquashfs/mdir/mcopy first on PATH signs and never calls them
+PASS B-I6 attestation of root.squashfs fails -> refused before any image read (positive control: a good run's trace shows reads)
+PASS B-O1 owner does not type 'sign <v>' -> refused and the firmware gates never ran (positive control: a good run traces two gate runs)
+PASS B-O2 E does not verify (R16) -> refused and no intents/<v> in the records (positive control: a good run stores one)
+PASS B-S1 a forged earlier signing pushed to the records (under a root the YubiKey does not sign under) -> REFUSE R1, signer 0
+PASS B-S2 records/releases is a symbolic link -> REFUSE I4, nothing written through it
+PASS B-G3 lab-authorized-keys is a symbolic link in the rootfs -> REFUSE R11, nothing signed
+PASS B-I5 gh answers over 4 MiB -> NOTHING TO CHECK, nothing signed
+FAIL B-I5 gh answers not JSON -> NOTHING TO CHECK, nothing signed -> rc 1 (want 2 NOTHING)  ['release-sign: REFUSE R2: gh returned no JSON for payload.tar.gz']
+FAIL B-L2 gh does not answer -> NOTHING TO CHECK within the time limit (3 s here) -> rc 0 (want 2 NOTHING) 181.0 s ['release-sign: signed 2.0.3-rel.1+5546383.fw9b47ebf -> <tmp>/l2-gh/out/2.0.3-rel.1+5546383.fw9b47ebf/manifest.cbor (records <tmp>/l2-gh/w/records/releases/2.0.3-rel.1+5546383.fw9b47ebf) — commit and push the records']
+FAIL B-L2 git fetch of the records does not answer -> NOTHING TO CHECK within the time limit -> rc 2 (want 2 NOTHING) 30.3 s ['release-sign: NOTHING TO CHECK: git fetch of the records clone failed']
+FAIL B-L3 gh says 401 Bad credentials -> NOTHING TO CHECK naming it -> rc 1 (want 2 NOTHING)  ['release-sign: REFUSE R2: gh attestation verify payload.tar.gz failed (rc 1): HTTP 401: Bad credentials (https://api.github.com/graphql)']
+FAIL B-L3 git says Authentication failed -> NOTHING TO CHECK naming it -> rc 2 (want 2 NOTHING)  ['release-sign: NOTHING TO CHECK: git fetch of the records clone failed']
+PASS B-C12 intent stored then abandoned: no releases/<v>, no jsonl line; the same content then signs (Batman-P cve-collect part: with #108's branch)
+PASS B-C18 bundle made on main, --complete with the clone on drill -> REFUSE I4, bundle kept
+PASS B-C19 push failed (I3), the next run re-pushes the tool's intent commit and signs
+PASS B-C19 the local clone is ahead by a commit that is not the tool's intent -> REFUSE I4, signer 0
+PASS B-C22 origin/main force-pushed to an unrelated history -> REFUSE I5
+FAIL B-F1 a release-build run on main: the six files land in <dir>.noindex -> rc 2 (want 0) [] ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 run metadata: triggered by push -> refused before any download -> rc 2 (want 1) downloaded False ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 run metadata: from a branch -> refused before any download -> rc 2 (want 1) downloaded False ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 run metadata: another workflow -> refused before any download -> rc 2 (want 1) downloaded False ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 run metadata: another repository -> refused before any download -> rc 2 (want 1) downloaded False ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 run metadata: not successful -> refused before any download -> rc 2 (want 1) downloaded False ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 the download holds an extra file -> refused -> rc 2 (want 1)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 the download holds a symbolic link -> refused -> rc 2 (want 1)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 gh older than 2.63.1 (CVE-2024-54132) -> refused before any download -> rc 2 (want 1)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 --to an existing directory -> refused (a new directory each time) -> rc 2 (want 1)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL B-F1 --to without .noindex -> refused -> rc 2 (want 1)  ['release-sign.sh: error: the following arguments are required: --records']
+rs-b-405: 55 pass, 16 fail, 71 run

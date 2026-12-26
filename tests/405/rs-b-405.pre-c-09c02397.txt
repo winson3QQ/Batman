@@ -1,0 +1,16 @@
+FAIL C-2 piv --drill runs no host check: no REFUSE H, the intent is stored, then the card step refuses (P) -> rc 1 .3-rel.1+54ed75d.fw01ce8ec` to sign, anything else to stop:
+RS-INPROC {"rc": 1, "raised": null, "pcsc": false, "pivsim": false, "dumpable": 1}
+release-sign: REFUSE R12: the YubiKey did not sign (rc 1)
+PASS C-2 scripts/lib has no hostcheck.py in this release
+PASS PV-13c the piv process never imported pivsim -> {'rc': 1, 'raised': None, 'pcsc': False, 'pivsim': False, 'dumpable': 1}
+FAIL C-1 piv without --drill -> REFUSE R12 naming the signing host (#115), before TK: gh asked for no token -> rc 1 release-sign: REFUSE I4: the records clone is on branch drill, not main
+FAIL C-1 in-process with a card: piv without --drill -> REFUSE R12, the card untouched, libpcsclite not loaded -> rc None RS-INPROC {"rc": null, "raised": "TypeError(\"main() got an unexpected keyword argument 'card'\")", "pcsc": false, "pivsim": false, "dumpable": 1}
+PASS C-1 --signer test (no --drill) is not affected: signs -> rc 0 2.0.3-rel.1+193eb00.fwee3172a/manifest.cbor (records /tmp/rs-b-405.kziuku74/h17c/w/records/releases/2.0.3-rel.1+193eb00.fwee3172a) — commit and push the records
+PASS C-3 no deferred row produced a result (a stale deferral) -> rows []
+PASS C-3 every declared row produced a result or is deferred -> rows ['EV-1a', 'EV-1b', 'EV-1c', 'EV-1d', 'H-12a', 'H-12c', 'H-12d', 'H-12i', 'H-12k', 'HP-1a', 'HP-1b', 'HP-1c', 'HP-1d', 'HP-1e', 'ORD-1', 'ORD-3', 'ORD-4', 'ORD-5', 'PV-13b', 'PV-15a', 'PV-15b', 'PV-15c', 'R0-LIB', 'SEAM-1', 'SEAM-2', 'TK-1a', 'TK-1b', 'TK-1c', 'TK-1d', 'TK-1e', 'TK-1f', 'TK-1g', 'TK-1h']
+DEFERRED H-11 no host check in this release, so nothing to skip (#115)
+DEFERRED H-15 _deferred_host05 (no host check in this release; #115)
+DEFERRED H-16 _deferred_host04, _deferred_host15 (no host check in this release; #115)
+DEFERRED H-1d _deferred_host04 (no host check in this release; #115)
+DEFERRED R0-KHa _deferred_host16 (the pinned GitHub host key comes with the deploy key; #115)
+rs-b-405: 5 pass, 3 fail, 8 run, 5 deferred (subset RB_CASES=_host04,_host17)

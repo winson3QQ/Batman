@@ -1,0 +1,10 @@
+# sha256 of what the signing tool reads, taken with unsquashfs -cat / mtype (independent of rsread)
+squash etc/batman-build 423ab481d77042a84537bac043859e9eef336523a711754778236488e0cbae1c
+squash usr/share/batman/release-root.pub 9302deb016324340069b3a416697ccc0b5344b62baf06da8d0f91e3e311fa044
+squash usr/share/batman/release-min-serial 4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865
+squash usr/share/batman/eeprom-verified 95becb408cf8537679768babc80408d981c5b2bbb7a5846dbe337580a90a93ca
+squash usr/share/batman/ab-layout 92aed7173636c259a3e710961feb3b26a3c9774b7680e2eb5defb2f808277b1e
+fat cmdline-a.txt fb820619b0d45b6391365b43c93e77c8b486f23baafd94058ab710c872f1ba6e
+fat cmdline-b.txt 2506d2ad32454f195664d29fc366ddaddaf7263d4fb93775babb58fcccdf9c35
+fat config.txt 18acab2046e757c666aceb19c9866feb2149ced16bc65e621359acd68f9b937e
+fatlist - def8fe6fbe551b4b44c0fcc46a42c36b1ff945d288bf6cf558bf27d5b849603e
