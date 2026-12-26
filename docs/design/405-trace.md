@@ -6,7 +6,7 @@
 
 **每一列**：設計的一條規則、狀態、轉換、中斷點、失敗原因、介面契約、擁有權規則或安全主張 → 證明它的測試 → 負對照（拿掉這個改動、或在今天的 main 上，這個測試要 FAIL）。
 **順序**（全域規則）：先有這張表；沒有測試的列是缺口，先寫測試、在今天的 main 上記下負對照，再寫產品程式。
-**狀態欄**：`待寫` = 測試還沒寫（第一批已寫，見第 19 節）；`已做` = 已有結果（附出處）；`不在本版` = 附原因。這一版的表裡**還沒有任何一個新測試寫好**，所以「負對照」欄寫的是預期，寫好測試時改成實際結果。
+**狀態欄**：`待寫` = 測試還沒寫（第一批已寫，見第 19 節）；`已做` = 已有結果（附出處）；`不在本版` = 附原因。（2026-12-26：第 19 節起各批已寫，§17 對應的列已逐列核對並更新；其餘仍寫「待寫」的列，「負對照」欄寫的是預期。）
 
 **測試放哪裡**（照 `tests/sl7/` 的做法：真的 `batman-slot` 跑在 loop 裝置上用 `build-gpt-ab-card.sh` 做的真卡，固定路徑指進沙盒，外部工具照真實輸出格式做替身）：
 - `tests/405/slot-write-405.sh`：寫入、停用、boot-tidy、選槽（下稱 **SW**）。
@@ -26,7 +26,7 @@
 
 | 列 | 設計 | 測試 | 負對照 | 狀態 |
 |---|---|---|---|---|
-| S1 | 可開 ⇔ I 且 H 且外層 `CONFIG.TXT` = `boot_ramdisk=1\n`（§2.2） | 真機：E1a、E3（已做）；SW「可開」：`bootinfo` `bad=0`、`arm` 放行 | 今天的 `arm` 看 cmdline，對新格式的槽 rc 18（§17 #5） | 真機已做；SW 待寫 |
+| S1 | 可開 ⇔ I 且 H 且外層 `CONFIG.TXT` = `boot_ramdisk=1\n`（§2.2） | 真機：E1a、E3（已做）；SW「可開」：`bootinfo` `bad=0`、`arm` 放行 | 今天的 `arm` 看 cmdline，對新格式的槽 rc 18（§17 #5） | 真機已做；SW 已寫＋通過：「S1 bootinfo B on a bootable new-format slot … bad=0」「S1 arm … rc 0」、rollback；負對照 `slot-write-405.main-13f5b61.txt`（main 上 `arm` 是 rc 13，不是本列原寫的 rc 18） |
 | S2 | 已停用（– – B）：開機程式略過，三個選槽指令拒絕 | 真機：E4a、E4b（已做）；SW：`arm`、`rollback`、`tryboot-other` 都拒絕；T12 真機 | 今天的選槽只看 B：拿掉 B 而沒有 I 時今天放行 | 真機已做；SW 待寫 |
 | S3 | – H B（寫入中，root 已寫）：略過、不能選 | SI 的第 3、4 步中斷 | 同 S2 | 待寫 |
 | S4 | I H B（內容已驗、還沒摘標記）：開得起來，但 `arm`、`commit` 拒絕（有 B）；`halow-status` 印「上次更新在最後一步中斷，內容完整，重新更新即可」 | SI 第 8 步「只有新名」；ST | 只看 I 的選槽版本會選它 | 待寫 |
@@ -34,11 +34,11 @@
 | S6 | – – –（做了 ①②）：boot-tidy 補 ③（原因 `disable-finished`） | 同上 | 同上 | 待寫 |
 | S7 | I – –（root 不可用、沒有標記）：boot-tidy 規則 4 寫 B（原因 `root-unusable`）；讀取失敗不動作 | SW 規則 4 的三例（魔數錯、讀取失敗、供電不足） | 今天的規則不碰它 | 待寫 |
 | S8 | I – B：核心重開 → 回預設槽；`below-floor` 且 EEPROM 之後在清單上 → 規則 5 補 ① | SW 規則 5；T12 真機（下一次開機的 DT `partition` 與 cmdline） | 沒有規則 5 → 一直留 I | 待寫 |
-| S9 | 補充表：兩個映像檔名（同一串叢集）→ 照 `BOOT.IMG` 開；寫入 rc 21；停用跳過 ①；`arm` 不選 | SI 的手工映像（A3 的「both」）；§17 #1 | 不加條件的 ① → FAT 區改變或 `fsck.fat` 報叢集是空的 | 待寫 |
+| S9 | 補充表：兩個映像檔名（同一串叢集）→ 照 `BOOT.IMG` 開；寫入 rc 21；停用跳過 ①；`arm` 不選 | SI 的手工映像（A3 的「both」）；§17 #1 | 不加條件的 ① → FAT 區改變或 `fsck.fat` 報叢集是空的 | 部分（2026-12-26 核對）：SW「S9 bootinfo B with two image names」「S9/P5 write … rc 21」「S9/X10 boot-tidy」、rollback(twonames)；負對照 `slot-write-405.main-13f5b61.txt`。未測：`arm` 拒兩個名字的槽、停用跳過 ①、`fsck.fat`／FAT 項 |
 | S10 | 補充表：兩個名字都不在 → 略過；空間夠就新建，不夠 rc 21 | SI 的手工映像（A3 的「neither」）兩例 | 沒有新建分支 → 寫入失敗而不說明 | 待寫 |
-| S11 | 補充表：映像檔大小不對（含大小 0，A3 的第五種）→ 寫入 rc 21、不在節點上刪；選槽另看大小恰好 48 MiB（§17 #15）；被開機程式選到會卡住（E9） | SI 的手工映像：大小 0 的 `BOOT.IMG` 有 B、沒有 B 各一 → 寫入 rc 21、三個選槽指令拒絕；真機 E9（已做） | 拿掉大小檢查 → 選它；沒有 rc 21 分支 → 覆寫大小不對的檔（§17 #4） | E9 已做；SI 待寫 |
-| S12 | 補充表：外層 `CONFIG.TXT` 不是那一行 → 不能被選；`bootcfg` 對不上 key 8 → reason 5 | SW；T15 | 今天的 `bootinfo` 讀 `distroconfig.txt` | 待寫 |
-| S13 | 補充表：外層掛不起來 → 略過（E5a）；寫入拒絕；boot-tidy 不動作 | SW（外層開機磁區清成 0）；真機 E5a（已做） | v3 原文會清 root（§17 #10） | 真機已做；SW 待寫 |
+| S11 | 補充表：映像檔大小不對（含大小 0，A3 的第五種）→ 寫入 rc 21、不在節點上刪；選槽另看大小恰好 48 MiB（§17 #15）；被開機程式選到會卡住（E9） | SI 的手工映像：大小 0 的 `BOOT.IMG` 有 B、沒有 B 各一 → 寫入 rc 21、三個選槽指令拒絕；真機 E9（已做） | 拿掉大小檢查 → 選它；沒有 rc 21 分支 → 覆寫大小不對的檔（§17 #4） | 部分：SW「S11 bootinfo … zero-size」「S11/P5 … rc 21, not deleted」、rollback(zerosize)；負對照 `slot-write-405.main-13f5b61.txt`。未測：有 B 的那一例、非 0 的錯誤大小（48 MiB±1）、`arm` 與 `tryboot-other` 拒絕；「拿掉大小檢查」的變異沒跑 |
+| S12 | 補充表：外層 `CONFIG.TXT` 不是那一行 → 不能被選；`bootcfg` 對不上 key 8 → reason 5 | SW；T15 | 今天的 `bootinfo` 讀 `distroconfig.txt` | 已寫＋通過：SW「S12 bootinfo B with an edited CONFIG.TXT … bad=1」、rollback(config)；原因 5 由 `node/update405_test.go` `TestUpdateCheckKey8_405`；負對照 `slot-write-405.main-13f5b61.txt`、`bootinfo-405.main-946e784.txt`（原因 5 那半在 main 也過，是不變量） |
+| S13 | 補充表：外層掛不起來 → 略過（E5a）；寫入拒絕；boot-tidy 不動作 | SW（外層開機磁區清成 0）；真機 E5a（已做） | v3 原文會清 root（§17 #10） | 真機已做；部分：SW「S13 bootinfo B, outer not mountable: … bad=1」、boot-tidy「nothing done」、`tidy-lock-405.sh` T-L9 ③；「寫入拒絕」沒有測試（`outer_gate` rc 18） |
 | S14 | 兩槽都不可開 → 死路，綠燈恆亮（E6）；產品不對執行中的槽與已提交的預設槽動手 | 真機 E6（已做）；SW：`invalidate_slot`、`test-invalidate` 對執行中的槽與預設槽拒絕 | 拿掉 precheck → 停用執行中的槽 | 真機已做；SW 待寫 |
 | S15 | 名字在、內容用不了的 `BOOT.IMG` 被 tryboot 選到會卡住；產品寫入只寫非預設槽、改名時 B 還在，所以走不到（§7 死路的例外） | 真機 E9、E10（已做）；SW：執行中的槽不是已提交的預設槽時寫入 rc 10（`batman-slot:575`，既有）、開錯槽 rc 17（`:569`，既有） | 拿掉 `:575` → 寫入預設槽 | 真機已做；SW 待寫 |
 
@@ -55,8 +55,8 @@
 | X7 | – H –、– – – → 已停用：boot-tidy 只補缺的 | SW（S5、S6） | 見 S5 | 待寫 |
 | X8 | I – – → I – B：規則 4 | SW（S7） | 見 S7 | 待寫 |
 | X9 | I – B（`below-floor`）→ – – B：規則 5 | SW（S8） | 見 S8 | 待寫 |
-| X10 | 兩個名字 → I – B（加兩個名字）：規則 3 只做 ②③ | SI（S9） | 見 S9 | 待寫 |
-| X11 | 任何 → 同一個：外層掛不起來，不動作 | SW（S13） | 見 S13 | 待寫 |
+| X10 | 兩個名字 → I – B（加兩個名字）：規則 3 只做 ②③ | SI（S9） | 見 S9 | 已寫＋通過：SW「S9/X10 boot-tidy, two names and below the floor」；負對照 `slot-write-405.main-13f5b61.txt`（記錄時用舊的 FAT 雜湊措辭） |
+| X11 | 任何 → 同一個：外層掛不起來，不動作 | SW（S13） | 見 S13 | 已寫（守恆）：SW「S13/X11 …」、`tidy-lock-405.sh`；在 main 上也過，沒有負對照 |
 | X12 | 任何 → 同一個組合：斷電 | SI 全部；T7 真機 50 次 | — | 待寫 |
 
 ## 3. 寫入的步驟與中斷（§3.1、§9）
@@ -67,7 +67,7 @@
 |---|---|---|---|---|
 | W1 | 1 清旗標 | 原樣；下次寫入從頭 | — | 待寫 |
 | W2 | 2-① 只有舊名 / 只有新名 / 兩個名字 / 兩個都不在 | 各自照 §9；兩個名字 → rc 21；兩個都不在 → 有空間就新建 | v1 的停用順序要 FAIL（§11） | 待寫 |
-| W3 | 新建 48 MiB 的檔時中斷 | – ? B、大小不對 → rc 21，不在節點上刪（§17 #4） | 見 S11 | 待寫 |
+| W3 | 新建 48 MiB 的檔時中斷 | – ? B、大小不對 → rc 21，不在節點上刪（§17 #4） | 見 S11 | 部分：只有大小 0、沒有 B 的寫入例（SW）；沒有切在建立 48 MiB 檔那一步的接縫（`batman-slot` 建立處），也沒有「`BOOTOFF.IMG` 大小不對＋B → rc 21、保留」 |
 | W4 | 2-②、2-③ | – – –、– – B；boot-tidy 補 | — | 待寫 |
 | W5 | 3 寫 root、4 覆寫 `BOOTOFF.IMG`（任何一點） | 略過（不叫 `BOOT.IMG`）；從頭整個重新覆寫 | — | 待寫 |
 | W6 | 4 就地覆寫不配置、不釋放叢集（A2） | 覆寫前後外層的 FAT 區與目錄區逐位元組比對，只有檔案內容的叢集不同 | `rm` 加新建的寫法 → FAT 區改變 | 待寫 |
@@ -77,10 +77,10 @@
 | W10 | 9 刪 B（刪到一半、刪完） | 刪完沒有 V → `arm` 要這次開機的 V → 拒絕 | `arm` 不看 V → 放行 | 待寫 |
 | W11 | 10 寫 V | 可開（S1）、可設旗標 | — | 待寫 |
 | W12 | 停用 ①②③ 各自之後；EEPROM 未驗證時只有 ②③，② 之後是 I – – → 規則 4 | SI | — | 待寫 |
-| W13 | `begin_write` 冪等：只看「沒有 `BOOT.IMG` 而且有 B」（§17 #3） | T5 的 sysupgrade（真機）；SI：`stage-root` → 寫 root → `apply` 不再清 root | 不冪等的版本把串流好的 root 清掉 | 待寫 |
+| W13 | `begin_write` 冪等：只看「沒有 `BOOT.IMG` 而且有 B」（§17 #3） | T5 的 sysupgrade（真機）；SI：`stage-root` → 寫 root → `apply` 不再清 root | 不冪等的版本把串流好的 root 清掉 | 已寫＋通過（離線）：SI「W13 stage-root → stream → apply: apply does not clear the streamed root」＋T5 真機；負對照 `slot-interrupt-405.main-13f5b61.txt` 只是 rc 13（不是不冪等的變異） |
 | W14 | 中斷留下的不是儲存值：外層掛載點、槽鎖、`BOOTNEW.SIG`、覆寫到一半的檔（§9 掛載、鎖、行程） | SI：helper 路徑被 KILL → 掛載與 flock 隨行程消失；autocommit 路徑被 TERM → EXIT trap 卸載；被 KILL → 下一個指令 rc 14 直到重開（既有） | — | 待寫 |
 | W15 | 改名在斷電下的結果（A3） | `tests/405-a3/`（已做，60 個情境） | — | 已做（#543） |
-| W16 | 清 root 開頭 64 KiB（§17 #11） | SI：清過之後 squashfs 與 ext4 都掛不起來 | 只清 4 KiB → ext4 的超級區塊還在 | 待寫 |
+| W16 | 清 root 開頭 64 KiB（§17 #11） | SI：清過之後 squashfs 與 ext4 都掛不起來 | 只清 4 KiB → ext4 的超級區塊還在 | 已寫＋通過：SI「W16 test-invalidate on an ext4 root: … neither squashfs nor ext4 mounts it」；負對照只是 rc 2（未知指令），「只清 4 KiB」的變異沒跑 |
 
 ## 4. 事前檢查與失敗原因（§3.1、§6a）
 
@@ -91,7 +91,7 @@
 | P3 | 外層掛不起來 | rc 18 | SW | — | 待寫 |
 | P4 | 外層 `config.txt` 不是那一行 | rc 13 / reason 5 | SW；Go `release` | — | 待寫 |
 | P5 | 外層兩個名字 / 大小不對 / 沒有空間 | rc 21 → 原因碼 29 | SI | — | 待寫 |
-| P6 | EEPROM 讀不到（指令不在、逾時、格式不符） | rc 18，「請稍後再試」 | EE（卡住的假 `vcgencmd`，§17 #6） | 沒有逾時 → 測試卡住 | 待寫 |
+| P6 | EEPROM 讀不到（指令不在、逾時、格式不符） | rc 18，「請稍後再試」 | EE（卡住的假 `vcgencmd`，§17 #6） | 沒有逾時 → 測試卡住 | 部分：SW「P6 write while bootloader_version fails: rc 18」「P6 write while vcgencmd hangs: rc 18 within 30 s」；負對照 `slot-write-405.main-13f5b61.txt`（rc 13、卡 120 s）。未測：指令不存在、輸出格式不符、sysupgrade 第一階段（T13） |
 | P7 | EEPROM 讀到而不在清單上、或設定不符 | rc 21 → 原因碼 29 | EE：多一行 `BOOT_ORDER`、`SIGNED_BOOT=1`、別的 timestamp 各一例 | 今天只警告、照寫（`batman-slot:168-176`） | 待寫 |
 | P8 | 上面 P5、P7 也在 `node_checks`，`precheck-node` 在上傳前就拒絕 | rc 21 | SI 的映像 → `precheck-node` | 只在 `precheck` 查 → 拒絕發生在上傳之後 | 待寫 |
 | P9 | rc 21 只用於會持續、要維護者處理的拒絕 | 其他拒絕不回 21 | SW 逐一列出各拒絕的 rc | — | 待寫 |
@@ -106,7 +106,7 @@
 | C3 | root 開頭 → 核心、`batman-slot` 讀版本 | SW 規則 4、6 | — | 待寫 |
 | C4 | `BATMAN-BAD` 的原因集合 → `halow-status`、boot-tidy 規則 5；第一個字不在集合 → 當成有、原因未知；外層掛不起來 → 當成有 | SW；ST | — | 待寫 |
 | C5 | 外層 `CONFIG.TXT` → `bootinfo` 的 `bootcfg` | T15（`tests/405/bootinfo-405.sh`）：可開的槽 = key 8 常數；`CONFIG.TXT` 多一行 → 那個檔的雜湊；外層掛不起來 → 64 個 0 | main：rc 18（要 `distroconfig.txt`）→ FAIL（§19g） | 已寫（§19g） |
-| C6 | `bootinfo` stdout → helper `parseBootinfo`（`node/update.go:100-120`）：欄位不變，`bad=1` 變寬，外層掛不起來印 64 個 0，`--` 之後空 | **T15**：真的 `batman-slot` 在 12 種離線做得出的槽況下的輸出（執行中的 A；B 的 S1、S1 有 `BATMAN-VERIFIED`、S2、S4、S5、S7、S9、S10、S11、S12、S13）餵給 Go 的 `parseBootinfo`。測試定下的讀法：`bad=1` 也涵蓋 S11（映像大小不對）與 S12（`CONFIG.TXT` 不是那一行），因為這兩列都是「不能被選」；S7（root 不可用、沒有標記）是 `bad=0`，契約的列舉不含 root | main：12 種全 rc 18、Go 全拒 → 24/24 FAIL；Go 端另用手做的輸出驗過：`bootcfg=-`、`--` 之後有內容、`bad` 錯、該是 64 個 0 卻不是，各自 FAIL；目錄空 → FAIL（§19g） | 已寫（§19g） |
+| C6 | `bootinfo` stdout → helper `parseBootinfo`（`node/update.go:83` 起；原寫 `:100-120`）：欄位不變，`bad=1` 變寬，外層掛不起來印 64 個 0，`--` 之後空 | **T15**：真的 `batman-slot` 在 12 種離線做得出的槽況下的輸出（執行中的 A；B 的 S1、S1 有 `BATMAN-VERIFIED`、S2、S4、S5、S7、S9、S10、S11、S12、S13）餵給 Go 的 `parseBootinfo`。測試定下的讀法：`bad=1` 也涵蓋 S11（映像大小不對）與 S12（`CONFIG.TXT` 不是那一行），因為這兩列都是「不能被選」；S7（root 不可用、沒有標記）是 `bad=0`，契約的列舉不含 root | main：12 種全 rc 18、Go 全拒 → 24/24 FAIL；Go 端另用手做的輸出驗過：`bootcfg=-`、`--` 之後有內容、`bad` 錯、該是 64 個 0 卻不是，各自 FAIL；目錄空 → FAIL（§19g） | 已寫（§19g） |
 | C7 | `bootinfo` stdout → DV 的 `prov-p9-254.sh`、`fw-boot-254.sh`（`prov-update-254.sh` 2026-12-14 隨 v1.6 單元退役，`255-v16-retire.md`） | 各自的離線測試更新預期輸出 | — | 待寫 |
 | C8 | otalog 的槽事件行 → `halow-status`：不掛載、不拿槽鎖 | ST：每一種事件行 → 印出的文字（T14）；`halow-status` 執行時沒有 mount、沒有 flock | 掛 p3 的寫法讓同時的 `batman-slot` rc 14 | 待寫 |
 | C9 | `RUNDIR/eeprom-ok` → 第二階段：root 擁有、不是連結、600 秒內 | EE：缺、過期、是連結 → 第二階段拒絕（`sysupgrade -F` 也一樣） | — | 待寫 |
@@ -119,7 +119,7 @@
 | C15 | 更新清單 key 8 常數、key 9 = `boot.img` + `boot.sig` 的大小 → `release.Decide`、`update.check` | Go G4 `TestUpdateCheckKey8_405`（目標槽回常數 → 通過；舊格式、64 個 0 → reason 5）；key 9 見 P2 | key 8 的比對今天就有：main 上通過（守住）；新格式清單沒有 key 8 常數 → 拒簽（RS） | Go 已寫（§19f）；RS 待寫 |
 | C16 | `/boot/BATMAN-BYPASS` → helper、`halow-status` | 見第 9 節 | — | 待寫 |
 | C17 | `vcgencmd bootloader_version` / `bootloader_config` → `batman-slot`、燒卡工具：解析第三台的實際輸出 | EE（樣本取自實驗紀錄檔首，A10） | — | 待寫 |
-| C18 | `ab-layout`、`eeprom-verified` 只從 `/rom` 讀；第二階段讀 `RAMFS_COPY_DATA` 那一份；缺或格式錯 → 每個讀者拒絕 | SW（可寫層放同名檔 → 不採用）；T5 的 ssh sysupgrade（§17 #2） | 沒有 `RAMFS_COPY_DATA` 那一行 → 第二階段 rc 18 | 待寫 |
+| C18 | `ab-layout`、`eeprom-verified` 只從 `/rom` 讀；第二階段讀 `RAMFS_COPY_DATA` 那一份；缺或格式錯 → 每個讀者拒絕 | SW（可寫層放同名檔 → 不採用）；T5 的 ssh sysupgrade（§17 #2） | 沒有 `RAMFS_COPY_DATA` 那一行 → 第二階段 rc 18 | 缺（2026-12-26 核對）：`platform-405.sh` 的 Y4 只是 lint（印 info、不計）；可寫層放同名檔、檔缺或格式錯都沒有測試；第二階段只有 T5 真機（§19j）。只讀 `/rom` 是程式結構（`batman-slot` `ab_get`），沒有斷言 |
 | C19 | `fw_part` 從 `ab-layout` 取編號；`assert_fw_sane` 對不是 1、2 的值拒絕 | SW：p1 開機磁區清成 0 的卡上 `fw_part B` = 2 | 今天的版本回 1（E5b） | 待寫 |
 | C20 | CI 產物與來源證明 → `release-sign.sh` | 第 8 節 | — | 待寫 |
 
@@ -144,7 +144,7 @@
 | L2 | 一般開機 | 真機 E1a、E2、E3（已做）；T2 在新卡上重做 | 部分已做 |
 | L3 | 正常關機、重開 | E7（100 次暖開機，已做）；T3（新卡上重開，含指定開錯槽一次，看修正帶回，A5） | 部分已做 |
 | L4 | 更新（新 → 新） | T4 離線；T5 真機，App 與 ssh sysupgrade 各一次 | 待寫 |
-| L5 | 更新中斷電 | SI；T7 真機隨機斷電 50 次（#114 的治具；結束時逐槽「恰好一個映像檔名」、映像檔的叢集鏈與 FAT 項目不變） | 待寫 |
+| L5 | 更新中斷電 | SI；T7 真機隨機斷電 50 次（#114 的治具；結束時逐槽「恰好一個映像檔名」、映像檔的叢集鏈與 FAT 項目不變） | 部分：SI 的 9 個 die-after 接縫（狀態、不被選、下次開機、下次寫入）；負對照 `slot-interrupt-405.main-13f5b61.txt`（46/46 FAIL）。T7（真機隨機斷電 50 次）未做 |
 | L6 | 試用失敗退回、`rollback` | T5、T8 | 待寫 |
 | L7 | 升級：舊格式 → 新格式（互拒，三條路） | T9：App、`batman-slot write`、ssh sysupgrade 各一 | 待寫 |
 | L8 | 降版到沒有這個改動的版本 | T10 | 待寫 |
@@ -238,9 +238,9 @@
 | R10 | 版本往前走、沒簽過 | 同版、舊版 | 已寫（RS，§19k） |
 | R11 | 內容檢查重跑（G1–G8、key 8 常數、`eeprom-verified` 超集合、開機鑰匙照參數檔）；工作流的寫法（`uses:` 全 40 hex、沒有快取、沒有 `continue-on-error`、工具不從網址抓、pin 40 hex） | 各一例；同一組 lint 也在 CI 跑 | 已寫（RS，§19k） |
 | R12 | YubiKey 9c 每次簽章要碰（A13） | 擁有者在場實測 | 待寫（要擁有者） |
-| R13 | `release-build.yml` 只收 `refs/heads/main`、只有 `workflow_dispatch`、不還原快取、每個 action 釘 SHA；舊的 `build-release.yml` 拿掉或改名（§17 #12） | 推一個 tag → 沒有 workflow 有寫入權；在分支上觸發 → 第一步拒絕 | 待寫 |
+| R13 | `release-build.yml` 只收 `refs/heads/main`、只有 `workflow_dispatch`、不還原快取、每個 action 釘 SHA；舊的 `build-release.yml` 拿掉或改名（§17 #12） | 推一個 tag → 沒有 workflow 有寫入權；在分支上觸發 → 第一步拒絕 | 部分：`release-sign-405.sh` 的 R11g（pin）、R11h（快取）、R11k（push 觸發）、R13a（main 檢查）、R14、L1–L3；firmware CI 跑 `--lint-workflows`。未測：舊 workflow 在 tag 上有寫入權（lint 不查）；firmware 沒有 `build-release.yml`、沒有 `tags:` 觸發（2026-12-26 以 grep 確認，不是測試） |
 | R14 | 版本與 build 號進 git（`batman-release.env`） | stamp 的既有測試加一例 | 待寫 |
-| R15 | firmware `.gitignore` 只解除兩個鑰匙檔（§17 #13） | `git check-ignore keys/lab-authorized-keys` 仍成立 | 待寫 |
+| R15 | firmware `.gitignore` 只解除兩個鑰匙檔（§17 #13） | `git check-ignore keys/lab-authorized-keys` 仍成立 | 缺（實查成立）：沒有測試；2026-12-26 `git check-ignore -v keys/lab-authorized-keys` → `.gitignore:48:/keys/*`，解除只有 `!/keys/release-root.pub`、`!/keys/release-min-serial`（`:49-50`） |
 | R16 | 演練期的 K 和演練根一起作廢 | 演練期的 S 加真根的背書 → 拒絕 | 待寫 |
 | R17 | 開機鑰匙：參數檔預設拒絕開發鑰匙；v2.0 只在根是演練根時允許並記 `boot-key=dev`；有量產鑰匙後 `rel` 加開發鑰匙 → 拒簽 | RS 三例 | 已寫（RS，§19k） |
 
@@ -288,7 +288,7 @@
 | 2 | C18 |
 | 3 | W13 |
 | 4 | S11、W3 |
-| 5 | S1、S12、T8、T15（C6） |
+| 5 | S1、S12、T8、T15（C6）。2026-12-26 核對：T8 的「外層掛不起來」對 `rollback`／`arm` 未測 |
 | 6 | P6 |
 | 7 | L5（T7 的判準） |
 | 8 | 引用改正：`slotWriteT` 在 `cmd/batman-provhelper/update.go:24`；root 大小的事前檢查在 `batman-slot:645-647`——實作 PR 照改，不另設測試 |
@@ -299,7 +299,7 @@
 | 13 | R15 |
 | 14 | 本表第 16 節 |
 | 15 | S11 |
-| 實作（§19f 找到） | worker 的「前一個 helper 的寫入還在跑」判斷看工作目錄裡的 `boot/`（`node/updwork.go:221`）；新格式的工作目錄沒有 `boot/`，這個判斷要改看別的（參考實作改看工作目錄本身）。測試：既有的 prepare 孤兒列在新格式下重跑，負對照是照舊看 `boot/` 的版本放行一個還在跑的寫入 |
+| 實作（§19f 找到） | worker 的「前一個 helper 的寫入還在跑」判斷看工作目錄裡的 `boot/`（`node/updwork.go:221`）；新格式的工作目錄沒有 `boot/`，這個判斷要改看別的（參考實作改看工作目錄本身）。測試：既有的 prepare 孤兒列在新格式下重跑，負對照是照舊看 `boot/` 的版本放行一個還在跑的寫入。2026-12-26 核對：`node/updwork.go:221` 已改看工作目錄本身（已實作）；負對照的變異未記錄 |
 
 ## 16. §8 列出、要逐一查的九個檔（§17 #14，2026-12-12 查）
 
