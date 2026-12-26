@@ -4,9 +4,12 @@
 #
 #   bash tests/405/loop-parts-405.sh [path/to/loop-parts.sh]      default: this checkout's scripts/lib/loop-parts.sh
 #
-# LP1  N attach + mkfs.fat p1 + detach cycles through loop_parts_attach: no mkfs.fat may fail. Before the fix (the
-#      same attach without `udevadm settle`) 34 of 200 failed in WSL with "unable to open /dev/loopXp1", because
-#      udev re-reads the table after losetup closes the device; negative control: tests/405/loop-parts-405.pre-settle.txt.
+# LP1  N attach + mkfs.fat p1 + detach cycles through loop_parts_attach. A cycle fails when udev still has events
+#      queued the moment the attach returns (`udevadm settle --timeout=0` refuses: the re-read that removes p1..pN
+#      may not have happened yet) or when mkfs.fat then fails ("unable to open /dev/loopXp1": it did, mid-use).
+#      Both depend on timing, and which one shows depends on the host (WSL: mkfs.fat in 5-17 % of cycles, a busy udev
+#      in ~10 %; the #50 NUC VM: card405's own flow failed in 5 of 9 runs but 450 bare mkfs cycles never did), so
+#      the case counts either. Negative control (the helper without the settle): tests/405/loop-parts-405.pre-settle.txt.
 # LP2  an image with fewer partitions than asked: rc 1 and no loop device left attached to it.
 # LP3  the helper keeps its contract: prints exactly one /dev/loopN and p1..p6 are block devices.
 # Prints "LOOP-PARTS-405 <n> passed, <m> failed"; rc 0 only when m = 0 and every case ran.
@@ -42,16 +45,17 @@ else bad "LP3 rc=$rc out=[$LO] nodes=$n6"; fi
 [ -n "$LO" ] && losetup -d "$LO" 2>/dev/null
 
 # LP1 the race
-fails=0; first=
+fails=0; busy=0; first=
 for i in $(seq 1 "$N"); do
 	LO=$(loop_parts_attach "$W/c.img" 6) || { fails=$((fails + 1)); [ -n "$first" ] || first="attach failed"; continue; }
+	udevadm settle --timeout=0 >/dev/null 2>&1 || { busy=$((busy + 1)); [ -n "$first" ] || first="udev still busy when the attach returned"; }
 	if ! mkfs.fat -F 16 -S 512 -s 8 -n BOOTA "${LO}p1" >/dev/null 2>"$W/err"; then
 		fails=$((fails + 1)); [ -n "$first" ] || first=$(head -1 "$W/err")
 	fi
 	udevadm settle --timeout=30 >/dev/null 2>&1; losetup -d "$LO"
 done
-if [ "$fails" = 0 ]; then ok "LP1 $N attach + mkfs.fat p1 cycles, none failed"
-else bad "LP1 $fails of $N attach + mkfs.fat cycles failed (first: $first)"; fi
+if [ "$fails" = 0 ] && [ "$busy" = 0 ]; then ok "LP1 $N attach + mkfs.fat p1 cycles: udev idle at every return, no mkfs.fat failed"
+else bad "LP1 of $N cycles: udev busy at return $busy, mkfs.fat failed $fails (first: $first)"; fi
 
 # LP2 fewer partitions than asked
 truncate -s 64M "$W/two.img"; sgdisk -o -n 1:1M:+8M -n 2:9M:+8M "$W/two.img" >/dev/null
