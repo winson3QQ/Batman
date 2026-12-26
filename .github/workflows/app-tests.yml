@@ -295,6 +295,26 @@ jobs:
           gradle-version: ${{ steps.gradle.outputs.version }}
       - name: android/local.properties (flutter.sdk, sdk.dir)
         run: printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$HOME/flutter" "$ANDROID_HOME" > app/android/local.properties
+      - name: APKs — dev debug and its test APK for x86_64 (-Pemulator-abi=true), built only (no gradle install)
+        working-directory: app/android
+        run: gradle -q -Pemulator-abi=true :app:assembleDevDebug :app:assembleDevDebugAndroidTest
+      - name: the negative control's APK (cleartext allowed) built now too, then Gradle stopped, before the emulator boots
+        # Every Gradle build runs before the emulator starts and Gradle is stopped first: Gradle (peak ~4.8 GB) and the
+        # emulator (~5.7 GB) together ran a 9 GB VM out of memory (kernel OOM killed qemu-system-x86) on the #50 NUC
+        # runner; one after the other the peak was 5.7 GB (run 51921640667, Batman #405). Same tests, same judge.
+        run: |
+          d=app/build/app/outputs/apk/dev/debug/app-dev-debug.apk; m=app/android/app/src/main/AndroidManifest.xml
+          mkdir -p "$RUNNER_TEMP/apk"; cp "$d" "$RUNNER_TEMP/apk/dev.apk"
+          sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$m"
+          [ "$(grep -c 'usesCleartextTraffic="true"' "$m")" = 1 ] || { echo "::error::the mutation did not land in $m"; exit 1; }
+          (cd app/android && gradle -q -Pemulator-abi=true :app:assembleDevDebug)
+          cp "$d" "$RUNNER_TEMP/apk/mut.apk"
+          git checkout -- "$m"; git diff --quiet -- "$m" || { echo "::error::$m not restored"; exit 1; }
+          cp "$RUNNER_TEMP/apk/dev.apk" "$d"
+          ! cmp -s "$RUNNER_TEMP/apk/dev.apk" "$RUNNER_TEMP/apk/mut.apk" || { echo "::error::the mutated APK equals the real one"; exit 1; }
+          (cd app/android && gradle --stop) || true
+          pkill -f KotlinCompileDaemon || true
+          free -m | awk '/Mem/{print "memory after gradle --stop: " $3 " MiB used, " $7 " MiB available"}'
       - name: emulator — KVM, the system image, an AVD, booted with no window
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -311,9 +331,6 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
             -port 5554 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-      - name: APKs — dev debug and its test APK for x86_64 (-Pemulator-abi=true), built only (no gradle install)
-        working-directory: app/android
-        run: gradle -q -Pemulator-abi=true :app:assembleDevDebug :app:assembleDevDebugAndroidTest
       - name: emulator booted; install both APKs with adb -s
         run: |
           timeout 300 adb -s "$ADB_S" wait-for-device || { ls -l /dev/kvm; tail -60 "$RUNNER_TEMP/emulator.log"; echo "::error::no emulator device in 300 s"; exit 1; }
@@ -348,12 +365,9 @@ jobs:
       - name: instrumented negative control — cleartext allowed in the main manifest must FAIL SwCleartextTest
         if: ${{ !cancelled() }}
         run: |
-          m=app/android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$m"
-          grep -c 'usesCleartextTraffic="true"' "$m"
-          (cd app/android && gradle -q -Pemulator-abi=true :app:assembleDevDebug)
-          git checkout -- "$m"
-          adb -s "$ADB_S" install -r app/build/app/outputs/apk/dev/debug/app-dev-debug.apk
+          # its APK was built (and the manifest restored) before the emulator booted, see the step after the APKs
+          [ -s "$RUNNER_TEMP/apk/mut.apk" ] || { echo "::error::no prebuilt negative-control APK"; exit 1; }
+          adb -s "$ADB_S" install -r "$RUNNER_TEMP/apk/mut.apk"
           adb -s "$ADB_S" shell am instrument -w -e host lan -e class dev.batman.batman_app.swupd.SwCleartextTest \
             "$RUNNER" | tr -d '\r' > "$RUNNER_TEMP/i-mut.log"
           grep -E '^[0-9]+\)|^Tests run|^OK' "$RUNNER_TEMP/i-mut.log"
