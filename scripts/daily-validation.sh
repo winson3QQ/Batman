@@ -584,7 +584,9 @@ chk_156() { fssh "$1" 45 "$HDS"'
   [ -f "$vp" ] || { echo "verify-profile.sh not found in /usr/lib/batman or $d"; exit 2; }   # do not let a missing file masquerade as DRIFT
   [ -f "$d/ots.hardening.env" ] || { echo "ots.hardening.env not found in apps/ or deploy/ots"; exit 2; }
   docker rm -f dv-decoy >/dev/null 2>&1
-  docker run -d --name dv-decoy --entrypoint sleep batman/ots:1.7.13-arm64 90 >/dev/null 2>&1 || { echo "FAIL decoy start failed"; exit 1; }
+  # #405 A: the OTS tag changes with the image set (batman/ots:<ver>-arm64-s<k>); use the one on this node
+  img=$(docker image ls --format "{{.Repository}}:{{.Tag}}" batman/ots | head -n 1); [ -n "$img" ] || { echo "FAIL no batman/ots image on this node"; exit 1; }
+  docker run -d --name dv-decoy --entrypoint sleep "$img" 90 >/dev/null 2>&1 || { echo "FAIL decoy start failed"; exit 1; }
   # clear verify-profile MIN_UPTIME=15 (else UNKNOWN, not DRIFT). DV_TEST_156_NOWAIT=1 = negative control:
   # judge a too-fresh decoy, which must end as "not verified", never as a pass.
   [ "'"${DV_TEST_156_NOWAIT:-0}"'" = 1 ] && w=0 || w=18; sleep $w
@@ -2023,7 +2025,7 @@ SQL
 # SOAK_MIN (>= 30) minutes: an HTTP tenant on BENCH_NODE and MESH_NODE (GET locally; over the mesh retired in #255 batch 3), CoT
 # into the OTS. soak-run drives the load and records one sample per node per minute in $DIR/soak.samples;
 # the soak-* suites then judge it, one property each (one suite = one state).
-SOAK_MIN=${SOAK_MIN:-30}; SOAK_HTTP_IMAGE=${SOAK_HTTP_IMAGE:-batman/ots:1.7.13-arm64}   # #255 batch 3: any image with python3; the OTS one is on every OTS node (meshtastic-cli is on no v2.0 node)
+SOAK_MIN=${SOAK_MIN:-30}; SOAK_HTTP_IMAGE=${SOAK_HTTP_IMAGE:-batman/ots}   # #255 batch 3: any image with python3; the OTS one is on every OTS node; a bare repository = whichever tag the node has (#405 A: the tag follows the image set) (meshtastic-cli is on no v2.0 node)
 SOAK_RUN=""; SOAK_WEB=""
 soak_ssh() { local n=$1 vars=$2; timeout 60 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=8 "root@$n" "$vars sh -s" < "$REPO/scripts/node/soak-node.sh" 2>&1 | tr -d '\r'; }
 soak_nodes() { local n out=""; for n in "$BENCH_NODE" "$MESH_NODE" "$OTS_NODE"; do case " $out " in *" $n "*) ;; *) out="$out $n";; esac; done; echo $out; }

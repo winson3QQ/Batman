@@ -1,0 +1,4 @@
+# tests/405/rs-b-405.py REV-6 / REV-9 (RB_CASES=_rev6,_rev9) on dc5fcc7e (before the review fixes; git archive of dc5fcc7e + this test file), Python 3.12.3, cryptography 50.0.2: the negative control
+FAIL REV-6 TK reads gh auth token's stdout from a pipe (no file ever holds the token); TK still passes -> stdout kinds ['file'] rc 1 7e434540ad…
+FAIL REV-9 a planted events.log line with ESC [2J, an OSC title, C1 CSI and DEL: no control byte reaches the output, the rest of the line is still shown -> control bytes ['07', '1b', '7f', '9b']; ['release-sign: event of an earlier run: planted-head\x1b[2J\x1b]0;title\x07\x9b31m\x7fplanted-tail']
+rs-b-405: 2 pass, 2 fail, 4 run, 5 deferred (subset RB_CASES=_rev6,_rev9)

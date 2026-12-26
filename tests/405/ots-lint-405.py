@@ -13,6 +13,10 @@ refused with its word; a missing lint script refuses nothing (rc 127 is not a re
 
 Written BEFORE the code (global rule): on main the lint script does not exist, every case FAILs (negative control).
 Zero cases run = FAIL.
+
+#405 A PR③ (trace S17, T-O4 "the CI copy and PR③'s rules give the same result"): OL_IMPL=sign runs every case through
+the signing tool's copy instead, `$PYTHON -I scripts/lib/release_sign.py --lint-ots-images [same options] WORKFLOW`,
+with the same output contract. Without PR③ that entry does not exist: every refusal case FAILs there (negative control).
 """
 import os
 import shutil
@@ -23,6 +27,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 LINT = os.path.join(ROOT, "scripts", "ci", "ots-check", "lint-ots-images.py")
+SIGN = os.path.join(ROOT, "scripts", "lib", "release_sign.py")
+IMPL = os.environ.get("OL_IMPL", "ci")
 FX = os.path.join(HERE, "fixtures", "ots")
 GOOD = open(os.path.join(FX, "ots-images.good.yml"), encoding="utf-8").read()
 ACTIONS = os.path.join(FX, "actions.good.txt")
@@ -39,7 +45,11 @@ def lint(wf_text=None, wf_path=None, dockerfile=None, scripts=None, builtin_acti
             wf_path = os.path.join(tmp, "ots-images.yml")
             with open(wf_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(wf_text if wf_text is not None else GOOD)
-        cmd = [sys.executable, "-I", LINT] + ([] if builtin_actions else ["--actions", ACTIONS])
+        if IMPL == "sign":
+            cmd = [os.environ.get("PYTHON", sys.executable), "-I", SIGN, "--lint-ots-images"]
+        else:
+            cmd = [sys.executable, "-I", LINT]
+        cmd += [] if builtin_actions else ["--actions", ACTIONS]
         if dockerfile:
             cmd += ["--dockerfile", dockerfile]
         if scripts:
@@ -190,5 +200,5 @@ for name, word, fname, text in scases:
     shutil.rmtree(tmp, ignore_errors=True)
 
 n, bad = len(results), results.count(False)
-print("ots-lint-405: %d pass, %d fail, %d run" % (n - bad, bad, n))
+print("ots-lint-405 (%s): %d pass, %d fail, %d run" % (IMPL, n - bad, bad, n))
 sys.exit(0 if n and not bad else 1)

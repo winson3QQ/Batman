@@ -1,0 +1,20 @@
+{
+ "attestation_intermediates": [
+  "int-a.pem",
+  "int-b.pem"
+ ],
+ "legacy_roots": [
+  "legacy-root.pem"
+ ],
+ "other": [
+  "openpgp.pem",
+  "extra.pem"
+ ],
+ "piv_intermediates": [
+  "piv-a.pem",
+  "piv-b.pem"
+ ],
+ "roots": [
+  "root.pem"
+ ]
+}

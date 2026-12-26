@@ -1,0 +1,19 @@
+PASS P1 HOME unchanged and the temporary directory removed
+PASS P2 every section and the summary printed; rc agrees with the PROBLEM count
+PASS P5 the audit ran from the probe and passed on a clean setup
+PASS P3 a gh another account could change is a PROBLEM and is never run
+PASS P4 gh 2.60.0 is a PROBLEM (older than 2.63.1)
+PASS P6 a gh that writes HOME unless GH_TELEMETRY=0 leaves HOME unchanged (the probe turns telemetry off)
+PASS P7 a group-writable venv python the audit accepts (writers lists the group) is run, not a PROBLEM
+PASS P7 the same python with the group not in writers is a PROBLEM and is not run
+PASS P5 the audit's refusal is a PROBLEM
+FAIL PB-1 Linux: the signing-host section with model, uid range, polkit, wireless, swap, cloud-init, bootloader -> missing the section
+FAIL PB-1 the audit's host: line is shown (not the signing host here: refuse) -> []
+FAIL PB-1 the YubiKey is not touched while host is not clean (no yubico-piv-tool, no ykman ran) -> yubico-piv-tool
+yubico-piv-tool
+yubico-piv-tool
+yubico-piv-tool
+
+FAIL PB-1 macOS-only items say n/a on Linux -> no n/a in the output
+PASS PB-1 P5's marker is still found next to the new lines
+signing-host-probe-405: 10 pass, 4 fail

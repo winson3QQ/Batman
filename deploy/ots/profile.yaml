@@ -86,7 +86,7 @@ env_common:
   OTS_MEDIAMTX_API_ADDRESS: "http://localhost:9997"
 
 images:
-  - ref: "batman/ots:1.7.13-arm64"                    # digest-pin before prod
+  - ref: "batman/ots:1.7.13-arm64-s1"                    # digest-pin before prod
     containers:
       # chown-once: only opentakserver (first app container) chowns the shared ots-appdata volume;
       # the other three just mount it. run.sh chowns it once upfront via the OTS image as vehicle.
@@ -113,14 +113,14 @@ images:
     containers:
       - {name: ots-db, ip: 172.20.0.2, hostname: ots-db,
          env: {POSTGRES_USER: ots, POSTGRES_PASSWORD: password, POSTGRES_DB: ots, PGUSER: ots},
-         volumes: [{name: ots-pgdata, path: /var/lib/postgresql, chown: "999:999", chown_image: "batman/ots:1.7.13-arm64"}]}
+         volumes: [{name: ots-pgdata, path: /var/lib/postgresql, chown: "999:999", chown_image: "batman/ots:1.7.13-arm64-s1"}]}
   - ref: "rabbitmq:4.3.6"                              # PINNED (validated running version), not :latest
     containers:
       - {name: rabbitmq, ip: 172.20.0.3, hostname: rabbitmq,
          env: {RABBITMQ_ERLANG_COOKIE: batman-ots-cookie, RABBITMQ_ENABLED_PLUGINS_FILE: /var/lib/rabbitmq/enabled_plugins},
          mounts: [{src: rabbitmq-extra.conf, dst: /etc/rabbitmq/conf.d/99-batman.conf, ro: true},   # tenant-relative src (shipped in apps/opentakserver/)
                   {src: rabbitmq-definitions.json, dst: /etc/rabbitmq/batman-definitions.json, ro: true}],   # #264 r3: per-EUD queue policy (see rabbitmq-extra.conf)
-         volumes: [{name: ots-mqdata, path: /var/lib/rabbitmq, chown: "999:999", chown_image: "batman/ots:1.7.13-arm64"}]}
+         volumes: [{name: ots-mqdata, path: /var/lib/rabbitmq, chown: "999:999", chown_image: "batman/ots:1.7.13-arm64-s1"}]}
 
 network:                               # -> fw4-native uci-default (validated design B)
   docker_name: ots-net                 # REUSE the existing network name (run.sh's) so migration reuses the live br-ots network, no re-create
