@@ -1,5 +1,5 @@
 # sha256 of what the signing tool reads, taken with unsquashfs -cat / mtype (independent of rsread)
-squash etc/batman-build 7f20cc39f475195f157f805fd18b9476cd3ffa75434b136121a9dfcbfcd17fa6
+squash etc/batman-build a914d7503be353bac8cad172d7b626fadcdaca784474b4b0250d3f6510ceea19
 squash usr/share/batman/release-root.pub 9302deb016324340069b3a416697ccc0b5344b62baf06da8d0f91e3e311fa044
 squash usr/share/batman/release-min-serial 4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865
 squash usr/share/batman/eeprom-verified 95becb408cf8537679768babc80408d981c5b2bbb7a5846dbe337580a90a93ca

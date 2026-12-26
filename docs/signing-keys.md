@@ -29,7 +29,7 @@ check fails until this page is updated.
 | T | endorsements E of test builds (`batman/relkey`); trusted only by bench builds (`BATMAN_BENCH_TRUST=T`) | derived from a public name (`tests/keys/README.md`): anyone can sign with it | `Batman:tests/keys/T.pub` `Batman:feed/batman-prov/src/release/testdata/T.pub` | 724e8967c605ff5340b85550d7cd5770aeaea359944a7ec26b33256d6dcd9a5a |
 | K_test | release objects S under T (`batman/release`); `release-sign.sh --signer test` | derived from a public name | `Batman:tests/keys/K_test.pub` | 74c4b5ad7a6b8831a12af05d4c7fb9b6e2471d7ce36fdcf066a522e9003fd6fd |
 | other | nothing trusted: the un-endorsed key of the negative test objects | derived from a public name | `Batman:feed/batman-prov/src/release/testdata/other.pub` | aed86e89238516ca07bd83640bb7eb941aef593e7452db113ab4e949b94b2bf7 |
-| drill root | the drill's endorsement of the drill K; trusted by the drill `rel` images only; retired with the drill | made offline for the drill (§ drill below) | not yet | — |
+| drill root | the drill's endorsement of the drill K; trusted by the drill `rel` images only; retired with the drill | made by `scripts/drill-root.py new` in the signing account, stored encrypted with a passphrase (§ drill below) | not yet | — |
 | drill K | release objects S of the drill, under the drill root | generated inside the YubiKey (PIV slot 9c), on the owner's signing computer | not yet | — |
 | R | endorsements E of production signing keys; trusted by every production `rel` image | made offline; never on a networked computer | not yet | — |
 | E | not a key: R's (or the drill root's) signature over K, given to `release-sign.sh --endorsement`; public | — | none (travels with each release's records) | — |
@@ -37,7 +37,7 @@ check fails until this page is updated.
 | organisation root CA | not a release key: the organisation's certificate authority, listed so nobody mistakes it for one | the owner's private records | none (not part of the release chain) | — |
 
 When a key comes to exist:
-- **R and the drill root.** The image root's fingerprint goes into `scripts/release-root.fpr`, the pin that the card tools and the release-key gate check. It also goes into `scripts/release-sign.params` as `root <fpr> prod|drill`.
+- **R and the drill root.** The image root's fingerprint goes into `scripts/release-root.fpr`, the pin that the card tools and the release-key gate check. It also goes into `scripts/release-sign.params` as `root <fpr> prod|drill`. The check above judges these two rows by that params line, not by the file: while the drill runs, `scripts/release-root.fpr` holds the drill root and R is still "not yet"; after the drill the drill root's row says "retired".
 - **K.** Its fingerprint goes into the params as `release-k <fpr> prod`.
 - **Production boot key.** It goes into the params as `boot-key prod <fpr>`.
 
@@ -82,9 +82,37 @@ endorses before it asks for the PIN.
 **This release.** Only `k-setup --drill` and `--signer piv --drill` are accepted. The production K, and signing with
 it, come with the dedicated signing host (#115); until then both refuse without `--drill`.
 
-**The drill.** The drill root is made offline. The drill K is made by `k-setup --drill` as above, and the drill root
-endorses it. Drill `rel` images trust the drill root and are built by the real `release-build.yml`. Drill signing
-uses `release-sign.sh --signer piv --drill`, with the records on the `drill` branch.
+**The drill.** The drill K is made by `k-setup --drill` as above. The drill root is made and used by
+`scripts/drill-root.py`, run through the wrapper in the signing account:
+
+```sh
+scripts/release-sign.sh drill-root new --out <new folder>
+scripts/release-sign.sh drill-root endorse --root <that folder> --expect <the 64 hex digits on the paper> \
+    --card-serial-tail <the last 3 digits of the YubiKey's serial> --out <E file>
+scripts/release-sign.sh drill-root show --root <that folder>
+```
+
+`new` asks for a passphrase twice on the terminal (at least 20 characters; use a randomly generated one, for example
+six diceware words) and writes the drill root's private key encrypted with it (PKCS#8, mode 0600, in a 0700 folder)
+next to its public point. `endorse` asks for the passphrase once. It checks that the tool is its clone's commit on
+`origin/main` and that the params list no production root. It reads the YubiKey without its PIN: the attestation of
+slot 9c must chain to the pinned Yubico certificates with PIN and touch always, belong to the card with that serial,
+and be a key generated on the card. The key's fingerprint must equal the paper. Only then it writes E (serial 1) and
+checks it back against the node's rules. `show` prints the lines for `scripts/release-root.fpr` and the firmware's
+`keys/release-root.pub`. Drill `rel` images trust the drill root and are built by the real `release-build.yml`. Drill
+signing uses `release-sign.sh --signer piv --drill`, with the records on the `drill` branch.
+
+**The end of the drill** (also when R arrives, with R's values in place of the removed ones):
+1. A Batman PR removes the `root <fpr> drill` and `dev-allowed-root` lines from the params and removes (or replaces
+   with R's) `scripts/release-root.fpr`; this table's drill root row becomes "retired".
+2. A firmware PR removes (or replaces with R's) `keys/release-root.pub` and `keys/release-min-serial`.
+3. Every bench node is flashed again with a bench (T) image; its version is recorded.
+4. The drill root's folder and the E file are deleted in the signing account, and the drill YubiKey's PIV
+   application is reset.
+5. The check, read-only: `scripts/release-sign.sh drill-root end-check --batman <Batman clone> --fw <firmware clone>
+   --fpr <the drill root's fingerprint> --node-root <file> …`, where each file is a bench node's
+   `/usr/share/batman/release-root.pub`, fetched by hand. It passes only when nothing above still names the drill
+   root and every node holds T. Run it once during the drill as well: it must fail then.
 
 When the real R exists:
 - K is generated anew in slot 9c and R endorses it;

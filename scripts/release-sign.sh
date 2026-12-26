@@ -6,7 +6,9 @@
 # release run; `audit [--fw … --batman … --records … --artifacts …] [--drill]` runs only the checks below (E1, E3) and
 # says "audit ok" (Python does not run); `k-setup --batman <clone> --out <existing dir> [--drill]` makes K on a
 # factory YubiKey, `k-setup --check --expect <64 hex> <folder>` / `k-setup --show <folder>` look at its result
-# (#405 B signing host §3.5). This release has no signing host (#115): --signer piv and k-setup take --drill only.
+# (#405 B signing host §3.5); `drill-root new|endorse|show|end-check …` runs scripts/drill-root.py (the drill root and
+# its endorsement of the drill K; the same audit, no test seam). This release has no signing host (#115): --signer piv
+# and k-setup take --drill only.
 # rc 0 signed (or audit ok), 1 refused, 2 nothing to check.
 #
 # Before Python starts (a changed Python could make any check in Python lie; B group design §4.4):
@@ -30,19 +32,27 @@
 #      the system directories. gh runs with GH_TELEMETRY=0 (else gh 2.108 writes $HOME/.local/state/gh/device-id and
 #      sends telemetry from the signing computer) and its update notifiers off.
 #  E4  the test seams RELEASE_SIGN_FAIL_AT / _TRACE_READS / _TRACE_GATES / _NET_TIMEOUT / _CARD pass only with
-#      --signer test; k-setup takes no seam at all (RELEASE_SIGN_CARD or any variable whose name holds _CA: rc 2).
+#      --signer test; k-setup and drill-root take no seam at all (RELEASE_SIGN_CARD or any variable whose name holds
+#      _CA: rc 2).
 here=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 signer=piv; drill=0; mode=sign; prev=; paths=; kout=; kview=0; first=1
 [ "${1:-}" = fetch ] && mode=fetch
 [ "${1:-}" = audit ] && mode=audit   # E1 and E3 alone, then exit (the signing computer's probe, design §14)
 [ "${1:-}" = k-setup ] && mode=ksetup
+[ "${1:-}" = drill-root ] && mode=drillroot   # scripts/drill-root.py; show / end-check write nothing
+case "$mode:${2:-}" in drillroot:show|drillroot:end-check) kview=1 ;; esac
 for a in "$@"; do
 	case "$prev" in
 		--signer) signer=$a ;;
 		--fw|--batman|--records|--artifacts) paths="$paths
 $a" ;;
 		--out) [ "$mode" = ksetup ] && { kout=$a; paths="$paths
-$a"; } ;;
+$a"; }
+			# drill-root: the folder the new root folder or E goes into
+			[ "$mode" = drillroot ] && paths="$paths
+$(dirname "$a")" ;;
+		--root) [ "$mode" = drillroot ] && paths="$paths
+$a" ;;
 		--expect) ;;
 		*)  # k-setup --check / --show <folder>: audited like the clones
 			case "$mode:$first:$a" in ksetup:0:-*|ksetup:1:*) ;; ksetup:*) paths="$paths
@@ -54,7 +64,11 @@ $a" ;; esac ;;
 		--fw=*|--batman=*|--records=*|--artifacts=*) paths="$paths
 ${a#*=}" ;;
 		--out=*) [ "$mode" = ksetup ] && { kout=${a#--out=}; paths="$paths
-$kout"; } ;;
+$kout"; }
+			[ "$mode" = drillroot ] && paths="$paths
+$(dirname "${a#--out=}")" ;;
+		--root=*) [ "$mode" = drillroot ] && paths="$paths
+${a#--root=}" ;;
 		--check|--show) kview=1 ;;
 	esac
 	prev=$a; first=0
@@ -62,6 +76,7 @@ done
 [ "$mode" = fetch ] && signer=fetch
 [ "$mode" = audit ] && signer=audit
 [ "$mode" = ksetup ] && signer=k-setup
+[ "$mode" = drillroot ] && signer=drill-root
 base=$HOME/.batman-release
 # the store's bin/ (a link to gh, made when the signing computer is set up) and the system
 # directories only (design §4.4, A-F4): /usr/local/bin is another account's Homebrew on some machines, and writable
@@ -73,10 +88,11 @@ refuse(){ echo "release-sign: REFUSE $1: $2" >&2; exit 1; }
 nothing(){ echo "release-sign: NOTHING TO CHECK: $1" >&2; exit 2; }
 
 # ---- E4: test seams
-# k-setup takes none (signing host design §5.1): not the card seam, nor anything that could name another CA
-if [ "$mode" = ksetup ]; then
+# k-setup and drill-root take none (signing host design §5.1): not the card seam, nor anything that could name
+# another CA
+if [ "$mode" = ksetup ] || [ "$mode" = drillroot ]; then
 	for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
-		case "$v" in *_CA*) nothing "$v is set: k-setup takes no test seam and no other CA (unset it)" ;; esac
+		case "$v" in *_CA*) nothing "$v is set: $signer takes no test seam and no other CA (unset it)" ;; esac
 	done
 fi
 seam_fail=; seam_reads=; seam_gates=; seam_net=; seam_card=
@@ -84,7 +100,7 @@ if [ -n "${RELEASE_SIGN_FAIL_AT:-}${RELEASE_SIGN_TRACE_READS:-}${RELEASE_SIGN_TR
 	if [ "$signer" != test ]; then
 		for v in RELEASE_SIGN_FAIL_AT RELEASE_SIGN_TRACE_READS RELEASE_SIGN_TRACE_GATES RELEASE_SIGN_NET_TIMEOUT RELEASE_SIGN_CARD; do
 			eval "val=\${$v:-}"
-			how="--signer $signer"; case "$signer" in fetch|audit|k-setup) how=$signer ;; esac
+			how="--signer $signer"; case "$signer" in fetch|audit|k-setup|drill-root) how=$signer ;; esac
 			[ -n "$val" ] && nothing "$v is a test seam; not accepted with $how"
 		done
 	fi
@@ -97,7 +113,7 @@ if [ "$mode" = ksetup ] && [ "$kview" = 0 ]; then
 	[ -d "$kout" ] && [ ! -L "$kout" ] || nothing "k-setup --out $kout is not an existing directory"
 fi
 
-store=$base; [ "$drill" = 1 ] && store=$HOME/.batman-release-drill
+store=$base; { [ "$drill" = 1 ] || [ "$mode" = drillroot ]; } && store=$HOME/.batman-release-drill
 # audit and k-setup --check / --show change nothing
 [ "$mode" = audit ] || [ "$kview" = 1 ] || { mkdir -p "$store" && chmod 700 "$store"; } || exit 2
 
@@ -287,8 +303,10 @@ if [ "$mode" = audit ]; then
 	exit 0
 fi
 nobc=; [ "$kview" = 1 ] && nobc=-B   # k-setup --check / --show write nothing, not even bytecode
+prog=$here/lib/release_sign.py
+[ "$mode" = drillroot ] && { prog=$here/drill-root.py; shift; }
 exec env -i HOME="$HOME" PATH="$PATHX" LANG=C GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
 	GH_TELEMETRY=0 GH_NO_UPDATE_NOTIFIER=1 GH_NO_EXTENSION_UPDATE_NOTIFIER=1 \
 	RELEASE_SIGN_FAIL_AT="$seam_fail" RELEASE_SIGN_TRACE_READS="$seam_reads" RELEASE_SIGN_TRACE_GATES="$seam_gates" \
 	RELEASE_SIGN_NET_TIMEOUT="$seam_net" RELEASE_SIGN_CARD="$seam_card" \
-	"$py" -I $nobc -X pycache_prefix="$store/pycache" "$here/lib/release_sign.py" "$@"
+	"$py" -I $nobc -X pycache_prefix="$store/pycache" "$prog" "$@"
