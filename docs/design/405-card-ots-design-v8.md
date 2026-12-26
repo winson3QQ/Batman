@@ -897,6 +897,7 @@ sh ../../scripts/ci/ots-check/ots-images-consistent.sh ../../deploy/ots
 | — | 兩次簽章之間，發布 token 能同時改 `ots/<set>/` 的 SBOM 與 records 的雜湊 → CVE 報告可被弄瞎 | 取決於 Batman-P 寫權（和 #108 相同）；每次簽章 R11 第 7 步重新驗證明 |
 | — | Batman-P records 與 `cve-collect.py` 本身的完整性（沒有 `ots_set` 就當 none、token 能改 `cve-collect.py`） | 和 #108 全部紀錄相同，取決於 Batman-P 寫權；R11 讀的都對擁有者的 log，所以影響的是 CVE 報告，不是簽章 |
 | — | R1 的人工審查是被呼叫腳本內容的唯一保護 | 和韌體程式碼相同（F14） |
+| — | 本機簽章 log 落後 records 時，工具用 records 的 `sign-records.jsonl` 把缺的行補回（`release_sign.py:719-731`）；補回那幾行的 `ots_*` 欄位（`ots_set`、`ots_source_commit`、清單雜湊）沒有綁在 S 上，而 R11-OTS 第 4、9、10 步讀的就是這份 log。用得上的條件：本機 log 剛好少了真的一版，同時有 Batman-P 寫權的人改了那一行 | PR③ 安全審查的設計註記（信心 5，不算發現；#405）。殘餘，取決於 Batman-P 寫權，和上兩列相同；之後決定是否只信任能對上本機 bundle 或 S 的行 |
 | — | 現有節點的 WSL 映像不在任何已簽清單、不在 SBOM | `field/ots-wsl-<sha12>/`（若擁有者有那組），否則殘餘 |
 | — | postgis 個人帳號；兩個上游映像的證明只到 digest | 殘餘，寫進威脅模型 |
 | — | OTA 把新映像送到現場 | 另案；在那之前 R11 預設拒簽換集合的版本 |
