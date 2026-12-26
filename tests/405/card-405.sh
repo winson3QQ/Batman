@@ -60,7 +60,10 @@ GOOD=0
 noimg='[ "$GOOD" = 1 ] && [ "$RC" != 0 ] && [ ! -s "$T/out.img" ]'
 # img checks
 # att runs in $(...): it cannot add to LOOPS itself, so every caller does (a loop left attached broke later tests)
-att(){ losetup -Pf --show "$1"; }
+# attach + udev settle + wait for p1..p6 (scripts/lib/loop-parts.sh): without the settle a check or a mount right
+# after losetup could meet the partition nodes while udev re-creates them (T1, R3 failed that way, 2026-12-26)
+. "$REPO/scripts/lib/loop-parts.sh"
+att(){ loop_parts_attach "$1" 6; }
 fat16_4k(){ [ "$(dd if="$1" bs=1 skip=13 count=1 status=none | od -An -tu1 | tr -d ' ')" = 8 ] && [ "$(dd if="$1" bs=1 skip=54 count=5 status=none)" = FAT16 ]; }
 names(){ local m=$T/m$$; mkdir -p "$m"; mount -o ro -t vfat "$1" "$m" || return 1; ls "$m" | LC_ALL=C sort | tr '\n' ' '; umount "$m"; }
 fsum(){ local m=$T/m$$; mkdir -p "$m"; mount -o ro -t vfat "$1" "$m" || return 1; sha256sum < "$m/$2" | cut -d' ' -f1; umount "$m"; }

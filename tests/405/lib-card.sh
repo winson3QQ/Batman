@@ -52,8 +52,9 @@ sgdisk -a 2048 -n 1:4M:+128M -t 1:0700 -c 1:bootA -u 1:${G}1 -n 2:132M:+1536M -t
 	-n 3:1668M:+128M -t 3:0700 -c 3:bootB -u 3:${G}3 -n 4:1796M:+1536M -t 4:8300 -c 4:rootB -u 4:${G}4 \
 	-n 5:3504M:+512M -t 5:8300 -c 5:config -u 5:${G}5 -n 6:4016M:0 -t 6:8300 -c 6:data -u 6:${G}6 "$LOOP" >/dev/null \
 	|| { echo "FAIL sgdisk"; exit 1; }
-partprobe "$LOOP" 2>/dev/null; losetup -d "$LOOP"; LOOP=$(losetup -Pf --show "$T/card.img")
-for i in 1 2 3 4 5 6; do [ -b "${LOOP}p$i" ] || { echo "FAIL ${LOOP}p$i missing"; exit 1; }; done
+partprobe "$LOOP" 2>/dev/null; losetup -d "$LOOP"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/lib/loop-parts.sh"
+LOOP=$(loop_parts_attach "$T/card.img" 6) || { echo "FAIL $T/card.img: a partition node is missing"; exit 1; }
 mkdir -p "$T/boot" "$T/p3m" "$T/opt"
 # outer(p, slot): a fresh FAT16 outer, 4 KiB clusters (§2.1), with CONFIG.TXT, BOOT.IMG, BOOT.SIG (+ p1's autoboot)
 outer(){ local p=$1 m

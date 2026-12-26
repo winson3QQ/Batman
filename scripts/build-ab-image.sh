@@ -39,6 +39,8 @@ SUDO=""
 . "$(dirname "$0")/lib/pi3-fwpart.sh"
 # shellcheck source=lib/wbox-stamp.sh
 . "$(dirname "$0")/lib/wbox-stamp.sh"
+# shellcheck source=lib/loop-parts.sh
+. "$(dirname "$0")/lib/loop-parts.sh"
 if [ -n "$SRC_IMG" ] && [ ! -f "$SRC_IMG" ]; then echo "SRC_IMG set but not found: $SRC_IMG"; exit 1; fi
 
 # Deterministic PARTUUIDs (same scheme as build-gpt-ab-card.sh, traceable to the original card).
@@ -72,7 +74,7 @@ if [ -n "${BOOTDIR:-}" ]; then
 else
 	say "loop-mount source image ${SRC_IMG:-<unset>} for boot files"
 	[ -f "${SRC_IMG:-}" ] || { echo "need BOOTDIR or a valid SRC_IMG for boot files"; exit 1; }
-	SLO=$(losetup --show -fP "$SRC_IMG"); partprobe "$SLO" 2>/dev/null; sleep 1
+	SLO=$(losetup --show -fP "$SRC_IMG"); partprobe "$SLO" 2>/dev/null; loop_parts_wait "$SLO" 1 || true
 	echo "src loop=$SLO"
 	[ -b "${SLO}p1" ] || { echo "source image has no p1"; exit 1; }
 	MSA=$(mktemp -d)
@@ -167,12 +169,10 @@ sgdisk -v "$OUT" | grep -q "No problems found" || { echo "refusing: sgdisk -v re
 
 OLO=$(losetup --show -fP "$OUT")
 echo "out loop=$OLO"
-# The partition nodes appear asynchronously (no udev on the WSL build host): wait up to 10 s before
-# calling one missing (#209 S5: a Pi 3 card build failed once on "missing /dev/loop0p3", then passed).
-for i in $(seq 1 $NPART); do
-  n=0; while [ ! -b "${OLO}p${i}" ] && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
-  [ -b "${OLO}p${i}" ] || { echo "missing ${OLO}p${i} after 10 s"; exit 1; }
-done
+# The partition nodes appear asynchronously, and udev re-reads the table once losetup closes the device: settle,
+# then wait up to 10 s before calling one missing (#209 S5: a Pi 3 card build failed once on "missing
+# /dev/loop0p3", then passed; the #405 card405.sh race of 2026-12-26 is the same cause, lib/loop-parts.sh).
+loop_parts_wait "$OLO" "$NPART" || { echo "missing a partition of $OLO after 10 s"; exit 1; }
 
 # --- 3. boot slots: mkfs.vfat + populate -------------------------------------------------------
 say "mkfs.vfat boot slots + populate"
