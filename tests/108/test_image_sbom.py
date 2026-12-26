@@ -75,8 +75,9 @@ BOOT = {
     "bcm2711-rpi-4-b.dtb": b"\xd0\x0d\xfe\xed dtb\n",
     "config.txt": b"[pi4]\narm_64bit=1\n",
     "cmdline-a.txt": b"root=/dev/mmcblk0p2\n",
-    "COPYING.linux": b"GPL\n",
-    "LICENCE.broadcom": b"licence\n",
+    # as the firmware's boot.img carries them (mdir -b of 2.0.2-wsl.33, 2026-12-26): FAT names, lower case
+    "copying.linux": b"GPL\n",
+    "licence.broadcom": b"licence\n",
     "overlays/README": b"overlays\n",
     "overlays/disable-bt.dtbo": b"\xd0\x0d\xfe\xed dtbo\n",
 }
@@ -383,6 +384,8 @@ def main():
     expect_rc("G-rule6 the three start4 files disagree -> rc 1", f, 1)
     f = Fixture(); f.boot["weird.bin"] = b"?"
     expect_rc("G-rule6 a boot file of no known kind -> rc 1", f, 1)
+    f = Fixture(); f.boot["COPYING.linux"] = f.boot.pop("copying.linux"); f.boot["LICENCE.broadcom"] = f.boot.pop("licence.broadcom")
+    expect_rc("G-rule6 license files in upper case (FAT names have no case) -> rc 0", f, 0)
     f = Fixture(); del f.stamp["BATMAN_VERSION"]
     expect_rc("G-rule7 stamp without BATMAN_VERSION -> rc 1", f, 1)
     f = Fixture(); del f.stamp["BATMAN_BUILD_DATE"]
