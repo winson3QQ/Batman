@@ -51,7 +51,8 @@ BOOT_KINDS = (
     (re.compile(r"^overlays/README$", re.I), "documentation"),
     (re.compile(r"^(config|distroconfig)\.txt$"), "configuration"),
     (re.compile(r"^cmdline(-[ab])?\.txt$"), "configuration"),
-    (re.compile(r"^(COPYING\.linux|LICEN[CS]E\.[A-Za-z0-9_-]+)$"), "license"),
+    # FAT names have no case: the firmware's boot.img lists them as copying.linux, licence.broadcom (mdir -b)
+    (re.compile(r"^(COPYING\.linux|LICEN[CS]E\.[A-Za-z0-9_-]+)$", re.I), "license"),
 )
 LIST_LINE = re.compile(r"^([-dlcbps][-rwxsStT]{9})\s+(\S+)\s+(\d+|\d+,\s*\d+)\s+(\d{4}-\d\d-\d\d)\s+(\d\d:\d\d)\s(.*)$")
 

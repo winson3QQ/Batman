@@ -1,0 +1,52 @@
+FAIL G-rc0 base fixture rc 0 :: rc 1; stderr: image_sbom: boot.img file copying.linux is of no known kind
+FAIL G-det (T-G2) same bytes with another TMPDIR, TZ and locale :: rc 1/1, equal=True
+ok   G-det temporary directories removed after a run
+FAIL G-rule1 an installed package without its control -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule1 control version differs from status -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule2 no installed package -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule3 Depends on a package that is not installed -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule3 versioned and alternative Depends that resolve -> rc 0 :: rc 1, want 0; stderr: image_sbom: boot.img file copying.linux is of no known kind
+FAIL G-rule4 a regular file in no .list and not allowed -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule4 another file next to the stamped keys is not allowed -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule4 opkg info of a package that is not installed is not allowed -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule5 no Go program at all -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule5 a Go program owned by no package (in an allowed path) -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule5 / G-elf (T-SEC1) Go buildinfo with a broken length -> rc 1, no traceback :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule6 kernel8.img version differs from /lib/modules -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule6 the three start4 files disagree -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule6 a boot file of no known kind -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+ok   G-rule6 license files in upper case (FAT names have no case) -> rc 0
+FAIL G-rule7 stamp without BATMAN_VERSION -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule7 stamp without BATMAN_BUILD_DATE -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule8 a regular file whose name has a wildcard -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule8 a regular file whose name has ' -> ' -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-rule8 a regular file whose name has a control character -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL G-lstat links with wildcard names are recorded, not extracted -> rc 0 :: rc 1, want 0; stderr: image_sbom: boot.img file copying.linux is of no known kind
+FAIL G-lstat a link to an absolute path outside the tree is not followed -> rc 0 :: rc 1, want 0; stderr: image_sbom: boot.img file copying.linux is of no known kind
+FAIL G-rule8 a listing with a duplicate entry -> rc 1 :: rc 1; image_sbom: a duplicate entry: 'usr/share/doc/dropbear/a b.txt'
+FAIL G-rule8 a listing with a '..' component -> rc 1 :: rc 1; image_sbom: a path with an empty, '.' or '..' component: 'usr/../../etc/x'
+FAIL G-rule8 a listing with more than 20000 entries -> rc 1 :: rc 1; image_sbom: the rootfs has 20050 entries (limit 20000)
+FAIL G-rule8 a listing with more than 900 MB of regular files -> rc 1 :: rc 1; image_sbom: the rootfs regular files total 945293340 bytes (limit 943718400)
+FAIL G-lstat the extraction holds an extra link not in the listing -> rc 1 :: rc 1; image_sbom: the extraction holds something that is not a regular file: 'escape'
+FAIL G-lstat the extraction holds an extra regular file not in the listing -> rc 1 :: rc 1; image_sbom: the extraction does not match the listing (extra ['extra'], missing [])
+FAIL G-rc2 rootfs missing -> rc 2 :: rc 2; image_sbom: --rootfs /tmp/tmpthvqe2vj/nope.sqfs is not a readable file
+FAIL G-rc2 boot.img missing -> rc 2 :: rc 2; image_sbom: --bootimg /tmp/tmpthvqe2vj/nope.img is not a readable file
+FAIL G-rc2 unsquashfs older than 4.6 -> rc 2 :: rc 2; image_sbom: unsquashfs is older than 4.6 or did not report its version
+FAIL G-rc2 mtools not installed -> rc 2 :: rc 2; image_sbom: mdir not found (mtools)
+FAIL G-rc2 --batman-commit not 40 hex -> rc 2 :: rc 2; image_sbom: --batman-commit is not 40 lowercase hex
+FAIL CI-go no --go-list (local build) -> rc 0 :: rc 1; image_sbom: boot.img file copying.linux is of no known kind
+FAIL CI-go --go-list empty -> rc 1 :: rc 1; image_sbom: --go-list is empty
+FAIL CI-go --go-list missing the program -> rc 1 :: rc 1; image_sbom: --go-list names other programs (only there: ['usr/bin/other']; only in the image: ['usr/bin/fixapp'])
+FAIL CI-go --go-list an extra program -> rc 1 :: rc 1; image_sbom: --go-list names other programs (only there: ['usr/bin/ghost']; only in the image: [])
+FAIL CI-go --go-list another Go version -> rc 1 :: rc 1; image_sbom: --go-list disagrees with the image about usr/bin/fixapp
+FAIL CI-go --go-list malformed -> rc 1 :: rc 1; image_sbom: --go-list line not understood: 'this is not go version -m output'
+FAIL G-boot a boot.img file name with a space -> rc 1 :: the base fixture did not give rc 0 in this run, so a refusal proves nothing
+FAIL I1 TERM -> rc 1 :: rc 1; image_sbom: interrupted by signal 15
+ok   I1 TERM -> stderr clean, no traceback
+ok   I1 / G-lstat cleanup does not follow a link out
+ok   I1 the temporary directory is removed
+ok   I1 the child process is gone
+ok   I1 nothing on stdout
+FAIL I2 stdout reader gone (EPIPE) -> rc != 0 :: rc 1
+ok   I2 no traceback on EPIPE
+108-GEN cases=51 fails=43
