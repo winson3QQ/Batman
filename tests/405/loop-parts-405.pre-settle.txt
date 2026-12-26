@@ -1,0 +1,4 @@
+ok   LP3 prints one /dev/loopN, p1..p6 are block devices
+FAIL LP1 7 of 150 attach + mkfs.fat cycles failed (first: mkfs.fat: unable to open /dev/loop0p1: No such file or directory)
+ok   LP2 two partitions, six asked: rc 1, nothing left attached
+LOOP-PARTS-405 2 passed, 1 failed

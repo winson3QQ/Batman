@@ -369,6 +369,7 @@ jobs:
           sudo env "PATH=$PATH" RELVERIFY="$RUNNER_TEMP/relverify" bash tests/405/card-405.sh || rc=1
           sudo env "PATH=$PATH" RELVERIFY="$RUNNER_TEMP/relverify" bash tests/405/card-ots-405.sh || rc=1   # #405 A trace D1-D8 (P6_IMAGES)
           sudo env "PATH=$PATH" bash tests/405/gpt-card-405.sh || rc=1
+          sudo env "PATH=$PATH" bash tests/405/loop-parts-405.sh || rc=1   # #405 LP1-LP3: attach waits for udev (card405.sh mkfs.fat race)
           sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/bypass-405.sh "$(command -v go)" || rc=1
           bash tests/405/ramoops-405.sh || rc=1   # #405 O4: 92-batman-ramoops-fix gone; fix-ramoops-dtbo.sh refuses new-format cards
           exit $rc
