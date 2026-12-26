@@ -90,6 +90,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # run as `python -I`: this directory is not on the path
 import rsread  # noqa: E402  (#405 B: the memory-safe reader for the CI files)
 import sbom_json  # noqa: E402
+import ots_check  # noqa: E402  (#405 A PR③: the OTS image set's formats and consistency)
+import ots_lint  # noqa: E402  (#405 A PR③: lint_ots_images, the one copy of the rules)
 
 try:  # the signing path needs these; --lint-workflows (the firmware CI) does not
     import cbor2
@@ -878,17 +880,23 @@ def _cert(a):
     return a["verificationResult"]["signature"]["certificate"]
 
 
+# #405 A PR③: the predicates take what they compare with (w: digest, wf, run) and the file's sha256, so the firmware
+# files (R2-R6) and the OTS set's files (R11-OTS steps 2, 7) are judged by the same code
 ATT_PREDS = {
-    "R2": lambda c, a, f: _cert(a).get("sourceRepositoryDigest") == c.C,
-    "R3": lambda c, a, f: (_cert(a).get("sourceRepositoryRef") == "refs/heads/main"
-                           and _cert(a).get("buildConfigURI") == WF_URI and _cert(a).get("buildSignerURI") == WF_URI
-                           and _cert(a).get("buildTrigger") == "workflow_dispatch"),
-    "R4": lambda c, a, f: _cert(a).get("runnerEnvironment") == "github-hosted",
-    "R5": lambda c, a, f: _cert(a).get("runInvocationURI") == "https://github.com/%s/actions/runs/%s/attempts/%s"
-                           % (FW_REPO, c.a.run, c.a.attempt),
-    "R6": lambda c, a, f: any(s.get("digest", {}).get("sha256") == c.sha[f]
-                              for s in a["verificationResult"]["statement"].get("subject", [])),
+    "R2": lambda w, a, sha: _cert(a).get("sourceRepositoryDigest") == w["digest"],
+    "R3": lambda w, a, sha: (_cert(a).get("sourceRepositoryRef") == "refs/heads/main"
+                             and _cert(a).get("buildConfigURI") == w["wf"] and _cert(a).get("buildSignerURI") == w["wf"]
+                             and _cert(a).get("buildTrigger") == "workflow_dispatch"),
+    "R4": lambda w, a, sha: _cert(a).get("runnerEnvironment") == "github-hosted",
+    "R5": lambda w, a, sha: _cert(a).get("runInvocationURI") == w["run"],
+    "R6": lambda w, a, sha: any(s.get("digest", {}).get("sha256") == sha
+                                for s in a["verificationResult"]["statement"].get("subject", [])),
 }
+
+
+def att_want(repo, wf_path, digest, run, attempt):
+    return {"digest": digest, "wf": "https://github.com/%s/%s@refs/heads/main" % (repo, wf_path),
+            "run": "https://github.com/%s/actions/runs/%s/attempts/%s" % (repo, run, attempt)}
 
 
 def r2_r6_attestations(c):
@@ -908,8 +916,9 @@ def r2_r6_attestations(c):
         if not isinstance(atts, list) or not atts:
             refuse("R2", "no attestation for %s" % f)
         good, fails = [], []
+        w = att_want(FW_REPO, RELEASE_WF, c.C, c.a.run, c.a.attempt)
         for a in atts:
-            bad = [row for row, ok in ATT_PREDS.items() if not ok(c, a, f)]
+            bad = [row for row, ok in ATT_PREDS.items() if not ok(w, a, c.sha[f])]
             (fails if bad else good).append(bad or a)
         if not good:
             rows = sorted({r for b in fails for r in b})
@@ -1222,19 +1231,27 @@ def lint_workflows(read):
         if text is None:
             bad.append("%s is missing" % wf)
             continue
-        code = _code(text)
-        for u in USES.findall(code):
-            if u.startswith("./"):
-                todo.append(u[2:])
-            elif not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", u):
-                bad.append("%s: `uses: %s` is not pinned to a 40-hex commit" % (wf, u))
-        for blk in _steps(code):
-            if re.search(r"uses:\s*actions/cache(/[\w-]+)?@", blk) and CACHE_GUARD not in blk:
-                bad.append("%s restores a cache on the release path (a cache step needs `%s`)" % (wf, CACHE_GUARD))
-        if re.search(r"^\s*continue-on-error:", code, re.M):
-            bad.append("%s has continue-on-error: a failing gate would not stop the release" % wf)
-        if FETCH.search(code):
-            bad.append("%s fetches by URL (curl / wget) on the release path" % wf)
+        todo += [u[2:] for u in USES.findall(_code(text)) if u.startswith("./")]
+        bad += lint_generic(wf, text)
+    return bad
+
+
+def lint_generic(wf, text):
+    """#405 A PR③: the rules every signed workflow keeps (the release path and an OTS set's build): actions pinned to
+    a 40-hex commit (local ./ calls are followed by the caller), no unguarded cache, no continue-on-error, no fetch by
+    URL. Returns findings."""
+    bad = []
+    code = _code(text)
+    for u in USES.findall(code):
+        if not u.startswith("./") and not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", u):
+            bad.append("%s: `uses: %s` is not pinned to a 40-hex commit" % (wf, u))
+    for blk in _steps(code):
+        if re.search(r"uses:\s*actions/cache(/[\w-]+)?@", blk) and CACHE_GUARD not in blk:
+            bad.append("%s restores a cache on the release path (a cache step needs `%s`)" % (wf, CACHE_GUARD))
+    if re.search(r"^\s*continue-on-error:", code, re.M):
+        bad.append("%s has continue-on-error: a failing gate would not stop the release" % wf)
+    if FETCH.search(code):
+        bad.append("%s fetches by URL (curl / wget) on the release path" % wf)
     return bad
 
 
@@ -1271,6 +1288,298 @@ def r18_sbom(c):
         refuse("R18", "the SBOM was written by image_sbom.py %r, not the pinned Batman %s" % (str(gens[0].get("version"))[:45], c.pin[:12]))
 
 
+# ---- R11-OTS (#405 A group PR③, design 405-card-ots-design-v8.md §4.5): the OTS image set ----
+
+OTS_REPO = "winson3QQ/Batman"
+OTS_WF = ".github/workflows/ots-images.yml"
+OTS_INPUTS_FLOOR = ("deploy/ots/image", ".github/workflows/ots-images.yml", "scripts/ci/ots-build")
+OTS_GOLD = "usr/share/batman/payload-golden/opentakserver/ots.manifest"
+OTS_IMAGES = "usr/share/batman/payload-images/opentakserver/images."
+OTS_DOCKERD = "usr/lib/opkg/info/dockerd.control"
+OTS_SBOM_MAX = 64 << 20
+OTS_ATTR_OK = {"text", "diff", "merge", "binary"}    # plus eol: lf (step 4a, allow list)
+
+
+def ots_refuse(step, msg):
+    refuse("R11", "OTS step %s: %s" % (step, msg))
+
+
+def git_blob(c, repo, commit, path, limit, step):
+    """a file of a commit, size-checked with cat-file -s before it is read (design §4.5 'files read from git have a
+    limit'); None when the commit has no such file"""
+    sz = git(repo, "cat-file", "-s", "%s:%s" % (commit, path), check=False)
+    if sz.returncode:
+        return None
+    n = int(sz.stdout.decode().strip() or "0")
+    if n > limit:
+        ots_refuse(step, "%s at %s is %d bytes, larger than %d" % (path, commit[:12], n, limit))
+    return git(repo, "show", "%s:%s" % (commit, path)).stdout
+
+
+def ots_att(c, name, data, src, step):
+    """one OTS file: gh attestation verify against Batman's ots-images.yml run of images.source, every predicate"""
+    d = c.tmp / "ots-att"
+    d.mkdir(exist_ok=True)
+    p = d / name
+    p.write_bytes(data)
+    p = run_capped("gh", "attestation", "verify", str(p), "--repo", OTS_REPO, "--source-digest", src["commit"],
+                   "--source-ref", "refs/heads/main", "--signer-workflow", "%s/%s" % (OTS_REPO, OTS_WF),
+                   "--deny-self-hosted-runners", "--format", "json", timeout=NET_TIMEOUT, tmpdir=str(c.tmp))
+    if p.returncode != 0:
+        if "no attestations found" in p.stderr.decode(errors="replace").lower():
+            ots_refuse(step, "gh finds no attestation for %s: %s" % (name, errtail(p)))
+        raise Nothing("gh attestation verify %s failed (rc %d): %s" % (name, p.returncode, errtail(p)))
+    try:
+        atts = json.loads(p.stdout)
+    except ValueError:
+        raise Nothing("gh returned no JSON for %s" % name)
+    if not isinstance(atts, list) or not atts:
+        ots_refuse(step, "no attestation for %s" % name)
+    w = att_want(OTS_REPO, OTS_WF, src["commit"], src["run"], src["attempt"])
+    sha = hashlib.sha256(data).hexdigest()
+    fails = []
+    for a in atts:
+        bad = [row for row, ok in ATT_PREDS.items() if not ok(w, a, sha)]
+        if not bad:
+            return a
+        fails.append(",".join(bad))
+    ots_refuse(step, "no single attestation of %s from %s run %s/%s at %s satisfies every predicate (each fails: %s)"
+               % (name, OTS_WF, src["run"], src["attempt"], src["commit"][:12], "; ".join(fails)))
+
+
+def ots_whole(e):
+    """a log line's set identity: the four list-file hashes and the source commit"""
+    sh = e.get("sha256") or {}
+    return tuple(sh.get("ots-images." + f) for f in ots_check.LISTS) + (e.get("ots_source_commit"),)
+
+
+def ots_first(log, name):
+    for e in log:
+        if e.get("ots_set", "none") == name:
+            return e
+    return None
+
+
+def ots_tag_in(images):
+    t = [i for i in images if i.startswith("batman/ots:")]
+    return t[0] if len(t) == 1 else None
+
+
+def r11_ots(c):
+    c.ots = {"ots_set": "none", "ots_source_commit": None,
+             "allow_ots_image_change": bool(c.a.allow_ots_image_change),
+             "allow_ots_set_downgrade": bool(c.a.allow_ots_set_downgrade)}
+    c.ots_files, c.ots_sha, c.ots_atts, c.ots_r1 = {}, {}, {}, []
+    man = c.rootfs_cat(OTS_GOLD)
+    if man is None:
+        return                                   # no OTS in this firmware: nothing to bind, nothing to record
+    c.ots_files["ots.manifest"] = man
+    c.ots_sha["ots.manifest"] = hashlib.sha256(man).hexdigest()
+    images = ots_check.manifest_images(man.decode("utf-8", errors="replace"))
+    log = read_jsonl(c.log) or []
+    # one set, one source commit, everywhere in the log (the R1 rule; step 4 / 9 keep it so)
+    srcs = {}
+    for e in log:
+        if e.get("ots_set", "none") != "none":
+            srcs.setdefault(e["ots_set"], set()).add(e.get("ots_source_commit"))
+    for name, cs in sorted(srcs.items()):
+        if len(cs) > 1:
+            refuse("R1", "the signing log records set %s with %d different ots_source_commit" % (name, len(cs)))
+    # (A) step 10: the IMAGE set against the last version
+    downgrade = False
+    if c.prev is not None:
+        pv = c.prev["version"]
+        ph = (c.prev.get("sha256") or {}).get("ots.manifest")
+        if ph:
+            pf = c.records / "releases" / pv / "ots.manifest"
+            if pf.is_symlink() or not pf.is_file():
+                ots_refuse(10, "the log has %s's ots.manifest hash but releases/%s/ots.manifest is missing" % (pv, pv))
+            pm = pf.read_bytes()
+            if hashlib.sha256(pm).hexdigest() != ph:
+                ots_refuse(10, "releases/%s/ots.manifest does not match the signing log's hash" % pv)
+        else:                                    # signed before the record kept it: the previous feed's copy
+            pm = git_blob(c, c.bm, c.prev["feed"], "deploy/ots/ots.manifest", ots_check.MAX, 10) or b""
+        pimages = ots_check.manifest_images(pm.decode("utf-8", errors="replace"))
+        if images != pimages:
+            kn, kp = ots_check.set_k(ots_tag_in(images)), ots_check.set_k(ots_tag_in(pimages))
+            if kn and kp and kn < kp:
+                downgrade = True
+                if not c.a.allow_ots_set_downgrade:
+                    ots_refuse(10, "downgrade to an older image set (%s after %s): nodes in the field would go back; "
+                               "--allow-ots-set-downgrade if this is meant" % (ots_tag_in(images), ots_tag_in(pimages)))
+            elif not c.a.allow_ots_image_change:
+                what = ("back to the old WSL-built images" if images == ots_check.LEGACY_OTS_IMAGES
+                        else "the IMAGE set differs from %s's" % pv)
+                ots_refuse(10, "%s ([%s] after [%s]): nodes healthy in the field would go back on OTA to this version; "
+                           "a new set = new cards; --allow-ots-image-change if this is meant"
+                           % (what, " ".join(images), " ".join(pimages)))
+    # (A) step 11: the build-time consistency, again
+    lists = {f: c.rootfs_cat(OTS_IMAGES + f) for f in ots_check.LISTS}
+    try:
+        src = ots_check.check(man, lists)
+    except ots_check.Inconsistent as x:
+        ots_refuse(11, "the firmware's ots.manifest and images.* disagree: %s: %s" % (x.word, x.detail))
+    if not src:
+        return                                   # the legacy set: no list files to bind
+    name, X = src["set"], src["commit"]
+    for f in ots_check.LISTS:
+        c.ots_files["ots-images." + f] = lists[f]
+        c.ots_sha["ots-images." + f] = hashlib.sha256(lists[f]).hexdigest()
+    # (B) steps 1-2: each list file attested by ots-images.yml at X, run/attempt of images.source
+    for f in ots_check.LISTS:
+        c.ots_atts["images." + f] = ots_att(c, "images." + f, lists[f], src, 2)
+    # step 3: X on Batman main and an ancestor of the pin
+    if git(c.bm, "cat-file", "-e", X + "^{commit}", check=False).returncode:
+        ots_refuse(3, "the set's commit %s is not in the Batman clone" % X[:12])
+    if not is_ancestor(c.bm, X, "refs/remotes/origin/main") or not is_ancestor(c.bm, X, c.pin):
+        ots_refuse(3, "the set's commit %s is not on Batman origin/main before the pin %s" % (X[:12], c.pin[:12]))
+    # step 4: the inputs did not change since X — or this is the last version's set (S'), or a known downgrade
+    whole = tuple(c.ots_sha["ots-images." + f] for f in ots_check.LISTS) + (X,)
+    same = git(c.bm, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--quiet", X, c.pin, "--",
+               *OTS_INPUTS_FLOOR, check=False).returncode == 0
+    sprime = (c.prev is not None and c.prev.get("ots_set", "none") == name and ots_whole(c.prev) == whole)
+    if not same and not sprime:
+        if c.prev is not None and c.prev.get("ots_set", "none") == name:
+            ots_refuse(4, "the last version carried set %s from another build (list files or source commit differ)" % name)
+        first = ots_first(log, name)
+        if first is not None and ots_whole(first) == whole:
+            downgrade = True
+            if not c.a.allow_ots_set_downgrade:
+                ots_refuse(4, "set %s was first signed in %s and later versions carried another set: a downgrade; "
+                           "--allow-ots-set-downgrade if this is meant" % (name, first["version"]))
+        elif first is not None:
+            ots_refuse(4, "set %s was signed in %s from another build" % (name, first["version"]))
+        else:
+            ots_refuse(4, "the image set %s is older than its inputs: the floor changed in %s..%s and this set was never "
+                       "signed. Bump deploy/ots/image/set and rebuild — or revert the PR② that bound it and wait for "
+                       "the next set" % (name, X[:12], c.pin[:12]))
+    # step 4a: the floor at X is plain files, with no attribute that could change their bytes
+    ls = git_out(c.bm, "ls-tree", "-r", X, "--", *OTS_INPUTS_FLOOR).splitlines()
+    for top in OTS_INPUTS_FLOOR:
+        if not any(l.split("\t", 1)[1] == top or l.split("\t", 1)[1].startswith(top + "/") for l in ls):
+            ots_refuse("4a", "%s lists nothing at %s (a link where a directory should be?)" % (top, X[:12]))
+    for l in ls:
+        mode, path = l.split(" ", 1)[0], l.split("\t", 1)[1]
+        if mode not in ("100644", "100755"):
+            ots_refuse("4a", "%s has mode %s at %s (links and submodules are refused)" % (path, mode, X[:12]))
+    bare = c.tmp / "attr.git"                     # no info/attributes of the owner's clone, no system / global file
+    git(c.tmp, "init", "-q", "--bare", str(bare))
+    (bare / "objects" / "info" / "alternates").write_text(str((c.bm / ".git" / "objects").resolve()) + "\n")
+    paths = [l.split("\t", 1)[1] for l in ls]
+    at = run("git", "--git-dir", str(bare), "-c", "core.attributesFile=/dev/null", "check-attr", "-a",
+             "--source=" + X, "--", *paths, env=dict(os.environ, GIT_ATTR_NOSYSTEM="1"), check=False)
+    if at.returncode:
+        raise Nothing("git check-attr --source failed (git >= 2.40 needed): %s" % errtail(at))
+    for line in at.stdout.decode(errors="replace").splitlines():
+        parts = line.rsplit(": ", 2)
+        if len(parts) != 3:
+            continue
+        _p, attr, val = parts
+        if attr in OTS_ATTR_OK or (attr == "eol" and val == "lf"):
+            continue
+        ots_refuse("4a", "%s has the git attribute %s: %s at %s" % (_p, attr, val, X[:12]))
+    # step 5: the lint, on X's files (not again for S': it was linted when first signed)
+    if not sprime:
+        wf = git_blob(c, c.bm, X, OTS_WF, 256 << 10, 5)
+        df = git_blob(c, c.bm, X, "deploy/ots/image/Dockerfile", 256 << 10, 5)
+        if wf is None or df is None:
+            ots_refuse(5, "%s or deploy/ots/image/Dockerfile is missing at %s" % (OTS_WF, X[:12]))
+        bad = lint_generic(OTS_WF, wf.decode("utf-8", errors="replace"))
+        try:
+            doc = ots_lint.parse_yaml(wf.decode("utf-8", errors="replace"))
+            bad += ["%s: %s" % b for b in ots_lint.lint_workflow(doc, set(ots_lint.OTS_ACTIONS))]
+        except ots_lint.YamlError as x:
+            bad.append("yaml: %s" % x)
+        bad += ["%s: %s" % b for b in ots_lint.lint_dockerfile(df.decode("utf-8", errors="replace"))]
+        sd = c.tmp / "ots-build"
+        sd.mkdir()
+        for l in ls:
+            path = l.split("\t", 1)[1]
+            if path.startswith("scripts/ci/ots-build/"):
+                rel = path[len("scripts/ci/ots-build/"):]
+                if "/" in rel:       # the lint reads one directory: a subdirectory would go unread (review 2026-12-21)
+                    bad.append("source: scripts/ci/ots-build/%s is in a subdirectory (only files of the directory)" % rel)
+                    continue
+                (sd / rel).write_bytes(git_blob(c, c.bm, X, path, 256 << 10, 5))
+        bad += ["%s: %s" % b for b in ots_lint.lint_scripts(str(sd))]
+        if bad:
+            ots_refuse(5, "the set's build at %s breaks the lint: %s" % (X[:12], "; ".join(bad)))
+    # step 6: one dockerd: tools.lock at X = engine= = the rootfs's dockerd.control
+    lock = git_blob(c, c.bm, X, "deploy/ots/image/tools.lock", 64 << 10, 6)
+    lv = re.findall(r"^dockerd ([0-9.]+) ", (lock or b"").decode("utf-8", errors="replace"), re.M)
+    ctl = c.rootfs_cat(OTS_DOCKERD)
+    cv = re.findall(r"^Version: ([0-9.]+)(?:-r[0-9]+)?\s*$", (ctl or b"").decode("utf-8", errors="replace"), re.M)
+    if len(lv) != 1 or len(cv) != 1 or not (lv[0] == src["engine"] == cv[0]):
+        ots_refuse(6, "dockerd versions disagree: tools.lock at %s %s, images.source engine=%s, rootfs dockerd.control %s"
+                   % (X[:12], lv or "unreadable", src["engine"], cv or "unreadable"))
+    # step 7: the records' ots/<set>/: the same list bytes, every SBOM attested, SBOMs one-to-one with the tars
+    od = c.records / "ots" / name
+    if od.is_symlink() or not od.is_dir():
+        ots_refuse(7, "the records hold no ots/%s/" % name)
+    for f in ("sha256", "tags"):
+        q = od / ("images." + f)
+        if q.is_symlink() or not q.is_file() or q.read_bytes() != lists[f]:
+            ots_refuse(7, "records ots/%s/images.%s is missing or not the firmware's bytes" % (name, f))
+    pairs = []
+    for q in sorted(od.glob("sbom-*.cdx.json")):
+        if q.is_symlink() or not q.is_file() or q.stat().st_size > OTS_SBOM_MAX:
+            ots_refuse(7, "records ots/%s/%s is not a regular file within %d bytes" % (name, q.name, OTS_SBOM_MAX))
+        data = q.read_bytes()
+        c.ots_atts[q.name] = ots_att(c, q.name, data, src, 7)
+        try:
+            meta = json.loads(data)["metadata"]
+            tar = meta["component"]["name"]
+            ts = [p["value"] for p in meta.get("properties", []) if p.get("name") == "batman:tar-sha256"]
+        except (ValueError, KeyError, TypeError):
+            ots_refuse(7, "records ots/%s/%s is not an SBOM of one tar" % (name, q.name))
+        pairs.append((tar, ts[0] if len(ts) == 1 else None))
+        c.ots_sha["ots/%s/%s" % (name, q.name)] = hashlib.sha256(data).hexdigest()
+    if len(pairs) != len(src["tars"]) or set(pairs) != set(src["tars"].items()):
+        ots_refuse(7, "the SBOMs in ots/%s/ name %s, images.sha256 lists %s" % (name, sorted(pairs), sorted(src["tars"].items())))
+    # step 8: the attested tags are the firmware's IMAGE set (step 11 compared the same bytes before they were proven)
+    if images != src["tags"]:
+        ots_refuse(8, "the attested images.tags is not the firmware's IMAGE set")
+    # step 9: one name, one set — every signing of this name in the owner's log carried the same whole set
+    for e in log:
+        if e.get("ots_set", "none") == name and ots_whole(e) != whole:
+            ots_refuse(9, "%s carried set %s with other list files or another source commit" % (e.get("version"), name))
+    c.ots.update({"ots_set": name, "ots_source_commit": X})
+    # R1: the OTS inputs, three sections
+    fmt = "--format=%h %ad %s"
+    last = None
+    for e in reversed(log):
+        if e.get("ots_set", "none") != "none":
+            last = e
+            break
+    start = ots_first(log, last["ots_set"]).get("ots_source_commit") if last else None
+    if sprime:
+        c.ots_r1.append("  OTS inputs: same set as the last version, see %s" % c.prev["version"])
+    elif start and is_ancestor(c.bm, start, X):
+        s1 = git_out(c.bm, "--literal-pathspecs", "log", "--full-history", fmt, "--date=short", "%s..%s" % (start, X),
+                     "--", *OTS_INPUTS_FLOOR).splitlines()
+        c.ots_r1.append("  OTS inputs %s..%s: %d commits" % (start[:12], X[:12], len(s1)))
+        c.ots_r1 += ["    " + l for l in s1]
+    else:
+        s1 = git_out(c.bm, "--literal-pathspecs", "log", "--full-history", fmt, "--date=short", X, "--",
+                     *OTS_INPUTS_FLOOR).splitlines()
+        c.ots_r1.append("  OTS inputs (full history): %d commits" % len(s1))
+        c.ots_r1 += ["    " + l for l in s1]
+    s2 = git_out(c.bm, "--literal-pathspecs", "log", "--full-history", fmt, "--date=short", "%s..%s" % (X, c.pin), "--",
+                 *OTS_INPUTS_FLOOR).splitlines()
+    c.ots_r1.append("  OTS inputs %s..%s%s: %d commits" % (X[:12], c.pin[:12],
+                                                          " (for the next set, not in this version)" if sprime else "",
+                                                          len(s2)))
+    c.ots_r1 += ["    " + l for l in s2]
+    ps = (git_blob(c, c.bm, c.pin, "deploy/ots/image/set", 4096, "R1") or b"").decode(errors="replace").strip()
+    kp, kn = ots_check.set_k(ps), ots_check.set_k(name)
+    if downgrade:
+        c.ots_r1.append("  OTS set %s: downgrade" % name)
+    elif sprime and kp and kn and kp > kn:
+        c.ots_r1.append("  OTS set %s, the pin's set %s: next set in preparation" % (name, ps))
+    elif not same and ps == name:
+        c.ots_r1.append("  OTS set %s: the floor changed after it but the pin's set was not bumped: set not bumped" % name)
+
+
 def r1_confirm(c):
     # c.start is None only when r1_start was removed (RS's negative control): then the whole history, what a tool
     # without the start rule would show
@@ -1287,6 +1596,8 @@ def r1_confirm(c):
     print("  Batman %s: %d commits" % ("%s..%s" % (prev_feed[:12], c.pin[:12]) if prev_feed else "(last 30 up to %s)" % c.pin[:12],
                                      len(bmlog.splitlines())))
     print("\n".join("    " + l for l in bmlog.splitlines()))
+    for line in getattr(c, "ots_r1", []):     # #405 A PR③: the OTS image set's inputs, three sections
+        print(line)
     print("  boot key %s; image root %s…" % (c.boot_key, hashlib.sha256(c.root65).hexdigest()[:16]))
     print("Type `sign %s` to sign, anything else to stop:" % c.version, flush=True)
     line = sys.stdin.readline().strip()
@@ -1427,7 +1738,7 @@ CHECKS = {
     "records": records_prepare,
     "r1_main": r1_main, "r1_start": r1_start, "tk": tk, "r2_r6": r2_r6_attestations, "r7": r7_payload, "r8": r8_feed, "r1_prev": r1_prev,
     "r0": r0_tool, "r9": r9_stamp, "r10": r10_version, "r17": r17_boot_key, "r11_eeprom": r11_eeprom,
-    "r11_workflows": r11_workflows, "r18": r18_sbom, "pre_sign": pre_sign,
+    "r11_workflows": r11_workflows, "r18": r18_sbom, "r11_ots": r11_ots, "pre_sign": pre_sign,
     "r1_confirm": r1_confirm,
     "r11_boot_gate": r11_boot_gate, "r11_key_gate": r11_key_gate,   # after the owner confirmed (#405 B)
 }
@@ -1453,15 +1764,20 @@ def bundle(c, m):
     """the complete record of this signing, frozen in one directory before anything leaves the tool (#405 B)"""
     if c.sbom is None:
         refuse("R18", "no SBOM bytes within %d bytes to record" % sbom_json.MAX_BYTES)
+    ots = getattr(c, "ots", None) or {"ots_set": "none", "ots_source_commit": None, "allow_ots_image_change": False,
+                                       "allow_ots_set_downgrade": False}
     entry = {"version": c.version, "board": BOARD, "fw": c.C, "feed": c.pin, "run": str(c.a.run),
-             "attempt": str(c.a.attempt), "sha256": c.sha, "boot_key": c.boot_key,
+             "attempt": str(c.a.attempt), "sha256": dict(c.sha, **getattr(c, "ots_sha", {})), "boot_key": c.boot_key,
              "root": hashlib.sha256(c.root65).hexdigest(),
-             "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+             "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **ots}
     line = json.dumps(entry, sort_keys=True)
     files = {"manifest.cbor": m, "eeprom-verified": "".join(l + "\n" for l in c.eeprom).encode(),
              "release-root.pub": (c.root65.hex() + "\n").encode(), "record.json": (line + "\n").encode(), SBOM: c.sbom}
     for f, a in c.att.items():
         files["attestation-%s.json" % f] = json.dumps(a).encode()
+    files.update(getattr(c, "ots_files", {}))       # #405 A PR③: ots.manifest (every version), ots-images.* (a set)
+    for f, a in getattr(c, "ots_atts", {}).items():
+        files["attestation-ots-%s.json" % f] = json.dumps(a).encode()
     pend = c.store / "pending"
     pend.mkdir(mode=0o700, exist_ok=True)
     tmp = pend / (c.version + ".tmp")
@@ -1807,6 +2123,8 @@ def parse(argv):
     ap.add_argument("--params")
     ap.add_argument("--first-start")
     ap.add_argument("--allow-eeprom-drop", action="store_true")
+    ap.add_argument("--allow-ots-image-change", action="store_true")    # #405 A PR③ R11-OTS step 10
+    ap.add_argument("--allow-ots-set-downgrade", action="store_true")   # #405 A PR③ R11-OTS steps 4, 10
     ap.add_argument("--signer", choices=("piv", "test"), default="piv")
     a = ap.parse_args(argv)
     if not a.complete:
@@ -1825,8 +2143,15 @@ def main(argv, *, card=None, pin=None):
     /dev/tty only."""
     if pin is not None and card is None:
         raise ValueError("main(pin=…) needs card=: the PIN of a real card is read from /dev/tty only")
-    if card is not None and argv[:1] in (["--lint-workflows"], ["fetch"], ["k-setup"]):
+    if card is not None and argv[:1] in (["--lint-workflows"], ["--lint-ots-images"], ["--ots-consistent"], ["fetch"],
+                                         ["k-setup"]):
         raise ValueError("main(card=…) is for a signing run only")
+    if argv[:1] == ["--lint-ots-images"]:
+        # #405 A PR③: the same lint the signing runs on a set's build commit, on files (tests; the CI wrapper calls
+        # ots_lint.main directly)
+        return ots_lint.main(argv[1:])
+    if argv[:1] == ["--ots-consistent"]:
+        return ots_check.main_dir(argv[1] if len(argv) > 1 else "")
     if argv[:1] == ["--lint-workflows"]:
         # the firmware CI's run of the same row-11 lint, on a checked-out tree: release-lint <firmware tree>
         root = pathlib.Path(argv[1] if len(argv) > 1 else ".")

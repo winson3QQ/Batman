@@ -17,6 +17,9 @@ Contract fixed here (the design leaves the words to the implementation):
 
 Written BEFORE the code (global rule): on main the script does not exist, every case FAILs (negative control).
 Zero cases run = FAIL.
+#405 A PR③ (trace L5): CONS_IMPL=sign runs every vector through R11's Python copy instead,
+`$PYTHON -I scripts/lib/release_sign.py --ots-consistent <dir>`, with the same output contract. Without PR③ that entry
+does not exist: every vector FAILs there (negative control).
 """
 import json
 import os
@@ -28,12 +31,14 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 CHK = os.path.join(ROOT, "scripts", "ci", "ots-check", "ots-images-consistent.sh")
+SIGN = os.path.join(ROOT, "scripts", "lib", "release_sign.py")
+IMPL = os.environ.get("CONS_IMPL", "sh")
 VEC = os.path.join(HERE, "fixtures", "ots", "consistent-vectors.json")
 results = []
 
 
 def run(files):
-    if not os.path.isfile(CHK):
+    if IMPL != "sign" and not os.path.isfile(CHK):
         return 127, "ots-images-consistent.sh missing"
     d = tempfile.mkdtemp(prefix="ots-cons.")
     try:
@@ -42,7 +47,9 @@ def run(files):
             os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
-        pr = subprocess.run(["sh", CHK, d], capture_output=True, text=True, timeout=60)
+        cmd = ([os.environ.get("PYTHON", sys.executable), "-I", SIGN, "--ots-consistent", d] if IMPL == "sign"
+               else ["sh", CHK, d])
+        pr = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         return pr.returncode, (pr.stdout + pr.stderr).strip()
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -63,5 +70,5 @@ for c in vec["cases"]:
     print(("PASS " if ok else "FAIL ") + "%s %s -> %s" % (c["row"], c["name"], c["expect"]) + ("" if ok else " — rc=%s %s" % (rc, out[:300])))
 
 n, bad = len(results), results.count(False)
-print("ots-consistent-405: %d pass, %d fail, %d run" % (n - bad, bad, n))
+print("ots-consistent-405 (%s): %d pass, %d fail, %d run" % (IMPL, n - bad, bad, n))
 sys.exit(0 if n and not bad else 1)

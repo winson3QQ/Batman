@@ -1,0 +1,5 @@
+# OL_IMPL=sign / CONS_IMPL=sign on the tool without PR③ (df340244), WSL Ubuntu, 2026-12-20: the entries do not exist
+ots-lint-405 (ci): 68 pass, 0 fail, 68 run
+ots-lint-405 (sign): 0 pass, 68 fail, 68 run
+ots-consistent-405 (sh): 19 pass, 0 fail, 19 run
+ots-consistent-405 (sign): 0 pass, 19 fail, 19 run

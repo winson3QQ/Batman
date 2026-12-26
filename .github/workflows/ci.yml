@@ -431,6 +431,14 @@ jobs:
       - name: "#405 B group release-sign (RB): records, interruptions, root classes, the pinned tool"
         if: ${{ !cancelled() }}
         run: FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/rs-b-405.py
+      - name: "#405 A PR③: the signing tool's check of the OTS image set (OS: R11-OTS, R1 sections, record; lint and consistency through the signing tool)"
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/ots-sign-405.py || rc=1
+          OL_IMPL=sign PYTHON=/tmp/rs-venv/bin/python python3 -I tests/405/ots-lint-405.py || rc=1
+          CONS_IMPL=sign PYTHON=/tmp/rs-venv/bin/python python3 -I tests/405/ots-consistent-405.py || rc=1
+          exit $rc
       # HC, HX (tests/405/hostcheck-405.py, the host check H) are not run: no signing host in this release
       # (option C, owner 2026-12-26; #115). The test stays in the tree for when the host is built.
       - name: "#405 B signing host: the tool's PIV client against the simulated card (PS)"
