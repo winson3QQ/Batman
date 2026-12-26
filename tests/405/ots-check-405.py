@@ -8,8 +8,8 @@ Contract fixed here (the design leaves the words to the implementation):
   sh scripts/ci/ots-check/check-ots-images.sh <base sha>     (run at the repo root, HEAD = the PR head)
   rc 0 = green; warnings are lines "ots-check: WARN <word>: <detail>" (words: stale, set-not-bumped);
   rc 1 = red, lines "ots-check: RED <word>: <detail>" (words: format, run, artifact, api, consistent, partial).
-  gh calls it may make: `gh run view <run> --json headSha,event,headBranch,path,conclusion` and
-  `gh run download <run> -n ots-images-<run>-a<attempt> -D <dir>`.
+  gh calls it may make: `gh run view <run> --json headSha,event,headBranch,conclusion,workflowDatabaseId`,
+  `gh workflow list --all --limit 500 --json id,path` and `gh run download <run> -n ots-images -D <dir>`.
   The floor is the constant deploy/ots/image .github/workflows/ots-images.yml scripts/ci/ots-build; paths reach git
   as an array with --literal-pathspecs (a floor file literally named '*' must not glob).
 Written BEFORE the code (global rule): on main the check does not exist, every case FAILs (negative control).
@@ -37,9 +37,29 @@ cfg = json.load(open(os.environ["FAKE_GH"]))
 a = sys.argv[1:]
 if cfg.get("fail"):
     sys.stderr.write("HTTP 502: Bad Gateway\n"); sys.exit(1)
+# --json fields real gh accepts (gh 2.108.0 `gh run view --help` / `gh workflow list --help`, 2026-12-20); real gh
+# refuses others ('Unknown JSON field: "path"', found on #598). The artifact is named ots-images
+# (.github/workflows/ots-images.yml, upload-artifact name:); real gh finds no other name.
+RUN_FIELDS = {"attempt", "conclusion", "createdAt", "databaseId", "displayTitle", "event", "headBranch", "headSha",
+              "jobs", "name", "number", "startedAt", "status", "updatedAt", "url", "workflowDatabaseId", "workflowName"}
+WF_FIELDS = {"id", "name", "path", "state"}
+def fields(allowed):
+    want = a[a.index("--json") + 1].split(",") if "--json" in a else []
+    bad = [f for f in want if f not in allowed]
+    if bad:
+        sys.stderr.write('Unknown JSON field: "%s"\n' % bad[0]); sys.exit(1)
+    return want
+WFS = cfg.get("workflows", [{"id": 460408715, "name": "ots-images", "path": ".github/workflows/ots-images.yml", "state": "active"},
+                            {"id": 1001, "name": "ci", "path": ".github/workflows/ci.yml", "state": "active"}])
 if a[:2] == ["run", "view"]:
-    print(json.dumps(cfg["run"])); sys.exit(0)
+    want = fields(RUN_FIELDS)
+    print(json.dumps({k: cfg["run"][k] for k in want if k in cfg["run"]})); sys.exit(0)
+if a[:2] == ["workflow", "list"]:
+    want = fields(WF_FIELDS)
+    print(json.dumps([{k: w[k] for k in want if k in w} for w in WFS])); sys.exit(0)
 if a[:2] == ["run", "download"]:
+    if a[a.index("-n") + 1] != "ots-images":
+        sys.stderr.write("no valid artifacts found to download\n"); sys.exit(1)
     d = a[a.index("-D") + 1]; os.makedirs(d, exist_ok=True)
     for k, v in cfg["artifact"].items():
         open(os.path.join(d, k), "w", newline="\n").write(v)
@@ -117,7 +137,7 @@ pr_imgs = {"deploy/ots/" + k: v for k, v in pr_imgs.items()}
 PR_IMGS = pr_imgs
 art = {k: v for k, v in FULL.items() if k.startswith("images.")}
 art["images.source"] = src_ok
-run_ok = {"headSha": "COMMIT", "event": "workflow_dispatch", "headBranch": "main", "path": ".github/workflows/ots-images.yml", "conclusion": "success"}
+run_ok = {"headSha": "COMMIT", "event": "workflow_dispatch", "headBranch": "main", "workflowDatabaseId": 460408715, "conclusion": "success"}
 GH_OK = {"run": run_ok, "artifact": art}
 
 scenario("no images.*, legacy tags, nothing changed", ("green", None), {"README.md": "x\n"})
@@ -132,7 +152,8 @@ scenario("images.sha256 differs from the run's artifact", ("red", "artifact"), p
 scenario("the run is a pull_request run", ("red", "run"), pr_imgs, gh={"run": dict(run_ok, event="pull_request"), "artifact": art})
 scenario("the run's headSha is not images.source commit", ("red", "run"), pr_imgs, gh={"run": dict(run_ok, headSha="e" * 40), "artifact": art})
 scenario("the run did not succeed", ("red", "run"), pr_imgs, gh={"run": dict(run_ok, conclusion="failure"), "artifact": art})
-scenario("the run is another workflow", ("red", "run"), pr_imgs, gh={"run": dict(run_ok, path=".github/workflows/ci.yml"), "artifact": art})
+scenario("the run is another workflow", ("red", "run"), pr_imgs, gh={"run": dict(run_ok, workflowDatabaseId=1001), "artifact": art})
+scenario("the run's workflow id is not in the workflow list", ("red", "run"), pr_imgs, gh={"run": dict(run_ok, workflowDatabaseId=7), "artifact": art})
 bad_src = dict(pr_imgs, **{"deploy/ots/images.source": src_ok.replace("run=123", "run=12;3")})
 scenario("images.source malformed (run not a number)", ("red", "format"), bad_src, gh=GH_OK)
 scenario("GitHub API 5xx", ("red", "api"), pr_imgs, gh={"fail": True})

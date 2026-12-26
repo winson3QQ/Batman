@@ -17,7 +17,7 @@ ENV POSTGRES_USER=ots
 ENV POSTGRES_PASSWORD=password
 ENV POSTGRES_DB=ots
 ENV PGUSER=ots
-VOLUME ots-pgdata:/var/lib/postgresql:999:999:batman/ots:1.7.13-arm64
+VOLUME ots-pgdata:/var/lib/postgresql:999:999:batman/ots:1.7.13-arm64-s1
 HEALTH pg_isready -q
 ENDCONTAINER
 
@@ -28,14 +28,14 @@ HOSTNAME rabbitmq
 HARDEN rabbitmq.hardening.env
 ENV RABBITMQ_ERLANG_COOKIE=batman-ots-cookie
 ENV RABBITMQ_ENABLED_PLUGINS_FILE=/var/lib/rabbitmq/enabled_plugins
-VOLUME ots-mqdata:/var/lib/rabbitmq:999:999:batman/ots:1.7.13-arm64
+VOLUME ots-mqdata:/var/lib/rabbitmq:999:999:batman/ots:1.7.13-arm64-s1
 MOUNT rabbitmq-extra.conf:/etc/rabbitmq/conf.d/99-batman.conf:ro
 MOUNT rabbitmq-definitions.json:/etc/rabbitmq/batman-definitions.json:ro
 HEALTH rabbitmq-diagnostics -q ping
 ENDCONTAINER
 
 CONTAINER opentakserver
-IMAGE batman/ots:1.7.13-arm64
+IMAGE batman/ots:1.7.13-arm64-s1
 IP 172.20.0.5
 HOSTNAME opentakserver
 HARDEN ots.hardening.env
@@ -50,7 +50,7 @@ STOPTIER 2
 ENDCONTAINER
 
 CONTAINER ots_cot_parser
-IMAGE batman/ots:1.7.13-arm64
+IMAGE batman/ots:1.7.13-arm64-s1
 IP 172.20.0.4
 HOSTNAME ots-cot_parser
 HARDEN ots.hardening.env
@@ -65,7 +65,7 @@ STOPTIER 2
 ENDCONTAINER
 
 CONTAINER ots_eud_gateway
-IMAGE batman/ots:1.7.13-arm64
+IMAGE batman/ots:1.7.13-arm64-s1
 IP 172.20.0.10
 HOSTNAME ots_eud_gateway
 HARDEN ots_eud_gateway.hardening.env
