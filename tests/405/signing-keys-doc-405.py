@@ -9,9 +9,14 @@ The doc's key table: one row per key, cells `| name | … | public part | finger
      file's content (.fpr); firmware files need FW_SRC (a checkout) — without it the check FAILs, never skips;
   3. every public key or fingerprint file in Batman (tests/keys/*.pub, scripts/*.fpr, feed/**/testdata/*.pub) is
      named by some row;
-  4. a "not yet" row's file does not exist yet (scripts/release-root.fpr): when it appears the doc must change.
-Then the negative controls run in the same process on altered copies of the doc (a row removed, a fingerprint
-changed, a file left out): each must FAIL. Zero rows checked = FAIL.
+  4. (#405 drill-root design I-1, I-11) the image roots are judged by scripts/release-sign.params, not by the
+     existence of scripts/release-root.fpr (which holds the drill root during the drill and R later):
+     - R: a `root <fpr> prod` line -> the row names a file and its fingerprint is <fpr>; no such line -> "not yet";
+     - drill root: a `root <fpr> drill` line -> the row names a file and its fingerprint is <fpr> ("in use");
+       no such line -> "not yet" (before the drill) or "retired…" (after it); a file or "in use" is then wrong.
+Then the negative controls run in the same process on altered copies of the doc and of the params / key files (held
+in memory, the repository is not touched, so they work whether or not scripts/release-root.fpr exists): each must
+FAIL, and the drill's own states (in use, retired) must PASS. Zero rows checked = FAIL.
 """
 import hashlib
 import os
@@ -25,7 +30,9 @@ FW = os.environ.get("FW_SRC", "")
 DOC = os.path.join(BM, "docs", "signing-keys.md")
 REQUIRED = ["dev boot key", "production boot key", "T", "K_test", "other", "drill root", "drill K", "R", "E", "K",
             "organisation root CA"]
-NOT_YET_FILES = {"R": "scripts/release-root.fpr", "drill root": "scripts/release-root.fpr"}
+PARAMS = "scripts/release-sign.params"
+ROOT_LINE = re.compile(r"^\s*root\s+([0-9a-f]{64})\s+(prod|drill)\s*(?:#.*)?$", re.M)
+ROOT_CLASS = {"R": "prod", "drill root": "drill"}
 
 
 def rows(text):
@@ -37,14 +44,19 @@ def rows(text):
     return out
 
 
-def fpr_of(repo, path):
+def fpr_of(repo, path, overlay=None):
     root = BM if repo == "Batman" else FW
     if repo == "firmware" and not FW:
         return None, "FW_SRC not set: cannot check firmware:%s" % path
-    f = os.path.join(root, path)
-    if not os.path.isfile(f):
-        return None, "%s:%s does not exist" % (repo, path)
-    data = open(f).read().strip()
+    if repo == "Batman" and overlay and path in overlay:
+        if overlay[path] is None:
+            return None, "%s:%s does not exist" % (repo, path)
+        data = overlay[path].strip()
+    else:
+        f = os.path.join(root, path)
+        if not os.path.isfile(f):
+            return None, "%s:%s does not exist" % (repo, path)
+        data = open(f).read().strip()
     if path.endswith(".pub") and re.fullmatch(r"04[0-9a-f]{128}", data):
         return hashlib.sha256(bytes.fromhex(data)).hexdigest(), None
     if path.endswith(".fpr") and re.fullmatch(r"[0-9a-f]{64}", data):
@@ -57,9 +69,27 @@ def fpr_of(repo, path):
     return None, "%s:%s is neither a hex point, a PEM public key nor a fingerprint" % (repo, path)
 
 
-def check(text):
-    """the list of problems in the doc text (empty = good) and how many rows were checked"""
+def roots_of(params_text):
+    """{class: [fpr, …]} of the params' `root <fpr> prod|drill` lines"""
+    out = {"prod": [], "drill": []}
+    for m in ROOT_LINE.finditer(params_text):
+        out[m.group(2)].append(m.group(1))
+    return out
+
+
+def check(text, overlay=None):
+    """the list of problems in the doc text (empty = good) and how many rows were checked. overlay: {Batman path:
+    content or None (absent)} read instead of the repository's files (the negative controls)."""
     bad, n = [], 0
+    overlay = overlay or {}
+    if PARAMS in overlay:
+        params_text = overlay[PARAMS] or ""
+    else:
+        params_text = open(os.path.join(BM, PARAMS)).read() if os.path.isfile(os.path.join(BM, PARAMS)) else None
+    if params_text is None:
+        bad.append("%s cannot be read: the roots cannot be judged — never clean" % PARAMS)
+        params_text = ""
+    roots = roots_of(params_text)
     rs = rows(text)
     names = [r[0].strip("*` ") for r in rs]
     for k in REQUIRED:
@@ -74,18 +104,40 @@ def check(text):
             repo, path = m.group(1), m.group(2)
             if repo == "Batman":
                 named.add(path)
-            got, err = fpr_of(repo, path)
+            got, err = fpr_of(repo, path, overlay)
             if err:
                 bad.append("%s: %s" % (name, err))
             elif got != fp:
                 bad.append("%s: %s:%s has fingerprint %s, the doc says %s" % (name, repo, path, got, fp))
-        if pub.lower().startswith("not yet"):
+        if pub.lower().startswith("not yet") and name not in ROOT_CLASS:
+            n += 1                            # counted as before; only the two roots have a rule (below)
+        if name in ROOT_CLASS:
             n += 1
-            f = NOT_YET_FILES.get(name)
-            if f and os.path.exists(os.path.join(BM, f)):
-                bad.append("%s: the doc says 'not yet' but %s exists — update the doc" % (name, f))
+            cls, low = ROOT_CLASS[name], pub.lower()
+            listed = roots[cls]
+            has_file = re.search(r"`(Batman|firmware):", pub) is not None
+            if len(listed) > 1:
+                bad.append("%s: the params list %d `root … %s` lines (want at most 1)" % (name, len(listed), cls))
+            if listed:
+                if not has_file or low.startswith(("not yet", "retired")):
+                    bad.append("%s: the params list `root %s… %s` but the doc says %r — update the doc"
+                               % (name, listed[0][:16], cls, pub[:40]))
+                elif fp != listed[0]:
+                    bad.append("%s: the doc's fingerprint %s is not the params' `root %s %s`" % (name, fp[:16],
+                                                                                                 listed[0][:16], cls))
+            else:
+                ok = low.startswith("not yet") or (cls == "drill" and low.startswith("retired"))
+                if has_file or "in use" in low or not ok:
+                    bad.append("%s: the params have no `root … %s` line but the doc says %r — it is %s" % (
+                        name, cls, pub[:40], "not yet or retired" if cls == "drill" else "not yet"))
     files = subprocess.run(["git", "-C", BM, "ls-files", "tests/keys/*.pub", "scripts/*.fpr", "feed/**/testdata/*.pub"],
                            capture_output=True, text=True).stdout.split()
+    for path, content in overlay.items():
+        if path.endswith((".pub", ".fpr")) and path != PARAMS:
+            if content is None and path in files:
+                files.remove(path)
+            elif content is not None and path not in files:
+                files.append(path)
     if not files:
         bad.append("git ls-files found no key files (git failed?) — never clean")
     for f in files:
@@ -94,6 +146,56 @@ def check(text):
     if n == 0:
         bad.append("no row was checked")
     return bad, n
+
+
+def set_row(text, name, pub, fp):
+    """the doc with the row of `name` given these public-part and fingerprint cells (None if there is no such row)"""
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.startswith("|") else []
+        if len(cells) >= 5 and cells[0].strip("*` ") == name:
+            return text.replace(line, "| " + " | ".join(cells[:-2] + [pub, fp]) + " |")
+    return None
+
+
+def root_controls(text, results):
+    """I-1, I-11: the roots by the params lines (overlays in memory; the repository's files are not touched)"""
+    # a neutral start whatever the repository's state (before, during or after the drill): the params without root
+    # lines, the doc with both root rows "not yet"
+    base = ROOT_LINE.sub("", open(os.path.join(BM, PARAMS)).read())
+    f = "d1" * 32
+    fpr_file = "scripts/release-root.fpr"
+    doc0 = set_row(text, "drill root", "not yet", "—")
+    doc0 = doc0 and set_row(doc0, "R", "not yet", "—")
+    in_use = doc0 and set_row(doc0, "drill root", "`Batman:%s`" % fpr_file, f)
+    retired = doc0 and set_row(doc0, "drill root", "retired (the drill ended; see below)", "—")
+    r_in = set_row(in_use, "R", "`Batman:%s`" % fpr_file, f) if in_use else None
+    d3 = {PARAMS: base + "root %s drill\n" % f, fpr_file: f + "\n"}
+    d4 = {PARAMS: base, fpr_file: None}
+    cases = [
+        ("the params list `root … drill` while the doc says the drill root is not yet", doc0, d3, True),
+        ("the params list `root … prod` while the doc says R is not yet", doc0,
+         {PARAMS: base + "root %s prod\n" % f, fpr_file: f + "\n"}, True),
+        ("the drill (D3): `root F drill`, release-root.fpr = F, the drill root row names it, R not yet", in_use, d3,
+         False),
+        ("D3 with the doc's drill root fingerprint not the params' one", in_use and in_use.replace(
+            "| %s |" % f, "| %s |" % ("e2" * 32)), dict(d3, **{fpr_file: "e2" * 32 + "\n"}), True),
+        ("D3 with R's row naming release-root.fpr (the file is the drill root's, no prod line)", r_in, d3, True),
+        ("after the drill (D4): no drill line, the doc still says the drill root is in use", in_use, dict(
+            d3, **{PARAMS: base}), True),
+        ("after the drill (D4): no drill line, the doc says 'in use' in words", doc0 and set_row(
+            doc0, "drill root", "in use (scripts/release-root.fpr)", f), d4, True),
+        ("after the drill (D4): no drill line, the drill root row says retired", retired, d4, False),
+        ("before the drill: no drill line, release-root.fpr absent, the doc says not yet", doc0, d4, False),
+    ]
+    for name, altered, overlay, must_fail in cases:
+        if altered is None:
+            results.append(("I-1 %s" % name, False, ["the row to alter is not in the doc"]))
+            continue
+        b2, _ = check(altered, overlay)
+        if must_fail:
+            results.append(("I-1 negative control: %s -> FAIL" % name, bool(b2), b2[:1] or ["the checker found nothing"]))
+        else:
+            results.append(("I-1 %s -> PASS" % name, not b2, b2[:2]))
 
 
 def main():
@@ -112,23 +214,13 @@ def main():
     for name, altered in (
             ("the row of T removed", text.replace(t_row + "\n", "") if t_row else None),
             ("K_test's fingerprint changed", text.replace(k_row, re.sub(r"[0-9a-f]{64}", "0" * 64, k_row)) if k_row else None),
-            ("K_test's file left out of its row", text.replace(k_row, k_row.replace("`Batman:tests/keys/K_test.pub`", "—")) if k_row else None),
-            ("the drill root's row says not yet while scripts/release-root.fpr exists",
-             None if os.path.exists(os.path.join(BM, "scripts/release-root.fpr")) else "PLANT")):
-        if altered == "PLANT":   # plant the file for this one check, then remove it
-            f = os.path.join(BM, "scripts/release-root.fpr")
-            open(f, "w").write("0" * 64 + "\n")
-            try:
-                b2, _ = check(text)
-            finally:
-                os.remove(f)
-            results.append(("negative control: %s -> FAIL" % name, bool(b2), b2[:1] or ["the checker found nothing"]))
-            continue
+            ("K_test's file left out of its row", text.replace(k_row, k_row.replace("`Batman:tests/keys/K_test.pub`", "—")) if k_row else None)):
         if altered is None:
             results.append(("negative control: %s" % name, False, ["the row to alter is not in the doc"]))
             continue
         b2, _ = check(altered)
         results.append(("negative control: %s -> FAIL" % name, bool(b2), b2[:1] or ["the checker found nothing"]))
+    root_controls(text, results)
     host_rows(text, results)
     bad_n = 0
     for name, ok, why in results:
