@@ -1,0 +1,8 @@
+# RW_CASES=_sealed on df340244 (release-sign.sh unchanged), WSL Ubuntu, 2026-12-21T01:09:18Z
+FAIL B-E1 sealed system volume: macOS, the tool's tree on a sealed read-only volume holds a world-writable file -> audit ok -> rc 1 (want 0) release-sign: REFUSE E1: /tmp/rs-wrapper-405.X/sealed-0/tool/scripts/lib/rsread.py is writable by everyone ['release-sign: REFUSE E1: /tmp/rs-wrapper-405.X/sealed-0/tool/scripts/lib/rsread.py is writable by everyone']
+PASS B-E1 sealed system volume: macOS, the volume is read-only but not sealed -> REFUSE E1
+PASS B-E1 sealed system volume: macOS, the volume is sealed but not read-only -> REFUSE E1
+PASS B-E1 sealed system volume: not macOS (Linux), the same mount table -> REFUSE E1
+PASS B-E1 sealed system volume: macOS, df fails -> REFUSE E1 (fail closed)
+PASS B-E1 sealed system volume: macOS, a sealed tool tree does not cover the records clone -> REFUSE E1
+rs-wrapper-405: 5 pass, 1 fail, 6 run (subset RW_CASES=_sealed)

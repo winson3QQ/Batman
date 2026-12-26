@@ -1,0 +1,57 @@
+FAIL H-10b audit passes -> Python runs; 'host:' and 'bootloader:' lines after 'audit ok'; rc 0 -> er-405.jaxdhf_t/ha/venv/bin/python); tool /tmp/rs-wrapper-405.jaxdhf_t/ha/tool/scripts; store /tmp/rs-wrapper-405.jaxdhf_t/ha/home/.batman-release; PATH /tmp/rs-wrapper-405.jaxdhf_t/ha/home/.batman-release/bin:/usr/bin:/bin:/usr/sbin:/sbin; clones/artifacts: /tmp/rs-wrapper-405.jaxdhf_t/ha/w/records
+FAIL H-10c on a machine that is not the signing host: 'host: refuse …', rc still 0 -> s-wrapper-405.jaxdhf_t/ha/home/.batman-release; PATH /tmp/rs-wrapper-405.jaxdhf_t/ha/home/.batman-release/bin:/usr/bin:/bin:/usr/sbin:/sbin; clones/artifacts: /tmp/rs-wrapper-405.jaxdhf_t/ha/w/records
+FAIL H-10e audit's Python: -I, -B, -X pycache_prefix=…, --audit-host, under env -i (no caller variables) -> argv None
+FAIL ORD-6 audit's Python ran and never asked gh for a token
+PASS H-10a audit: E3 refuses -> Python never started
+FAIL H-10d _host_audit_update could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL DK-1a Python gets the wrapper's GIT_SSH_COMMAND, exactly the design's string -> got None
+FAIL DK-1b the caller's GIT_SSH_COMMAND is dropped (replaced by the wrapper's)
+FAIL URL-1f GIT_TERMINAL_PROMPT=0 reaches Python (the caller's 1 dropped) -> got None
+FAIL DK-1c git with that GIT_SSH_COMMAND never runs a ssh found on PATH ($base/bin/ssh)
+PASS E3-La Linux: $HOME/.gitconfig with only a user name -> signs
+PASS H-12g B-E3's positive control on Linux is the user name only -> signs
+PASS E3-Lb Linux: $HOME/.gitconfig sets credential.helper store -> REFUSE E3
+PASS E3-Lb Linux: $HOME/.gitconfig sets credential.helper !gh auth git-credential -> REFUSE E3
+FAIL E3-Lb Linux: $HOME/.gitconfig sets credential.helper osxkeychain (on Linux) -> REFUSE E3 -> rc 0 (want 1 E3)  ['release-sign: signed 2.0.3-rel.1+ff45794.fwbe8f6b8 -> /tmp/rs-wrapper-405.jaxdhf_t/e3l-14/out/2.0.3-rel.1+ff45794.fwbe8f6b8/manifest.cbor (records /tmp/rs-wrapper-405.jaxdhf_t/e3l-14/w/records/releases/2.0.3-rel.1+ff45794.fwbe8f6b8) — commit and push the records']
+PASS E3-Lb Linux: $HOME/.gitconfig sets credential.<url>.helper -> REFUSE E3
+FAIL E3-Lc Linux: $HOME/.gitconfig sets url.*.insteadOf -> REFUSE E3 -> rc 0 (want 1 E3)  ['release-sign: signed 2.0.3-rel.1+d5ade42.fw665f884 -> /tmp/rs-wrapper-405.jaxdhf_t/e3l-16/out/2.0.3-rel.1+d5ade42.fw665f884/manifest.cbor (records /tmp/rs-wrapper-405.jaxdhf_t/e3l-16/w/records/releases/2.0.3-rel.1+d5ade42.fw665f884) — commit and push the records']
+FAIL E3-Lc Linux: $HOME/.gitconfig sets url.*.pushInsteadOf -> REFUSE E3 -> rc 0 (want 1 E3)  ['release-sign: signed 2.0.3-rel.1+2b81b61.fwc812e59 -> /tmp/rs-wrapper-405.jaxdhf_t/e3l-17/out/2.0.3-rel.1+2b81b61.fwc812e59/manifest.cbor (records /tmp/rs-wrapper-405.jaxdhf_t/e3l-17/w/records/releases/2.0.3-rel.1+2b81b61.fwc812e59) — commit and push the records']
+PASS E3-Ld Linux: $HOME/.gitconfig sets core.sshCommand -> REFUSE E3
+FAIL E3-Le Linux: $HOME/.config/git/config exists (even empty) -> REFUSE E3 -> rc 0 (want 1 E3)  ['release-sign: signed 2.0.3-rel.1+a0d10b0.fw45a1bdc -> /tmp/rs-wrapper-405.jaxdhf_t/e3l-xdg/out/2.0.3-rel.1+a0d10b0.fw45a1bdc/manifest.cbor (records /tmp/rs-wrapper-405.jaxdhf_t/e3l-xdg/w/records/releases/2.0.3-rel.1+a0d10b0.fw45a1bdc) — commit and push the records']
+FAIL E3-Lf $HOME/.ssh 0755 -> REFUSE E1 -> rc 0 (want 1 E1)  ['release-sign: signed 2.0.3-rel.1+d5986b9.fwcb0a389 -> /tmp/rs-wrapper-405.jaxdhf_t/e3l-e1-20/out/2.0.3-rel.1+d5986b9.fwcb0a389/manifest.cbor (records /tmp/rs-wrapper-405.jaxdhf_t/e3l-e1-20/w/records/releases/2.0.3-rel.1+d5986b9.fwcb0a389) — commit and push the records']
+FAIL E3-Lf $HOME/.config/gh world-writable -> REFUSE E1 -> rc 0 (want 1 E1)  ['release-sign: signed 2.0.3-rel.1+75aba8b.fwc8a4f1f -> /tmp/rs-wrapper-405.jaxdhf_t/e3l-e1-21/out/2.0.3-rel.1+75aba8b.fwc8a4f1f/manifest.cbor (records /tmp/rs-wrapper-405.jaxdhf_t/e3l-e1-21/w/records/releases/2.0.3-rel.1+75aba8b.fwc8a4f1f) — commit and push the records']
+PASS E3-Lg Darwin: credential.helper osxkeychain still passes E3 (audit ok) -> per-405.jaxdhf_t/e3l-dar/tool/scripts; store /tmp/rs-wrapper-405.jaxdhf_t/e3l-dar/home/.batman-release; PATH /tmp/rs-wrapper-405.jaxdhf_t/e3l-dar/home/.batman-release/bin:/usr/bin:/bin:/usr/sbin:/sbin
+FAIL PV-13a --signer piv with RELEASE_SIGN_CARD -> NOTHING naming it, Python never started -> rc 1 (want 2 NOTHING)  ['release-sign: REFUSE R12: the YubiKey did not sign (rc 1)']
+PASS H-12b B-E4 still: a seam with piv -> NOTHING before Python (so no reader can be opened)
+FAIL KS-10 k-setup with RELEASE_SIGN_CARD set -> rc 2 naming it, Python never started -> rc 2 (want 2 NOTHING)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-10 k-setup with RELEASE_SIGN_CA_BUNDLE set -> rc 2 naming it, Python never started -> rc 2 (want 2 NOTHING)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-10 k-setup with MY_CA_DIR set -> rc 2 naming it, Python never started -> rc 2 (want 2 NOTHING)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-6c k-setup --out a directory that does not exist -> refused before Python -> st-start FIRST_START]
+                       [--allow-eeprom-drop] [--signer {piv,test}]
+release-sign.sh: error: the following arguments are required: --records
+FAIL KS-6c k-setup --out whose parent is world-writable -> REFUSE E1 -> rc 2 (want 1 E1)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-6c k-setup: the other (drill) store world-writable -> REFUSE E1 -> rc 2 (want 1 E1)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-11a k-setup: the --batman clone is not clean -> REFUSE R0 -> rc 2 (want 1 R0)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-11a k-setup: the running tool differs from the clone's HEAD -> REFUSE R0 -> rc 2 (want 1 R0)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-11a k-setup with a clean pinned clone passes the pin and stops at the host check (REFUSE H) -> st-start FIRST_START]
+                       [--allow-eeprom-drop] [--signer {piv,test}]
+release-sign.sh: error: the following arguments are required: --records
+FAIL ORD-6 k-setup (it ran up to the host check) never asks gh for a token
+FAIL KS-12 k-setup while .batman-release/lock is held -> NOTHING 'another signing is running' -> rc 2 (want 2 NOTHING)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-12 k-setup while .batman-release-drill/lock is held -> NOTHING 'another signing is running' -> rc 2 (want 2 NOTHING)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL KS-6d k-setup --show prints the SHA-256 of k.pub's point in 16 groups of 4 ->                 [--params PARAMS] [--first-start FIRST_START]
+                       [--allow-eeprom-drop] [--signer {piv,test}]
+release-sign.sh: error: the following arguments are required: --records
+FAIL CK-1a k-setup --check without --expect -> rc 2 naming --expect -> rc 2 (want 2)  ['release-sign.sh: error: the following arguments are required: --records']
+FAIL HR-1a _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HR-1b _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HR-1c _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HR-1d _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HR-1e _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HR-1f _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HR-1g _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HR-1h _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HR-1i _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL HR-1j _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+FAIL ORD-6 _host_record could be run -> ModuleNotFoundError("No module named 'hostcheck'")
+rs-wrapper-405: 9 pass, 41 fail, 50 run (subset RW_CASES=_host_audit,_host_audit_update,_host_git_env,_host_e3,_host_seams,_host_ksetup,_host_record)

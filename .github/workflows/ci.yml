@@ -370,6 +370,7 @@ jobs:
           sudo env "PATH=$PATH" RELVERIFY="$RUNNER_TEMP/relverify" bash tests/405/card-ots-405.sh || rc=1   # #405 A trace D1-D8 (P6_IMAGES)
           sudo env "PATH=$PATH" bash tests/405/gpt-card-405.sh || rc=1
           sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/bypass-405.sh "$(command -v go)" || rc=1
+          bash tests/405/ramoops-405.sh || rc=1   # #405 O4: 92-batman-ramoops-fix gone; fix-ramoops-dtbo.sh refuses new-format cards
           exit $rc
       - name: "#405 halow-status, joinwatch while f5 internal lasts, node Go units, reason 29 (helper + app), payload builder + stage 1"
         if: ${{ !cancelled() }}
@@ -414,13 +415,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           /usr/bin/python3 -m venv /tmp/rs-venv || { sudo apt-get install -y -qq python3-venv && /usr/bin/python3 -m venv /tmp/rs-venv; }
-          # only what the signing tool and its tests import (the runner's python3 is newer than some other pins
-          # build for: pycddl failed on 3.14, 2026-12-20), with the same hashes
-          awk '/^[a-z0-9_-]+==/{keep=($0 ~ /^(cbor2|cryptography|cffi|pycparser|ecdsa|six)==/)} keep' \
-            tests/vectors/219-protocol/requirements.txt > /tmp/rs-req.txt
+          # the list the signing computer installs (wheels only, macOS arm64 and Linux x86_64 hashes; the versions
+          # of tests/vectors/219-protocol/requirements.txt), so CI runs the tool on the same packages
           /usr/bin/python3 --version
-          /tmp/rs-venv/bin/python -m pip install -q --require-hashes --no-deps -r /tmp/rs-req.txt
+          /tmp/rs-venv/bin/python -m pip install -q --no-deps -r scripts/release-sign-requirements.txt
           /tmp/rs-venv/bin/python -c 'import cbor2, cryptography, ecdsa; print("rs-venv ok")'
+      - name: "#405 B group: the signing tool's packages install as pinned wheels on macOS arm64 and Linux (RQ: B-P1)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/rs-req-405.py
       - name: "#405 release-sign (RS): the 12 rows before the owner signs, each with its negative control"
         if: ${{ !cancelled() }}
         run: |
@@ -437,6 +439,14 @@ jobs:
           OL_IMPL=sign PYTHON=/tmp/rs-venv/bin/python python3 -I tests/405/ots-lint-405.py || rc=1
           CONS_IMPL=sign PYTHON=/tmp/rs-venv/bin/python python3 -I tests/405/ots-consistent-405.py || rc=1
           exit $rc
+      # HC, HX (tests/405/hostcheck-405.py, the host check H) are not run: no signing host in this release
+      # (option C, owner 2026-12-26; #115). The test stays in the tree for when the host is built.
+      - name: "#405 B signing host: the tool's PIV client against the simulated card (PS)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/pivcard-405.py
+      - name: "#405 B signing host: k-setup and the attestation chain with a test CA (KS)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/ksetup-405.py
       - name: "#405 B group release-sign wrapper (RW): the audit before Python, the clean environment, seams"
         if: ${{ !cancelled() }}
         run: |
@@ -446,7 +456,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           rc=0
-          python3 tests/405/signing-host-probe-405.py || rc=1
+          # P7 builds a venv over the interpreter that runs it and needs the audit to accept that base, so it runs on
+          # the root-owned system python3 like the steps above (setup-python's tree is world-writable: REFUSE E1)
+          /usr/bin/python3 tests/405/signing-host-probe-405.py || rc=1
           # the prebuilt fixture must pin this tree's tool (rebuild: tests/405/b-p1-build.sh); M3 needs setfacl (above)
           /tmp/rs-venv/bin/python tests/405/b-p1.py --venv /tmp/rs-venv || rc=1
           exit $rc

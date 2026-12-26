@@ -80,6 +80,18 @@ item home "$(owner "$HOME")"
 item store "$(owner "$HOME/.batman-release" || echo absent)"
 [ -f "$HOME/.batman-release/writers" ] && item writers "$(tr '\n' ';' < "$HOME/.batman-release/writers")"
 
+# the signing tool's audit runs once, here, before anything else is run: it owns the rule for who may write the
+# signing venv's Python (the writers file lets a listed group write it, as python.org's framework is root:admin 775),
+# so the python section below follows its verdict for that one interpreter; its output is printed in its own section
+arc=; a=; aargs=
+if [ -x "$here/release-sign.sh" ] || [ -f "$here/release-sign.sh" ]; then
+	set -- audit
+	[ -n "$fw" ] && set -- "$@" --fw "$fw"; [ -n "$bm" ] && set -- "$@" --batman "$bm"
+	[ -n "$rec" ] && set -- "$@" --records "$rec"; [ -n "$art" ] && set -- "$@" --artifacts "$art"
+	aargs=$*
+	a=$(sh "$here/release-sign.sh" "$@" 2>&1); arc=$?
+fi
+
 sec "python"
 clt=yes
 if [ "$os" = Darwin ] && ! xcode-select -p >/dev/null 2>&1; then
@@ -91,9 +103,15 @@ for p in /Library/Frameworks/Python.framework/Versions/*/bin/python3 /opt/homebr
 [ "$clt" = yes ] && cands="$cands /usr/bin/python3"
 for p in $cands; do
 	[ -x "$p" ] || { [ "$p" = "$HOME/.batman-release/venv/bin/python" ] && item "$p" "absent (the signing tool falls back to python3 on its PATH)"; continue; }
-	why=; if ! safe "$p"; then item "$p" "not run: ${why:-unreadable} ($(owner "$(resolve "$p")"))"
-		[ "$p" = "$HOME/.batman-release/venv/bin/python" ] && problem "the signing venv's python: $why" "Python from a place another account can write (§14: a design question for the owner)"
-		continue; fi
+	why=; if ! safe "$p"; then
+		if [ "$p" = "$HOME/.batman-release/venv/bin/python" ] && [ "$arc" = 0 ]; then
+			item "$p" "${why:-unreadable} ($(owner "$(resolve "$p")")): accepted by the signing tool's audit (writers)"
+		else
+			item "$p" "not run: ${why:-unreadable} ($(owner "$(resolve "$p")"))"
+			[ "$p" = "$HOME/.batman-release/venv/bin/python" ] && problem "the signing venv's python: $why" "Python from a place another account can write (§14: a design question for the owner)"
+			continue
+		fi
+	fi
 	info=$("$p" -I -c '
 import sys, os, fcntl
 r = os.path.realpath(sys.executable)
@@ -181,13 +199,9 @@ why=; if command -v yubico-piv-tool >/dev/null 2>&1 && safe "$(command -v yubico
 else item yubico-piv-tool absent; fi
 
 sec "the signing tool's own audit (release-sign.sh audit)"
-if [ -x "$here/release-sign.sh" ] || [ -f "$here/release-sign.sh" ]; then
-	set -- audit
-	[ -n "$fw" ] && set -- "$@" --fw "$fw"; [ -n "$bm" ] && set -- "$@" --batman "$bm"
-	[ -n "$rec" ] && set -- "$@" --records "$rec"; [ -n "$art" ] && set -- "$@" --artifacts "$art"
-	a=$(sh "$here/release-sign.sh" "$@" 2>&1); arc=$?
-	item "release-sign.sh $*" "rc $arc: $a"
-	[ $arc = 0 ] || problem "the signing tool's audit refuses this setup" "$a"
+if [ -n "$arc" ]; then
+	item "release-sign.sh $aargs" "rc $arc: $a"
+	[ "$arc" = 0 ] || problem "the signing tool's audit refuses this setup" "$a"
 fi
 
 sec "to check by hand (cannot be read by a script)"

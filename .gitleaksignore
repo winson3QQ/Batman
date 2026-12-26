@@ -64,3 +64,14 @@ e81efff2e770e0676f2683c609c91d20df7ac16b:feed/batman-prov/src/rstore/authcfg_tes
 767fc42bef958fd2dc7dfb935b31e4878706e9be:tests/405/ots-sign-405.pre-pr3-df340244.txt:generic-api-key:8
 767fc42bef958fd2dc7dfb935b31e4878706e9be:tests/405/ots-sign-405.pre-pr3-df340244.txt:generic-api-key:33
 767fc42bef958fd2dc7dfb935b31e4878706e9be:tests/405/ots-sign-405.pre-pr3-df340244.txt:generic-api-key:66
+# #405 B k-setup test CA (tests/405/fixtures/ksetup-ca/f9.json, made by make-ca.py): the "key" fields are private scalars of
+# throw-away TEST certificates for the simulated card's F9 slot; no real card or CA ever had them. matched generic-api-key.
+c41cc6ef2fcafe890f816d8654f86af50376125d:tests/405/fixtures/ksetup-ca/f9.json:generic-api-key:4
+c41cc6ef2fcafe890f816d8654f86af50376125d:tests/405/fixtures/ksetup-ca/f9.json:generic-api-key:8
+c41cc6ef2fcafe890f816d8654f86af50376125d:tests/405/fixtures/ksetup-ca/f9.json:generic-api-key:12
+c41cc6ef2fcafe890f816d8654f86af50376125d:tests/405/fixtures/ksetup-ca/f9.json:generic-api-key:16
+c41cc6ef2fcafe890f816d8654f86af50376125d:tests/405/fixtures/ksetup-ca/f9.json:generic-api-key:20
+c41cc6ef2fcafe890f816d8654f86af50376125d:tests/405/fixtures/ksetup-ca/f9.json:generic-api-key:24
+c41cc6ef2fcafe890f816d8654f86af50376125d:tests/405/fixtures/ksetup-ca/f9.json:generic-api-key:28
+c41cc6ef2fcafe890f816d8654f86af50376125d:tests/405/fixtures/ksetup-ca/f9.json:generic-api-key:32
+c41cc6ef2fcafe890f816d8654f86af50376125d:tests/405/fixtures/ksetup-ca/f9.json:generic-api-key:36

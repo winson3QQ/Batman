@@ -1,0 +1,8 @@
+PASS RQ1 exactly cbor2 cffi cryptography ecdsa pycparser six
+PASS RQ2 the same versions as tests/vectors/219-protocol/requirements.txt
+PASS RQ3 pip resolves every package to a pinned wheel for macOS arm64, CPython 3.13 (the signing computer)
+PASS RQ3 pip resolves every package to a pinned wheel for Linux x86_64, CPython 3.12 (CI)
+PASS RQ3 pip resolves every package to a pinned wheel for Linux x86_64, CPython 3.14 (CI runner's system python3)
+FAIL RQ-1 pip resolves every package to a pinned wheel for Linux aarch64, CPython 3.13 (the signing host) -> rc 1, 0 files;              Got        65a677ff460f5c31f060a4bf8518f3e8184c321fddc0223a5ac2fac59a7f9f30
+PASS RQ4 every pinned hash names a wheel on PyPI (no source archive, no unknown file)
+rs-req-405: 6 pass, 1 fail (scripts/release-sign-requirements.txt)

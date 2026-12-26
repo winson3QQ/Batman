@@ -129,12 +129,68 @@ def main():
             continue
         b2, _ = check(altered)
         results.append(("negative control: %s -> FAIL" % name, bool(b2), b2[:1] or ["the checker found nothing"]))
+    host_rows(text, results)
     bad_n = 0
     for name, ok, why in results:
-        print("%s B-D1 %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else " -> " + "; ".join(why)))
+        print("%s %s%s" % ("PASS" if ok else "FAIL", name if name[:3] in ("DK-", "CK-", "DOC") else "B-D1 " + name,
+                             "" if ok else " -> " + "; ".join(why)))
         bad_n += not ok
     print("signing-keys-doc-405: %d pass, %d fail (rows %d)" % (len(results) - bad_n, bad_n, len(rs)))
     sys.exit(1 if bad_n else 0)
+
+
+# ---- #405 B signing host (design v7): rows DK-1d, CK-1c, DOC-1 of the signing-host table (private records
+# repository). Written BEFORE the change; negative control on d74f3e62: signing-keys-doc-405.pre-host-d74f3e62.txt.
+# GitHub's published SSH host key fingerprints (docs.github.com, "GitHub's SSH key fingerprints"):
+GITHUB_FPRS = {"ssh-rsa": "uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s",
+               "ecdsa-sha2-nistp256": "p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM",
+               "ssh-ed25519": "+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"}
+
+
+def known_hosts_fprs(text):
+    """{key type: SHA256 fingerprint (OpenSSH form, no padding)} of a known_hosts file; None if a line is not
+    'github.com <type> <base64>' (comments and blank lines aside)"""
+    import base64
+    out = {}
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        f = line.split()
+        if len(f) != 3 or f[0] != "github.com":
+            return None
+        try:
+            blob = base64.b64decode(f[2], validate=True)
+        except ValueError:
+            return None
+        out[f[1]] = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+    return out
+
+
+def host_rows(text, results):
+    # DK-1d is deferred in this release (option C, owner 2026-12-26: the pinned GitHub host key comes with the
+    # signing host's deploy key; #115): kept below, not run, printed as DEFERRED (not a pass)
+    print("DEFERRED DK-1d scripts/github-known-hosts holds GitHub's published keys (#115)")
+    kh = os.path.join(BM, "scripts", "github-known-hosts")
+    if False and not os.path.isfile(kh):
+        results.append(("DK-1d scripts/github-known-hosts holds GitHub's published keys, github.com only", False,
+                        ["the file does not exist"]))
+    elif False:
+        got = known_hosts_fprs(open(kh).read())
+        results.append(("DK-1d scripts/github-known-hosts holds GitHub's published keys, github.com only",
+                        got == GITHUB_FPRS, ["got %s" % got]))
+        bad = known_hosts_fprs(open(kh).read().replace("github.com ", "github.com.evil ", 1))
+        results.append(("DK-1d negative control: another host name -> not accepted", bad != GITHUB_FPRS, ["accepted"]))
+    sec = text.split("- **Fingerprint formats.**", 1)[-1].split("## Keys", 1)[0]
+    results.append(("CK-1c the doc's fingerprint formats say a K is shown as 16 groups of 4 hex digits",
+                    "65-byte P-256 point" in sec and "16 groups of 4" in sec, ["section: %r" % sec.strip()[:200]]))
+    how = text.split("## How K is made", 1)[-1].split("\n## ", 1)[0] if "## How K is made" in text else ""
+    for name, ok in (("K is made by `release-sign.sh k-setup`", "k-setup" in how),
+                     ("the key's OTP interface is turned off first (`ykman config usb --disable OTP`)",
+                      "ykman config usb --disable OTP" in how),
+                     ("and a configuration lock code is set (`ykman config set-lock-code`)",
+                      "set-lock-code" in how),
+                     ("the doc no longer tells you to generate K with yubico-piv-tool", "-a generate" not in how)):
+        results.append(("DOC-1 How K is made: " + name, ok, ["section: %r" % how.strip()[:160]]))
 
 
 if __name__ == "__main__":

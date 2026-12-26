@@ -1,0 +1,38 @@
+{
+ "f9-b2": {
+  "cert": "f9-b2.pem",
+  "key": "a3464e3183298429bc83e78a65315e216456d2406098b07fe65555b01d2dd744"
+ },
+ "f9-extra": {
+  "cert": "f9-extra.pem",
+  "key": "b77c1b6fae6048f34e0d746e36f6b64b5e37509aad3017503c31a90b134b0583"
+ },
+ "f9-foreign": {
+  "cert": "f9-foreign.pem",
+  "key": "6c8ac3fbae0a287aa3d2413801dfad784b4e4b37569d2d9f1cf48a744b8869e7"
+ },
+ "f9-good": {
+  "cert": "f9-good.pem",
+  "key": "b37f512f24cfb03a3465281847e99fa818d6399b1f3003c9df0988f9029e27ed"
+ },
+ "f9-legacy": {
+  "cert": "f9-legacy.pem",
+  "key": "15a852d2da08e73636dfb8f99b3cfea4fd7e3e22337ca089bedccecd8772d98b"
+ },
+ "f9-noca": {
+  "cert": "f9-noca.pem",
+  "key": "5209e1f245debb2589dfb95b9ef2bb6086879f53a9792969de572015b7e01af0"
+ },
+ "f9-openpgp": {
+  "cert": "f9-openpgp.pem",
+  "key": "ec52b17bd0bdc2822bfd3f3c055a992e6a70c7b134ef2c7a818036bbdc8df1cb"
+ },
+ "f9-piv-a": {
+  "cert": "f9-piv-a.pem",
+  "key": "e02af0b355085ee18778241caec0d70be151ecced1a282eb0c0d9bd1d1e813a4"
+ },
+ "f9-skip": {
+  "cert": "f9-skip.pem",
+  "key": "19e6ee752591ec380f742d68c0432bbe906571bd6ef9f36d106148d24413581d"
+ }
+}
