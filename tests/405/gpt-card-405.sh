@@ -9,6 +9,10 @@
 #   N6 both roots start with the squashfs magic and carry the same image
 #   N7 refusals before the card is touched: boot.img not img_bytes; a rootfs with ab-layout but no boot.img
 # Negative control: the same N1-N5 assertions on a loose-file card of the same tree must FAIL (they test the format).
+# #405 A (design 405-card-ots-design-v8.md §4.4, T-F2): tests/405/card-invariants-405.sh runs the same assertions on an
+# IMAGE FILE (what build-board.sh --card-only makes): it passes on the new-format card's image and fails on the loose one.
+# Contract: card-invariants-405.sh IMAGE BOOT.IMG BOOT.SIG ROOTFS -> "CARD-INVARIANTS-405 <n> passed, <m> failed",
+# rc 0 only when m = 0; root (losetup -r).
 # Root (losetup, mount); needs gdisk, dosfstools, mtools, squashfs-tools, parted, rsync.
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd); B=$REPO/scripts/build-gpt-ab-card.sh
@@ -19,8 +23,7 @@ cleanup(){ [ -n "$LOOP" ] && { umount "$W"/m* 2>/dev/null; losetup -d "$LOOP" 2>
 trap cleanup EXIT
 ok(){ pass=$((pass+1)); echo "ok   $*"; }
 no(){ bad=$((bad+1)); echo "BAD  $*"; }
-lv(){ sed -n "s/^$1=//p" "$ABL"; }
-IMGB=$(lv img_bytes)
+IMGB=$(sed -n "s/^img_bytes=//p" "$ABL")
 
 # src <dir> <new|old>: rootfs (with ab-layout for new), boot.img/boot.sig (new) or the loose boot tar (old), data
 src(){ local d=$1; rm -rf "$d" "$W/rootfs"; mkdir -p "$d/p1-bootA" "$d/p3-batdata" "$W/rootfs/etc" "$W/rootfs/usr/share/batman"
@@ -36,34 +39,10 @@ src(){ local d=$1; rm -rf "$d" "$W/rootfs"; mkdir -p "$d/p1-bootA" "$d/p3-batdat
 	fi
 	echo keep > "$d/p3-batdata/keepme"; }
 build(){ DEV="$LOOP" SRC="$1" EXPECT_SECTORS="$(blockdev --getsz "$LOOP")" SOC=bcm2711 bash "$B" > "$W/build.log" 2>&1; }
-st(){ echo $(( $(cat "/sys/class/block/$(basename "$LOOP")p$1/start") / 2048 )); }
-sz(){ echo $(( $(cat "/sys/class/block/$(basename "$LOOP")p$1/size") / 2048 )); }
-fat(){ od -An -tu1 -j "$2" -N "$3" "${LOOP}p$1" | tr -s ' ' | sed 's/^ //;s/ $//'; }
-
-# the format assertions; prints one line per failed one and returns how many failed
-assert(){ local f=0 s; local -a fails=()
-	s="$(st 1) $(st 2) $(st 3) $(st 4) $(st 5) $(st 6)"; [ "$s" = "4 132 1668 1796 3504 4016" ] || fails+=("N1 starts $s")
-	[ "$(sz 1) $(sz 3)" = "$(lv boot_mib) $(lv boot_mib)" ] || fails+=("N1 outer sizes $(sz 1) $(sz 3)")
-	[ "$(blkid -s PARTUUID -o value "${LOOP}p2") $(blkid -s PARTUUID -o value "${LOOP}p4")" = "$(lv guid_a) $(lv guid_b)" ] || fails+=("N2 PARTUUIDs")
-	for p in 1 3; do
-		[ "$(dd if="${LOOP}p$p" bs=1 skip=54 count=5 2>/dev/null)" = FAT16 ] || fails+=("N3 p$p not FAT16")
-		[ "$(fat $p 11 1) $(fat $p 12 1) $(fat $p 13 1)" = "0 2 8" ] || fails+=("N3 p$p cluster: bytes/sector lo,hi + sectors/cluster = $(fat $p 11 1) $(fat $p 12 1) $(fat $p 13 1)")
-		mkdir -p "$W/m$p"; mount -o ro "${LOOP}p$p" "$W/m$p" || { fails+=("N4 p$p not mountable"); continue; }
-		[ "$(cat "$W/m$p/CONFIG.TXT" 2>/dev/null)" = boot_ramdisk=1 ] && [ "$(od -An -c "$W/m$p/CONFIG.TXT" | tr -d ' ')" = 'boot_ramdisk=1\n' ] || fails+=("N4 p$p CONFIG.TXT")
-		cmp -s "$W/m$p/BOOT.IMG" "$SRCD/boot.img" && cmp -s "$W/m$p/BOOT.SIG" "$SRCD/boot.sig" || fails+=("N4 p$p BOOT.IMG / BOOT.SIG are not the given ones")
-		for x in kernel8.img start4.elf cmdline.txt bcm2711-rpi-4-b.dtb; do [ -e "$W/m$p/$x" ] && fails+=("N4 p$p carries loose $x"); done
-		if [ $p = 1 ]; then
-			a=$(tr -d '\r' < "$W/m1/autoboot.txt" 2>/dev/null | tr '\n' ' ')
-			[ "$a" = "[all] tryboot_a_b=1 boot_partition=$(lv fw_a)  [tryboot] boot_partition=$(lv fw_b) " ] || fails+=("N5 autoboot.txt: $a")
-		else
-			[ -e "$W/m3/autoboot.txt" ] && fails+=("N5 p3 carries autoboot.txt")
-		fi
-		umount "$W/m$p"
-	done
-	for p in 2 4; do [ "$(head -c4 "${LOOP}p$p")" = hsqs ] || fails+=("N6 p$p is not a squashfs head"); done
-	cmp -s -n "$(stat -c %s "$SRCD/p2-rootfs-squashfs.img")" "${LOOP}p2" "${LOOP}p4" || fails+=("N6 the two roots differ")
-	for x in "${fails[@]}"; do echo "     - $x"; done
-	return ${#fails[@]}; }
+# the format assertions N1-N6 (shared with card-invariants-405.sh)
+# shellcheck source=lib-newcard.sh
+. "$REPO/tests/405/lib-newcard.sh"
+assert(){ newcard_assert "$SRCD/boot.img" "$SRCD/boot.sig" "$SRCD/p2-rootfs-squashfs.img"; }
 
 truncate -s 5G "$W/card.img"; LOOP=$(losetup -Pf --show "$W/card.img")
 # ---- N7 refusals first (each on a sentinel card: nothing may be written)
@@ -83,6 +62,11 @@ if build "$SRCD" && grep -q "BUILD DONE" "$W/build.log"; then
 	partprobe "$LOOP" 2>/dev/null; sleep 1
 	out=$(assert); n=$?
 	[ $n = 0 ] && ok "N1-N6 the new-format card holds every invariant" || { no "N1-N6 $n invariant(s) broken:"; echo "$out"; }
+	CI=$REPO/tests/405/card-invariants-405.sh
+	o=$(bash "$CI" "$W/card.img" "$SRCD/boot.img" "$SRCD/boot.sig" "$SRCD/p2-rootfs-squashfs.img" 2>&1); r=$?
+	[ $r = 0 ] && grep -q '^CARD-INVARIANTS-405 [1-9][0-9]* passed, 0 failed$' <<< "$o" \
+		&& ok "T-F2 card-invariants-405.sh on the new-format card's image file: passes" \
+		|| no "T-F2 card-invariants-405.sh on the new card: rc $r $(tail -3 <<< "$o" | tr '\n' '|')"
 else no "the new-format card did not build: $(tail -3 "$W/build.log" | tr '\n' '|')"; fi
 # ---- negative control: a loose-file card of the same tree fails the same assertions
 SRCD=$W/sold; src "$SRCD" old
@@ -92,5 +76,9 @@ if build "$SRCD" && grep -q "BUILD DONE" "$W/build.log"; then
 	out=$(assert); n=$?
 	if [ $n -gt 0 ] && grep -q "N4 p1 CONFIG.TXT" <<< "$out" && grep -q "N3 p1 cluster" <<< "$out"; then ok "NC a loose-file card fails the same assertions ($n, incl. N3 cluster and N4 CONFIG.TXT)"
 	else no "NC the loose-file card passed ($n failed): the assertions do not test the format"; echo "$out"; fi
+	o=$(bash "$REPO/tests/405/card-invariants-405.sh" "$W/card.img" "$SRCD/boot.img" "$SRCD/boot.sig" "$SRCD/p2-rootfs-squashfs.img" 2>&1); r=$?
+	[ $r != 0 ] && grep -q '^CARD-INVARIANTS-405 [0-9]* passed, [1-9][0-9]* failed$' <<< "$o" \
+		&& ok "T-F2 card-invariants-405.sh on the loose-file card's image file: fails (rc $r)" \
+		|| no "T-F2 card-invariants-405.sh on the loose card: rc $r $(tail -3 <<< "$o" | tr '\n' '|')"
 else no "NC the loose-file card did not build: $(tail -3 "$W/build.log" | tr '\n' '|')"; fi
 echo "GPT-CARD-405 $pass passed, $bad failed"; [ $bad = 0 ] && [ $pass -gt 0 ]

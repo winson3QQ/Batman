@@ -129,7 +129,7 @@
 | D6 | 寫入 p6 的內容、模式、擁有者；`-m 0` | CD（T-C2） | 今天 p6 空 | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
 | D7 | 中斷：TERM、INT、HUP、PIPE 收乾淨；SIGKILL 留下的 loop 照實記 | CD（T-C4） | 今天沒有 TERM trap | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
 | D8 | bench：畸形清單、超大 `manifest.json` → 拒絕，root 沒寫出任何東西 | CD（T-C7） | — | 實作通過（CD 33/33，WSL 2026-12-19）；main 負對照 `tests/405/card-ots-405.main-cf030c8e.txt` |
-| D9 | `--card-only` Pi 4 傳新變數；缺 `EEPROM` 拒絕；`bcm2710`＋`P6_IMAGES` 拒絕；新格式不變式 | firmware（T-F1、T-F2） | 今天 Pi 4 傳 `ROOTFS` | 待寫 |
+| D9 | `--card-only` Pi 4 傳新變數；缺 `EEPROM` 拒絕；`bcm2710`＋`P6_IMAGES` 拒絕；新格式不變式 | firmware（T-F1、T-F2） | 今天 Pi 4 傳 `ROOTFS` | 已寫＋通過（firmware#62 `scripts/test-build-board-card.sh`：之前 0/6，之後 26/26，放行 `ROOTFS` 的變異 25/1；新格式不變式的檢查工具 Batman #604 `tests/405/card-invariants-405.sh`：`gpt-card-405.sh` 之前 4/2、之後 6/0，`card-405.sh` 對 card405 做的映像那一例在 CI 跑；**仍欠**：建好的樹上真的以 root 跑一次 `--card-only`） |
 
 ## 8. 節點（決定 4：不改）
 

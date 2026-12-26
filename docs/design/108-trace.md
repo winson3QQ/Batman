@@ -66,14 +66,14 @@ CI 實測：[`108-ci-probe.md`](108-ci-probe.md)（P1–P7）。讀者：[`108-r
 | C1 | SBOM 格式（§3.1） | RS-R18、`sbom-record`、grype | RS-R18-*、T-REC1、T-REC6、T-CVE1 | 見那幾列 | ②、⑤ | 待寫 |
 | C2 | 產生器命令列 `--rootfs --bootimg --batman-commit [--go-list]`、rc 0/1/2 | firmware CI `SBOM` job、`build-board.sh` | T-G3、T-G4（GE）；T-BB1（BB 呼叫真的命令列） | 改參數名 → BB 紅 | ②、③ | T-BB1 已寫（第五批，§16）；T-G3、T-G4 見 GE |
 | C3 | opkg、buildinfo、boot.img、戳記的格式 | 產生器 | T-G1（真的 rootfs：firmware CI 上跑一次）；T-CI2 | 拿掉一個 control → rc 1 | ③ | 待寫 |
-| C4 | `sums`：恰好五行、名字集合固定、雜湊等於 `out/` | attest（`check-release-attest-inputs.sh`） | T-CI9（AT） | 改成逐行迴圈 → 空的 `sums` 也通過 | ③ | 已寫（AT 第五批，§16） |
+| C4 | `sums`：恰好五行、名字集合固定、雜湊等於 `out/` | attest（`check-release-attest-inputs.sh`） | T-CI9（AT） | 改成逐行迴圈 → 空的 `sums` 也通過 | ③ | 實作＋通過（firmware#61 `5cfc6b8`：AT 55/55） |
 | C5 | RS-R18 只讀 JSON（§3.5） | `release_sign` | RS-R18-* | 見第 5 節 | ② | 已寫（RS，§16）|
 | C6 | `sbom-record` 的輸入（§3.6） | `sbom-record` | T-REC1–T-REC7 | 見第 6 節 | ② | 已寫（REC，§16）|
 | C7 | `field/<v>-<sha12>/record.json`：`provenance: owner-declared (unattested)` | 報告的 `collect` | T-CVE5（COL：壞掉的那一份標紅，其他照掃） | 拿掉逐份處理 → 一份壞整份停 | ⑤ | 已寫（COL 第六批，§16） |
 | C8 | 被呼叫 workflow 的結論 → `ci-pr-verdict gate` | `build-pr-bcm2711.yml` | T-CI8（FW-CI） | `SBOM` job 改成 `actions: read` → `startup_failure`（P5 已實測） | ③ | 待寫 |
 | C9 | job 名稱用完整名稱比對；C9a 判定表 | `check-firmware-ci.py` → `firmware-ci-watch.yml`（只讀 rc） | T-CI7、T-CI14（WATCH，第 7 節） | 今天的程式（只列 `status=success`、前綴比對） | ② | 已寫（WATCH，§16）|
 | C10 | 讀全文的檢查（`lint_workflows`、`release-lint`、`test-release-key-gate.sh`） | firmware CI | T-CI11（FW-CI） | 把 `SBOM` job 移到 build job 之前 → 結構測試紅 | ③ | 待寫 |
-| C11 | `go-version-m.txt`：staged go 的原始輸出、路徑相對 rootfs 根、只在 `ekh-bcm2711`、在 `firmware-ekh-bcm2711` 產物裡、不在 `sums` | `SBOM` job | T-CI2（FW-CI + GE 的缺檔、空檔、格式錯變體） | 拿掉「缺檔就紅」→ 空清單也通過 | ③ | 已寫（GE，§16）|
+| C11 | `go-version-m.txt`：staged go 的原始輸出、路徑相對 rootfs 根、只在 `ekh-bcm2711`、在 `firmware-ekh-bcm2711` 產物裡、不在 `sums` | `SBOM` job | T-CI2（FW-CI + GE 的缺檔、空檔、格式錯變體） | 拿掉「缺檔就紅」→ 空清單也通過 | ③ | 實作（firmware#61）；仍欠 CI 實跑（T-CI2） |
 | C12 | `releases/<v>/sbom.cdx.json` 的雜湊 = jsonl 的 `sha256["sbom.cdx.json"]`；§3.6 的五種情況 | 報告的 `collect` | T-CVE6（COL，五種情況各一例） | 拿掉雜湊比對 → 被換過的 SBOM 照樣送去掃 | ⑤ | 已寫（COL 第六批，§16） |
 | C13 | `collect` → `scan` 的產物（SBOM、canary、設定、清單）（B-108a） | `scan` | T-CVE7（P-RUN）；COL：清單和檔案對不上 → 紅 | 把 `scan` 的權限改成 `contents: read` → token 讀 repo 得到 200 | ⑤ | 部分：`collect` 寫出的清單與 `sbom/` 一致已寫（COL 第六批）；`scan` 端「清單和檔案對不上 → 紅」與 T-CVE7 待寫（下載與 403 已由 P7 驗過；上傳未測） |
 | C-R1 | 新紀錄多一個 `sha256` 鍵；R1 逐字比對兩份紀錄仍相等；舊版寫的紀錄（沒有這個鍵）R1 照樣接受 | `release_sign` R1 | T-RS-old2（RS，用舊版寫的紀錄當 seed） | 改成要求一定有這個鍵 → R1 拒絕 | ② | 已寫（RS，§16）|
@@ -83,18 +83,18 @@ CI 實測：[`108-ci-probe.md`](108-ci-probe.md)（P1–P7）。讀者：[`108-r
 
 | 列 | 設計 | 測試 | 負對照 | PR | 狀態 |
 |---|---|---|---|---|---|
-| CI-det | `SBOM` job 產生兩次並比對 | T-CI1（FW-CI，注入非決定性） | 拿掉 `cmp` → 綠 | ③ | 待寫 |
+| CI-det | `SBOM` job 產生兩次並比對 | T-CI1（FW-CI，注入非決定性） | 拿掉 `cmp` → 綠 | ③ | 實作（firmware#61）；仍欠 CI 實跑（T-CI1） |
 | CI-go | Go 的集合（buildinfo 列出的程式）= SBOM 裡的 Go 程式 | T-CI2 | buildinfo 不對齊的 fixture → 紅 | ③ | 已寫（GE，§16）|
-| CI-perm | `SBOM` job 只有 `contents: read`、不用 secret | T-CI8 + RS-L1（⑥） | 改成 `actions: read` → `startup_failure`（P5） | ③、⑥ | 待寫 |
-| CI-order | `SBOM` job 寫在 build job 之後；第一個 `- name: Upload` 仍是 build job 的 | T-CI11、T-BB3 | 移到前面 → `test-release-key-gate.sh` 紅 | ③ | T-BB3 已寫（第五批，§16）；T-CI11 待寫 |
-| CI-other | 其他板子：條件不成立，`SBOM` job 跳過，`sums` 空 | T-CI8（五塊板子的 workflow 都綠） | 拿掉板子條件 → Pi 3 的 `SBOM` 紅 | ③ | 待寫 |
+| CI-perm | `SBOM` job 只有 `contents: read`、不用 secret | T-CI8 + RS-L1（⑥） | 改成 `actions: read` → `startup_failure`（P5） | ③、⑥ | 實作（firmware#61，`contents: read`、無 secret）；仍欠 CI 實跑（T-CI8）與 RS-L1（⑥） |
+| CI-order | `SBOM` job 寫在 build job 之後；第一個 `- name: Upload` 仍是 build job 的 | T-CI11、T-BB3 | 移到前面 → `test-release-key-gate.sh` 紅 | ③ | 實作（firmware#61）；結構測試 T-BB3 過；仍欠 CI 實跑（T-CI11） |
+| CI-other | 其他板子：條件不成立，`SBOM` job 跳過，`sums` 空 | T-CI8（五塊板子的 workflow 都綠） | 拿掉板子條件 → Pi 3 的 `SBOM` 紅 | ③ | 實作（firmware#61）；仍欠 CI 實跑（T-CI8） |
 | CI-pin | ③ 之後 pin 不能退回 ② 之前：`SBOM` job 紅 | T-CI15（FW-CI：用 ② 之前的 pin 跑 PR） | 不適用：這列本身就是「退回會紅」 | ③ | 待寫 |
 | CI-retry | 重跑第 N 次 attempt：attest 比同一個 attempt 的 `sums` 與產物 | T-CI12（在 ③ 的 PR 上重跑一次） | 不適用：記錄 GitHub 的行為；不符時 T-CI9 涵蓋 | ③ | 待寫 |
-| AT-sums | attest 先 checkout 同一 commit，再下載產物（到 checkout 之外），從 checkout 跑檢查；`sums` 經 `env:` | T-CI13、RS-L1 | `sums` 改成不經 `env:` → lint 拒 | ③、⑥ | 待寫 |
-| AT-dir | `sbom/` 只能有一個一般檔 `sbom.cdx.json` | T-CI10（AT） | 拿掉這條 → 兩個檔或連結也通過 | ③ | 已寫（AT 第五批，§16） |
-| AT-six | 全部通過才證明六個檔；上傳清單與 `SHA256SUMS.release` 包含 SBOM | T-CI13 | 少一個 subject → RS-L1 拒 | ③ | 待寫 |
-| BB-gen | 本機建置只對 `ekh-bcm2711` 產生 SBOM，失敗就讓建置失敗 | T-BB1、T-BB2（BB） | 拿掉這一步 → 沒有 SBOM 也通過；拿掉板子條件 → Pi 3 失敗 | ③ | 已寫（BB 第五批，§16） |
-| BB-gates | `test-release-key-gate.sh`、`test-prov-test-gate.sh` 對新的 `build-board.sh` 照樣通過 | T-BB3 | 把新步驟插到 `--extract` 與 key gate 之間 → 紅 | ③ | 已寫（BB 第五批，§16） |
+| AT-sums | attest 先 checkout 同一 commit，再下載產物（到 checkout 之外），從 checkout 跑檢查；`sums` 經 `env:` | T-CI13、RS-L1 | `sums` 改成不經 `env:` → lint 拒 | ③、⑥ | 實作（firmware#61）；仍欠 T-CI13 與 RS-L1（⑥） |
+| AT-dir | `sbom/` 只能有一個一般檔 `sbom.cdx.json` | T-CI10（AT） | 拿掉這條 → 兩個檔或連結也通過 | ③ | 實作＋通過（firmware#61：AT 55/55） |
+| AT-six | 全部通過才證明六個檔；上傳清單與 `SHA256SUMS.release` 包含 SBOM | T-CI13 | 少一個 subject → RS-L1 拒 | ③ | 實作（firmware#61；`release-ekh-bcm2711` 只放六個簽章檔以符合 #405 B 的 `fetch`，`SHA256SUMS.release` 另成產物 `release-sums-ekh-bcm2711`）；仍欠 T-CI13 |
+| BB-gen | 本機建置只對 `ekh-bcm2711` 產生 SBOM，失敗就讓建置失敗 | T-BB1、T-BB2（BB） | 拿掉這一步 → 沒有 SBOM 也通過；拿掉板子條件 → Pi 3 失敗 | ③ | 實作＋通過（firmware#61：BB 31/31） |
+| BB-gates | `test-release-key-gate.sh`、`test-prov-test-gate.sh` 對新的 `build-board.sh` 照樣通過 | T-BB3 | 把新步驟插到 `--extract` 與 key gate 之間 → 紅 | ③ | 實作＋通過（firmware#61：BB 31/31、release-key-gate 38/38） |
 
 ## 5. 發版：第六個檔與 RS-R18（設計 §3.5）
 

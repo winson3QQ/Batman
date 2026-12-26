@@ -89,8 +89,11 @@ if [ "$RC" = 0 ] && [ -s "$T/out.img" ] && L=$(att "$T/out.img"); then
 	expect "T1 both roots start with the payload root.squashfs" \
 		'cmp -s -n $(stat -c %s "$T/pb/root.squashfs") "$T/pb/root.squashfs" ${L}p2 && cmp -s -n $(stat -c %s "$T/pb/root.squashfs") "$T/pb/root.squashfs" ${L}p4'
 	cp "$T/out.img" "$T/good.img"
+	# T-F2 (405-card-ots-design-v8.md §4.4): the checker build-board.sh --card-only runs on the image this tool made
+	RC=0; bash "$REPO/tests/405/card-invariants-405.sh" "$T/good.img" "$T/pb/boot.img" "$T/pb/boot.sig" "$T/pb/root.squashfs" > "$T/out" 2>&1 || RC=$?
+	expect "T-F2 card-invariants-405.sh passes on the image card405 built" '[ "$RC" = 0 ] && grep -q " 1 passed, 0 failed" "$T/out"'
 else
-	for d in layout names fat16 p1 p3 bootimg autoboot roots; do cases=$((cases + 1)); no "T1 $d: no image to check"; done
+	for d in layout names fat16 p1 p3 bootimg autoboot roots card-invariants; do cases=$((cases + 1)); no "T1 $d: no image to check"; done
 fi
 
 # ================= C11: which S counts =================
