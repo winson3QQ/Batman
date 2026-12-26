@@ -1,0 +1,12 @@
+PASS B-D1 the doc as committed: every key once, every file matches (11 checked)
+PASS B-D1 negative control: the row of T removed -> FAIL
+PASS B-D1 negative control: K_test's fingerprint changed -> FAIL
+PASS B-D1 negative control: K_test's file left out of its row -> FAIL
+PASS B-D1 negative control: the drill root's row says not yet while scripts/release-root.fpr exists -> FAIL
+FAIL DK-1d scripts/github-known-hosts holds GitHub's published keys, github.com only -> the file does not exist
+FAIL CK-1c the doc's fingerprint formats say a K is shown as 16 groups of 4 hex digits -> section: '- Release roots and signing keys: the sha256 of the 65-byte P-256 point.\n  - Boot keys: the sha256 of the DER SubjectPublicKeyInfo.'
+FAIL DOC-1 How K is made: K is made by `release-sign.sh k-setup` -> section: "On the owner's signing computer, with the YubiKey inserted:\n\n```sh\nyubico-piv-tool -a generate -s 9c -A ECCP256 --pin-policy=always --touch-policy=always -o k.p"
+FAIL DOC-1 How K is made: the key's OTP interface is turned off first (`ykman config usb --disable OTP`) -> section: "On the owner's signing computer, with the YubiKey inserted:\n\n```sh\nyubico-piv-tool -a generate -s 9c -A ECCP256 --pin-policy=always --touch-policy=always -o k.p"
+FAIL DOC-1 How K is made: and a configuration lock code is set (`ykman config set-lock-code`) -> section: "On the owner's signing computer, with the YubiKey inserted:\n\n```sh\nyubico-piv-tool -a generate -s 9c -A ECCP256 --pin-policy=always --touch-policy=always -o k.p"
+FAIL DOC-1 How K is made: the doc no longer tells you to generate K with yubico-piv-tool -> section: "On the owner's signing computer, with the YubiKey inserted:\n\n```sh\nyubico-piv-tool -a generate -s 9c -A ECCP256 --pin-policy=always --touch-policy=always -o k.p"
+signing-keys-doc-405: 5 pass, 6 fail (rows 11)

@@ -172,3 +172,5 @@ scripts/dv/chip-s89-fail-255.sh	/tmp/run/batman-prov([^-a-z]|$)	read only: an ex
 scripts/dv/chip-s89-fail-255.sh	^SEAM=/tmp/run/batman-prov-test$	the white-box seam dir under root-only /tmp/run (seam.Dir): made root 0700 by this unit, holds only the one-shot se-fail file the helper consumes; removed on every exit (trap) — the same dir prov-wbox-254 uses as KD
 feed/batman-payload-host/Makefile	\$\$	make escapes ($$ = a literal $ in the recipe; #405 A images.* install loop)
 scripts/ci/ots-check/reader-test.sh	%s/run/batman	CI runner only (#405 A reader-test): the firstload loader's run dir inside the test's own fake root under mktemp -d, never on a node
+scripts/signing-host-probe.sh	mktemp -d "\$\{TMPDIR:-/tmp\}/signing-host-probe\.XXXXXX"	the owner's signing computer only (#405 B-P1 probe, never on a node): mktemp -d, random name, exclusive create, 0700; removed at exit
+scripts/signing-host-probe.sh	/private/var/select/sh	the owner's signing computer only (macOS): readlink of the root-owned /bin/sh selector, read only

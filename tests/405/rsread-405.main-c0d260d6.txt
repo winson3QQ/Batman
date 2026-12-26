@@ -1,0 +1,79 @@
+# tests/405/rsread-405.py on main c0d260d6 (no scripts/lib/rsread.py), WSL 2026-12-20, with RSREAD_REAL_PAYLOAD set
+FAIL B-I1a xz etc/batman-build = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1a xz usr/share/batman/release-root.pub = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1a xz usr/share/batman/empty = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1a xz a/b/c/deep.txt = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1a xz multi.bin = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1d xz sparse.bin = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1a xz big/entry-0599-padding-padding = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1a xz zz/zzentry1 = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1b gzip etc/batman-build = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1b gzip usr/share/batman/release-root.pub = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1b gzip usr/share/batman/empty = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1b gzip a/b/c/deep.txt = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1b gzip multi.bin = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1d gzip sparse.bin = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1b gzip big/entry-0599-padding-padding = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1b gzip zz/zzentry1 = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1c uncompressed etc/batman-build = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1c uncompressed usr/share/batman/release-root.pub = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1c uncompressed usr/share/batman/empty = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1c uncompressed a/b/c/deep.txt = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1c uncompressed multi.bin = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1d uncompressed sparse.bin = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1c uncompressed big/entry-0599-padding-padding = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1c uncompressed zz/zzentry1 = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1e xz: last entry of a 600-entry directory (extended dir inode) -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1e xz: first entry of the same directory -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I2a missing file -> None -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2a missing directory on the way -> None -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2b last component a symlink -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2b last component a directory -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2b last component a fifo -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2b last component a device -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2c intermediate symlink (dlink/b/c/deep.txt) -> refused, not None -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2c intermediate regular file (etc/batman-build/x) -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2h file over 1 MiB -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2d xz with compressor options (-Xbcj x86) -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2e lz4 compression -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2e zstd compression -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2e lzo compression -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2f inode table start beyond the file -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2f directory table start beyond the file -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2f block size not a power of two -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2f block size 2 MiB (over 1 MiB) -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2f bad magic -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2g directory entries out of order -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2g duplicate directory entry names -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2h a 4096-byte block that decompresses to 8192 bytes -> refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4a fat_list = mdir -/ -b (10 lines) -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4b fat_read config.txt = mtype -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I4b fat_read cmdline-a.txt = mtype -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I4b fat_read kernel8.img = mtype -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I4b fat_read overlays/README = mtype -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I4b fat_read overlays/disable-bt.dtbo = mtype -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I4b fat_read is case-insensitive (CONFIG.TXT) -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I4b fat_read of a missing file -> None -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c the two FATs differ -> fat_list refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c the two FATs differ -> fat_read refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c two entries with the same 8.3 name -> fat_list refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c two entries with the same 8.3 name -> fat_read refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c LFN checksum does not match its 8.3 entry -> fat_list refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c LFN checksum does not match its 8.3 entry -> fat_read refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c orphan LFN entries -> fat_list refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c orphan LFN entries -> fat_read refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c cluster chain loops -> fat_list refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c cluster chain loops -> fat_read refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c two files share a cluster (cross-link) -> fat_list refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c two files share a cluster (cross-link) -> fat_read refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c file size longer than its cluster chain -> fat_list refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c file size longer than its cluster chain -> fat_read refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c first cluster out of range -> fat_list refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I4c first cluster out of range -> fat_read refused -> error 'rsread not importable: ModuleNotFoundError("No module named \'rsread\'")'
+FAIL B-I2i reads with no other program and no temp file -> rc 1 out b'' err b'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\nModuleNotFoundError: No module named \'rsread\'\n' mark False tmp []
+FAIL B-I1f real rootfs etc/batman-build = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1f real rootfs usr/share/batman/eeprom-verified = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1f real rootfs usr/share/batman/ab-layout = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+FAIL B-I1f real rootfs usr/lib/opkg/info/dockerd.control = unsquashfs -cat -> error rsread not importable: ModuleNotFoundError("No module named 'rsread'")
+rsread-405: 0 pass, 76 fail, 76 run, 0 skipped
+exit=1

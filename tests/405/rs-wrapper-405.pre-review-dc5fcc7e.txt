@@ -1,0 +1,5 @@
+# tests/405/rs-wrapper-405.py REV-5 (RW_CASES=_rev5) on dc5fcc7e (before the review fixes; git archive of dc5fcc7e + this test file), Python 3.12.3, cryptography 50.0.2: the negative control
+FAIL REV-5 release-sign.sh --signer piv --dri -> rc 2 'unrecognized arguments'; the drill store is never made -> rc 1 drill store True f866b0fa047d1f2c50df9; image root 88aa1a7e434540ad…
+FAIL REV-5 k-setup --bat <clone> -> rc 2 'unrecognized arguments' -> rc 1 release-sign: REFUSE K: pcsc-unavailable: no PC/SC context (rc 0x8010001D)
+FAIL REV-5 fetch --ru <id> -> rc 2 (--run is required; --ru is not it) -> rc 2 release-sign: NOTHING TO CHECK: gh api for run 4242 failed (rc 2): rs-fake-gh: RS_RUN_JSON not set
+rs-wrapper-405: 2 pass, 3 fail, 5 run, 17 deferred (subset RW_CASES=_rev5)

@@ -370,6 +370,7 @@ jobs:
           sudo env "PATH=$PATH" RELVERIFY="$RUNNER_TEMP/relverify" bash tests/405/card-ots-405.sh || rc=1   # #405 A trace D1-D8 (P6_IMAGES)
           sudo env "PATH=$PATH" bash tests/405/gpt-card-405.sh || rc=1
           sudo env "PATH=$PATH" GOFLAGS=-mod=vendor GOTOOLCHAIN=local bash tests/405/bypass-405.sh "$(command -v go)" || rc=1
+          bash tests/405/ramoops-405.sh || rc=1   # #405 O4: 92-batman-ramoops-fix gone; fix-ramoops-dtbo.sh refuses new-format cards
           exit $rc
       - name: "#405 halow-status, joinwatch while f5 internal lasts, node Go units, reason 29 (helper + app), payload builder + stage 1"
         if: ${{ !cancelled() }}
@@ -393,19 +394,77 @@ jobs:
           sudo bash tests/343/fwcheck-343.sh . || rc=1
           sudo bash tests/343/halow-status-voice-343.sh feed/batman-provision/files/usr/bin/halow-status || rc=1
           exit $rc
-      - name: "#405 the firmware gates release-sign re-runs (firmware#48, its gate commit; public repo)"
+      - name: "#405 B group: the memory-safe reader the signing tool uses (rsread: B-I1, B-I2, B-I4)"
+        if: ${{ !cancelled() }}
+        run: python3 tests/405/rsread-405.py
+      # the gate commit is firmware#60 merged (--tree: the gate reads the files the signing tool extracted with rsread)
+      - name: "#405 the firmware gates release-sign re-runs (firmware#60, its gate commit; public repo)"
         if: ${{ !cancelled() }}
         uses: actions/checkout@v4
         with:
           repository: winson3QQ/firmware
-          ref: d21788185deb426360ef3fb6c2aa52bed03d94bf
+          ref: 419824b6551daae1965facadc721755432214df8
           path: fwsrc
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            boot-dev-key
+      # the signing tool audits the interpreter it runs (B-E1); setup-python's tree under /opt/hostedtoolcache is
+      # world-writable (drwxrwxrwx+, seen on this runner 2026-12-20), which it rightly refuses: these steps use a
+      # venv over the runner's root-owned /usr/bin/python3, with the same hash-pinned closure
+      - name: "#405 the signing tool's venv (over the system python3)"
+        if: ${{ !cancelled() }}
+        run: |
+          /usr/bin/python3 -m venv /tmp/rs-venv || { sudo apt-get install -y -qq python3-venv && /usr/bin/python3 -m venv /tmp/rs-venv; }
+          # the list the signing computer installs (wheels only, macOS arm64 and Linux x86_64 hashes; the versions
+          # of tests/vectors/219-protocol/requirements.txt), so CI runs the tool on the same packages
+          /usr/bin/python3 --version
+          /tmp/rs-venv/bin/python -m pip install -q --no-deps -r scripts/release-sign-requirements.txt
+          /tmp/rs-venv/bin/python -c 'import cbor2, cryptography, ecdsa; print("rs-venv ok")'
+      - name: "#405 B group: the signing tool's packages install as pinned wheels on macOS arm64 and Linux (RQ: B-P1)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/rs-req-405.py
       - name: "#405 release-sign (RS): the 12 rows before the owner signs, each with its negative control"
         if: ${{ !cancelled() }}
         run: |
           command -v xxd >/dev/null || sudo apt-get install -y -qq xxd
-          FW_SRC="$PWD/fwsrc" PYTHON=python bash tests/405/release-sign-405.sh
+          FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python bash tests/405/release-sign-405.sh
+      - name: "#405 B group release-sign (RB): records, interruptions, root classes, the pinned tool"
+        if: ${{ !cancelled() }}
+        run: FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/rs-b-405.py
+      - name: "#405 A PR③: the signing tool's check of the OTS image set (OS: R11-OTS, R1 sections, record; lint and consistency through the signing tool)"
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/ots-sign-405.py || rc=1
+          OL_IMPL=sign PYTHON=/tmp/rs-venv/bin/python python3 -I tests/405/ots-lint-405.py || rc=1
+          CONS_IMPL=sign PYTHON=/tmp/rs-venv/bin/python python3 -I tests/405/ots-consistent-405.py || rc=1
+          exit $rc
+      # HC, HX (tests/405/hostcheck-405.py, the host check H) are not run: no signing host in this release
+      # (option C, owner 2026-12-26; #115). The test stays in the tree for when the host is built.
+      - name: "#405 B signing host: the tool's PIV client against the simulated card (PS)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/pivcard-405.py
+      - name: "#405 B signing host: k-setup and the attestation chain with a test CA (KS)"
+        if: ${{ !cancelled() }}
+        run: /tmp/rs-venv/bin/python tests/405/ksetup-405.py
+      - name: "#405 B group release-sign wrapper (RW): the audit before Python, the clean environment, seams"
+        if: ${{ !cancelled() }}
+        run: |
+          command -v setfacl >/dev/null || sudo apt-get install -y -qq acl   # the ACL case (B-E1) needs setfacl
+          FW_SRC="$PWD/fwsrc" PYTHON=/tmp/rs-venv/bin/python /tmp/rs-venv/bin/python tests/405/rs-wrapper-405.py
+      - name: "#405 B group: the signing computer's probe (read-only) and the macOS subset's runner on Linux (B-P1)"
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          # P7 builds a venv over the interpreter that runs it and needs the audit to accept that base, so it runs on
+          # the root-owned system python3 like the steps above (setup-python's tree is world-writable: REFUSE E1)
+          /usr/bin/python3 tests/405/signing-host-probe-405.py || rc=1
+          # the prebuilt fixture must pin this tree's tool (rebuild: tests/405/b-p1-build.sh); M3 needs setfacl (above)
+          /tmp/rs-venv/bin/python tests/405/b-p1.py --venv /tmp/rs-venv || rc=1
+          exit $rc
+      - name: "#405 B group docs/signing-keys.md matches the key files (DC: B-D1)"
+        if: ${{ !cancelled() }}
+        run: FW_SRC="$PWD/fwsrc" python tests/405/signing-keys-doc-405.py
 
   ots-405:
     # #405 A group (docs/design/405-card-ots-design-v8.md; trace docs/design/405-card-ots-trace.md): the OTS image CI

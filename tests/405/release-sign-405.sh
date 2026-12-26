@@ -7,13 +7,15 @@
 # NEGATIVE CONTROL: the same run with only that row's check removed (scripts/lib/release_sign.py CHECKS / ATT_PREDS,
 # replaced in this process only, never in the tool) must no longer be refused for that row — it signs, or stops at a
 # later row it reaches only because this one is gone (reported as "nc→Rn").
-# gh is tests/405/rs-fake-gh.py over the real probe attestation: what the real service enforces and the fake does not
+# gh is tests/405/rs-fake-gh.py over the real probe attestation, placed in $HOME/.batman-release/bin (#405 B: the tool
+# takes gh from its fixed PATH): what the real service enforces and the fake does not
 # is listed in that file — these cases prove release-sign checks the fields itself.
 #
 #   FW_SRC=<firmware checkout with scripts/check-boot-img-405.sh, check-release-key-gate.sh>  PYTHON=<python with
 #   cbor2, cryptography, ecdsa>  tests/405/release-sign-405.sh
 set -u
 BM=$(cd "$(dirname "$0")/../.." && pwd); PY=${PYTHON:-python3}; FWSRC=${FW_SRC:-}
+PY=$(command -v "$PY") || { echo "BAD  no $PY"; exit 1; }   # absolute: the tool runs under env -i with a fixed PATH
 TOOL=$BM/scripts/release-sign.sh; LIB=$BM/scripts/lib
 pass=0; bad=0
 fin(){ echo "RS $pass passed, $bad failed"; [ $bad = 0 ] && [ $pass -gt 0 ]; exit $?; }
@@ -24,11 +26,20 @@ for t in git mksquashfs unsquashfs mkfs.fat mcopy mdir openssl xxd sha256sum; do
 $PY -c 'import cbor2, cryptography, ecdsa' 2>/dev/null || { echo "BAD  $PY lacks cbor2 / cryptography / ecdsa"; bad=$((bad+1)); }
 [ $bad = 0 ] || fin
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/bin"; printf '#!/bin/sh\nexec %s %s "$@"\n' "$PY" "$BM/tests/405/rs-fake-gh.py" > "$T/bin/gh"; chmod +x "$T/bin/gh"
+# #405 B: the tool runs as on the signing computer — a copy of scripts/ whose files equal the fixture's Batman pin
+# (R0), HOME=$T/home with the store $HOME/.batman-release (its bin/ first on the tool's PATH: the fake gh), the
+# records a git clone of a bare records.git (fixture records=git)
+STORE=$T/home/.batman-release; TOOLD=$T/tool
 
 # fx [knob=value ...] — a fresh fixture in $T/w; its fx.json as shell variables X_<name>
-fx(){ $PY "$BM/tests/405/rs_fixture.py" "$T/w" "$FWSRC" "$@" > "$T/fx.err" 2>&1 || { cat "$T/fx.err"; return 1; }
+fx(){ $PY "$BM/tests/405/rs_fixture.py" "$T/w" "$FWSRC" records=git tool_in_pin=1 "$@" > "$T/fx.err" 2>&1 || { cat "$T/fx.err"; return 1; }
 	eval "$($PY -c 'import json,shlex,sys; d=json.load(open(sys.argv[1])); print("\n".join("X_%s=%s" % (k, shlex.quote(str(v))) for k, v in d.items()))' "$T/w/fx.json")"
+	rm -rf "$TOOLD" "$T/home"; mkdir -p "$TOOLD/scripts" "$STORE/bin"; chmod 700 "$STORE"
+	cp "$BM/scripts/release-sign.sh" "$TOOLD/scripts/"; cp "$X_params" "$TOOLD/scripts/release-sign.params"
+	cp -r "$BM/scripts/lib" "$TOOLD/scripts/lib"; rm -rf "$TOOLD/scripts/lib/__pycache__"
+	printf '#!/bin/sh\nexec %s "$@"\n' "$PY" > "$STORE/python"; chmod 755 "$STORE/python"
+	ln -s "$(dirname "$(dirname "$PY")")" "$STORE/venv"   # the wrapper runs $STORE/venv/bin/python (#405 B RW)
+	chmod -R go-w "$TOOLD"   # a tree on a Windows drive shows 0777 in WSL; the wrapper's audit (B-E1) refuses that
 	COMMIT=$X_C; FIRST=1; STDIN="sign $X_version"; EXTRA=(); export RS_ATT=$X_att RS_GH_LOG=$T/gh.log; unset RS_ATT_LIST; : > "$T/gh.log"; }
 # att k=v ... — change fields of the good attestation (RS_ATT)
 att(){ $PY - "$X_att" "$@" <<'EOF'
@@ -44,6 +55,7 @@ EOF
 seed(){ $PY - "$T/w" "$1" "$2" "$3" "${4:-1790164934 e60abc25945403e3337025582c09846647b4bbabc57d59b126dd7f389f2ff22c}" <<'EOF'
 import io, json, os, pathlib, sys, tarfile
 sys.path.insert(0, os.path.join(os.environ["BM"], "tests/tools/peer"))
+import subprocess
 import signrel
 w, ver, fw, feed, ee = pathlib.Path(sys.argv[1]), *sys.argv[2:]
 d = w / "prev"; d.mkdir(exist_ok=True)
@@ -63,37 +75,44 @@ line = json.dumps(e, sort_keys=True) + "\n"
 open(w / "records" / "sign-records.jsonl", "a").write(line)
 open(w / "sign.log", "a").write(line)
 EOF
-	FIRST=0; }
+	rpush "seed $1"; FIRST=0; }
+# rpush <msg> — commit and push the records clone (what the owner does after a signing, #405 B)
+rpush(){ git -C "$X_records" add -A && git -C "$X_records" -c user.name=rs -c user.email=rs@invalid commit -qm "$1" \
+	&& git -C "$X_records" push -q origin HEAD >/dev/null 2>&1 || echo "rpush failed" >&2; }
 export BM
+# mkgh — the fake gh with this case's attestation knobs baked in (the tool runs under env -i)
+mkgh(){ { printf '#!/bin/sh\n'; for v in RS_ATT RS_GH_LOG RS_ATT_LIST RS_GH_FAIL; do eval "x=\${$v:-}"; [ -n "$x" ] && printf "%s='%s' " $v "$x"; done
+	  printf 'exec %s %s "$@"\n' "$PY" "$BM/tests/405/rs-fake-gh.py"; } > "$STORE/bin/gh"; chmod 755 "$STORE/bin/gh"; }
 # go [ROW] — run the tool (ROW: with that check removed, in this process only); sets RC, OUT
 go(){ local args=(--run 4242 --attempt 1 --commit "$COMMIT" --fw "$X_fw" --batman "$X_bm" --artifacts "$X_art"
 		--records "$X_records" --log "$X_log" --params "$X_params" --endorsement "$X_keys/E.cbor"
 		--boot-pubkey "$X_keys/dev.pub" --signer test --out "$T/w/out")
 	[ "$FIRST" = 1 ] && args+=(--first-start "$X_c0")
 	args+=("${EXTRA[@]}")
-	if [ -n "${1:-}" ]; then
-		OUT=$(printf '%s\n' "$STDIN" | RELEASE_SIGN_GH=$T/bin/gh $PY -c '
+	mkgh
+	if [ -n "${1:-}" ]; then   # ROW: one or more checks (space-separated) whose refusal is dropped
+		OUT=$(printf '%s\n' "$STDIN" | HOME=$T/home PATH="$STORE/bin:$PATH" $PY -c '
 import sys; sys.path.insert(0, sys.argv[1]); import release_sign as r
-row = sys.argv[2]
-if row in r.ATT_PREDS: r.ATT_PREDS[row] = lambda c, a, f: True
-else:
-    orig = r.CHECKS[row]
-    def swallowed(c, orig=orig):
-        try:
-            orig(c)
-        except r.Refuse as x:  # this check still runs and keeps its state; only its refusal is dropped
-            print("nc: dropped refusal %s" % x, file=sys.stderr)
-    r.CHECKS[row] = swallowed
-sys.exit(r.main(sys.argv[3:]))' "$LIB" "$1" "${args[@]}" 2>&1); RC=$?
+for row in sys.argv[2].split():
+    if row in r.ATT_PREDS: r.ATT_PREDS[row] = lambda c, a, f: True
+    else:
+        orig = r.CHECKS[row]
+        def swallowed(c, orig=orig):
+            try:
+                orig(c)
+            except r.Refuse as x:  # this check still runs and keeps its state; only its refusal is dropped
+                print("nc: dropped refusal %s" % x, file=sys.stderr)
+        r.CHECKS[row] = swallowed
+sys.exit(r.main(sys.argv[3:]))' "$TOOLD/scripts/lib" "$1" "${args[@]}" 2>&1); RC=$?
 	else
-		OUT=$(printf '%s\n' "$STDIN" | RELEASE_SIGN_GH=$T/bin/gh RELEASE_SIGN_PYTHON=$PY sh "$TOOL" "${args[@]}" 2>&1); RC=$?
+		OUT=$(printf '%s\n' "$STDIN" | HOME=$T/home PATH="$STORE/bin:$PATH" sh "$TOOLD/scripts/release-sign.sh" "${args[@]}" 2>&1); RC=$?
 	fi; }
 ok(){ pass=$((pass+1)); echo "ok   $*"; }
 no(){ bad=$((bad+1)); echo "BAD  $*"; }
 # refused <name> <row word e.g. R3> <check to remove for the NC, or -> — after the fixture is set up
 refused(){ local name=$1 row=$2 chk=$3
 	go; if [ $RC = 1 ] && grep -q "REFUSE $row:" <<< "$OUT"; then :; else no "$name — want REFUSE $row, got rc $RC: $(tail -2 <<< "$OUT" | tr '\n' '|')"; return; fi
-	[ -e "$T/w/out/manifest.cbor" ] && { no "$name — refused but wrote a manifest"; return; }
+	[ -e "$T/w/out/$X_version/manifest.cbor" ] && { no "$name — refused but wrote a manifest"; return; }
 	[ "$chk" = - ] && { ok "$name"; return; }
 	rm -rf "$T/w/out"; go "$chk"
 	local other; other=$(grep -o 'REFUSE R[0-9]*' <<< "$OUT" | head -1 | cut -c8-)
@@ -104,12 +123,12 @@ refused(){ local name=$1 row=$2 chk=$3
 # ================= the good release =================
 if fx; then
 	go
-	if [ $RC = 0 ] && [ -s "$T/w/out/manifest.cbor" ]; then ok "G0 a good first release signs (rc 0)"
+	if [ $RC = 0 ] && [ -s "$T/w/out/$X_version/manifest.cbor" ]; then ok "G0 a good first release signs (rc 0)"
 	else no "G0 a good first release signs — rc $RC: $(tail -3 <<< "$OUT" | tr '\n' '|')"; fi
-	if [ -s "$T/w/out/manifest.cbor" ]; then
-		v=$(cd "$BM/tests/tools/peer" && $PY signrel.py --verify "$T/w/out/manifest.cbor" --board ekh-bcm2711 2>&1)
+	if [ -s "$T/w/out/$X_version/manifest.cbor" ]; then
+		v=$(cd "$BM/tests/tools/peer" && $PY signrel.py --verify "$T/w/out/$X_version/manifest.cbor" --board ekh-bcm2711 2>&1)
 		grep -q "VERIFY ok version=$X_version" <<< "$v" && ok "G1 the manifest verifies under T (signrel's own parse)" || no "G1 signrel --verify: $v"
-		f=$($PY -c 'import cbor2,sys; m=cbor2.loads(open(sys.argv[1],"rb").read()); e,s=cbor2.loads(m[5]); p=cbor2.loads(cbor2.loads(s).value[2]); print(p[8][0].hex(), p[9], p[3])' "$T/w/out/manifest.cbor")
+		f=$($PY -c 'import cbor2,sys; m=cbor2.loads(open(sys.argv[1],"rb").read()); e,s=cbor2.loads(m[5]); p=cbor2.loads(cbor2.loads(s).value[2]); print(p[8][0].hex(), p[9], p[3])' "$T/w/out/$X_version/manifest.cbor")
 		k8=$(printf 'boot_ramdisk=1\n' | sha256sum | cut -d' ' -f1); k9=$(( $(stat -c %s "$X_art/boot.img") + $(stat -c %s "$X_art/boot.sig") ))
 		[ "$f" = "$k8 $k9 $(stat -c %s "$X_art/payload.tar.gz")" ] && ok "G2 S key 8 = [K8], key 9 = boot.img + boot.sig, key 3 = payload size" || no "G2 S fields: $f (want $k8 $k9 …)"
 		[ "$(tail -1 "$X_log")" = "$(tail -1 "$X_records/sign-records.jsonl")" ] && grep -q "\"version\": \"$X_version\"" "$X_log" \
@@ -121,7 +140,7 @@ if fx; then
 		grep -q '"boot_key": "dev:' "$X_log" && ok "G5 the record names the boot key as dev (R17)" || no "G5 boot_key not dev in the record"
 		n=$(grep -c -- "--source-digest $X_C --source-ref refs/heads/main --signer-workflow winson3QQ/firmware/.github/workflows/release-build.yml --deny-self-hosted-runners --format json" "$T/gh.log")
 		[ "$n" = 6 ] && ok "G6 gh is asked once per file (six with the SBOM, #108), with --repo, --source-digest, --source-ref, --signer-workflow, --deny-self-hosted-runners" || no "G6 gh flags on $n of 6 calls: $(head -1 "$T/gh.log")"
-		rm -rf "$T/w/out"; go; [ $RC = 1 ] && grep -q "REFUSE R1:" <<< "$OUT" && ok "G7 signing the same run again: refused (the log now exists, --first-start given)" || no "G7 second run: rc $RC $(tail -1 <<< "$OUT")"
+		rpush "G0 signed"; rm -rf "$T/w/out"; go; [ $RC = 1 ] && grep -q "REFUSE R1:" <<< "$OUT" && ok "G7 signing the same run again: refused (the log now exists, --first-start given)" || no "G7 second run: rc $RC $(tail -1 <<< "$OUT")"
 	fi
 	# a second release after the first: seed it, sign the next build
 fi
@@ -133,11 +152,14 @@ fx && { COMMIT=$X_c1; refused "R1a the commit is not origin/main" R1 r1_main; }
 fx && { FIRST=0; refused "R1b no signing log and no --first-start" R1 r1_start; }
 fx && { EXTRA=(--first-start "$X_s1"); FIRST=0; refused "R1c the start is not an ancestor (history rewritten)" R1 r1_start; }
 fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; sed -i 's/"run": "4000"/"run": "4001"/' "$X_log"
-	refused "R1d the log's last entry is not the private records' last" R1 r1_start; }
-fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c1:0:7}" "$X_c0" "$X_feed"; refused "R1e the previous S's fw7 is not the log's start" R1 r1_start; }
-fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; rm "$X_log"; FIRST=0; refused "R1f the log is gone while the records list signings" R1 r1_start; }
-fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; sed -i "s/\"fw\": \"$X_c0\"/\"fw\": \"$X_c1\"/" "$X_log" "$X_records/sign-records.jsonl"
-	refused "R1g the start moved forward in both log and records (prev S still says c0)" R1 r1_start; }
+	refused "R1d the log's last entry is not the private records' last" R1 "records r1_start"; }
+fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c1:0:7}" "$X_c0" "$X_feed"; refused "R1e the previous S's fw7 is not the log's start" R1 "r1_start r1_prev"; }
+# #405 B F-b: the local log is a cache of the records' jsonl — a lost log is rebuilt, not a refusal (was: REFUSE R1)
+fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; rm "$X_log"; FIRST=0; go
+	[ $RC = 0 ] && grep -q "rebuilt from the records" <<< "$OUT" && [ "$(head -1 "$X_log")" = "$(head -1 "$X_records/sign-records.jsonl")" ] \
+		&& ok "R1f the log is gone while the records list signings: rebuilt from the records, signs" || no "R1f rc $RC $(tail -2 <<< "$OUT" | tr '\n' '|')"; }
+fx n=2 && { seed "2.0.3-rel.1+${X_feed:0:7}.fw${X_c0:0:7}" "$X_c0" "$X_feed"; sed -i "s/\"fw\": \"$X_c0\"/\"fw\": \"$X_c1\"/" "$X_log" "$X_records/sign-records.jsonl"; rpush "R1g"
+	refused "R1g the start moved forward in both log and records (prev S still says c0)" R1 "r1_start r1_prev"; }
 fx && { STDIN="sign 2.0.3-rel.9"; refused "R1h the owner does not type the confirmation" R1 r1_confirm; }
 # ================= R2-R6 (fake gh: the fields, never the signatures) =================
 fx && { att sourceRepositoryDigest=$X_c1; refused "R2 the attestation is for another commit" R2 R2; }
@@ -202,7 +224,7 @@ fx && { printf 'boot-key prod %064d\n' 0 >> "$X_params"; refused "R17c dev boot 
 # ================= R18 (#108): the SBOM, JSON only =================
 . "$BM/tests/405/rs-r18-108.inc.sh"
 # ================= nothing to check =================
-fx && { rm "$X_art/kernel.config"; go; [ $RC = 2 ] && ! [ -e "$T/w/out/manifest.cbor" ] && ok "N1 a missing artifact: rc 2, nothing signed" || no "N1 rc $RC"; }
+fx && { rm "$X_art/kernel.config"; go; [ $RC = 2 ] && ! [ -e "$T/w/out/$X_version/manifest.cbor" ] && ok "N1 a missing artifact: rc 2, nothing signed" || no "N1 rc $RC"; }
 fx && { go_params=$X_params; X_params=$T/none; go; [ $RC = 2 ] && ok "N2 a missing params file: rc 2" || no "N2 rc $RC"; X_params=$go_params; }
 fx && { $PY -c 'import sys; sys.path.insert(0, sys.argv[1]); import release_sign as r; sys.exit(0 if r.read_params(__import__("pathlib").Path(sys.argv[2]))["boot-key"] == {} else 1)' "$LIB" "$BM/scripts/release-sign.params" \
 	&& ok "N3 the committed params file lists no boot key (the default is refusal)" || no "N3 scripts/release-sign.params lists a boot key or does not parse"; }
